@@ -1,0 +1,9 @@
+{
+  "name": "sprig-claude",
+  "private": true,
+  "description": "Claude Code ACP adapter installed into the sprig-claude image target (Dockerfile.sprig). Versions are exact; package-lock.json pins every transitive dependency by integrity hash.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.117.1"
+  }
+}

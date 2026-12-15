@@ -5,10 +5,16 @@
 # Images (same Dockerfiles and targets as upstream docker.yml):
 #   buzz-relay         Dockerfile, target runtime  -> dev-ecr-relay
 #   buzz-push-gateway  Dockerfile.push-gateway     -> dev-ecr-push-gateway
-#   sprig              Dockerfile.sprig, final stage -> dev-ecr-sprig (agent pods run by cl-agents-runtime)
+#   sprig              Dockerfile.sprig, final stage -> dev-ecr-sprig:<sha7> (agent pods run by cl-agents-runtime)
+#   sprig-claude       Dockerfile.sprig, target sprig-claude -> dev-ecr-sprig:<sha7>-claude (sprig plus
+#                      Claude Code; it must pass scripts/test-sprig-claude-image.sh before it is pushed)
 #
 # Triggers: push to main (skipping paths .dockerignore keeps out of the build context, as in
-# docker.yml) and manual workflow_dispatch from main; any other ref is skipped.
+# docker.yml) and manual workflow_dispatch from main publish; any other ref skips `publish`.
+# Pull requests that touch the sprig image run `verify-sprig-claude`: it builds the sprig-claude
+# target locally and runs its runtime contract test, with no registry login and no push. (The
+# upstream sprig-image.yml workflow is disabled in this repository like the other upstream
+# workflows: it pushes build cache to ghcr.io/block, which this repository cannot write.)
 #
 # AWS access uses GitHub OIDC, never static keys: the role in the repository variable
 # AWS_ECR_PUSH_ROLE_ARN is dev-iam-gha-ecr-push (buzz-infrastructure output
@@ -16,8 +22,9 @@
 # being renamed buzz -> cl-agents-core (REQ-007); both names are accepted until the rename is done.
 # Jobs are skipped until the variable is set.
 #
-# Tags: the 7-character commit SHA only. The ECR repositories are IMMUTABLE, so there is never
-# a moving `latest` tag; a re-run for an already published commit fails at the push.
+# Tags: the 7-character commit SHA only, plus a fixed variant suffix where one repository holds two
+# targets of the same Dockerfile (`-claude` in dev-ecr-sprig). The ECR repositories are IMMUTABLE,
+# so there is never a moving `latest` tag; a re-run for an already published commit fails at the push.
 # linux/amd64 only: the EKS nodes are x86_64 (AL2023_x86_64_STANDARD).
 name: Colmenis images
 
@@ -33,13 +40,21 @@ on:
       - "!sidecars/**"
       - "!.github/**"
       - ".github/workflows/colmenis-images.yml"
+  pull_request:
+    paths:
+      - "Dockerfile.sprig"
+      - "deploy/sprig-claude/**"
+      - "scripts/sprig-entrypoint.sh"
+      - "scripts/test-sprig-image.sh"
+      - "scripts/test-sprig-claude-image.sh"
+      - ".github/workflows/colmenis-images.yml"
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
   group: colmenis-images-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   publish:
@@ -65,7 +80,13 @@ jobs:
           - image: sprig
             repository: dev-ecr-sprig
             file: ./Dockerfile.sprig
-            target: "" # single runtime stage after the builder
+            target: "" # default (final) stage: the upstream sprig image
+          - image: sprig-claude
+            repository: dev-ecr-sprig
+            file: ./Dockerfile.sprig
+            target: sprig-claude
+            tag_suffix: -claude
+            test: scripts/test-sprig-claude-image.sh
     env:
       AWS_REGION: us-east-2
       ECR_REGISTRY: 350146358209.dkr.ecr.us-east-2.amazonaws.com
@@ -76,7 +97,9 @@ jobs:
           persist-credentials: false
       - name: Compute image tag
         id: tag
-        run: echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+        env:
+          TAG_SUFFIX: ${{ matrix.tag_suffix }}
+        run: echo "tag=${GITHUB_SHA::7}${TAG_SUFFIX}" >> "$GITHUB_OUTPUT"
       - name: Configure AWS credentials (GitHub OIDC)
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
@@ -101,6 +124,24 @@ jobs:
           buildkitd-config-inline: |
             [worker.oci]
               max-parallelism = 2
+      - name: Build image for the contract test
+        if: ${{ matrix.test }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          tags: colmenis-${{ matrix.image }}:contract-test
+          cache-from: type=gha,scope=colmenis-${{ matrix.image }}
+      - name: Run the contract test
+        if: ${{ matrix.test }}
+        env:
+          TEST_SCRIPT: ${{ matrix.test }}
+          IMAGE: colmenis-${{ matrix.image }}:contract-test
+        run: SKIP_BUILD=1 "./${TEST_SCRIPT}" "$IMAGE"
       - name: Build and push image
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -136,3 +177,50 @@ jobs:
             echo "**Digest:** \`${DIGEST}\`"
             echo "**Source:** \`${GITHUB_SHA}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  verify-sprig-claude:
+    name: Verify sprig-claude (build and contract test, no push)
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config-inline: |
+            [worker.oci]
+              max-parallelism = 2
+      - name: Build sprig-claude (local only)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile.sprig
+          target: sprig-claude
+          platforms: linux/amd64
+          push: false
+          load: true
+          provenance: false
+          tags: colmenis-sprig-claude:contract-test
+          # Reads main's caches (the Rust builder stage is shared with sprig); writes only this PR's scope.
+          cache-from: |
+            type=gha,scope=colmenis-sprig-claude
+            type=gha,scope=colmenis-sprig
+          cache-to: type=gha,scope=colmenis-sprig-claude,mode=max
+      - name: Run the sprig-claude contract test
+        run: SKIP_BUILD=1 ./scripts/test-sprig-claude-image.sh colmenis-sprig-claude:contract-test
+      - name: Summary
+        run: |
+          {
+            echo "### sprig-claude contract test passed (not pushed)"
+            echo
+            docker image ls colmenis-sprig-claude:contract-test --format '**Size:** {{.Size}}'
+            echo
+            docker run --rm --network none --entrypoint /bin/sh colmenis-sprig-claude:contract-test -c \
+              'echo "**Versions:** node $(node --version), claude-agent-acp $(claude-agent-acp --version), $(claude --version)"'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
