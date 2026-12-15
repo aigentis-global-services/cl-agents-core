@@ -65,7 +65,7 @@ jobs:
           - image: sprig
             repository: dev-ecr-sprig
             file: ./Dockerfile.sprig
-            target: "" # single runtime stage after the builder
+            target: "" # default (final) stage: the upstream sprig image; sprig-claude is not published yet
     env:
       AWS_REGION: us-east-2
       ECR_REGISTRY: 350146358209.dkr.ecr.us-east-2.amazonaws.com

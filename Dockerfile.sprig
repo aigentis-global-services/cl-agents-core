@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1.7
+# Modified by aiGentis - Gentis Global Services, 2026: adds the sprig-claude target
+# (Claude Code) at the end of the file; the default target is unchanged.
 # Multi-arch is produced by building this file on native amd64 and arm64 runners.
 # Keep both bases pinned to manifest-list digests so either architecture resolves
 # to immutable source bytes.
@@ -23,7 +25,7 @@ ENV CFLAGS_aarch64_unknown_linux_musl="-mno-outline-atomics"
 RUN cargo build --locked --profile sprig -p sprig \
     && strip target/sprig/sprig
 
-FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
+FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce AS sprig
 
 RUN apk add --no-cache bash ca-certificates curl git \
     && adduser -D -h /home/agent agent \
@@ -42,3 +44,50 @@ ENV HOME=/home/agent \
 WORKDIR /home/agent
 USER agent
 ENTRYPOINT ["/usr/local/bin/sprig-entrypoint"]
+
+# aiGentis addition (not part of upstream block/buzz).
+#
+# `sprig-claude`: the sprig runtime plus Claude Code through claude-agent-acp
+# (`docker build -f Dockerfile.sprig --target sprig-claude .`). It is a separate
+# target so the default image stays sprig-only (docs/remote-agents.md §Image).
+# Claude Code ships a musl build of its native CLI, so the variant stays on the
+# same Alpine base; no glibc compatibility layer is needed. Configuration and
+# credentials come from the pod environment only (docs/remote-agents.md,
+# "aiGentis: Claude Code in the sprig image").
+FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce AS claude-deps
+
+# Alpine 3.22 nodejs is the Node 22 LTS line (claude-agent-acp needs >= 22).
+RUN apk add --no-cache 'nodejs~22' npm
+WORKDIR /opt/claude-agent-acp
+COPY deploy/sprig-claude/package.json deploy/sprig-claude/package-lock.json ./
+# Exact versions and integrity hashes come from the lockfile. --libc=musl keeps
+# only the musl native CLI of the platform-specific optional dependencies.
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund --libc=musl \
+    && npm cache clean --force \
+    && test "$(ls -d node_modules/@anthropic-ai/claude-agent-sdk-*)" = \
+            "node_modules/@anthropic-ai/claude-agent-sdk-linux-$(node -p process.arch)-musl"
+
+FROM sprig AS sprig-claude
+
+USER root
+RUN apk add --no-cache 'nodejs~22'
+COPY --from=claude-deps /opt/claude-agent-acp /opt/claude-agent-acp
+RUN ln -s /opt/claude-agent-acp/node_modules/.bin/claude-agent-acp /usr/local/bin/claude-agent-acp \
+    && ln -s /opt/claude-agent-acp/node_modules/@anthropic-ai/claude-agent-sdk-linux-*-musl/claude \
+             /usr/local/bin/claude \
+    && test -x /usr/local/bin/claude
+
+# Non-secret defaults for shared server pods. CLAUDE_CODE_EXECUTABLE points the
+# adapter and buzz-acp at the image's own CLI; the rest keeps the pod off
+# self-updates, telemetry, error reporting and other non-essential traffic.
+ENV CLAUDE_CODE_EXECUTABLE=/usr/local/bin/claude \
+    DISABLE_AUTOUPDATER=1 \
+    DISABLE_UPDATES=1 \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+    DISABLE_TELEMETRY=1 \
+    DISABLE_ERROR_REPORTING=1 \
+    CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1
+USER agent
+
+# Default build target: the upstream sprig image, unchanged.
+FROM sprig

@@ -1776,3 +1776,134 @@ Everything else — status, control,
 memory — was already on the relay, which is why the design holds: the relay
 was the management plane all along, and the desktop was only ever one of
 its doors.
+
+## aiGentis: Claude Code in the sprig image
+
+*aiGentis addition (not part of upstream block/buzz). Modified by aiGentis -
+Gentis Global Services, 2026.*
+
+`Dockerfile.sprig` has a second target, `sprig-claude`: the sprig image above
+plus Node.js and [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp),
+so a pod can run the Claude Code harness. The default target is unchanged and
+stays sprig-only, as §Image requires; `sprig-claude` is the "buzz-sprig plus
+your tools" image that §Image allows as an `image` override, and it passes
+the upstream runtime contract (`scripts/test-sprig-image.sh`).
+
+```bash
+docker build -f Dockerfile.sprig --target sprig-claude -t sprig-claude .
+scripts/test-sprig-claude-image.sh sprig-claude   # builds unless SKIP_BUILD=1
+```
+
+### Contents and pins
+
+| Component | Version | Pinned by |
+| --- | --- | --- |
+| Base image | Alpine 3.22 | The same manifest-list digest as the sprig stage |
+| Node.js | 22 LTS (Alpine `nodejs~22`, 22.24.0-r0 at the time of writing) | Alpine 3.22 package, major version constraint |
+| `@agentclientprotocol/claude-agent-acp` | 0.117.1 | Exact version in `deploy/sprig-claude/package.json` |
+| `@anthropic-ai/claude-agent-sdk` and its native Claude Code CLI (`-linux-<arch>-musl`) | 0.3.341 | `deploy/sprig-claude/package-lock.json` (integrity hashes, `npm ci`) |
+
+The adapter is installed read-only under `/opt/claude-agent-acp` (owned by
+root), with `claude-agent-acp` and `claude` on `PATH`. npm is used only in the
+build stage and is not in the runtime image. The image runs as the existing
+non-root `agent` user (the Kubernetes binding runs it as UID 10001 with
+`HOME=/home/agent` on the workspace volume, so Claude Code state stays in the
+pod's `emptyDir`).
+
+To upgrade, change the exact version in `deploy/sprig-claude/package.json`,
+run `npm install --package-lock-only --ignore-scripts` in that directory,
+and run `scripts/test-sprig-claude-image.sh`. Prefer a release that is at
+least three days old, as `renovate.json` does for other dependencies.
+
+**Why Alpine (no glibc variant).** Claude Code publishes musl builds of its
+native CLI (`@anthropic-ai/claude-agent-sdk-linux-x64-musl`,
+`-linux-arm64-musl`), and the binary links only against the musl loader.
+claude-agent-acp detects the C library at run time and prefers the musl
+build, and npm 11 installs only that platform package (`--libc=musl`, with a
+build-time check that exactly one native package is present). No `gcompat`
+layer or Debian-based variant is needed.
+
+**Size.** The installed npm tree is about 365 MB uncompressed, 285 MB of it
+the native CLI, and Node 22 with its Alpine libraries adds about 60 MB. Expect
+roughly 450 MB for `sprig-claude` against the 15–25 MB of `sprig` (estimates
+from the package sizes; check with `docker image ls` after a build). This is
+why it is a separate target.
+
+### Running the Claude harness
+
+Set the harness command; buzz-acp treats Claude as a zero-argument runtime,
+so `BUZZ_ACP_AGENT_ARGS` is not needed:
+
+```bash
+BUZZ_ACP_AGENT_COMMAND=claude-agent-acp
+```
+
+The image sets `CLAUDE_CODE_EXECUTABLE=/usr/local/bin/claude`, the
+image-local resolution that §Launch data requires. buzz-acp probes that
+binary's version to enable thinking summaries, and claude-agent-acp spawns
+the same binary.
+
+All configuration comes from the pod environment (the per-agent Secret,
+§K8s Secrets). The image contains no credentials, no `~/.claude` state and no
+`ANTHROPIC_*` or `AWS_*` values.
+
+**Gateway mode (default for Colmenis).** Claude Code calls the LiteLLM
+gateway with a per-agent virtual key:
+
+| Variable | Value |
+| --- | --- |
+| `ANTHROPIC_BASE_URL` | `https://ai-gateway.<env>.colmenis.ai` (the gateway's Anthropic-format endpoint) |
+| `ANTHROPIC_AUTH_TOKEN` | The agent's LiteLLM virtual key, sent as `Authorization: Bearer <key>` |
+
+Do not also set `ANTHROPIC_API_KEY` (it is sent as `X-Api-Key`, a separate
+credential path).
+
+**Amazon Bedrock mode (optional).** Claude Code calls Bedrock directly with
+the AWS SDK default credential chain, which picks up EKS Pod Identity:
+
+| Variable | Value |
+| --- | --- |
+| `CLAUDE_CODE_USE_BEDROCK` | `1` |
+| `AWS_REGION` | The Bedrock region, for example `us-east-2` |
+
+The pod's service account needs a Pod Identity association with a role that
+allows `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream`,
+`bedrock:ListInferenceProfiles` and `bedrock:GetInferenceProfile` on the
+inference profiles and foundation models it uses. Note that the Kubernetes
+binding sets `automountServiceAccountToken: false`, and Pod Identity relies on
+a projected token, so verify the binding's pod spec before relying on this
+mode. Pin models (below) with Bedrock IDs, for example
+`us.anthropic.claude-sonnet-4-6`.
+
+**Model selection.** `ANTHROPIC_MODEL` sets the primary model;
+`ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL` and
+`ANTHROPIC_DEFAULT_HAIKU_MODEL` pin what the aliases resolve to (Haiku also
+carries background tasks); `CLAUDE_CODE_SUBAGENT_MODEL` sets the subagent
+model. In gateway mode use the model names the gateway exposes.
+
+**Non-essential traffic.** The image sets these defaults, which the pod
+environment can override:
+
+| Variable | Effect |
+| --- | --- |
+| `DISABLE_AUTOUPDATER=1` | No background update checks |
+| `DISABLE_UPDATES=1` | Blocks `claude update` and `claude install` too; the image pins the version |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` | Disables auto-updates, telemetry, error reporting, `/feedback`, release notes and feature-flag fetching |
+| `DISABLE_TELEMETRY=1` | Telemetry off |
+| `DISABLE_ERROR_REPORTING=1` | Error reporting off |
+| `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL=1` | No automatic plugin marketplace registration |
+
+`DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING` and
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` stay in effect for any non-empty
+value, including `0`; only an empty value turns them back on.
+
+**No personal subscriptions.** Shared server pods never use a personal
+claude.ai (Pro/Max) login or an OAuth token such as
+`CLAUDE_CODE_OAUTH_TOKEN`. Every pod authenticates with an organization
+credential: a LiteLLM virtual key in gateway mode or the pod's IAM role in
+Bedrock mode.
+
+Variable names follow the Claude Code documentation:
+[environment variables](https://code.claude.com/docs/en/env-vars),
+[LLM gateways](https://code.claude.com/docs/en/llm-gateway) and
+[Amazon Bedrock](https://code.claude.com/docs/en/amazon-bedrock).
