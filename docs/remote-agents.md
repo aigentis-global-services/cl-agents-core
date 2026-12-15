@@ -1794,6 +1794,24 @@ docker build -f Dockerfile.sprig --target sprig-claude -t sprig-claude .
 scripts/test-sprig-claude-image.sh sprig-claude   # builds unless SKIP_BUILD=1
 ```
 
+### Build and publishing
+
+`.github/workflows/colmenis-images.yml` builds and publishes both sprig
+targets for Colmenis (linux/amd64, the EKS node architecture):
+
+| Event | What runs | Registry |
+| --- | --- | --- |
+| Pull request touching `Dockerfile.sprig`, `deploy/sprig-claude/`, the sprig scripts or the workflow | `verify-sprig-claude`: builds `sprig-claude` locally and runs `scripts/test-sprig-claude-image.sh` | None (no login, no push) |
+| Push to `main`, `workflow_dispatch` from `main` | `publish`: builds `sprig-claude`, runs the same test, then pushes | `dev-ecr-sprig:<commit-short>-claude` |
+| Same | `publish` for the default target | `dev-ecr-sprig:<commit-short>` |
+
+Both targets share the `dev-ecr-sprig` repository (IMMUTABLE tags, no
+`latest`); the `-claude` suffix tells them apart, so the ECR repository and
+the GitHub OIDC push role need no change. The repository's lifecycle rule
+keeps the last 100 images across both variants. The upstream
+`sprig-image.yml` workflow publishes to `ghcr.io/block/buzz-sprig` and is
+disabled in the aiGentis repository.
+
 ### Contents and pins
 
 | Component | Version | Pinned by |
