@@ -1842,10 +1842,10 @@ build-time check that exactly one native package is present). No `gcompat`
 layer or Debian-based variant is needed.
 
 **Size.** The installed npm tree is about 365 MB uncompressed, 285 MB of it
-the native CLI, and Node 22 with its Alpine libraries adds about 60 MB. Expect
-roughly 450 MB for `sprig-claude` against the 15–25 MB of `sprig` (estimates
-from the package sizes; check with `docker image ls` after a build). This is
-why it is a separate target.
+the native CLI, and Node 22 with its Alpine libraries adds about 60 MB. The
+first CI build measured 459 MB for `sprig-claude` (linux/amd64, `docker image
+ls`; node v22.24.0, claude-agent-acp 0.117.1, Claude Code 2.1.341) against the
+15–25 MB of `sprig`. This is why it is a separate target.
 
 ### Running the Claude harness
 
