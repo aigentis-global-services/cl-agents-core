@@ -219,5 +219,8 @@ jobs:
           {
             echo "### sprig-claude contract test passed (not pushed)"
             echo
-            docker image ls colmenis-sprig-claude:contract-test --format 'Size: {{.Size}}'
-          } >> "$GITHUB_STEP_SUMMARY"
+            docker image ls colmenis-sprig-claude:contract-test --format '**Size:** {{.Size}}'
+            echo
+            docker run --rm --network none --entrypoint /bin/sh colmenis-sprig-claude:contract-test -c \
+              'echo "**Versions:** node $(node --version), claude-agent-acp $(claude-agent-acp --version), $(claude --version)"'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
