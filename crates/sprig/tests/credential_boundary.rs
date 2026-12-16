@@ -491,7 +491,12 @@ echo done > ../done
         let crossed = self.crossed.lock().unwrap();
         assert!(String::from_utf8_lossy(&crossed).contains("session/new"));
         self.assert_no_secret("the traffic", &crossed);
-        self.assert_no_secret("the log", self.read("harness.log").as_bytes());
+        let log = self.read("harness.log");
+        assert!(
+            log.contains("audit: signed an event"),
+            "no audit record:\n{log}"
+        );
+        self.assert_no_secret("the log", log.as_bytes());
     }
 }
 

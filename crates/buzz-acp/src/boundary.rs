@@ -4,6 +4,15 @@
 #[cfg(unix)]
 pub(crate) use enabled::*;
 
+/// `RUST_LOG`, else `default` and the audit records of the credential service.
+pub(crate) fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
+    use tracing_subscriber::EnvFilter;
+    let default = || EnvFilter::new(format!("{default},agent_boundary=info"));
+    crate::agent_identity::keep_out_of_logs(
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| default()),
+    )
+}
+
 #[cfg(unix)]
 mod enabled {
     use crate::config::Config;
