@@ -117,10 +117,7 @@ pub(crate) async fn run() -> i32 {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let _ = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(crate::agent_identity::keep_out_of_logs(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "buzz_acp=info".into()),
-        ))
+        .with_env_filter(crate::boundary::log_filter("buzz_acp=info"))
         .compact()
         .try_init();
     let args = RunArgs::try_parse_from(std::env::args_os().skip(1));

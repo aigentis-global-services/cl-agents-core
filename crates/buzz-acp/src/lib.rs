@@ -58,7 +58,6 @@ use pool_lifecycle::PoolLifecycle;
 use queue::{CancelReason, EventQueue, FlushBatch, QueuedEvent, ThreadTags};
 use relay::{HarnessRelay, RelayEventPublisher};
 use tokio::sync::{mpsc, watch};
-use tracing_subscriber::EnvFilter;
 use uuid::Uuid;
 
 /// Check if argv[1] matches a subcommand name, before any clap parsing.
@@ -2897,9 +2896,7 @@ async fn tokio_main() -> Result<()> {
     // Keep every harness diagnostic on stderr so logging can never corrupt NDJSON.
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(agent_identity::keep_out_of_logs(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("buzz_acp=info")),
-        ))
+        .with_env_filter(boundary::log_filter("buzz_acp=info"))
         .compact()
         .init();
 
