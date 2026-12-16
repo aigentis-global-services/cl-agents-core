@@ -14,13 +14,18 @@
 //! * [`launch`], `agent-launch`, the harness's launch prefix: asks the worker to
 //!   start the agent and carries its ACP stream.
 //!
+//! A fourth, [`search`], `agent-knowledge`, is what the model runs to search the
+//! agent's knowledge bases through that service.
+//!
 //! Off unless [`DIR_ENV`] is set. `docs/remote-agents.md` describes the pod.
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
+mod knowledge;
 pub mod launch;
 mod model;
 mod policy;
+pub mod search;
 pub mod service;
 pub mod worker;
 
@@ -34,6 +39,8 @@ pub const LAUNCH_ADDRESS_ENV: &str = "BUZZ_BOUNDARY_LAUNCH";
 pub const MODEL_URL_ENV: &str = "BUZZ_BOUNDARY_MODEL_URL";
 /// The model gateway's key. Harness only.
 pub const MODEL_KEY_ENV: &str = "BUZZ_BOUNDARY_MODEL_KEY";
+/// The knowledge bases the agent may search, see [`service::Bases`]. Harness only.
+pub const KNOWLEDGE_ENV: &str = "BUZZ_BOUNDARY_KNOWLEDGE";
 
 /// Variables that carry a credential. The worker refuses to start with one.
 const CREDENTIAL_ENV: [&str; 4] = [

@@ -43,6 +43,8 @@ fn dispatch() -> Result<(), String> {
         "agent-worker" => agent_boundary::worker::run().map_err(|e| e.to_string()),
         #[cfg(unix)]
         "agent-launch" => agent_boundary::launch::run().map_err(|e| e.to_string()),
+        #[cfg(unix)]
+        "agent-knowledge" => std::process::exit(agent_boundary::search::run()),
         // buzz-dev-mcp handles its utility multicall names: rg, tree, buzz.
         _ => buzz_dev_mcp::run().map_err(|e| e.to_string()),
     }

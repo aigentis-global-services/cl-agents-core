@@ -34,19 +34,12 @@ const REQUEST_HEADERS: [&str; 5] = [
 const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-struct Gateway {
+pub(crate) struct Gateway {
     http: reqwest::Client,
     model: Model,
 }
 
-pub(crate) fn router(model: Model) -> std::io::Result<Router> {
-    let http = reqwest::Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        // The key must not follow a redirect.
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(std::io::Error::other)?;
-    let gateway = Arc::new(Gateway { http, model });
+pub(crate) fn router(gateway: Arc<Gateway>) -> Router {
     let mut router = Router::new();
     for route in ROUTES {
         let forward = move |State(gateway): State<Arc<Gateway>>,
@@ -57,9 +50,9 @@ pub(crate) fn router(model: Model) -> std::io::Result<Router> {
         };
         router = router.route(route, post(forward));
     }
-    Ok(router
+    router
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
-        .with_state(gateway))
+        .with_state(gateway)
 }
 
 fn passes_back(header: &str) -> bool {
@@ -71,6 +64,22 @@ fn passes_back(header: &str) -> bool {
 }
 
 impl Gateway {
+    pub(crate) fn new(model: Model) -> std::io::Result<Self> {
+        let http = reqwest::Client::builder()
+            .connect_timeout(CONNECT_TIMEOUT)
+            // The key must not follow a redirect.
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(std::io::Error::other)?;
+        Ok(Self { http, model })
+    }
+
+    /// A call to `route` with the agent's key.
+    pub(crate) fn post(&self, route: &str) -> reqwest::RequestBuilder {
+        let url = format!("{}{route}", self.model.url.trim_end_matches('/'));
+        self.http.post(url).bearer_auth(&self.model.key)
+    }
+
     async fn forward(
         &self,
         route: &str,
@@ -78,11 +87,11 @@ impl Gateway {
         headers: &HeaderMap,
         body: Bytes,
     ) -> Response {
-        let mut url = format!("{}{route}", self.model.url.trim_end_matches('/'));
-        if let Some(query) = query {
-            url = format!("{url}?{query}");
+        let mut request = match query {
+            Some(query) => self.post(&format!("{route}?{query}")),
+            None => self.post(route),
         }
-        let mut request = self.http.post(url).bearer_auth(&self.model.key).body(body);
+        .body(body);
         for name in REQUEST_HEADERS {
             for value in headers.get_all(name) {
                 request = request.header(name, value);
@@ -133,7 +142,7 @@ mod tests {
             "http://{}/v1/messages?beta=true",
             listener.local_addr().unwrap()
         );
-        let app = router(model).unwrap();
+        let app = router(Arc::new(Gateway::new(model).unwrap()));
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
 
         let request = reqwest::Client::new()
