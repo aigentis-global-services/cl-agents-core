@@ -59,6 +59,13 @@ of times and then fail as a retryable `adapter_error` before anything reaches
 the relay; an adapter refusal is an `auth_error` and is not retried. On relays without NIP-FI, leave both unset: nothing changes. An
 enforcing relay's `401` without them is an `auth_error` naming both settings.
 
+An agent uses its grant instead of a session: set `BUZZ_AGENT_GRANT_FILE` to the
+file that holds it, beside `BUZZ_FEDERATED_IDENTITY_ADAPTER` and without
+`BUZZ_FEDERATED_IDENTITY_TOKEN`. The file is read for each request to the
+adapter, so it can be replaced at any time. Under `buzz-acp`, which keeps an
+assertion current, the CLI reuses that one
+(`BUZZ_FEDERATED_IDENTITY_ASSERTION_FILE`, set by the harness).
+
 ## Usage
 
 All output is JSON on stdout. Errors are JSON on stderr. Exit codes: 0=ok, 1=user error, 2=network, 3=auth, 4=other, 5=write conflict.
@@ -369,6 +376,7 @@ buzz <group> <subcommand> [flags]
     ├─ credentials.rs        (identity, signer, NIP-FI evidence; every request
     │                         is authorized through client.rs `authorize`)
     ├─ federated_identity.rs (NIP-FA adapter session → NIP-FI assertion)
+    ├─ agent_grant.rs        (agent grant → NIP-FI assertion; shared with buzz-acp)
     ├─ validate.rs   (UUID, hex, content size, percent-encode)
     └─ error.rs      (CliError → JSON stderr + exit code)
 

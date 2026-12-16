@@ -117,10 +117,10 @@ pub(crate) async fn run() -> i32 {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let _ = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(
+        .with_env_filter(crate::agent_identity::keep_out_of_logs(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| "buzz_acp=info".into()),
-        )
+        ))
         .compact()
         .try_init();
     let args = RunArgs::try_parse_from(std::env::args_os().skip(1));
@@ -214,7 +214,10 @@ pub(crate) async fn run() -> i32 {
     };
     let config = runtime.config();
     let rest = crate::relay::RestClient {
-        http: reqwest::Client::new(),
+        http: reqwest::Client::builder()
+            .redirect(crate::agent_identity::redirects(&config.relay_url))
+            .build()
+            .unwrap_or_default(),
         base_url: crate::relay::relay_ws_to_http(&config.relay_url),
         keys: config.keys.clone(),
         auth_tag_json: std::env::var("BUZZ_AUTH_TAG")

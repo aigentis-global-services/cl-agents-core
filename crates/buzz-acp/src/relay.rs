@@ -276,6 +276,10 @@ fn is_retriable_status(status: reqwest::StatusCode) -> bool {
     matches!(status.as_u16(), 429 | 502 | 503 | 504)
 }
 
+/// How long an HTTP request waits for the agent's relay assertion.
+const IDENTITY_WAIT: Duration = Duration::from_secs(10);
+const NO_IDENTITY: &str = "no relay assertion for this agent yet";
+
 /// Base retry delays for transient HTTP failures: 500ms, 1s, 2s.
 /// Jitter (±20%) is applied at call time via `jittered_duration`.
 const REST_RETRY_BASE_DELAYS: [Duration; 3] = [
@@ -482,6 +486,12 @@ impl RestClient {
         let url = format!("{}{}", self.base_url, path);
         let body_owned = body_bytes.to_vec();
         let auth_tag_header = self.auth_tag_json.clone();
+        let identity = crate::agent_identity::for_relay(&self.base_url);
+        if let Some(identity) = &identity {
+            timeout(IDENTITY_WAIT, identity.ready())
+                .await
+                .map_err(|_| RelayError::Http(format!("POST {path}: {NO_IDENTITY}")))?;
+        }
         self.request_with_retry("POST", path, || {
             // NIP-98 is re-signed each attempt (fresh created_at).
             // sign_nip98 is infallible in practice (key is always valid).
@@ -495,6 +505,9 @@ impl RestClient {
                 .header("Content-Type", "application/json");
             if let Some(ref tag) = auth_tag_header {
                 req = req.header("x-auth-tag", tag);
+            }
+            if let Some(evidence) = identity.as_ref().and_then(|i| i.current()) {
+                req = req.header(crate::agent_identity::IDENTITY_HEADER, evidence.header);
             }
             req.body(body_owned.clone()).send()
         })
@@ -788,6 +801,9 @@ impl HarnessRelay {
         // jittered backoff. A terminal error (bad URL, bad auth tag,
         // rejected/invalid signing key) fails immediately — see
         // `is_terminal_connect_error`.
+        if let Some(identity) = crate::agent_identity::for_relay(relay_url) {
+            identity.ready().await;
+        }
         let (ws, handshake_buffer) =
             retry_initial_connect(|| do_connect(relay_url, keys, auth_tag.as_ref())).await?;
 
@@ -821,6 +837,7 @@ impl HarnessRelay {
             observer_control_rx: Some(observer_control_rx),
             cmd_tx,
             http: reqwest::Client::builder()
+                .redirect(crate::agent_identity::redirects(relay_url))
                 .timeout(std::time::Duration::from_secs(10))
                 .connect_timeout(std::time::Duration::from_secs(5))
                 .build()
@@ -1939,6 +1956,8 @@ async fn run_background_task(
     // resets this to `None`, allowing the pre-select drain to run again.
     let mut drain_pacing_next: Option<tokio::time::Instant> = None;
 
+    let mut rotation = rotation::Rotation::new(&relay_url, &keys, auth_tag.as_ref());
+
     loop {
         // Drain pending subs, one REQ per pacing tick within the relay's
         // admission window.
@@ -2178,6 +2197,28 @@ async fn run_background_task(
                        }
                    }
 
+                   next = rotation.next() => {
+                       let outcome = match rotation::switch(
+                           next, &mut ws, &event_tx, &observer_control_tx, &mut cmd_rx,
+                           &mut state, &keys, &relay_url, &agent_pubkey_hex, auth_tag.as_ref(),
+                       ).await {
+                           ReconnectOutcome::Failed => {
+                               let _ = event_tx.try_send(None);
+                               wait_for_reconnect(
+                                   &mut ws, &mut cmd_rx, &mut state, &keys, &relay_url,
+                                   &agent_pubkey_hex, &event_tx, &observer_control_tx, true,
+                                   auth_tag.as_ref(),
+                               ).await
+                           }
+                           outcome => outcome,
+                       };
+                       if matches!(outcome, ReconnectOutcome::Shutdown) { return; }
+                       ping_sent = false;
+                       last_pong = Instant::now();
+                       connected_since = Instant::now();
+                       stable_logged = false;
+                   }
+
                    _ = ping_interval.tick() => {
                        if ping_sent && last_pong.elapsed() > PONG_TIMEOUT {
                            // No pong received after our last ping — connection is dead.
@@ -2341,6 +2382,11 @@ async fn handle_ws_message(
                     };
 
                     if subscription_id == OBSERVER_CONTROL_SUB_ID {
+                        // Only a replaced connection records control frames
+                        // (`rotation`): both connections may deliver one.
+                        if state.seen_ids.contains(&event_id) {
+                            return true;
+                        }
                         match observer_control_tx.try_send(*event) {
                             Ok(()) => {}
                             Err(mpsc::error::TrySendError::Full(_)) => {
@@ -3210,6 +3256,9 @@ async fn try_autonomous_reconnect(
 
     let mut attempt = 0usize;
     while attempt < backoffs.len() {
+        if !await_identity(relay_url, cmd_rx, state).await {
+            return ReconnectOutcome::Shutdown;
+        }
         info!(
             "autonomous reconnect attempt {}/{} to {relay_url}…",
             attempt + 1,
@@ -3356,6 +3405,9 @@ async fn wait_for_reconnect(
     ];
     let mut attempt = state.backoff_step;
     loop {
+        if !await_identity(relay_url, cmd_rx, state).await {
+            return ReconnectOutcome::Shutdown;
+        }
         info!("attempting relay reconnect to {relay_url}…");
         match do_connect(relay_url, keys, auth_tag).await {
             Ok((new_ws, handshake_buffer)) => {
@@ -3653,7 +3705,7 @@ fn clamp_unit_sample(sample: f64) -> f64 {
 }
 
 /// Add symmetric ±20% jitter to a backoff duration.
-fn jittered_duration(base: Duration) -> Duration {
+pub(crate) fn jittered_duration(base: Duration) -> Duration {
     jittered_duration_with(base, random_unit_sample())
 }
 
@@ -3799,6 +3851,30 @@ async fn prepare_reconnect(cmd_rx: &mut mpsc::Receiver<RelayCommand>, state: &mu
         delay.as_secs_f64()
     );
     shutdown_aware_sleep(cmd_rx, state, delay).await
+}
+
+/// Wait until the agent has an assertion to connect with, where the relay needs
+/// one: [`crate::agent_identity`] owns the retries, so a refused grant or a dead
+/// adapter costs no connection attempts here. Returns `false` on shutdown.
+async fn await_identity(
+    relay_url: &str,
+    cmd_rx: &mut mpsc::Receiver<RelayCommand>,
+    state: &mut BgState,
+) -> bool {
+    let Some(identity) = crate::agent_identity::for_relay(relay_url) else {
+        return true;
+    };
+    let ready = identity.ready();
+    tokio::pin!(ready);
+    loop {
+        tokio::select! {
+            _ = &mut ready => return true,
+            cmd = cmd_rx.recv() => match cmd {
+                Some(RelayCommand::Shutdown) | None => return false,
+                Some(cmd) => apply_command_to_state(state, cmd),
+            },
+        }
+    }
 }
 
 /// Extract a channel UUID from the h tag of a Nostr event.
@@ -4228,6 +4304,17 @@ async fn do_connect(
     request
         .headers_mut()
         .insert(USER_AGENT, HeaderValue::from_static(RELAY_USER_AGENT));
+    let identity = crate::agent_identity::for_relay(relay_url);
+    let evidence = match &identity {
+        Some(identity) => Some(identity.current().ok_or(RelayError::Timeout)?),
+        None => None,
+    };
+    if let Some(evidence) = &evidence {
+        request.headers_mut().insert(
+            crate::agent_identity::IDENTITY_HEADER,
+            evidence.header.clone(),
+        );
+    }
     let (ws, _response) = tokio::time::timeout(CONNECT_TIMEOUT, connect_async(request))
         .await
         .map_err(|_| RelayError::ConnectionClosed)? // timeout → treat as connection failure
@@ -4255,6 +4342,9 @@ async fn do_connect(
     };
 
     debug!("NIP-42 authentication successful (event {event_id})");
+    if let (Some(identity), Some(evidence)) = (&identity, &evidence) {
+        identity.presented(evidence);
+    }
     Ok((ws, buffer))
 }
 
@@ -4389,6 +4479,7 @@ async fn wait_for_any_ok(
 }
 
 mod recovery;
+mod rotation;
 
 #[cfg(test)]
 mod recovery_tests;

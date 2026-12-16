@@ -1,3 +1,4 @@
+pub mod agent_grant;
 pub mod agent_management;
 mod cached_assertion;
 mod client;
@@ -142,6 +143,8 @@ Configuration (flags override env vars):
     Set both for relays that enforce federated identity (NIP-FI). The token
     is a human session for your own key, not an agent grant. The CLI requests
     an assertion, the adapter mints it, and the CLI sends it on every request.
+  BUZZ_AGENT_GRANT_FILE  File with an agent's grant; with the adapter above it
+    replaces the session token, for an agent run by a server  [optional]
   BUZZ_OUTPUT_FORMAT Default --format; unknown values fall back to json  [optional]
 
 The 'pack' subcommand runs locally and does not require a relay connection.

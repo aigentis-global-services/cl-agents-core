@@ -318,7 +318,8 @@ impl SetupPayload {
 /// pool. Reconnects on relay close (mirroring normal mode) so the nudge
 /// listener survives transient disconnects; `nudged_event_ids` deduplication
 /// guards against replay on reconnect.
-pub(crate) async fn run_setup_listener(config: Config, payload: SetupPayload) -> Result<()> {
+pub(crate) async fn run_setup_listener(mut config: Config, payload: SetupPayload) -> Result<()> {
+    let _identity = crate::agent_identity::start(&mut config)?;
     tracing::info!(
         agent = %payload.agent_name,
         requirements = payload.requirements.len(),

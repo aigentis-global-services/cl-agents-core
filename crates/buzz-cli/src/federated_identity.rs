@@ -20,6 +20,7 @@ use std::time::Duration;
 use nostr::{EventBuilder, JsonUtil, Keys, Kind, Tag};
 use sha2::{Digest, Sha256};
 
+use crate::agent_grant::GrantFiles;
 use crate::cached_assertion::{unix_now, CachedAssertion};
 use crate::error::CliError;
 
@@ -41,12 +42,20 @@ const MINT_BACKOFF: [Duration; MINT_ATTEMPTS - 1] =
 /// The longest adapter `Retry-After` the CLI waits out before a retry.
 const MINT_RETRY_AFTER_MAX: Duration = Duration::from_secs(30);
 
+/// What proves to the adapter whose assertions to issue.
+pub(crate) enum Credential {
+    /// A person's NIP-FA session token.
+    Session(String),
+    /// An agent's grant, read from its file for each mint.
+    AgentGrant(GrantFiles),
+}
+
 /// A NIP-FA adapter session that mints NIP-FI assertions.
 pub struct AdapterSession {
     endpoint: url::Url,
     /// The relay it mints for, in NIP-FA form, bound at creation.
     relay_url: String,
-    token: String,
+    pub(crate) credential: Credential,
     http: reqwest::Client,
     cached: CachedAssertion,
 }
@@ -167,6 +176,24 @@ impl AdapterSession {
     /// The base must be `https` (or `http` on a loopback host, for local
     /// development) with no query, fragment or credentials.
     pub fn new(adapter_base: &str, token: &str, relay_url: &str) -> Result<Self, CliError> {
+        let token = token.trim();
+        let credential = Credential::Session(token.to_owned());
+        let session = Self::at(adapter_base, ASSERTIONS_PATH, relay_url, credential)?;
+        if token.is_empty() || token.contains(['\r', '\n']) {
+            return Err(CliError::Auth(format!(
+                "{FEDERATED_IDENTITY_TOKEN_ENV} is not a usable token"
+            )));
+        }
+        Ok(session)
+    }
+
+    /// [`Self::new`] for any credential, minting at `path` under the base.
+    pub(crate) fn at(
+        adapter_base: &str,
+        path: &str,
+        relay_url: &str,
+        credential: Credential,
+    ) -> Result<Self, CliError> {
         let relay_url = canonical_relay_url(relay_url)?;
         let invalid = |why: &str| CliError::Auth(format!("{FEDERATED_IDENTITY_ADAPTER_ENV} {why}"));
         let base = url::Url::parse(adapter_base.trim()).map_err(|_| invalid("is not a URL"))?;
@@ -188,17 +215,8 @@ impl AdapterSession {
         {
             return Err(invalid("must not carry a query, fragment or credentials"));
         }
-        let endpoint = url::Url::parse(&format!(
-            "{}{ASSERTIONS_PATH}",
-            base.as_str().trim_end_matches('/')
-        ))
-        .map_err(|_| invalid("is not a URL"))?;
-        let token = token.trim();
-        if token.is_empty() || token.contains(['\r', '\n']) {
-            return Err(CliError::Auth(format!(
-                "{FEDERATED_IDENTITY_TOKEN_ENV} is not a usable token"
-            )));
-        }
+        let endpoint = url::Url::parse(&format!("{}{path}", base.as_str().trim_end_matches('/')))
+            .map_err(|_| invalid("is not a URL"))?;
         let http = reqwest::Client::builder()
             // NIP-FA: never replay the session token or proof to a redirect target.
             .redirect(reqwest::redirect::Policy::none())
@@ -208,7 +226,7 @@ impl AdapterSession {
         Ok(Self {
             endpoint,
             relay_url,
-            token: token.to_owned(),
+            credential,
             http,
             cached: CachedAssertion::default(),
         })
@@ -218,16 +236,24 @@ impl AdapterSession {
     /// re-minted at its refresh point. Concurrent callers share one mint.
     pub async fn assertion(&self, keys: &Keys) -> Result<Option<String>, CliError> {
         self.cached
-            .get(|| async { self.mint(&self.relay_url, keys).await.map(Some) })
+            .get(|| async {
+                if let Credential::AgentGrant(files) = &self.credential {
+                    let pubkey = keys.public_key().to_hex();
+                    if let Some(shared) = files.shared(&pubkey, &self.relay_url) {
+                        return Ok(Some((shared, crate::cached_assertion::monotonic_now())));
+                    }
+                }
+                self.mint(keys).await.map(Some)
+            })
             .await
     }
 
     /// Mint with bounded retries; a refusal or a definitive error returns at once.
     /// Returns the assertion and when the attempt that got it was sent.
-    async fn mint(&self, relay_url: &str, keys: &Keys) -> Result<(String, u64), CliError> {
+    async fn mint(&self, keys: &Keys) -> Result<(String, u64), CliError> {
         let mut attempt = 0;
         loop {
-            match self.mint_once(relay_url, keys).await? {
+            match self.mint_once(keys).await? {
                 Ok(issued) => return Ok(issued),
                 Err(transient) if attempt + 1 == MINT_ATTEMPTS => {
                     return Err(CliError::Adapter(format!(
@@ -249,11 +275,18 @@ impl AdapterSession {
 
     /// One mint attempt. The outer `Err` ends the mint; the inner `Err` is a
     /// transient failure worth another attempt.
-    async fn mint_once(
+    pub(crate) async fn mint_once(
         &self,
-        relay_url: &str,
         keys: &Keys,
     ) -> Result<Result<(String, u64), Transient>, CliError> {
+        let relay_url = self.relay_url.as_str();
+        let bearer = match &self.credential {
+            Credential::Session(token) => token.clone(),
+            Credential::AgentGrant(files) => match files.grant() {
+                Ok(grant) => grant,
+                Err(why) => return Ok(Err(Transient::because(why))),
+            },
+        };
         let pubkey = keys.public_key().to_hex();
         let body = serde_json::to_vec(&serde_json::json!({
             "relay_url": relay_url,
@@ -274,7 +307,7 @@ impl AdapterSession {
         let sent = self
             .http
             .post(self.endpoint.clone())
-            .bearer_auth(&self.token)
+            .bearer_auth(bearer)
             .header("Nostr-Authorization", proof)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
@@ -299,6 +332,22 @@ impl AdapterSession {
             }));
         }
         let body = bounded_body(resp).await;
+        if let Credential::AgentGrant(_) = &self.credential {
+            let body = match body {
+                Ok(body) => body,
+                Err(e) => return Ok(Err(Transient::from(e))),
+            };
+            if status == 200 {
+                // An agent keeps asking: an unusable answer is not a refusal.
+                return Ok(accept(body.as_deref(), &pubkey)
+                    .map(|a| (a, sent_at))
+                    .map_err(|e| Transient::because(e.to_string())));
+            }
+            return match crate::agent_grant::refusal(status, body.as_deref(), relay_url) {
+                Some(refusal) => Err(refusal),
+                None => Ok(Err(Transient::because(format!("HTTP {status}")))),
+            };
+        }
         if status != 200 {
             // The status is the answer; a lost or unreadable body only loses the code.
             let code = body
@@ -318,9 +367,18 @@ impl AdapterSession {
 
 /// A mint failure worth another attempt, after `retry_after` when the
 /// adapter gave one.
-struct Transient {
-    why: String,
-    retry_after: Option<Duration>,
+pub(crate) struct Transient {
+    pub(crate) why: String,
+    pub(crate) retry_after: Option<Duration>,
+}
+
+impl Transient {
+    fn because(why: String) -> Self {
+        Self {
+            why,
+            retry_after: None,
+        }
+    }
 }
 
 impl From<reqwest::Error> for Transient {

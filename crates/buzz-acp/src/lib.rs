@@ -5,6 +5,7 @@ mod git;
 mod git_runtime_tests;
 
 mod acp;
+mod agent_identity;
 mod config;
 mod edit_routing;
 mod engram_fetch;
@@ -2895,9 +2896,9 @@ async fn tokio_main() -> Result<()> {
     // Keep every harness diagnostic on stderr so logging can never corrupt NDJSON.
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(
+        .with_env_filter(agent_identity::keep_out_of_logs(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("buzz_acp=info")),
-        )
+        ))
         .compact()
         .init();
 
@@ -6629,7 +6630,9 @@ fn build_mcp_servers(config: &Config) -> Vec<McpServer> {
                 }
             }
             for (name, value) in &config.persona_env_vars {
-                if git::is_managed_env(name) {
+                if git::is_managed_env(name)
+                    || agent_identity::forwards(name, &config.persona_env_vars)
+                {
                     env.retain(|entry| entry.name != *name);
                     env.push(EnvVar {
                         name: name.clone(),
