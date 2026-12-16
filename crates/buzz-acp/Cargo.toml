@@ -82,6 +82,8 @@ evalexpr = { workspace = true }
 # Process-group kill (safe wrapper around killpg) — Unix-only; kill_process_group
 # has a #[cfg(not(unix))] fallback in acp.rs.
 [target.'cfg(unix)'.dependencies]
+# Colmenis: agents in a container without credentials.
+agent-boundary = { path = "../agent-boundary" }
 nix = { version = "0.31", default-features = false, features = ["signal", "user"] }
 
 [dev-dependencies]

@@ -6,6 +6,7 @@ mod git_runtime_tests;
 
 mod acp;
 mod agent_identity;
+mod boundary;
 mod config;
 mod edit_routing;
 mod engram_fetch;
@@ -2838,8 +2839,8 @@ pub fn run() -> Result<()> {
         .file_stem()
         .and_then(|name| name.to_str())
     {
-        Some("git-credential-nostr") => std::process::exit(git_credential_nostr::run()),
-        Some("git-sign-nostr") => std::process::exit(git_sign_nostr::run()),
+        Some("git-credential-nostr") => std::process::exit(boundary::git_credential()),
+        Some("git-sign-nostr") => std::process::exit(boundary::git_sign()),
         _ => {}
     }
     config::propagate_legacy_env_vars();
@@ -6639,6 +6640,9 @@ fn build_mcp_servers(config: &Config) -> Vec<McpServer> {
                         value: value.clone(),
                     });
                 }
+            }
+            if boundary::dir().is_some() {
+                env.retain(|entry| entry.name != "BUZZ_PRIVATE_KEY");
             }
             env
         },

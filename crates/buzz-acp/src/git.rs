@@ -83,6 +83,10 @@ impl GitEnvironment {
                         .any(|(managed, _)| same_config_key(managed, key))
             });
         }
+        // An agent in another container gets neither the key nor paths of this one.
+        let apart = crate::boundary::dir().is_some();
+        let mut managed = managed;
+        managed.retain(|(key, _)| !apart || key != "nostr.keyfile");
         let mut env = build_git_env(relay, &managed, inherited);
         let mut paths = vec![dir.path().to_path_buf()];
         paths.extend(std::env::split_paths(
@@ -104,6 +108,7 @@ impl GitEnvironment {
             GIT_IDENTITY_ENV.into(),
             if agent { "agent" } else { "user" }.into(),
         ));
+        env.retain(|(name, _)| !apart || !matches!(name.as_str(), "PATH" | "BUZZ_PRIVATE_KEY"));
         Ok(Self { _dir: dir, env })
     }
 }
@@ -407,6 +412,7 @@ pub(crate) fn is_managed_env(name: &str) -> bool {
                 | "GIT_TERMINAL_PROMPT"
                 | "BUZZ_PRIVATE_KEY"
                 | "BUZZ_RELAY_URL"
+                | "BUZZ_CREDENTIAL_PROVIDER"
                 | GIT_IDENTITY_ENV
         )
 }

@@ -587,6 +587,11 @@ impl Provider {
         .map_err(|e| e.into_cli(method))
     }
 
+    /// Sign a Git commit or tag (NIP-GS): the provider's JSON answer.
+    pub async fn sign_git_object(&self, payload_base64: String) -> Result<String, CliError> {
+        self.call("sign_git_object", &[payload_base64]).await
+    }
+
     /// The identity's NIP-OA `auth` tag JSON, if it has one.
     pub async fn auth_tag(&self) -> Result<Option<String>, CliError> {
         if !self.methods.iter().any(|m| m == "auth_tag") {

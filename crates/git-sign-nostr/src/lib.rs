@@ -940,10 +940,56 @@ fn armor(json_bytes: &[u8]) -> String {
     format!("{ARMOR_BEGIN}\n{b64}\n{ARMOR_END}\n")
 }
 
-fn do_sign(key_id: &str, status: &mut StatusWriter) -> Result<(), Error> {
-    // Load key (zeroized on drop)
-    let mut raw_key = load_key()?;
+/// A signature made by [`sign_payload`].
+pub struct Signed {
+    /// The armored signature Git stores.
+    pub armored: String,
+    /// The signing time in it.
+    pub t: u64,
+    /// The signing key, in lowercase hex.
+    pub pk: String,
+}
 
+/// Signs a Git object somewhere else: payload in, signature out.
+pub type RemoteSigner<'a> = &'a dyn Fn(&[u8]) -> Result<Signed, String>;
+
+/// Whether a key is configured here. A configured key always wins over a remote signer.
+fn has_local_key() -> bool {
+    let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+    set("NOSTR_PRIVATE_KEY") || set("BUZZ_PRIVATE_KEY") || git_config("nostr.keyfile").is_some()
+}
+
+fn do_sign(
+    key_id: &str,
+    status: &mut StatusWriter,
+    remote: Option<RemoteSigner>,
+) -> Result<(), Error> {
+    if let Some(remote) = remote.filter(|_| !has_local_key()) {
+        let signed = remote(&read_payload_stdin()?).map_err(Error::Fatal)?;
+        check_key_id(key_id, &signed.pk)?;
+        return write_signature(&signed, status);
+    }
+    // Load key (zeroized on drop)
+    let raw_key = load_key()?;
+    let keypair = parse_keypair(raw_key)?;
+    let (xonly_pk, _parity) = keypair.inner().x_only_public_key();
+    check_key_id(key_id, &hex::encode(xonly_pk.serialize()))?;
+
+    // Read payload from stdin (bounded)
+    let payload = read_payload_stdin()?;
+    write_signature(&create_signature(keypair, &payload)?, status)
+}
+
+/// Sign `payload` with `secret` (hex or nsec), with the attestation configured in this process.
+pub fn sign_payload(secret: zeroize::Zeroizing<String>, payload: &[u8]) -> Result<Signed, String> {
+    parse_keypair(secret)
+        .and_then(|keypair| create_signature(keypair, payload))
+        .map_err(|error| match error {
+            Error::Fatal(msg) | Error::VerifyFailed { msg, .. } => msg,
+        })
+}
+
+fn parse_keypair(mut raw_key: zeroize::Zeroizing<String>) -> Result<KeypairGuard, Error> {
     // Parse directly into SecretKey — avoids nostr::Keys which stores
     // non-zeroizable copies of the secret material internally.
     let mut secret_key = match SecretKey::parse(&raw_key) {
@@ -971,9 +1017,10 @@ fn do_sign(key_id: &str, status: &mut StatusWriter) -> Result<(), Error> {
         std::ptr::write_bytes(ptr, 0, std::mem::size_of::<SecretKey>());
     }
     drop(secret_key);
-    let (xonly_pk, _parity) = keypair.inner().x_only_public_key();
-    let pk_hex = hex::encode(xonly_pk.serialize());
+    Ok(keypair)
+}
 
+fn check_key_id(key_id: &str, pk_hex: &str) -> Result<(), Error> {
     // Verify key matches the -u argument. Fail closed: if the key_id is
     // non-empty and in a recognized format, it MUST match the loaded key.
     // If the format is unrecognized, we also fail — better to reject than
@@ -995,9 +1042,12 @@ fn do_sign(key_id: &str, status: &mut StatusWriter) -> Result<(), Error> {
             }
         }
     }
+    Ok(())
+}
 
-    // Read payload from stdin (bounded)
-    let payload = read_payload_stdin()?;
+fn create_signature(keypair: KeypairGuard, payload: &[u8]) -> Result<Signed, Error> {
+    let (xonly_pk, _parity) = keypair.inner().x_only_public_key();
+    let pk_hex = hex::encode(xonly_pk.serialize());
 
     // Get timestamp — capped at u32::MAX per NIP-GS spec range [0, 4294967295]
     let t = SystemTime::now()
@@ -1049,7 +1099,7 @@ fn do_sign(key_id: &str, status: &mut StatusWriter) -> Result<(), Error> {
     }
 
     // Compute signing hash
-    let hash = compute_signing_hash(t, oa.as_ref(), &payload);
+    let hash = compute_signing_hash(t, oa.as_ref(), payload);
     let message = Message::from_digest(hash);
 
     // Sign with BIP-340 Schnorr using the keypair (guarded — erased on drop).
@@ -1060,8 +1110,15 @@ fn do_sign(key_id: &str, status: &mut StatusWriter) -> Result<(), Error> {
 
     // Build envelope and armor
     let json = build_envelope(&pk_hex, &sig_hex, t, oa.as_ref());
-    let armored = armor(json.as_bytes());
+    Ok(Signed {
+        armored: armor(json.as_bytes()),
+        t,
+        pk: pk_hex,
+    })
+}
 
+fn write_signature(signed: &Signed, status: &mut StatusWriter) -> Result<(), Error> {
+    let Signed { armored, t, pk } = signed;
     // Write signature to stdout — errors are fatal because git reads
     // the signature from our stdout. Use write_all (not print!) to avoid
     // panicking on broken pipe.
@@ -1074,7 +1131,7 @@ fn do_sign(key_id: &str, status: &mut StatusWriter) -> Result<(), Error> {
     // - SIG_CREATED: D=detached, 8=algo(EdDSA placeholder), 1=hash(SHA256),
     //   00=class, timestamp, fingerprint
     status.write_line("BEGIN_SIGNING");
-    status.write_line(&format!("SIG_CREATED D 8 1 00 {t} {pk_hex}"));
+    status.write_line(&format!("SIG_CREATED D 8 1 00 {t} {pk}"));
 
     Ok(())
 }
@@ -1724,6 +1781,11 @@ fn has_non_string_whitespace(s: &str) -> bool {
 /// Entry point — returns an exit code. This ensures all locals are
 /// dropped (and zeroized) before `process::exit` is called.
 pub fn run() -> i32 {
+    run_with(None)
+}
+
+/// [`run`], signing through `remote` when no key is configured here.
+pub fn run_with(remote: Option<RemoteSigner>) -> i32 {
     let args = match parse_args() {
         Ok(a) => a,
         Err(Error::Fatal(msg)) => {
@@ -1771,7 +1833,7 @@ pub fn run() -> i32 {
     };
 
     let result = match args.mode {
-        Mode::Sign { ref key_id } => do_sign(key_id, &mut status),
+        Mode::Sign { ref key_id } => do_sign(key_id, &mut status, remote),
         Mode::Verify { ref sig_file } => do_verify(sig_file, &mut status),
     };
 

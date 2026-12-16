@@ -5,7 +5,7 @@ mod client;
 mod commands;
 mod credentials;
 #[cfg(unix)]
-mod desktop_provider;
+pub mod desktop_provider;
 mod error;
 mod federated_identity;
 mod help_tree;

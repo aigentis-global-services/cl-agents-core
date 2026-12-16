@@ -1925,3 +1925,39 @@ Variable names follow the Claude Code documentation:
 [environment variables](https://code.claude.com/docs/en/env-vars),
 [LLM gateways](https://code.claude.com/docs/en/llm-gateway) and
 [Amazon Bedrock](https://code.claude.com/docs/en/amazon-bedrock).
+
+## aiGentis: an agent in a container without its credentials
+
+*aiGentis addition (not part of upstream block/buzz).*
+
+Anything the model runs can read what its container holds. With the boundary
+on, the harness keeps the Nostr key, the server grant and the model key in its
+own container, and the agent, its MCP server and the model's commands run in
+another one of the same pod (`crates/agent-boundary`). Both images have what it
+needs. Nothing changes while `BUZZ_BOUNDARY_DIR` is not set. The decision, the
+alternatives and what a command can still do are in cl-agents-runtime,
+`docs/adr/0001-agent-credential-isolation.md`.
+
+| | Harness container | Worker container |
+| --- | --- | --- |
+| Command | the image's entrypoint (`buzz-acp`) | `agent-worker` |
+| `BUZZ_BOUNDARY_DIR` | the shared directory, writable | the same path, mounted read-only |
+| `BUZZ_BOUNDARY_SERVICE`, `BUZZ_BOUNDARY_LAUNCH` | two free `127.0.0.1:<port>` | the same |
+| `BUZZ_ACP_LAUNCH_PREFIX` | `["/usr/local/bin/agent-launch"]` (required) | |
+| `BUZZ_BOUNDARY_MODEL_URL`, `BUZZ_BOUNDARY_MODEL_KEY` | the gateway without `/v1`, and its key | |
+| Key, grant file, adapter | as without the boundary | never: `agent-worker` refuses to start |
+| Model settings | | base URL `http://<BUZZ_BOUNDARY_SERVICE>/model` (`/model/v1` for buzz-agent), any key |
+| `BUZZ_AUTH_TAG` | yes | yes (public; the Git helpers read it) |
+| Working directory | the same path as the worker's; the content is not needed | the agent's directory |
+
+Requirements on the pod:
+
+- `shareProcessNamespace` stays off, and neither the Secret nor the harness's
+  directories are mounted in the worker.
+- The shared directory is an `emptyDir` in memory. Two users need one group
+  (`runAsGroup` and `fsGroup`).
+- The worker is a sidecar (`restartPolicy: Always` init container), so it is
+  there before the first launch and until the harness has finished.
+
+Limits: the harness cannot probe the Claude CLI behind a launch prefix, so
+Claude's thinking summaries are off.

@@ -174,6 +174,13 @@ impl AgentIdentity {
         }
     }
 
+    /// The current assertion itself, for the agent's own container.
+    #[cfg(unix)]
+    pub(crate) fn assertion(&self) -> Option<String> {
+        let header = self.current()?.header;
+        Some(header.to_str().ok()?.strip_prefix("Bearer ")?.to_owned())
+    }
+
     fn publish(&self, minted: &Minted) -> Result<(), &'static str> {
         let mut header = HeaderValue::try_from(format!("Bearer {}", minted.assertion))
             .map_err(|_| "the assertion is not a valid header value")?;
@@ -216,11 +223,23 @@ impl SharedFiles {
     }
 }
 
+/// Git in the agent's own container reads these as another user of the group.
+fn share_with_group(path: &Path, mode: u32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    if crate::boundary::dir().is_some() {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
+    }
+    let _ = (path, mode);
+    Ok(())
+}
+
 fn replace(dir: &Path, path: &Path, content: &str) -> std::io::Result<()> {
     use std::io::Write;
     // `tempfile` creates it with mode 0600.
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     file.write_all(content.as_bytes())?;
+    share_with_group(file.path(), 0o640)?;
     file.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
@@ -254,17 +273,24 @@ pub(crate) fn start(config: &mut Config) -> anyhow::Result<Option<IdentityGuard>
     // Set, or `from_env` would have failed.
     for name in [AGENT_GRANT_FILE_ENV, FEDERATED_IDENTITY_ADAPTER_ENV] {
         config.persona_env_vars.retain(|(n, _)| n != name);
-        config
-            .persona_env_vars
-            .push((name.into(), std::env::var(name)?));
+        // An agent in another container has no grant: it asks the harness.
+        if crate::boundary::dir().is_none() {
+            config
+                .persona_env_vars
+                .push((name.into(), std::env::var(name)?));
+        }
     }
     start_with(config, grant).map(Some)
 }
 
 fn start_with(config: &mut Config, grant: impl Exchange) -> anyhow::Result<IdentityGuard> {
-    let dir = tempfile::Builder::new()
-        .prefix("buzz-acp-identity-")
-        .tempdir()?;
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("buzz-acp-identity-");
+    let dir = match crate::boundary::dir() {
+        Some(shared) => builder.tempdir_in(shared)?,
+        None => builder.tempdir()?,
+    };
+    share_with_group(dir.path(), 0o750)?;
     let files = SharedFiles {
         dir: dir.path().to_path_buf(),
         git_scope: format!("{}/git", crate::relay::relay_ws_to_http(&config.relay_url)),

@@ -10,7 +10,7 @@ use std::io::{self, BufRead, Write};
 use base64::Engine as _;
 use nostr::nips::nip98::{HttpData, HttpMethod};
 use nostr::types::Url;
-use nostr::{EventBuilder, Keys, Tag};
+use nostr::{Event, EventBuilder, Keys, Tag};
 use zeroize::Zeroize;
 
 fn git_config(key: &str) -> Option<String> {
@@ -147,9 +147,33 @@ fn parse_method(wwwauth: &str) -> Option<HttpMethod> {
     None
 }
 
+/// Signs an event somewhere else.
+pub type RemoteSigner<'a> = &'a dyn Fn(EventBuilder) -> Result<Event, String>;
+
+/// Whether a key is configured here. A configured key always wins over a remote signer.
+fn has_local_key() -> bool {
+    std::env::var_os("NOSTR_PRIVATE_KEY").is_some_and(|value| !value.is_empty())
+        || git_config("nostr.keyfile").is_some()
+}
+
+/// Sign with the key configured here.
+fn sign_locally(builder: EventBuilder) -> Result<Event, String> {
+    let mut raw_key = load_key()?;
+    let keys = Keys::parse(&raw_key).map_err(|e| format!("invalid nostr private key: {e}"));
+    raw_key.zeroize();
+    builder
+        .sign_with_keys(&keys?)
+        .map_err(|e| format!("failed to sign NIP-98 event: {e}"))
+}
+
 /// Run the credential helper. Returns exit code.
 /// Reads from stdin, writes to stdout. Errors go to stderr only.
 pub fn run() -> i32 {
+    run_with(None)
+}
+
+/// [`run`], signing through `remote` when no key is configured here.
+pub fn run_with(remote: Option<RemoteSigner>) -> i32 {
     match std::env::args().nth(1).as_deref() {
         Some("get") | None => {}
         Some(_) => return 0, // store, erase, or unknown → silent exit 0
@@ -205,24 +229,6 @@ pub fn run() -> i32 {
         .unwrap_or(path);
     let url = format!("{protocol}://{host}/{repo_path}");
 
-    let mut raw_key = match load_key() {
-        Ok(k) => k,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return 1;
-        }
-    };
-
-    let keys = match Keys::parse(&raw_key) {
-        Ok(k) => k,
-        Err(e) => {
-            raw_key.zeroize();
-            eprintln!("error: invalid nostr private key: {e}");
-            return 1;
-        }
-    };
-    raw_key.zeroize();
-
     let parsed_url = Url::parse(&url).unwrap_or_else(|e| panic!("invalid URL {url:?}: {e}"));
     let http_data = HttpData::new(parsed_url, method);
     let auth_tag = match load_auth_tag() {
@@ -237,10 +243,14 @@ pub fn run() -> i32 {
         Some(tag) => builder.tag(tag),
         None => builder,
     };
-    let event = match builder.sign_with_keys(&keys) {
+    let signed = match remote.filter(|_| !has_local_key()) {
+        Some(remote) => remote(builder),
+        None => sign_locally(builder),
+    };
+    let event = match signed {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("error: failed to sign NIP-98 event: {e}");
+            eprintln!("error: {e}");
             return 1;
         }
     };

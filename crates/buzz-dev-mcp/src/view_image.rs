@@ -250,7 +250,14 @@ fn is_relay_media_url(target: &reqwest::Url, relay: &reqwest::Url) -> bool {
 /// value. Mirrors the desktop client's signer: kind 24242, `t=get`,
 /// `expiration`, `server` tag — no `x` tag (BUD-01 allows x OR server).
 fn sign_media_get_auth(keys: &nostr::Keys, authority: &str) -> Result<String, String> {
-    use nostr::{EventBuilder, JsonUtil, Kind, Tag, Timestamp};
+    let event = media_get_event(authority)?
+        .sign_with_keys(keys)
+        .map_err(|e| e.to_string())?;
+    Ok(media_get_header(&event))
+}
+
+fn media_get_event(authority: &str) -> Result<nostr::EventBuilder, String> {
+    use nostr::{EventBuilder, Kind, Tag, Timestamp};
     let now = Timestamp::now().as_secs();
     let tags = vec![
         Tag::parse(["t", "get"]).map_err(|e| e.to_string())?,
@@ -261,14 +268,47 @@ fn sign_media_get_auth(keys: &nostr::Keys, authority: &str) -> Result<String, St
         .map_err(|e| e.to_string())?,
         Tag::parse(["server", authority]).map_err(|e| e.to_string())?,
     ];
-    let event = EventBuilder::new(Kind::from(24242), "Get buzz-media")
-        .tags(tags)
-        .sign_with_keys(keys)
-        .map_err(|e| e.to_string())?;
-    Ok(format!(
+    Ok(EventBuilder::new(Kind::from(24242), "Get buzz-media").tags(tags))
+}
+
+fn media_get_header(event: &nostr::Event) -> String {
+    use nostr::JsonUtil;
+    format!(
         "Nostr {}",
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(event.as_json().as_bytes())
-    ))
+    )
+}
+
+/// The proof and the federated identity for relay-hosted media, from the
+/// process that holds the key when this one does not
+/// (`BUZZ_CREDENTIAL_PROVIDER`). Fails open like [`relay_media_get_auth`].
+#[cfg(unix)]
+async fn provider_media_auth(url: &reqwest::Url) -> Option<(String, Option<String>)> {
+    use buzz_cli::desktop_provider::{discover, PROVIDER_ENV};
+    if std::env::var_os("BUZZ_PRIVATE_KEY").is_some() || std::env::var_os(PROVIDER_ENV).is_none() {
+        return None;
+    }
+    let relay = std::env::var("BUZZ_RELAY_URL").ok()?;
+    if !is_relay_media_url(url, &reqwest::Url::parse(&relay).ok()?) {
+        return None;
+    }
+    let event = media_get_event(&server_authority(url)?).ok()?;
+    let signed = async {
+        let provider = discover(&relay).await?;
+        let Some(provider) = provider else {
+            return Ok(None);
+        };
+        let event = provider.sign(event.build(provider.public_key())).await?;
+        let identity = provider.federated_identity().await?;
+        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(Some((
+            media_get_header(&event),
+            identity.map(|assertion| format!("Bearer {assertion}")),
+        )))
+    };
+    signed.await.unwrap_or_else(|e| {
+        tracing::warn!("media get auth signing failed; fetching unauthenticated: {e}");
+        None
+    })
 }
 
 /// `host[:port]` for the `server` tag, normalized the same way relay tenant
@@ -339,7 +379,13 @@ async fn relay_media_identity() -> Result<Option<String>, ErrorData> {
 async fn fetch_url(url: &str) -> Result<Vec<u8>, ErrorData> {
     let parsed = reqwest::Url::parse(url)
         .map_err(|e| invalid_params(format!("invalid URL: {url} ({e})")))?;
-    let auth = relay_media_get_auth(&parsed);
+    #[cfg_attr(not(unix), allow(unused_mut))]
+    let mut auth = relay_media_get_auth(&parsed);
+    let mut identity = None;
+    #[cfg(unix)]
+    if let Some((header, assertion)) = provider_media_auth(&parsed).await {
+        (auth, identity) = (Some(header), assertion);
+    }
     let mut client_builder = reqwest::Client::builder()
         .connect_timeout(FETCH_TIMEOUT)
         .timeout(FETCH_TIMEOUT);
@@ -361,7 +407,10 @@ async fn fetch_url(url: &str) -> Result<Vec<u8>, ErrorData> {
                 req = req.header("x-auth-tag", auth_tag);
             }
         }
-        if let Some(identity) = relay_media_identity().await? {
+        if identity.is_none() {
+            identity = relay_media_identity().await?;
+        }
+        if let Some(identity) = identity {
             req = req.header(buzz_cli::agent_grant::HEADER, identity);
         }
     }

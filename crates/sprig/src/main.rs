@@ -38,6 +38,11 @@ fn dispatch() -> Result<(), String> {
                 ))
             }
         },
+        // Colmenis: an agent in a container without its credentials.
+        #[cfg(unix)]
+        "agent-worker" => agent_boundary::worker::run().map_err(|e| e.to_string()),
+        #[cfg(unix)]
+        "agent-launch" => agent_boundary::launch::run().map_err(|e| e.to_string()),
         // buzz-dev-mcp handles its utility multicall names: rg, tree, buzz.
         _ => buzz_dev_mcp::run().map_err(|e| e.to_string()),
     }
