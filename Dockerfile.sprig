@@ -39,6 +39,9 @@ RUN for name in \
         ln -s sprig "/usr/local/bin/$name"; \
     done
 
+# aiGentis: buzz-agent asks for 65536 output tokens by default, and a provider refuses the whole
+# call above the model's limit (Claude Haiku 4.5: 64000). 32000 fits every model Colmenis offers.
+ENV BUZZ_AGENT_MAX_OUTPUT_TOKENS=32000
 ENV HOME=/home/agent \
     PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 WORKDIR /home/agent
