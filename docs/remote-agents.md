@@ -1945,6 +1945,7 @@ alternatives and what a command can still do are in cl-agents-runtime,
 | `BUZZ_BOUNDARY_SERVICE`, `BUZZ_BOUNDARY_LAUNCH` | two free `127.0.0.1:<port>` | the same |
 | `BUZZ_ACP_LAUNCH_PREFIX` | `["/usr/local/bin/agent-launch"]` (required) | |
 | `BUZZ_BOUNDARY_MODEL_URL`, `BUZZ_BOUNDARY_MODEL_KEY` | the gateway without `/v1`, and its key | |
+| `BUZZ_BOUNDARY_KNOWLEDGE` | the agent's knowledge bases, if it has any | |
 | Key, grant file, adapter | as without the boundary | never: `agent-worker` refuses to start |
 | Model settings | | base URL `http://<BUZZ_BOUNDARY_SERVICE>/model` (`/model/v1` for buzz-agent), any key |
 | `BUZZ_AUTH_TAG` | yes | yes (public; the Git helpers read it) |
@@ -1958,6 +1959,31 @@ Requirements on the pod:
   (`runAsGroup` and `fsGroup`).
 - The worker is a sidecar (`restartPolicy: Always` init container), so it is
   there before the first launch and until the harness has finished.
+
+**Knowledge bases.** `BUZZ_BOUNDARY_KNOWLEDGE` is a JSON list such as
+`[{"name":"hr-policies","id":"ABCDEFGHIJ"}]`: the names the agent uses and the
+IDs of Amazon Bedrock knowledge bases. Unset means none; the harness does not
+start with a list it cannot read. The model runs
+
+```bash
+agent-knowledge search hr-policies "How many vacation days do I have?"
+```
+
+in the worker. It asks the harness (`POST /knowledge/<name>/search`), which
+searches through the gateway's `/v1/vector_stores/<id>/search` with the agent's
+key. The harness refuses names that are not in the list and questions over 1000
+characters, the Bedrock limit, and logs the name and the number of passages of
+each search, never the question.
+
+- The output has up to five passages, about 24 KB in all. Lines of a document
+  start with `| `; every other line is the command's own, so a document cannot
+  pass its text off as anything else. The source is the document's file name.
+  The bucket and other metadata stay in the harness.
+- Exit status: `0` the search worked, also when it found nothing (the output
+  says so); `1` it failed, which says nothing about the documents; `2` the call
+  is wrong, for example the agent does not have that base.
+- Marking passages as data lowers the risk of instructions hidden in a document.
+  It does not remove it.
 
 Limits: the harness cannot probe the Claude CLI behind a launch prefix, so
 Claude's thinking summaries are off.

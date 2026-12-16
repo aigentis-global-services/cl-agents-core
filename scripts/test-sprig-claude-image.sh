@@ -93,4 +93,28 @@ docker run --rm --network none --entrypoint /bin/bash \
     exit 1
 }
 
+# 5. A command of an agent with its own shell finds the knowledge service through the
+#    worker's environment and prints what it answers. Node stands in for the harness.
+docker run --rm --network none --entrypoint /bin/bash \
+  -e BUZZ_BOUNDARY_DIR=/tmp -e BUZZ_BOUNDARY_SERVICE=127.0.0.1:4870 \
+  -e BUZZ_BOUNDARY_LAUNCH=127.0.0.1:4871 "$IMAGE" -ceu '
+  node -e "
+    require(\"http\").createServer((request, response) => {
+      const found = request.url === \"/knowledge/hr/search\";
+      response.writeHead(found ? 200 : 502, {\"content-type\": \"application/json\"});
+      response.end(JSON.stringify({passages: [{source: \"a.pdf\", text: \"Twelve days.\"}]}));
+    }).listen(\"/tmp/service.sock\")" &
+  agent-worker &
+  for _ in {1..50}; do [[ -S /tmp/service.sock ]] && break; sleep 0.1; done
+  # agent-launch ends the command when its input ends, so hold it open.
+  mkfifo /tmp/open && exec 3<>/tmp/open
+  ask() { timeout -k 5 30 agent-launch bash -c "agent-knowledge search $1 days; echo exit \$?" <&3; }
+  ask hr | grep -qx "| Twelve days."
+  ask hr | grep -qx "exit 0"
+  ask other | grep -qx "exit 1"
+' || {
+    echo "agent-knowledge did not print the passage" >&2
+    exit 1
+}
+
 echo "PASS: Sprig Claude image runtime contract ($IMAGE)"

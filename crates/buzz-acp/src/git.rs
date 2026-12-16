@@ -413,6 +413,7 @@ pub(crate) fn is_managed_env(name: &str) -> bool {
                 | "BUZZ_PRIVATE_KEY"
                 | "BUZZ_RELAY_URL"
                 | "BUZZ_CREDENTIAL_PROVIDER"
+                | "BUZZ_BOUNDARY_SERVICE"
                 | GIT_IDENTITY_ENV
         )
 }

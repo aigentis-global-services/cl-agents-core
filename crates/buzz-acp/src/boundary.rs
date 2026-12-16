@@ -17,7 +17,7 @@ pub(crate) fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
 mod enabled {
     use crate::config::Config;
     pub(crate) use agent_boundary::service::Guard;
-    use agent_boundary::service::{self, Identity, Model};
+    use agent_boundary::service::{self, Bases, Identity, Model};
     use anyhow::Context;
     use buzz_cli::desktop_provider::{discover, Provider, PROVIDER_ENV};
     use std::path::PathBuf;
@@ -55,10 +55,13 @@ mod enabled {
             url: required(agent_boundary::MODEL_URL_ENV)?,
             key: required(agent_boundary::MODEL_KEY_ENV)?,
         };
-        let guard = service::start(&dir, identity, model).context("credential service")?;
-        config
-            .persona_env_vars
-            .push((PROVIDER_ENV.into(), guard.provider_env(&address)));
+        let bases = Bases::from_env()?;
+        let guard = service::start(&dir, identity, model, bases).context("credential service")?;
+        config.persona_env_vars.extend([
+            (PROVIDER_ENV.into(), guard.provider_env(&address)),
+            // buzz-agent starts its MCP server without the worker's variables.
+            (agent_boundary::SERVICE_ADDRESS_ENV.into(), address),
+        ]);
         Ok(Some(guard))
     }
 

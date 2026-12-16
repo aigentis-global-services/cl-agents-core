@@ -20,6 +20,8 @@ use nostr::{JsonUtil, Keys, Kind, PublicKey, Tag, Timestamp, UnsignedEvent};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+pub use crate::knowledge::Bases;
+use crate::model::Gateway;
 pub use crate::model::Model;
 use crate::policy;
 
@@ -31,7 +33,7 @@ const VERSION: &str = "1";
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 /// Calls of one method per window.
 const WINDOW: Duration = Duration::from_secs(10);
-const CALLS_PER_WINDOW: u32 = 100;
+pub(crate) const CALLS_PER_WINDOW: u32 = 100;
 const METHODS: [&str; 9] = [
     "get_public_key",
     "sign_event",
@@ -65,7 +67,24 @@ struct Provider {
     /// The relay in bound form.
     relay: String,
     token: String,
-    calls: Mutex<HashMap<&'static str, (Instant, u32)>>,
+    calls: Calls,
+}
+
+/// How often each method was called in its current window.
+#[derive(Default)]
+pub(crate) struct Calls(Mutex<HashMap<&'static str, (Instant, u32)>>);
+
+impl Calls {
+    /// Count a call; false when the method has had too many.
+    pub(crate) fn admit(&self, method: &'static str) -> bool {
+        let mut calls = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (since, count) = calls.entry(method).or_insert((Instant::now(), 0));
+        if since.elapsed() >= WINDOW {
+            (*since, *count) = (Instant::now(), 0);
+        }
+        *count += 1;
+        *count <= CALLS_PER_WINDOW
+    }
 }
 
 /// A running service; dropping it ends it.
@@ -88,8 +107,8 @@ impl Drop for Guard {
     }
 }
 
-/// Serve `identity` and `model` on the socket in `dir`.
-pub fn start(dir: &Path, identity: Identity, model: Model) -> std::io::Result<Guard> {
+/// Serve `identity`, `model` and the knowledge `bases` on the socket in `dir`.
+pub fn start(dir: &Path, identity: Identity, model: Model, bases: Bases) -> std::io::Result<Guard> {
     let path = crate::socket(dir);
     // Left by a harness that was killed.
     match std::fs::remove_file(&path) {
@@ -109,13 +128,15 @@ pub fn start(dir: &Path, identity: Identity, model: Model) -> std::io::Result<Gu
         relay: provider_relay_url(&identity.relay_url).map_err(std::io::Error::other)?,
         identity,
         token: token.clone(),
-        calls: Mutex::default(),
+        calls: Calls::default(),
     });
+    let gateway = Arc::new(Gateway::new(model)?);
     let app = Router::new()
         .route(PROVIDER_PATH, post(answer))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(provider)
-        .nest(MODEL_PATH, crate::model::router(model)?);
+        .nest(MODEL_PATH, crate::model::router(gateway.clone()))
+        .merge(crate::knowledge::router(gateway, bases));
     let task = tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
             tracing::error!("the credential service ended: {error}");
@@ -180,24 +201,13 @@ async fn answer(
 }
 
 impl Provider {
-    fn count(&self, method: &'static str) -> Result<(), Refusal> {
-        let mut calls = self.calls.lock().unwrap_or_else(|e| e.into_inner());
-        let (since, count) = calls.entry(method).or_insert((Instant::now(), 0));
-        if since.elapsed() >= WINDOW {
-            (*since, *count) = (Instant::now(), 0);
-        }
-        *count += 1;
-        if *count > CALLS_PER_WINDOW {
-            return Err(("rate_limited", format!("too many `{method}` calls")));
-        }
-        Ok(())
-    }
-
     fn call(&self, request: &Request) -> Result<String, Refusal> {
         let Some(method) = METHODS.into_iter().find(|name| *name == request.method) else {
             return Err(("unknown_method", String::new()));
         };
-        self.count(method)?;
+        if !self.calls.admit(method) {
+            return Err(("rate_limited", format!("too many `{method}` calls")));
+        }
         let params: Vec<&str> = request.params.iter().map(String::as_str).collect();
         let keys = &self.identity.keys;
         let peer = |hex: &str| PublicKey::from_hex(hex).map_err(|_| invalid("not a public key"));
@@ -320,7 +330,7 @@ mod tests {
             identity,
             relay: provider_relay_url(RELAY).unwrap(),
             token: "t".into(),
-            calls: Mutex::default(),
+            calls: Calls::default(),
         }
     }
 
