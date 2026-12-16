@@ -18,6 +18,7 @@ use base64::Engine;
 use nostr::{Event, EventBuilder, JsonUtil, Keys, NostrSigner, PublicKey, Tag, UnsignedEvent};
 use sha2::{Digest, Sha256};
 
+use crate::agent_grant::{AGENT_GRANT_FILE_ENV, ASSERTION_FILE_ENV};
 use crate::error::CliError;
 pub use crate::federated_identity::{
     AdapterSession, FEDERATED_IDENTITY_ADAPTER_ENV, FEDERATED_IDENTITY_TOKEN_ENV,
@@ -34,6 +35,10 @@ pub struct Settings {
     pub federated_identity_token: Option<String>,
     /// `BUZZ_FEDERATED_IDENTITY_ADAPTER` (NIP-FA adapter base URL).
     pub federated_identity_adapter: Option<String>,
+    /// `BUZZ_AGENT_GRANT_FILE` (an agent's grant, instead of a session token).
+    pub agent_grant_file: Option<String>,
+    /// `BUZZ_FEDERATED_IDENTITY_ASSERTION_FILE` (the harness's assertion).
+    pub assertion_file: Option<String>,
 }
 
 impl Settings {
@@ -44,6 +49,8 @@ impl Settings {
         let non_empty = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
         self.federated_identity_token = non_empty(FEDERATED_IDENTITY_TOKEN_ENV);
         self.federated_identity_adapter = non_empty(FEDERATED_IDENTITY_ADAPTER_ENV);
+        self.agent_grant_file = non_empty(AGENT_GRANT_FILE_ENV);
+        self.assertion_file = non_empty(ASSERTION_FILE_ENV);
         self
     }
 }
@@ -136,6 +143,7 @@ fn ignored_headless_settings(settings: &Settings) -> Option<String> {
             settings.federated_identity_adapter.is_some(),
             FEDERATED_IDENTITY_ADAPTER_ENV,
         ),
+        (settings.agent_grant_file.is_some(), AGENT_GRANT_FILE_ENV),
     ]
     .into_iter()
     .filter_map(|(set, name)| set.then_some(name))
@@ -172,13 +180,17 @@ fn explicit_key(
     }))
 }
 
-/// The headless NIP-FI evidence source: a NIP-FA adapter session. Both
+/// The headless NIP-FI evidence source: an agent's grant when a grant file is
+/// set, else a NIP-FA adapter session. Both session
 /// settings are required together; one without the other is a configuration
 /// error rather than a silent fallback to no evidence.
 fn evidence_source(
     settings: &Settings,
     relay_url: &str,
 ) -> Result<Option<AdapterSession>, CliError> {
+    if let Some(agent) = crate::agent_grant::source(settings, relay_url)? {
+        return Ok(Some(agent));
+    }
     match (
         settings.federated_identity_token.as_deref(),
         settings.federated_identity_adapter.as_deref(),
@@ -629,7 +641,22 @@ mod tests {
             auth_tag: None,
             federated_identity_token: token.map(str::to_owned),
             federated_identity_adapter: adapter.map(str::to_owned),
+            ..Settings::default()
         }
+    }
+
+    #[test]
+    fn an_agent_grant_is_an_evidence_source_of_the_explicit_key() {
+        let key = Keys::generate().secret_key().to_secret_hex();
+        let mut settings = settings(Some(&key), None, Some("https://adapter.example"));
+        settings.agent_grant_file = Some("/run/identity/grant".into());
+        let credentials = resolve_explicit(&settings, "https://relay.example.com")
+            .unwrap()
+            .unwrap();
+        assert!(credentials.has_evidence_source());
+        assert!(ignored_headless_settings(&settings)
+            .unwrap()
+            .contains(AGENT_GRANT_FILE_ENV));
     }
 
     #[test]

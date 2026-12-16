@@ -2,6 +2,8 @@
 //! relay: one `exp` parser and one refresh rule. The Buzz desktop link keeps
 //! no copy; the desktop app's cache is the only owner of its assertions.
 
+use std::time::Duration;
+
 use tokio::sync::Mutex;
 
 use crate::error::CliError;
@@ -119,6 +121,21 @@ pub(crate) fn refresh_at(now: u64, exp: u64) -> u64 {
     }
 }
 
+/// How long from now an assertion whose request was sent at `request_start`
+/// may be reused before its refresh point, and before it expires. `None` when
+/// it is unreadable or no lifetime is left.
+pub(crate) fn lifetime_left(jws: &str, request_start: u64) -> Option<(Duration, Duration)> {
+    let claims = jws_claims(jws).filter(|c| c.lifetime.is_some())?;
+    let now = monotonic_now();
+    let deadline = local_deadline(request_start, now, unix_now(), claims);
+    (deadline > now).then(|| {
+        (
+            Duration::from_secs(refresh_at(now, deadline) - now),
+            Duration::from_secs(deadline - now),
+        )
+    })
+}
+
 /// The `exp` claim of a structurally valid compact JWS: three non-empty
 /// unpadded base64url segments, a JSON-object header naming `alg`, and a
 /// JSON-object payload with an integer `exp`. The relay verifies the
@@ -137,6 +154,15 @@ struct Claims {
 
 /// [`jws_exp`]'s structural check, also returning the lifetime.
 fn jws_claims(token: &str) -> Option<Claims> {
+    let payload = jws_payload(token)?;
+    Some(Claims {
+        exp: payload.get("exp")?.as_u64()?,
+        lifetime: lifetime(&payload),
+    })
+}
+
+/// The claims of a structurally valid compact JWS, unverified.
+pub(crate) fn jws_payload(token: &str) -> Option<serde_json::Map<String, serde_json::Value>> {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     let mut segments = token.split('.');
     let (Some(header), Some(payload), Some(signature), None) = (
@@ -154,11 +180,7 @@ fn jws_claims(token: &str) -> Option<Claims> {
         return None;
     }
     json(header)?.get("alg")?.as_str()?;
-    let payload = json(payload)?;
-    Some(Claims {
-        exp: payload.get("exp")?.as_u64()?,
-        lifetime: lifetime(&payload),
-    })
+    json(payload)
 }
 
 /// `max(0, floor(exp − iat))`. `iat` is a NumericDate, so it may be

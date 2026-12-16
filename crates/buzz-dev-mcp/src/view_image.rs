@@ -314,6 +314,24 @@ fn relay_media_get_auth(url: &reqwest::Url) -> Option<String> {
     }
 }
 
+/// The `Nostr-Federated-Identity` value for a relay-hosted media URL, when the
+/// environment configures an agent grant for a relay that requires one.
+async fn relay_media_identity() -> Result<Option<String>, ErrorData> {
+    let (Ok(relay), Ok(key)) = (
+        std::env::var("BUZZ_RELAY_URL"),
+        std::env::var("BUZZ_PRIVATE_KEY"),
+    ) else {
+        return Ok(None);
+    };
+    let Ok(keys) = nostr::Keys::parse(&key) else {
+        return Ok(None);
+    };
+    buzz_cli::agent_grant::assertion_from_env(&relay, &keys)
+        .await
+        .map(|assertion| assertion.map(|a| format!("Bearer {a}")))
+        .map_err(|e| ErrorData::internal_error(format!("federated identity: {e}"), None))
+}
+
 /// Fetch an http(s) URL with a streaming read and a hard byte cap.
 /// Refuses up-front if `Content-Length` advertises more than the cap.
 /// Relay-hosted `/media/` URLs get a signed Blossom `t=get` header when
@@ -342,6 +360,9 @@ async fn fetch_url(url: &str) -> Result<Vec<u8>, ErrorData> {
             if !auth_tag.trim().is_empty() {
                 req = req.header("x-auth-tag", auth_tag);
             }
+        }
+        if let Some(identity) = relay_media_identity().await? {
+            req = req.header(buzz_cli::agent_grant::HEADER, identity);
         }
     }
     let resp = req

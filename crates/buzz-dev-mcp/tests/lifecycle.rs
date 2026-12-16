@@ -16,10 +16,15 @@ struct Server {
 
 impl Server {
     fn start(meta: Option<Value>) -> Self {
+        Self::start_with(meta, &[])
+    }
+
+    fn start_with(meta: Option<Value>, env: &[(&str, &str)]) -> Self {
         let work = tempfile::tempdir().unwrap();
         std::fs::write(work.path().join("fixture.txt"), "sunflower\n").unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_buzz-dev-mcp"))
             .current_dir(work.path())
+            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -147,4 +152,77 @@ async fn discover_preserves_tools() {
         "buzz-dev-mcp"
     );
     server.check_tools_and_shutdown().await;
+}
+
+/// Relay-hosted media is a protected route: with an agent grant configured,
+/// `view_image` presents the harness's assertion, and to no other host.
+#[tokio::test]
+async fn view_image_presents_the_agent_identity_to_the_relay_only() {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use tokio::io::AsyncReadExt;
+    const KEY: &str = "0000000000000000000000000000000000000000000000000000000000000001";
+    const PUBKEY: &str = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
+
+    let relay = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = relay.local_addr().unwrap().to_string();
+    let part = |v: Value| URL_SAFE_NO_PAD.encode(v.to_string());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let claims = json!({
+        "nostr_pubkey":PUBKEY, "aud":format!("https://{host}"), "iat":now, "exp":now + 300
+    });
+    let assertion = format!("{}.{}.c2ln", part(json!({"alg":"ES256"})), part(claims));
+    let dir = tempfile::tempdir().unwrap();
+    let (grant, shared) = (dir.path().join("grant"), dir.path().join("assertion"));
+    std::fs::write(&grant, "bbag_x").unwrap();
+    std::fs::write(&shared, &assertion).unwrap();
+    let mut server = Server::start_with(
+        None,
+        &[
+            ("BUZZ_RELAY_URL", &format!("ws://{host}")),
+            ("BUZZ_PRIVATE_KEY", KEY),
+            ("BUZZ_AGENT_GRANT_FILE", grant.to_str().unwrap()),
+            ("BUZZ_FEDERATED_IDENTITY_ADAPTER", "http://127.0.0.1:1"),
+            (
+                "BUZZ_FEDERATED_IDENTITY_ASSERTION_FILE",
+                shared.to_str().unwrap(),
+            ),
+        ],
+    );
+    let hello = json!({
+        "protocolVersion":"2025-11-25", "capabilities":{}, "clientInfo":{"name":"t", "version":"1"}
+    });
+    server.request(1, "initialize", hello).await;
+    server
+        .input
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
+        .await
+        .unwrap();
+    for (id, listener, ours) in [(2, &relay, true), (3, &other, false)] {
+        let source = format!("http://{}/media/a.png", listener.local_addr().unwrap());
+        let call = json!({"name":"view_image", "arguments":{"source":source}});
+        let serve = async {
+            let (mut stream, _) = timeout(Duration::from_secs(10), listener.accept())
+                .await
+                .expect("view_image fetches")
+                .unwrap();
+            let mut request = String::new();
+            while !request.contains("\r\n\r\n") {
+                let mut chunk = [0; 4096];
+                let read = stream.read(&mut chunk).await.unwrap();
+                assert!(read > 0, "truncated request");
+                request.push_str(&String::from_utf8_lossy(&chunk[..read]));
+            }
+            let reply = b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+            stream.write_all(reply).await.unwrap();
+            request
+        };
+        let (_, request) = tokio::join!(server.request(id, "tools/call", call), serve);
+        assert_eq!(request.contains(&format!("Bearer {assertion}")), ours);
+        let name = request.to_lowercase().contains("nostr-federated-identity");
+        assert_eq!(name, ours, "{request}");
+    }
 }

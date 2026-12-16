@@ -379,9 +379,28 @@ fn build_git_env(
     env
 }
 
+/// Add one entry to the harness-owned Git config block in `env`.
+pub(crate) fn append_config(env: &mut Vec<(String, String)>, key: &str, value: &str) {
+    let count = env.iter_mut().find(|(name, _)| name == "GIT_CONFIG_COUNT");
+    let index = match count {
+        Some((_, count)) => {
+            let index: usize = count.parse().unwrap_or(0);
+            *count = (index + 1).to_string();
+            index
+        }
+        None => {
+            env.push(("GIT_CONFIG_COUNT".into(), "1".into()));
+            0
+        }
+    };
+    env.push((format!("GIT_CONFIG_KEY_{index}"), key.into()));
+    env.push((format!("GIT_CONFIG_VALUE_{index}"), value.into()));
+}
+
 /// Variables owned by the harness and forwarded across the MCP env-clear boundary.
 pub(crate) fn is_managed_env(name: &str) -> bool {
     name.starts_with("GIT_CONFIG_")
+        || crate::agent_identity::is_identity_env(name)
         || matches!(
             name,
             "PATH"

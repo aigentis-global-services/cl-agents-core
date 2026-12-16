@@ -124,6 +124,27 @@ All configuration is via environment variables (or CLI flags — every env var h
 
 **Legacy env vars:** `BUZZ_ACP_PRIVATE_KEY`, `BUZZ_ACP_API_TOKEN`, and `BUZZ_ACP_TURN_TIMEOUT` (replaced by `BUZZ_ACP_IDLE_TIMEOUT`) are still accepted as fallbacks.
 
+### Federated Identity (NIP-FI)
+
+For a relay that requires a `Nostr-Federated-Identity` assertion. Off unless the
+grant file is set.
+
+| Variable | Description |
+|----------|-------------|
+| `BUZZ_AGENT_GRANT_FILE` | File holding the agent's grant. Read again for every exchange, so it can be replaced while the harness runs. |
+| `BUZZ_FEDERATED_IDENTITY_ADAPTER` | Base URL of the adapter that exchanges it (`https`, or `http` on loopback). Required with the grant file. |
+
+The harness renews the assertion at half its life, sends it on every connection
+and request to its relay, and shares it with the agent's `buzz` CLI, MCP server
+and Git. The relay closes a connection when its assertion expires, so the harness
+opens and subscribes the next one up to a minute earlier and then retires the old
+one. With no usable assertion it waits instead of connecting: an unreachable
+adapter is retried with backoff (up to a minute), while a refused grant is logged
+once and retried when the file changes, or every five minutes.
+
+Commands the agent runs have the harness's user, so they can read the grant, the
+assertion and `BUZZ_PRIVATE_KEY`. Give the grant the shortest life you can.
+
 ### Parallel Agents & Heartbeat
 
 | Flag | Env Var | Default | Description |
