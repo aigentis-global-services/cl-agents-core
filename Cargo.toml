@@ -26,6 +26,7 @@ members = [
     "crates/buzz-persona",
     "crates/git-credential-nostr",
     "crates/git-sign-nostr",
+    "crates/agent-boundary",
     "crates/buzz-pair-relay",
     "crates/buzz-relay-mesh",
     "crates/buzz-mesh-smoke",

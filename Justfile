@@ -494,6 +494,8 @@ test-unit:
         cargo nextest run -p buzz-acp
         # Exercise the real MCP server for modern and legacy clients.
         cargo nextest run -p buzz-dev-mcp
+        # Colmenis: an agent in a container without its credentials.
+        cargo nextest run -p agent-boundary -p sprig
         # buzz-db migrator/lint tests: pure SQL-parsing unit tests (no infra).
         # They guard the embedded-migrator invariant (the complete checked-in
         # additive migration set; legacy cutover/backfill remains an operator

@@ -199,6 +199,7 @@ and signs. `sign_event` is subject to the [operation policy](#operation-policy).
 | `auth_tag` | `[]` | JSON-encoded NIP-OA `auth` tag, or empty string |
 | `engram_d_tag` | `[<peer pubkey hex>, <slug>]` | NIP-AE `d` tag for that slug |
 | `pair` | `[<client name>, <relay URL>]` or `[<client name>]` | JSON: token and identity |
+| `sign_git_object` | `[<payload, base64>]` | JSON `{"armored","t","pk"}`: NIP-GS signature, its time and key |
 
 `describe` returns:
 
@@ -242,6 +243,12 @@ conversation key itself.
 The provider never returns the private key or a NIP-44 conversation key. A
 caller feature that needs either one, rather than an operation built on it,
 needs an explicit key.
+
+`sign_git_object` (aiGentis addition) signs a Git commit or tag for
+`git-sign-nostr`. The provider computes the [NIP-GS](nips/NIP-GS.md) hash of the
+payload itself, with its domain separator and the identity's `auth` tag, so the
+method cannot sign an event or any other message. `git-sign-nostr` and
+`git-credential-nostr` ask an inherited provider only when no key is configured.
 
 `pair` is described under [Pairing](#pairing).
 

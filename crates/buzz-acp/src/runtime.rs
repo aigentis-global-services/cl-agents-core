@@ -1,8 +1,8 @@
 //! Shared agent capabilities. Intake and scheduling belong to each entry point;
 //! environment, credentials, adapter settings and prompt equipment belong here.
 use crate::{
-    agent_identity, build_mcp_servers, config::Config, current_working_directory, git, observer,
-    pool, relay, resolve_agent_owner, PromptContext,
+    agent_identity, boundary, build_mcp_servers, config::Config, current_working_directory, git,
+    observer, pool, relay, resolve_agent_owner, PromptContext,
 };
 use anyhow::Result;
 use std::{collections::HashMap, time::Duration};
@@ -19,16 +19,19 @@ pub(crate) struct AgentRuntime {
     config: Config,
     _git_environment: git::GitEnvironment,
     _identity: Option<agent_identity::IdentityGuard>,
+    _boundary: Option<boundary::Guard>,
 }
 
 impl AgentRuntime {
     pub(crate) fn prepare(mut config: Config) -> Result<Self> {
         let git_environment = git::GitEnvironment::for_config(&mut config)?;
         let identity = agent_identity::start(&mut config)?;
+        let boundary = boundary::start(&mut config)?;
         Ok(Self {
             config,
             _git_environment: git_environment,
             _identity: identity,
+            _boundary: boundary,
         })
     }
 
