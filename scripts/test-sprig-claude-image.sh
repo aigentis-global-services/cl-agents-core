@@ -76,4 +76,21 @@ grep -q '"id":1' <<<"$response" && grep -q '"protocolVersion":1' <<<"$response" 
     exit 1
 }
 
+# 4. agent-launch carries an answer back while its input stays open and both ends are
+#    pipes, as the harness runs it. Linux only: `std::io::copy` once held the answer back.
+docker run --rm --network none --entrypoint /bin/bash \
+  -e BUZZ_BOUNDARY_DIR=/tmp -e BUZZ_BOUNDARY_SERVICE=127.0.0.1:4870 \
+  -e BUZZ_BOUNDARY_LAUNCH=127.0.0.1:4871 "$IMAGE" -ceu '
+  agent-worker &
+  # A held pipe blocks `read` past its own timeout, so end the launch instead.
+  coproc AGENT { timeout -k 5 30 agent-launch cat; }
+  echo first >&"${AGENT[1]}"
+  IFS= read -r -t 20 answer <&"${AGENT[0]}" && test "$answer" = first
+  echo second >&"${AGENT[1]}"
+  IFS= read -r -t 20 answer <&"${AGENT[0]}" && test "$answer" = second
+' || {
+    echo "agent-launch did not carry the answer back" >&2
+    exit 1
+}
+
 echo "PASS: Sprig Claude image runtime contract ($IMAGE)"

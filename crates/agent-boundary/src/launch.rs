@@ -2,7 +2,7 @@
 //! container and is its stdin and stdout. The harness runs it as
 //! `BUZZ_ACP_LAUNCH_PREFIX`; ending it ends the command.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::time::{Duration, Instant};
 
@@ -48,6 +48,24 @@ fn connect(address: &str) -> std::io::Result<TcpStream> {
     }
 }
 
+/// Pass on every piece as it arrives. Not `std::io::copy`: on Linux it uses
+/// `splice`, which keeps the pipe locked while it waits for the socket, so the
+/// harness could not read an answer that was already there.
+fn carry(from: &mut impl Read, to: &mut impl Write) -> std::io::Result<()> {
+    let mut piece = [0; 16 * 1024];
+    loop {
+        match from.read(&mut piece) {
+            Ok(0) => return Ok(()),
+            Ok(read) => {
+                to.write_all(&piece[..read])?;
+                to.flush()?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// Run until the command closes its output.
 pub fn run() -> std::io::Result<()> {
     let launch = Launch {
@@ -66,14 +84,13 @@ pub fn run() -> std::io::Result<()> {
 
     let mut input = stream.try_clone()?;
     std::thread::spawn(move || {
-        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut input);
+        let _ = carry(&mut std::io::stdin().lock(), &mut input);
         let _ = input.shutdown(Shutdown::Write);
     });
     // Not `stdout()`: its line buffer would hold back a partial line.
     let mut output =
         std::fs::File::from(std::os::fd::AsFd::as_fd(&std::io::stdout()).try_clone_to_owned()?);
-    std::io::copy(&mut stream, &mut output)?;
-    Ok(())
+    carry(&mut stream, &mut output)
 }
 
 #[cfg(test)]
