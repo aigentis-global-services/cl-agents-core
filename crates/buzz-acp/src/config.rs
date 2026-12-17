@@ -92,7 +92,9 @@ pub enum MultipleEventHandling {
 /// Inbound author gate: which authors' events the harness forwards to the agent.
 ///
 /// - `owner-only` — only the agent's registered owner (default).
-/// - `allowlist`  — owner + explicit pubkey list (`--respond-to-allowlist`).
+/// - `allowlist`  — owner, an explicit pubkey list (`--respond-to-allowlist`),
+///   and the people in listed channels, each inside that channel only
+///   (`--respond-to-channels`).
 /// - `anyone`     — all events forwarded (no author filtering).
 /// - `nobody`     — all events dropped (proactive/heartbeat-only mode).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, clap::ValueEnum)]
@@ -490,6 +492,12 @@ pub struct CliArgs {
     #[arg(long, env = "BUZZ_ACP_RESPOND_TO_ALLOWLIST", value_delimiter = ',')]
     pub respond_to_allowlist: Option<Vec<String>>,
 
+    /// Comma-separated channel UUIDs for allowlist mode. Whoever is currently
+    /// a member of a listed channel, and is not an agent, may instruct this
+    /// agent inside that channel only. Never applies to DMs.
+    #[arg(long, env = "BUZZ_ACP_RESPOND_TO_CHANNELS", value_delimiter = ',')]
+    pub respond_to_channels: Option<Vec<String>>,
+
     /// Comma-separated list of allowed `--respond-to` modes.
     /// When set, the harness rejects startup if `--respond-to` is not in this list.
     /// Modes: owner-only, allowlist, anyone, nobody.
@@ -600,6 +608,9 @@ pub struct Config {
     pub respond_to: RespondTo,
     /// Validated allowlist of pubkey hex strings (used when respond_to == Allowlist).
     pub respond_to_allowlist: HashSet<String>,
+    /// Channels whose human members the allowlist mode admits, each inside
+    /// that channel only. Empty in every other mode.
+    pub respond_to_channels: HashSet<Uuid>,
     /// Allowed `respond_to` modes. Empty = all modes allowed.
     pub allowed_respond_to: Vec<String>,
     /// Per-persona env vars to inject at agent spawn time (e.g., GOOSE_PROVIDER, GOOSE_MODEL, BUZZ_AGENT_MODEL).
@@ -727,6 +738,34 @@ fn compose_session_title_with_limit(
         return agent.to_string();
     }
     format!("{agent}{SESSION_TITLE_SEPARATOR}#{channel}")
+}
+
+/// The entries of a comma-separated setting. One set to a blank string has none.
+fn list_entries(raw: Option<Vec<String>>) -> Vec<String> {
+    let entries = raw.unwrap_or_default();
+    match entries.as_slice() {
+        [only] if only.trim().is_empty() => Vec::new(),
+        _ => entries,
+    }
+}
+
+/// Validate and deduplicate channel ids: each must be a hyphenated UUID.
+fn validate_channels(entries: &[String]) -> Result<HashSet<Uuid>, ConfigError> {
+    entries
+        .iter()
+        .map(|entry| {
+            let trimmed = entry.trim();
+            Uuid::try_parse(trimmed)
+                .ok()
+                .filter(|id| id.to_string().eq_ignore_ascii_case(trimmed))
+                .ok_or_else(|| {
+                    ConfigError::ConfigFile(format!(
+                        "invalid channel in --respond-to-channels: '{entry}' \
+                         (must be a hyphenated UUID)"
+                    ))
+                })
+        })
+        .collect()
 }
 
 /// Validate and deduplicate allowlist entries: each must be exactly 64 hex chars.
@@ -1123,21 +1162,31 @@ impl Config {
             )));
         }
 
-        let respond_to_allowlist = if args.respond_to == RespondTo::Allowlist {
-            let raw = args.respond_to_allowlist.unwrap_or_default();
-            if raw.is_empty() {
+        let (respond_to_allowlist, respond_to_channels) = if args.respond_to == RespondTo::Allowlist
+        {
+            let people = list_entries(args.respond_to_allowlist);
+            let channels = list_entries(args.respond_to_channels);
+            if people.is_empty() && channels.is_empty() {
                 return Err(ConfigError::ConfigFile(
-                    "--respond-to=allowlist requires --respond-to-allowlist with at least one pubkey".into(),
+                    "--respond-to=allowlist requires --respond-to-allowlist with at least one pubkey \
+                     or --respond-to-channels with at least one channel"
+                        .into(),
                 ));
             }
-            validate_allowlist(&raw)?
+            (validate_allowlist(&people)?, validate_channels(&channels)?)
         } else {
-            if args.respond_to_allowlist.is_some() {
-                tracing::warn!(
-                    "--respond-to-allowlist is ignored when --respond-to is not 'allowlist'"
-                );
+            for (flag, set) in [
+                (
+                    "--respond-to-allowlist",
+                    args.respond_to_allowlist.is_some(),
+                ),
+                ("--respond-to-channels", args.respond_to_channels.is_some()),
+            ] {
+                if set {
+                    tracing::warn!("{flag} is ignored when --respond-to is not 'allowlist'");
+                }
             }
-            HashSet::new()
+            (HashSet::new(), HashSet::new())
         };
 
         // Validate respond_to against the allowed set.
@@ -1226,6 +1275,7 @@ impl Config {
             permission_mode: args.permission_mode,
             respond_to: args.respond_to,
             respond_to_allowlist,
+            respond_to_channels,
             allowed_respond_to,
             persona_env_vars,
             has_generated_codex_config,
@@ -1246,7 +1296,11 @@ impl Config {
     pub fn summary(&self) -> String {
         let respond_to_detail = match &self.respond_to {
             RespondTo::Allowlist => {
-                format!("respond_to=allowlist({})", self.respond_to_allowlist.len())
+                format!(
+                    "respond_to=allowlist({}) respond_to_channels={}",
+                    self.respond_to_allowlist.len(),
+                    self.respond_to_channels.len()
+                )
             }
             other => format!("respond_to={other}"),
         };
@@ -1604,6 +1658,7 @@ mod tests {
             permission_mode: PermissionMode::BypassPermissions,
             respond_to: RespondTo::Anyone,
             respond_to_allowlist: HashSet::new(),
+            respond_to_channels: HashSet::new(),
             allowed_respond_to: Vec::new(),
             persona_env_vars: vec![],
             has_generated_codex_config: false,
@@ -2888,6 +2943,107 @@ channels = "ALL"
                 DEFAULT_IDLE_TIMEOUT_SECS < DEFAULT_MAX_TURN_DURATION_SECS,
                 "ACP idle timeout must be < max turn duration"
             );
+        }
+    }
+
+    // --- BUZZ_ACP_RESPOND_TO_CHANNELS ---
+
+    const CHANNEL_A: &str = "550e8400-e29b-41d4-a716-446655440000";
+    const CHANNEL_B: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+
+    fn config_from(extra: &[&str]) -> Result<Config, ConfigError> {
+        let args = ["buzz-acp", "--private-key", TEST_PRIVATE_KEY]
+            .iter()
+            .chain(extra);
+        Config::from_args(CliArgs::try_parse_from(args).expect("clap should parse args"))
+    }
+
+    #[test]
+    fn allowlist_mode_accepts_channels_without_pubkeys() {
+        let channels = format!(" {CHANNEL_A}, {},{CHANNEL_A}", CHANNEL_B.to_uppercase());
+        // The launcher may set the unused list to an empty string.
+        for people in [&[][..], &["--respond-to-allowlist", ""][..]] {
+            let mut args = vec![
+                "--respond-to",
+                "allowlist",
+                "--respond-to-channels",
+                &channels,
+            ];
+            args.extend(people);
+            let config = config_from(&args).unwrap();
+            assert!(config.respond_to_allowlist.is_empty());
+            assert_eq!(
+                config.respond_to_channels,
+                HashSet::from([CHANNEL_A.parse().unwrap(), CHANNEL_B.parse().unwrap()])
+            );
+            let summary = config.summary();
+            assert!(
+                summary.contains("respond_to=allowlist(0) respond_to_channels=2"),
+                "{summary}"
+            );
+        }
+    }
+
+    #[test]
+    fn allowlist_mode_accepts_pubkeys_with_or_without_channels() {
+        let pubkey = "ab".repeat(32);
+        let people = [
+            "--respond-to",
+            "allowlist",
+            "--respond-to-allowlist",
+            &pubkey,
+        ];
+        for (channels, expected) in [
+            (&[][..], 0),
+            (&["--respond-to-channels", ""][..], 0),
+            (&["--respond-to-channels", CHANNEL_A][..], 1),
+        ] {
+            let config = config_from(&[&people[..], channels].concat()).unwrap();
+            assert_eq!(config.respond_to_allowlist.len(), 1);
+            assert_eq!(config.respond_to_channels.len(), expected);
+        }
+    }
+
+    #[test]
+    fn allowlist_mode_needs_a_pubkey_or_a_channel() {
+        for extra in [
+            &[][..],
+            &["--respond-to-channels", ""][..],
+            &["--respond-to-allowlist", "", "--respond-to-channels", " "][..],
+        ] {
+            let error = config_from(&[&["--respond-to", "allowlist"][..], extra].concat())
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("at least one pubkey"), "{error}");
+            assert!(error.contains("--respond-to-channels"), "{error}");
+        }
+    }
+
+    #[test]
+    fn an_invalid_channel_id_refuses_startup() {
+        let simple = CHANNEL_A.replace('-', "");
+        for bad in [
+            "general".to_string(),
+            simple,
+            format!("{{{CHANNEL_A}}}"),
+            format!("{CHANNEL_A},,{CHANNEL_B}"),
+            format!("{CHANNEL_A},nope"),
+        ] {
+            let error = config_from(&["--respond-to", "allowlist", "--respond-to-channels", &bad])
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("--respond-to-channels"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn channels_are_ignored_outside_allowlist_mode() {
+        for mode in ["owner-only", "anyone", "nobody"] {
+            let config =
+                config_from(&["--respond-to", mode, "--respond-to-channels", "not-a-uuid"])
+                    .unwrap();
+            assert!(config.respond_to_channels.is_empty());
+            assert!(!config.summary().contains("respond_to_channels"));
         }
     }
 

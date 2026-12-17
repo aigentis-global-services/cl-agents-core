@@ -7,6 +7,9 @@ mod git_runtime_tests;
 mod acp;
 mod agent_identity;
 mod boundary;
+mod channel_access;
+#[cfg(test)]
+mod channel_access_tests;
 mod config;
 mod edit_routing;
 mod engram_fetch;
@@ -534,10 +537,11 @@ fn effective_prompt_author(
 /// dropping the load inside it fails the construction regressions.
 mod inbound_author_gate {
     use super::{
-        effective_prompt_author, is_dm_channel, is_owner_or_sibling, pool, refresh_relay_self,
-        relay, OwnerCache, RespondTo,
+        channel_access::ChannelAccess, effective_prompt_author, is_dm_channel, is_owner_or_sibling,
+        pool, refresh_relay_self, relay, OwnerCache, RespondTo,
     };
     use std::collections::HashSet;
+    use uuid::Uuid;
 
     pub(crate) struct InboundAuthorGateDecision {
         pub(crate) effective_author: String,
@@ -617,6 +621,7 @@ mod inbound_author_gate {
         relay_self: Option<String>,
         // None means no authoritative NIP-11 result yet, including at startup.
         refreshed_generation: Option<u64>,
+        channel_access: ChannelAccess,
     }
 
     pub(crate) fn refresh_needed(refreshed_generation: Option<u64>, event_generation: u64) -> bool {
@@ -625,9 +630,13 @@ mod inbound_author_gate {
 
     impl InboundAuthorGate {
         /// Load the relay signing identity for a freshly connected listener.
+        ///
+        /// `respond_to_channels` are the channels whose members
+        /// [`RespondTo::Allowlist`] admits, each inside that channel only.
         pub(crate) async fn connect(
             rest_client: &relay::RestClient,
             agent_pubkey_hex: &str,
+            respond_to_channels: &HashSet<Uuid>,
             context: &str,
         ) -> Self {
             let (relay_self, completed) = refresh_relay_self(rest_client, None, context).await;
@@ -635,7 +644,13 @@ mod inbound_author_gate {
                 agent_pubkey_hex: agent_pubkey_hex.to_string(),
                 relay_self,
                 refreshed_generation: completed.then_some(0),
+                channel_access: ChannelAccess::new(respond_to_channels.clone()),
             }
+        }
+
+        #[cfg(test)]
+        pub(crate) fn set_channel_access_ttl_for_test(&mut self, ttl: std::time::Duration) {
+            self.channel_access.set_ttl_for_test(ttl);
         }
 
         /// Whether delegated workflow attribution is currently available.
@@ -683,6 +698,7 @@ mod inbound_author_gate {
             let is_dm = is_dm_channel(buzz_event.channel_id, channel_info).await;
             self.evaluate_with_channel_trust(
                 &buzz_event.event,
+                buzz_event.channel_id,
                 respond_to,
                 allowlist,
                 is_dm,
@@ -692,9 +708,13 @@ mod inbound_author_gate {
             .await
         }
 
+        /// `channel_id` is the channel of the subscription that delivered the
+        /// event, never one read from the event's own tags.
+        #[allow(clippy::too_many_arguments)]
         async fn evaluate_with_channel_trust(
             &self,
             event: &nostr::Event,
+            channel_id: Uuid,
             respond_to: &RespondTo,
             allowlist: &HashSet<String>,
             is_dm: bool,
@@ -711,7 +731,18 @@ mod inbound_author_gate {
                 owner_cache,
                 rest_client,
             )
-            .await;
+            .await
+                || (!is_dm
+                    && *respond_to == RespondTo::Allowlist
+                    && self
+                        .channel_access
+                        .admits(
+                            channel_id,
+                            &effective_author,
+                            self.relay_self.as_deref(),
+                            rest_client,
+                        )
+                        .await);
             InboundAuthorGateDecision {
                 effective_author,
                 allowed,
@@ -770,6 +801,7 @@ mod inbound_author_gate {
         ) -> InboundAuthorGateDecision {
             self.evaluate_with_channel_trust(
                 event,
+                Uuid::nil(),
                 respond_to,
                 allowlist,
                 is_dm,
@@ -3035,8 +3067,13 @@ async fn run_harness(
     tracing::info!("connected to relay at {}", config.relay_url);
 
     let relay_rest_client = relay.rest_client();
-    let mut author_gate_ctx =
-        InboundAuthorGate::connect(&relay_rest_client, &pubkey_hex, "startup").await;
+    let mut author_gate_ctx = InboundAuthorGate::connect(
+        &relay_rest_client,
+        &pubkey_hex,
+        &config.respond_to_channels,
+        "startup",
+    )
+    .await;
 
     relay
         .subscribe_membership_notifications()
@@ -3066,8 +3103,8 @@ async fn run_harness(
             RespondTo::Allowlist => {
                 tracing::warn!(
                     "respond-to=allowlist but no owner is set — allowlisted pubkeys \
-                     will still be accepted, but owner-based matching is unavailable \
-                     until owner is resolved."
+                     and members of --respond-to-channels will still be accepted, but \
+                     owner-based matching is unavailable until owner is resolved."
                 );
             }
             _ => {} // anyone/nobody don't depend on owner
@@ -3828,7 +3865,8 @@ async fn run_harness(
                             // "siblings" — pubkeys whose agent_owner_pubkey
                             // matches this agent's owner (e.g. other bots
                             // launched by the same human). Allowlist adds the
-                            // explicit pubkey list on top, for external people;
+                            // explicit pubkey list on top, for external people,
+                            // and the human members of --respond-to-channels;
                             // it never revokes same-owner team bots.
                             let Some(authorized_event) = authorize_normal_listener_event(
                                 &mut author_gate_ctx,
@@ -7755,7 +7793,7 @@ mod author_gate_tests {
         tokio::task::JoinHandle<()>,
     ) {
         let (rest_client, server) = nip11_server(serde_json::json!({ "self": relay_hex })).await;
-        let gate = InboundAuthorGate::connect(&rest_client, agent, "test").await;
+        let gate = InboundAuthorGate::connect(&rest_client, agent, &HashSet::new(), "test").await;
         (gate, rest_client, server)
     }
 
@@ -7808,7 +7846,9 @@ mod author_gate_tests {
         let relay_hex = relay_keys.public_key().to_hex();
         let agent = nostr::Keys::generate().public_key().to_hex();
         let (rest_client, server) = nip11_scripted_server(responses).await;
-        let mut gate = InboundAuthorGate::connect(&rest_client, &agent, "listener startup").await;
+        let mut gate =
+            InboundAuthorGate::connect(&rest_client, &agent, &HashSet::new(), "listener startup")
+                .await;
         let configured_owner = if cache_owner {
             Some(workflow_owner.to_string())
         } else if cache_sibling {
@@ -8124,7 +8164,8 @@ mod author_gate_tests {
         let agent = nostr::Keys::generate().public_key().to_hex();
         let (rest_client, server) = nip11_server(serde_json::json!({ "self": relay_hex })).await;
 
-        let mut gate = InboundAuthorGate::connect(&rest_client, &agent, "test").await;
+        let mut gate =
+            InboundAuthorGate::connect(&rest_client, &agent, &HashSet::new(), "test").await;
         assert!(
             gate.has_relay_identity(),
             "the gate must load the relay signing identity during construction"
@@ -8186,7 +8227,7 @@ mod author_gate_tests {
         // A NIP-11 document with no `self` key: attribution is unavailable.
         let (rest_client, server) = nip11_server(serde_json::json!({ "name": "relay" })).await;
 
-        let gate = InboundAuthorGate::connect(&rest_client, &agent, "test").await;
+        let gate = InboundAuthorGate::connect(&rest_client, &agent, &HashSet::new(), "test").await;
         assert!(
             !gate.has_relay_identity(),
             "a NIP-11 document without `self` must leave attribution unavailable"
@@ -8235,7 +8276,8 @@ mod author_gate_tests {
             keys: nostr::Keys::generate(),
             auth_tag_json: None,
         };
-        let mut gate = InboundAuthorGate::connect(&unreachable, &agent, "test").await;
+        let mut gate =
+            InboundAuthorGate::connect(&unreachable, &agent, &HashSet::new(), "test").await;
         assert!(!gate.has_relay_identity());
 
         let (rest_client, server) = nip11_server(serde_json::json!({ "self": relay_hex })).await;
@@ -8305,7 +8347,8 @@ mod author_gate_tests {
             Ok(serde_json::json!({ "self": relay_hex.clone() })),
         ]))
         .await;
-        let mut gate = InboundAuthorGate::connect(&rest_client, &agent, "startup").await;
+        let mut gate =
+            InboundAuthorGate::connect(&rest_client, &agent, &HashSet::new(), "startup").await;
         assert!(!gate.has_relay_identity());
         let channel_id = Uuid::new_v4();
         let owner_cache = OwnerCache::new(Some(workflow_owner.clone()));
@@ -8367,7 +8410,8 @@ mod author_gate_tests {
             }
             responses.push_back(Ok(serde_json::json!({ "self": next_relay_hex.clone() })));
             let (rest_client, server) = nip11_scripted_server(responses).await;
-            let mut gate = InboundAuthorGate::connect(&rest_client, &agent, "startup").await;
+            let mut gate =
+                InboundAuthorGate::connect(&rest_client, &agent, &HashSet::new(), "startup").await;
             assert_eq!(gate.relay_identity_for_test(), identity.as_deref());
             let channel_id = Uuid::new_v4();
             let channel_info = pool::ChannelInfoResolver::new(
@@ -8443,7 +8487,8 @@ mod author_gate_tests {
             Ok(serde_json::json!({ "self": new_relay_hex.clone() })),
         ]))
         .await;
-        let mut gate = InboundAuthorGate::connect(&rest_client, &agent, "test").await;
+        let mut gate =
+            InboundAuthorGate::connect(&rest_client, &agent, &HashSet::new(), "test").await;
         let owner_cache = OwnerCache::new(Some(workflow_owner.clone()));
         owner_cache.cache_sibling(old_relay_hex.clone(), false);
         owner_cache.cache_sibling(new_relay_hex.clone(), false);
@@ -9828,6 +9873,7 @@ mod build_mcp_servers_tests {
             permission_mode: config::PermissionMode::BypassPermissions,
             respond_to: config::RespondTo::Anyone,
             respond_to_allowlist: std::collections::HashSet::new(),
+            respond_to_channels: HashSet::new(),
             allowed_respond_to: vec![],
             persona_env_vars: vec![],
             has_generated_codex_config: false,
@@ -10965,6 +11011,7 @@ mod error_outcome_emission_tests {
             permission_mode: config::PermissionMode::BypassPermissions,
             respond_to: config::RespondTo::Anyone,
             respond_to_allowlist: HashSet::new(),
+            respond_to_channels: HashSet::new(),
             allowed_respond_to: vec![],
             persona_env_vars: vec![],
             has_generated_codex_config: false,
