@@ -162,16 +162,28 @@ Controls which authors' events the harness forwards to the agent. Events from di
 | Flag | Env Var | Default | Description |
 |------|---------|---------|-------------|
 | `--respond-to` | `BUZZ_ACP_RESPOND_TO` | `owner-only` | Author gate mode: `owner-only`, `allowlist`, `anyone`, `nobody`. |
-| `--respond-to-allowlist` | `BUZZ_ACP_RESPOND_TO_ALLOWLIST` | — | Comma-separated 64-char hex pubkeys (required when mode is `allowlist`). Owner is always implicitly included. |
+| `--respond-to-allowlist` | `BUZZ_ACP_RESPOND_TO_ALLOWLIST` | — | Comma-separated 64-char hex pubkeys for mode `allowlist`. Owner is always implicitly included. |
+| `--respond-to-channels` | `BUZZ_ACP_RESPOND_TO_CHANNELS` | — | Comma-separated channel UUIDs for mode `allowlist`. People who are members of a listed channel are accepted inside that channel. |
+
+Mode `allowlist` needs at least one pubkey or one channel. An invalid entry refuses startup. In other modes both lists are ignored with a warning.
 
 **Modes:**
 
 | Mode | Behavior |
 |------|----------|
 | `owner-only` | Forward only events from the agent's registered owner. If no owner is set, all events are dropped until the owner is resolved. |
-| `allowlist` | Forward events from the listed pubkeys plus the owner. |
+| `allowlist` | Forward events from the listed pubkeys, the owner and the owner's other agents, plus people in the listed channels. |
 | `anyone` | Forward all events (no author filtering). |
 | `nobody` | Drop all inbound events. Agent only acts on heartbeat prompts. |
+
+**Access through a channel** (`--respond-to-channels`):
+
+- It counts only for events delivered by the listed channel's own subscription, and never in a DM, even when the DM's id is listed.
+- The author must be in the channel's current member list (kind 39002) with a role other than `bot`. The list must be signed by the relay's NIP-11 `self` key, so a relay that does not advertise one gives nobody access this way.
+- The author must have a profile (kind 0) without a NIP-OA `auth` tag. Somebody else's agent is therefore refused, and so is an author who has not published a profile.
+- A list or profile that is missing, ambiguous, invalid or cannot be read within 2 seconds refuses the event.
+- Answers, failures included, are reused for 5 seconds. Joining or leaving the channel takes effect after that, without a restart.
+- Whoever can add members to the channel can give this access.
 
 Relay-signed workflow messages delegate to their recorded owner only when they
 explicitly target this agent with authenticated workflow-mention provenance.
@@ -210,6 +222,11 @@ buzz-acp
 # Respond to a team of three users (owner always included automatically)
 buzz-acp --respond-to allowlist \
   --respond-to-allowlist "abc123...64hex,def456...64hex,789abc...64hex"
+
+# Respond to everyone in one channel, and to one person in every channel
+buzz-acp --respond-to allowlist \
+  --respond-to-channels "550e8400-e29b-41d4-a716-446655440000" \
+  --respond-to-allowlist "abc123...64hex"
 
 # Respond to anyone (open agent)
 buzz-acp --respond-to anyone

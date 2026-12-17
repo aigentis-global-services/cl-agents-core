@@ -30,6 +30,7 @@ const AUTHORITATIVE_KEYS: &[&str] = &[
     "BUZZ_ACP_AGENT_ARGS",
     "BUZZ_ACP_RESPOND_TO",
     "BUZZ_ACP_RESPOND_TO_ALLOWLIST",
+    "BUZZ_ACP_RESPOND_TO_CHANNELS",
     "BUZZ_ACP_MCP_COMMAND",
     "BUZZ_ACP_EXIT_AFTER_INACTIVITY",
     START_NONCE_KEY,
@@ -683,6 +684,24 @@ mod tests {
         ] {
             assert!(!env.contains_key(absent), "{absent} survived the clear");
         }
+    }
+
+    /// The deploy request has no field for channel access, so a lower tier
+    /// must not be able to widen the author gate with it.
+    #[test]
+    fn a_lower_tier_cannot_set_channel_access() {
+        let agent = payload_json(serde_json::json!({
+            "respond_to": "allowlist",
+            "respond_to_allowlist": [pubkey('a')],
+            "launch": {
+                "owner_pubkey": "beef",
+                "policy_env": { "BUZZ_ACP_RESPOND_TO_CHANNELS": "x" },
+                "env": { "BUZZ_ACP_RESPOND_TO_CHANNELS": "x" }
+            }
+        }));
+        assert!(!build(&agent)
+            .unwrap()
+            .contains_key("BUZZ_ACP_RESPOND_TO_CHANNELS"));
     }
 
     /// A 64-hex pubkey, the only allowlist entry shape the harness accepts.
