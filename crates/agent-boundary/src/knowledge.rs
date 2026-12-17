@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{post, Router};
 use axum::Json;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::model::Gateway;
 use crate::service::Calls;
@@ -76,7 +76,10 @@ impl Bases {
     }
 }
 
-/// What the worker gets: no score, no bucket, no metadata.
+/// Where Bedrock puts the page of a passage, counted from 1.
+const PAGE_ATTRIBUTE: &str = "x-amz-bedrock-kb-document-page-number";
+
+/// What the worker gets: no score, no bucket, no other metadata.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Passages {
     pub(crate) passages: Vec<Passage>,
@@ -86,6 +89,9 @@ pub(crate) struct Passages {
 pub(crate) struct Passage {
     /// The document's file name.
     pub(crate) source: String,
+    /// Only for documents that have pages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) page: Option<u32>,
     pub(crate) text: String,
 }
 
@@ -146,6 +152,26 @@ async fn search(
     }
 }
 
+/// The last part of a name that may be a whole URI, whose host is the bucket.
+/// Anything else is "unknown": a search does not fail for the name of a source.
+fn file_name(name: &Value) -> &str {
+    let name = name.as_str().unwrap_or_default();
+    let path = match name.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').map_or("", |(_, path)| path),
+        None => name,
+    };
+    match path.rsplit('/').next().unwrap_or_default().trim() {
+        "" => "unknown",
+        file => file,
+    }
+}
+
+fn page_number(attributes: &Value) -> Option<u32> {
+    let page = attributes.get(PAGE_ATTRIBUTE)?.as_f64()?;
+    let valid = page.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&page);
+    valid.then_some(page as u32)
+}
+
 /// The error text is ours: the gateway's may hold the key or AWS details.
 async fn ask(gateway: &Gateway, id: &str, query: &str) -> Result<Vec<Passage>, String> {
     #[derive(Deserialize)]
@@ -155,7 +181,11 @@ async fn ask(gateway: &Gateway, id: &str, query: &str) -> Result<Vec<Passage>, S
     #[derive(Deserialize)]
     struct Found {
         content: Vec<Text>,
-        filename: Option<String>,
+        /// These two are not checked here, so a strange one costs only itself.
+        #[serde(default)]
+        filename: Value,
+        #[serde(default)]
+        attributes: Value,
     }
     #[derive(Deserialize)]
     struct Text {
@@ -188,7 +218,8 @@ async fn ask(gateway: &Gateway, id: &str, query: &str) -> Result<Vec<Passage>, S
     let passages = answer.data.into_iter().take(MAX_PASSAGES).map(|found| {
         let texts: Vec<String> = found.content.into_iter().map(|part| part.text).collect();
         Passage {
-            source: found.filename.unwrap_or_else(|| "unknown".to_owned()),
+            source: file_name(&found.filename).to_owned(),
+            page: page_number(&found.attributes),
             text: texts.join("\n"),
         }
     });
@@ -201,7 +232,6 @@ mod tests {
     use crate::model::Model;
     use crate::service::CALLS_PER_WINDOW;
     use axum::http::HeaderMap;
-    use serde_json::Value;
     use std::sync::Mutex;
 
     type Seen = Arc<Mutex<Vec<(String, HeaderMap, Value)>>>;
@@ -301,6 +331,70 @@ mod tests {
         assert!(seen.lock().unwrap().is_empty(), "a refused call went out");
         let longest = json!({"query": "ñ".repeat(1000)});
         assert_eq!(ask(&service, "hr", longest).await.0, 200);
+    }
+
+    #[test]
+    fn a_source_is_a_file_name_and_never_a_bucket() {
+        for (name, expected) in [
+            (json!("a.pdf"), "a.pdf"),
+            (json!("días #1?.pdf"), "días #1?.pdf"),
+            (json!("s3://bucket/hr/a.pdf"), "a.pdf"),
+            (json!("bucket/hr/a.pdf"), "a.pdf"),
+            (json!("s3://bucket"), "unknown"),
+            (json!("s3://bucket/"), "unknown"),
+            (json!("s3://bucket/hr/"), "unknown"),
+            (json!(" "), "unknown"),
+            (json!(null), "unknown"),
+            (json!(7), "unknown"),
+            (json!({"uri": "s3://bucket/a.pdf"}), "unknown"),
+        ] {
+            assert_eq!(file_name(&name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn only_a_page_that_can_exist_is_given() {
+        let page = |page: Value| page_number(&json!({PAGE_ATTRIBUTE: page}));
+        // Bedrock sends a float.
+        assert_eq!(page(json!(3.0)), Some(3));
+        assert_eq!(page(json!(12)), Some(12));
+        for wrong in [
+            json!(0),
+            json!(-1),
+            json!(1.5),
+            json!(1e12),
+            json!("3"),
+            json!([3]),
+            json!(null),
+        ] {
+            assert_eq!(page(wrong.clone()), None, "{wrong}");
+        }
+        for attributes in [json!(null), json!({}), json!("3"), json!([3])] {
+            assert_eq!(page_number(&attributes), None, "{attributes}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_search_survives_a_strange_source() {
+        let (service, _) = service(
+            200,
+            r#"{"data":[
+                {"filename":7,"attributes":"x","content":[{"text":"one"}]},
+                {"content":[{"text":"two"}]},
+                {"filename":"b.pdf","content":[{"text":"three"}],
+                 "attributes":{"x-amz-bedrock-kb-document-page-number":2.0}}]}"#,
+        )
+        .await;
+        let (status, body) = ask(&service, "hr", json!({"query": "a"})).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({"passages": [
+                {"source": "unknown", "text": "one"},
+                {"source": "unknown", "text": "two"},
+                {"source": "b.pdf", "page": 2, "text": "three"},
+            ]})
+        );
     }
 
     #[tokio::test]
