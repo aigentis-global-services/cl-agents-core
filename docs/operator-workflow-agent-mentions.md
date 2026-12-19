@@ -8,7 +8,7 @@ other than the owner could have steered.
 
 | Setting | Values | Default |
 |---------|--------|---------|
-| `BUZZ_WORKFLOW_AGENT_MENTIONS` | `any`, `owner` | `any` |
+| `COLMENIS_WORKFLOW_AGENT_MENTIONS` | `any`, `owner` | `any` |
 
 Any other value fails startup. With `any`, the relay adds the tags for every
 run. With `owner`, a `send_message` step adds them only when the run is
@@ -67,7 +67,7 @@ only from substituted text, or a name that matches no member or more than one.
 
 Each withheld step logs at info level `owner-only agent mentions withheld
 buzz:workflow-mention tags`, with `community`, `workflow`, `run_id`, `step`
-and `reasons`. The counter `buzz_workflow_agent_mentions_withheld_total`
+and `reasons`. The counter `colmenis_workflow_agent_mentions_withheld_total`
 increases by one for each reason, labelled `reason` (`cause`, `steps` or
 `resumed`), so one step with two reasons counts under both.
 

@@ -1,16 +1,16 @@
-# buzz-agent
+# colmenis-agent
 
 > Minimal, unbreakable ACP-compliant LLM agent. Stdio in, tool calls out. Non-streaming. No persistence. No cleverness.
 
-[ACP](https://agentclientprotocol.com) is the Agent Client Protocol — JSON-RPC 2.0 over stdio between a client (Zed, JetBrains, buzz-acp, …) and an agent. [MCP](https://modelcontextprotocol.io) is how the agent talks to its tools.
+[ACP](https://agentclientprotocol.com) is the Agent Client Protocol — JSON-RPC 2.0 over stdio between a client (Zed, JetBrains, colmenis-acp, …) and an agent. [MCP](https://modelcontextprotocol.io) is how the agent talks to its tools.
 
-`buzz-agent` is the agent.
+`colmenis-agent` is the agent.
 
 ## What It Is
 
 ```
         +--------+   stdio (JSON-RPC 2.0)   +---------------+
-        | client | <----------------------> |  buzz-agent |
+        | client | <----------------------> |  colmenis-agent |
         +--------+        ACP frames        +---------------+
                                               │            │
                                               │            │ rmcp (stdio)
@@ -35,32 +35,32 @@ The agent's **output is its tool calls**. Generated text is forwarded to the cli
 
 ```bash
 # Build
-cargo build --release -p buzz-agent
+cargo build --release -p colmenis-agent
 
 # Run against Anthropic
-BUZZ_AGENT_PROVIDER=anthropic \
+COLMENIS_AGENT_PROVIDER=anthropic \
 ANTHROPIC_API_KEY=sk-ant-... \
 ANTHROPIC_MODEL=claude-sonnet-4-5 \
-  ./target/release/buzz-agent
+  ./target/release/colmenis-agent
 
 # Or any OpenAI-compatible endpoint
-BUZZ_AGENT_PROVIDER=openai \
+COLMENIS_AGENT_PROVIDER=openai \
 OPENAI_COMPAT_API_KEY=sk-... \
 OPENAI_COMPAT_MODEL=gpt-5 \
 OPENAI_COMPAT_BASE_URL=https://api.openai.com/v1 \
-  ./target/release/buzz-agent
+  ./target/release/colmenis-agent
 
 # Or OpenRouter
-BUZZ_AGENT_PROVIDER=openrouter \
+COLMENIS_AGENT_PROVIDER=openrouter \
 OPENROUTER_API_KEY=sk-or-v1-... \
 OPENROUTER_MODEL=anthropic/claude-sonnet-4.5 \
-  ./target/release/buzz-agent
+  ./target/release/colmenis-agent
 
 # Or Databricks model serving via OAuth 2.0 PKCE
-BUZZ_AGENT_PROVIDER=databricks \
+COLMENIS_AGENT_PROVIDER=databricks \
 DATABRICKS_HOST=https://dbc-...cloud.databricks.com \
 DATABRICKS_MODEL=goose-claude-4-6-sonnet \
-  ./target/release/buzz-agent
+  ./target/release/colmenis-agent
 ```
 
 That's the whole setup. The agent reads JSON-RPC frames from stdin, writes them to stdout, and logs to stderr.
@@ -79,7 +79,7 @@ A complete round-trip. Lines starting with `→` are client→agent (stdin); `�
       "promptCapabilities":{"image":false,"audio":false,"embeddedContext":false},
       "mcpCapabilities":{"http":false,"sse":false}
     },
-    "agentInfo":{"name":"buzz-agent","version":"0.1.0"}
+    "agentInfo":{"name":"colmenis-agent","version":"0.1.0"}
   }}
 
 // 2. Open a session. The client passes the MCP servers to spawn.
@@ -135,7 +135,7 @@ Everything is environment variables. No flags, no config files. (We are a subpro
 
 | Variable | Default | Notes |
 |---|---|---|
-| `BUZZ_AGENT_PROVIDER` | — | Required. `anthropic`, `openai`, `openrouter`, `databricks`, or `databricks_v2`. No implicit fallback — the agent errors at startup when this is unset. |
+| `COLMENIS_AGENT_PROVIDER` | — | Required. `anthropic`, `openai`, `openrouter`, `databricks`, or `databricks_v2`. No implicit fallback — the agent errors at startup when this is unset. |
 | `ANTHROPIC_API_KEY` | — | Required when provider=anthropic. |
 | `ANTHROPIC_MODEL` | — | Required when provider=anthropic. |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | |
@@ -151,37 +151,37 @@ Everything is environment variables. No flags, no config files. (We are a subpro
 | `DATABRICKS_MODEL` | — | Required when provider=databricks or provider=databricks_v2. |
 | `DATABRICKS_MODEL_FILTER` | — | Optional discovery-only, comma-separated full-string `*`/`?` patterns OR-matched against raw Databricks endpoint and Unity Catalog model-service IDs. Blank/unset shows all; this is visibility filtering, not an authorization boundary. |
 | `DATABRICKS_TOKEN` | — | Optional static bearer escape hatch. If unset, Databricks uses browser OAuth + refresh cache. |
-| `BUZZ_AGENT_SYSTEM_PROMPT` | built-in | Inline system prompt. |
-| `BUZZ_AGENT_SYSTEM_PROMPT_FILE` | — | File path. Mutually exclusive with the above. |
-| `BUZZ_AGENT_MAX_ROUNDS` | `0` | Tool-loop iteration cap. 0 = unlimited. |
-| `BUZZ_AGENT_MAX_OUTPUT_TOKENS` | `65536` | Desired per-call ceiling. Set this at or below the served model's output limit for each agent deployment. Proactive handoff is independently based on 90% of `BUZZ_AGENT_MAX_CONTEXT_TOKENS`. |
-| `BUZZ_AGENT_MAX_TOKEN_RECOVERIES` | `3` | Retries after a successful response is truncated at the output-token limit. `0` disables recovery; the finite value and `BUZZ_AGENT_MAX_ROUNDS` prevent infinite retries. |
-| `BUZZ_AGENT_MAX_CONTEXT_TOKENS` | `200000` | Provider context window used by the handoff gate. |
-| `BUZZ_AGENT_MAX_HANDOFFS` | `10` | Max context handoffs per session before falling back to truncation. |
-| `BUZZ_AGENT_LLM_TIMEOUT_SECS` | `240` | Max seconds with no response bytes before abandoning an LLM call (per-read inactivity, not wall-clock). |
-| `BUZZ_AGENT_TOOL_TIMEOUT_SECS` | `1260` | Per-tool call timeout in seconds |
-| `BUZZ_AGENT_MAX_PARALLEL_TOOLS` | `8` | Max concurrent tool calls per turn (1 = sequential) |
-| `BUZZ_AGENT_MAX_SESSIONS` | unlimited | Max concurrent ACP sessions. Sessions are cheap; default has no cap. |
-| `BUZZ_AGENT_MAX_LINE_BYTES` | `4194304` | 4 MiB. Hard cap on inbound JSON-RPC frames. |
-| `BUZZ_AGENT_MAX_HISTORY_BYTES` | `1048576` | 1 MiB. Old turns are evicted past this. |
-| `BUZZ_AGENT_MAX_TOOL_RESULT_TEXT_BYTES` | `51200` | 50 KiB. Per-result cap on tool-output text; oversize is middle-elided (head + tail kept) with an inline marker. Images are exempt. |
-| `BUZZ_AGENT_REQUIRE_REPLY` | `0` (`1` on mesh) | `1` enables the [reply guard](#reply-guard) — remind the model to publish when a turn is about to end with nothing posted to Buzz. Desktop defaults it to `1` for Buzz shared-compute agents. |
+| `COLMENIS_AGENT_SYSTEM_PROMPT` | built-in | Inline system prompt. |
+| `COLMENIS_AGENT_SYSTEM_PROMPT_FILE` | — | File path. Mutually exclusive with the above. |
+| `COLMENIS_AGENT_MAX_ROUNDS` | `0` | Tool-loop iteration cap. 0 = unlimited. |
+| `COLMENIS_AGENT_MAX_OUTPUT_TOKENS` | `65536` | Desired per-call ceiling. Set this at or below the served model's output limit for each agent deployment. Proactive handoff is independently based on 90% of `COLMENIS_AGENT_MAX_CONTEXT_TOKENS`. |
+| `COLMENIS_AGENT_MAX_TOKEN_RECOVERIES` | `3` | Retries after a successful response is truncated at the output-token limit. `0` disables recovery; the finite value and `COLMENIS_AGENT_MAX_ROUNDS` prevent infinite retries. |
+| `COLMENIS_AGENT_MAX_CONTEXT_TOKENS` | `200000` | Provider context window used by the handoff gate. |
+| `COLMENIS_AGENT_MAX_HANDOFFS` | `10` | Max context handoffs per session before falling back to truncation. |
+| `COLMENIS_AGENT_LLM_TIMEOUT_SECS` | `240` | Max seconds with no response bytes before abandoning an LLM call (per-read inactivity, not wall-clock). |
+| `COLMENIS_AGENT_TOOL_TIMEOUT_SECS` | `1260` | Per-tool call timeout in seconds |
+| `COLMENIS_AGENT_MAX_PARALLEL_TOOLS` | `8` | Max concurrent tool calls per turn (1 = sequential) |
+| `COLMENIS_AGENT_MAX_SESSIONS` | unlimited | Max concurrent ACP sessions. Sessions are cheap; default has no cap. |
+| `COLMENIS_AGENT_MAX_LINE_BYTES` | `4194304` | 4 MiB. Hard cap on inbound JSON-RPC frames. |
+| `COLMENIS_AGENT_MAX_HISTORY_BYTES` | `1048576` | 1 MiB. Old turns are evicted past this. |
+| `COLMENIS_AGENT_MAX_TOOL_RESULT_TEXT_BYTES` | `51200` | 50 KiB. Per-result cap on tool-output text; oversize is middle-elided (head + tail kept) with an inline marker. Images are exempt. |
+| `COLMENIS_AGENT_REQUIRE_REPLY` | `0` (`1` on mesh) | `1` enables the [reply guard](#reply-guard) — remind the model to publish when a turn is about to end with nothing posted to Colmenis. Desktop defaults it to `1` for Colmenis shared-compute agents. |
 
 
 ## Reply Guard
 
-Off by default, except on Buzz shared-compute (mesh) agents, where Buzz Desktop
-sets `BUZZ_AGENT_REQUIRE_REPLY=1` automatically. With it enabled, a turn that is
-about to end without any recognized attempt to post to Buzz gets a reminder that
+Off by default, except on Colmenis shared-compute (mesh) agents, where Colmenis Desktop
+sets `COLMENIS_AGENT_REQUIRE_REPLY=1` automatically. With it enabled, a turn that is
+about to end without any recognized attempt to post to Colmenis gets a reminder that
 its assistant text is invisible to humans, and is rerolled.
 
-This exists because a Buzz agent's reasoning and tool output are not shown to
+This exists because a Colmenis agent's reasoning and tool output are not shown to
 anyone. A turn that does real work and never posts is a silent failure — the
 requester waits on a result that was produced and thrown away.
 
 Mesh agents get it by default because they run on small local models, which are
 the ones most likely to do the work and then end the turn without publishing it.
-Setting `BUZZ_AGENT_REQUIRE_REPLY=0` on the agent, persona, or global env opts a
+Setting `COLMENIS_AGENT_REQUIRE_REPLY=0` on the agent, persona, or global env opts a
 mesh agent back out; the default never overrides an explicit value.
 
 **Advisory, never a trap.** At most two reminders, then the turn ends whether or
@@ -196,7 +196,7 @@ that:
 - resolves to a registered, non-hook tool (a hallucinated tool name is rejected
   at preflight and never runs, so it must not disarm the guard),
 - whose qualified name ends in `__shell` — i.e. the bare tool name is exactly
-  `shell`, which is `buzz-dev-mcp`'s shell tool and any other server's, and
+  `shell`, which is `colmenis-dev-mcp`'s shell tool and any other server's, and
 - whose `command` argument contains `messages send` or `reactions add`.
 
 `messages send` also covers `messages send-diff`. Reactions count because the
@@ -215,13 +215,13 @@ JSON to the model, louder feedback than a reminder.
 
 **Known limits**, both deliberate. A command assembled at runtime (`$CMD`) or
 buried in a wrapper script is missed, so that turn is reminded despite having
-posted. Text that merely quotes a send (`echo "buzz messages send"`) matches, so
+posted. Text that merely quotes a send (`echo "colmenis messages send"`) matches, so
 that turn is not reminded. Missing a real post is the expensive direction, and
 substring matching is the forgiving one there. Neither edge is pinned by a test;
 the matcher is free to improve.
 
 **Budget.** Reminders ride the existing `_Stop` gate and share
-`BUZZ_AGENT_STOP_MAX_REJECTIONS` — the outer cap on every end-turn objection.
+`COLMENIS_AGENT_STOP_MAX_REJECTIONS` — the outer cap on every end-turn objection.
 At the default 3 both reminders fit; at 1 only one does; at 0 the guard is off
 along with the hooks. A round carrying both a `_Stop` hook objection and a
 reminder costs one rejection and delivers both texts. This is not a new
@@ -230,9 +230,9 @@ lifecycle hook — see [MCP_DRIVEN_HOOKS.md](../../docs/MCP_DRIVEN_HOOKS.md).
 
 ## Providers
 
-`buzz-agent` speaks a few HTTP dialects. Pick with `BUZZ_AGENT_PROVIDER`.
+`colmenis-agent` speaks a few HTTP dialects. Pick with `COLMENIS_AGENT_PROVIDER`.
 
-| Provider | `BUZZ_AGENT_PROVIDER` | Endpoint (auto) | Tested with |
+| Provider | `COLMENIS_AGENT_PROVIDER` | Endpoint (auto) | Tested with |
 |---|---|---|---|
 | Anthropic | `anthropic` | `POST {base}/v1/messages` | claude-sonnet-4-5, claude-opus-4 |
 | OpenAI | `openai` | `POST {base}/responses` | gpt-5, gpt-5-mini, o4-mini, gpt-4o |
@@ -246,7 +246,7 @@ lifecycle hook — see [MCP_DRIVEN_HOOKS.md](../../docs/MCP_DRIVEN_HOOKS.md).
 
 The optional `DATABRICKS_MODEL_FILTER` applies only to model discovery. Each comma-separated entry is trimmed and matched against the complete raw ID with case-sensitive `*` (zero or more characters) and `?` (one Unicode character) semantics; patterns are OR-ed. Unset or blank preserves the full authenticated catalog. A nonblank value containing no usable patterns is rejected. This controls picker visibility only; Databricks and Unity Catalog permissions remain the authorization boundary. A filtered-empty result is authoritative and does not restore the built-in fallback models.
 
-If `BUZZ_AGENT_PROVIDER=anthropic` is selected without `ANTHROPIC_API_KEY`, `BUZZ_AGENT_PROVIDER=openai` is selected without `OPENAI_COMPAT_API_KEY`, or `BUZZ_AGENT_PROVIDER=openrouter` is selected without `OPENROUTER_API_KEY`, the agent returns an error — there is no implicit fallback to another provider.
+If `COLMENIS_AGENT_PROVIDER=anthropic` is selected without `ANTHROPIC_API_KEY`, `COLMENIS_AGENT_PROVIDER=openai` is selected without `OPENAI_COMPAT_API_KEY`, or `COLMENIS_AGENT_PROVIDER=openrouter` is selected without `OPENROUTER_API_KEY`, the agent returns an error — there is no implicit fallback to another provider.
 
 `provider=openai` speaks two HTTP dialects: the [Responses API](https://platform.openai.com/docs/api-reference/responses) (`/v1/responses`, required for GPT-5 / o-series tool-calling on OpenAI's own service) and the [Chat Completions API](https://platform.openai.com/docs/api-reference/chat) (`/chat/completions`, the broadly-supported OpenAI-compatible wire format).
 
@@ -257,7 +257,7 @@ By default (`OPENAI_COMPAT_API=auto`) the agent picks **Responses** when `OPENAI
 - `reasoning.effort` is set on the request when reasoning effort is configured. The request deliberately carries no `provider.require_parameters` filter: that filter routes only to endpoints advertising every parameter in the body, and 83 of 274 tools-capable OpenRouter models do not advertise `reasoning`, so it turns an effort setting into a hard 404 on a valid model id. A model that cannot reason answers without reasoning instead.
 - The response's `reasoning_details` array (opaque extended-thinking payload) is captured and replayed byte-for-byte on the next turn's assistant message, so multi-turn tool use keeps the model's chain-of-thought.
 - `anthropic/*` models get Anthropic-style `cache_control` breakpoints injected on the system message and the last two user messages.
-- Retryable statuses (429 and typed `provider_overloaded` 503) honor the documented `Retry-After` header (clamped to a small ceiling — see `RETRY_AFTER_CAP_SECS` in `llm.rs` — since the sleep happens outside `BUZZ_AGENT_LLM_TIMEOUT_SECS`); 502 and untyped 503 retry with jittered backoff instead. `401` is treated as an expired/invalid key and refreshed once, while `402` (no credits) and `403` (guardrail/moderation/permission) fail immediately without retry.
+- Retryable statuses (429 and typed `provider_overloaded` 503) honor the documented `Retry-After` header (clamped to a small ceiling — see `RETRY_AFTER_CAP_SECS` in `llm.rs` — since the sleep happens outside `COLMENIS_AGENT_LLM_TIMEOUT_SECS`); 502 and untyped 503 retry with jittered backoff instead. `401` is treated as an expired/invalid key and refreshed once, while `402` (no credits) and `403` (guardrail/moderation/permission) fail immediately without retry.
 
 `Provider` is a Rust `enum` with one `match` in `Llm::complete`. There is no trait, no `Box<dyn>`, no async-trait. Adding a provider is a `match` arm and one `body`/`parse` pair in `llm.rs`.
 
@@ -302,31 +302,31 @@ The trust boundary is **the operator who launched the agent**. The harness, MCP 
 | MCP child env | Whitelist (`PATH`, `HOME`, `TERM`, `LANG`, `LC_ALL`, `TMPDIR`) plus what the client explicitly passes. Your `ANTHROPIC_API_KEY` does not leak into MCP children. |
 | MCP child lifetime | Process group via `setpgid(0,0)` in `pre_exec`. On transport break or shutdown: `killpg(SIGKILL)`. Grandchildren die too. |
 | Server poisoning | After a timeout or transport break, the offending server is marked dead. Future calls trigger a lazy restart with exponential backoff. Other servers keep working. |
-| Frame size | `BUZZ_AGENT_MAX_LINE_BYTES` (default 4 MiB). Oversize → connection killed. |
+| Frame size | `COLMENIS_AGENT_MAX_LINE_BYTES` (default 4 MiB). Oversize → connection killed. |
 | LLM response size | 16 MiB hard cap. Both `Content-Length` precheck and streaming-buffer cap. |
 | Cancellation | `tokio::select! { biased; _ = cancel.changed() => ... }` at every loop boundary. Cancel always wins the race. |
-| Session isolation | Unlimited concurrent sessions by default (configurable via `BUZZ_AGENT_MAX_SESSIONS`). One prompt per session at a time. Each session gets its own MCP servers. |
+| Session isolation | Unlimited concurrent sessions by default (configurable via `COLMENIS_AGENT_MAX_SESSIONS`). One prompt per session at a time. Each session gets its own MCP servers. |
 | `tool_use ↔ tool_result` pairing | Encoded in the type system. Every `ToolCall` and `ToolResult` carries a `provider_id: String` (not `Option`). |
 
 ### Bounded Everything
 
 | Limit | Default | Where |
 |---|---|---|
-| Inbound JSON-RPC frame | 4 MiB | `BUZZ_AGENT_MAX_LINE_BYTES` |
+| Inbound JSON-RPC frame | 4 MiB | `COLMENIS_AGENT_MAX_LINE_BYTES` |
 | Single prompt | 1 MiB | `MAX_PROMPT_BYTES` |
-| History window | 1 MiB | `BUZZ_AGENT_MAX_HISTORY_BYTES` |
+| History window | 1 MiB | `COLMENIS_AGENT_MAX_HISTORY_BYTES` |
 | LLM response body | 16 MiB | `MAX_LLM_RESPONSE_BYTES` |
 | LLM error body | 4 KiB | `MAX_LLM_ERROR_BODY_BYTES` |
 | Tool result body (total, incl. images) | 8 MiB | `MAX_TOOL_RESULT_BYTES` |
-| Tool result text | 50 KiB | `BUZZ_AGENT_MAX_TOOL_RESULT_TEXT_BYTES` |
+| Tool result text | 50 KiB | `COLMENIS_AGENT_MAX_TOOL_RESULT_TEXT_BYTES` |
 | MCP servers / session | 16 | `MAX_MCP_SERVERS` |
 | Tools / session | 128 | `MAX_TOOLS_PER_SESSION` |
 | Tool description bytes | 1 KiB | `MAX_DESCRIPTION_BYTES` |
 | Tool schema bytes | 4 KiB | `MAX_SCHEMA_BYTES` (oversize → replaced with `{}`) |
 | Tool calls per turn | 64 | `MAX_TOOL_CALLS_PER_TURN` |
-| Loop rounds | 0 (unlimited) | `BUZZ_AGENT_MAX_ROUNDS` |
-| LLM read inactivity timeout | 240 s | `BUZZ_AGENT_LLM_TIMEOUT_SECS` |
-| Tool call timeout | 1260 s | `BUZZ_AGENT_TOOL_TIMEOUT_SECS` |
+| Loop rounds | 0 (unlimited) | `COLMENIS_AGENT_MAX_ROUNDS` |
+| LLM read inactivity timeout | 240 s | `COLMENIS_AGENT_LLM_TIMEOUT_SECS` |
+| Tool call timeout | 1260 s | `COLMENIS_AGENT_TOOL_TIMEOUT_SECS` |
 
 ## What This Is NOT
 
@@ -369,13 +369,13 @@ One reader, one writer, up to 8 concurrent prompt tasks (one per session).
 ## Building
 
 ```bash
-cargo build --release -p buzz-agent
+cargo build --release -p colmenis-agent
 ```
 
 ## Testing
 
 ```bash
-cargo test -p buzz-agent
+cargo test -p colmenis-agent
 ```
 
 Test strategy is **real subprocess, no mocks**:

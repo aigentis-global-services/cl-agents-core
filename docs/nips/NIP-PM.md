@@ -6,9 +6,9 @@ Pinned Messages
 
 `draft` `optional` `relay`
 
-This NIP defines how members pin and unpin messages in a channel. A member signs one small command for each action. The relay applies the commands one at a time and publishes the channel's pins as one relay-signed list. Clients read the list. They never write it. A Buzz DM is a channel, and its participants pin in it the same way.
+This NIP defines how members pin and unpin messages in a channel. A member signs one small command for each action. The relay applies the commands one at a time and publishes the channel's pins as one relay-signed list. Clients read the list. They never write it. A Colmenis DM is a channel, and its participants pin in it the same way.
 
-[NIP-29](29.md) has the member send the whole list. Two members who pin at the same time then overwrite each other, and one command can clear a channel. Here the member never sends the list, so there is nothing to conflict on. NIP-29 also puts group pins at `kind:39005`, which Buzz already uses for thread summaries.
+[NIP-29](29.md) has the member send the whole list. Two members who pin at the same time then overwrite each other, and one command can clear a channel. Here the member never sends the list, so there is nothing to conflict on. NIP-29 also puts group pins at `kind:39005`, which Colmenis already uses for thread summaries.
 
 ## Kinds
 
@@ -18,7 +18,7 @@ This NIP defines how members pin and unpin messages in a channel. A member signs
 | `40011` | Unpin | member | Command: unpin one message |
 | `30623` | Channel pins | relay | The channel's pin list |
 
-`kind:40004` is an older Buzz kind named for pinned messages. It is not a pin here: it never changes the list, and clients MUST NOT send it to pin a message. This NIP uses new kinds because a relay without it stores `kind:40004` unchecked, and rejects the kinds above as unknown.
+`kind:40004` is an older Colmenis kind named for pinned messages. It is not a pin here: it never changes the list, and clients MUST NOT send it to pin a message. This NIP uses new kinds because a relay without it stores `kind:40004` unchecked, and rejects the kinds above as unknown.
 
 ## Commands
 
@@ -96,7 +96,7 @@ Pinning a message that is already pinned, or unpinning one that is not, is accep
 
 A client that gets no answer MUST send the same signed event again. It MUST NOT sign a new one. The relay remembers command IDs and does not apply a command twice. Otherwise a repeated pin could undo an unpin that another member made in between.
 
-A relay refuses an event whose `created_at` is too far from its clock (15 minutes on a Buzz relay), and it does so before it looks for the command ID. So this refusal does not say whether the command was applied. A client whose retry is refused for that reason MUST stop retrying and read the list. It MUST NOT sign a new command by itself. It signs one only when the member acts again.
+A relay refuses an event whose `created_at` is too far from its clock (15 minutes on a Colmenis relay), and it does so before it looks for the command ID. So this refusal does not say whether the command was applied. A client whose retry is refused for that reason MUST stop retrying and read the list. It MUST NOT sign a new command by itself. It signs one only when the member acts again.
 
 ### Deleted messages
 

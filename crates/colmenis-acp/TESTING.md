@@ -1,6 +1,6 @@
 # Pi adapter integration
 
-Buzz uses the [buzz-pi-acp fork](https://github.com/salman1993/buzz-pi-acp).
+Colmenis uses the [buzz-pi-acp fork](https://github.com/salman1993/buzz-pi-acp).
 Install Node.js 22 or newer, configure Pi, and install the latest development
 adapter from the fork's `main` branch:
 
@@ -13,12 +13,12 @@ npm install -g --install-links=true 'git+https://github.com/salman1993/buzz-pi-a
 This test setup intentionally tracks `main`; the Desktop runtime catalog pins a
 reviewed adapter revision for users.
 
-Make sure `pi` and `buzz-pi-acp` are on PATH, then restart Buzz.
+Make sure `pi` and `buzz-pi-acp` are on PATH, then restart Colmenis.
 
 ## Tests
 
 ```sh
-cargo test -p buzz-acp
+cargo test -p colmenis-acp
 ```
 
 Managed agent sessions may already export harness options. Clear them when
@@ -27,17 +27,17 @@ and inherited values would change the inputs those tests exercise. Running the
 package serially also avoids scheduling flakes in existing short-deadline tests.
 
 ```sh
-env -u BUZZ_ACP_ALLOWED_RESPOND_TO \
-  -u BUZZ_ACP_LAZY_POOL \
-  -u BUZZ_ACP_IDLE_POOL_SLEEP \
-  cargo test -p buzz-acp -- --test-threads=1
+env -u COLMENIS_ACP_ALLOWED_RESPOND_TO \
+  -u COLMENIS_ACP_LAZY_POOL \
+  -u COLMENIS_ACP_IDLE_POOL_SLEEP \
+  cargo test -p colmenis-acp -- --test-threads=1
 ```
 
 Run the ignored real-adapter test with a built fork checkout:
 
 ```sh
-BUZZ_TEST_PI_ACP=/absolute/buzz-pi-acp/dist/index.js \
-  cargo test -p buzz-acp real_pi_preserves -- --ignored
+COLMENIS_TEST_PI_ACP=/absolute/buzz-pi-acp/dist/index.js \
+  cargo test -p colmenis-acp real_pi_preserves -- --ignored
 ```
 
 ## Observer retention measurement
@@ -46,7 +46,7 @@ The observer has deterministic regression tests for replay byte/count limits,
 oversized payloads and envelopes, and a stalled live subscriber. Run them with:
 
 ```sh
-cargo test -p buzz-acp --lib observer::tests -- --test-threads=1
+cargo test -p colmenis-acp --lib observer::tests -- --test-threads=1
 ```
 
 An ignored local probe measures the actual `ObserverHandle::emit`, `snapshot`
@@ -56,12 +56,12 @@ until after emission. It prints JSON with `emitMs`, replay/live serialized byte
 totals and event counts, and the subscriber's lag count.
 
 ```sh
-cargo test --release -p buzz-acp --lib observer::tests::retention_probe -- \
+cargo test --release -p colmenis-acp --lib observer::tests::retention_probe -- \
   --exact --ignored --nocapture
 
 # Small-event throughput control, including ordinary count-based eviction:
-BUZZ_OBSERVER_PROBE_EVENTS=10000 BUZZ_OBSERVER_PROBE_BYTES=1024 \
-  cargo test --release -p buzz-acp --lib observer::tests::retention_probe -- \
+COLMENIS_OBSERVER_PROBE_EVENTS=10000 COLMENIS_OBSERVER_PROBE_BYTES=1024 \
+  cargo test --release -p colmenis-acp --lib observer::tests::retention_probe -- \
   --exact --ignored --nocapture
 ```
 
@@ -70,7 +70,7 @@ alternating baseline/candidate runs for timing comparisons. There is no timing
 threshold. `emitMs` includes payload construction and excludes the later snapshot
 and receive/serialization measurement. Serialized byte totals are not heap/RSS
 measurements. On macOS, `/usr/bin/time -l` around the test executable printed by
-`cargo test --release -p buzz-acp --lib --no-run` can additionally measure peak
+`cargo test --release -p colmenis-acp --lib --no-run` can additionally measure peak
 RSS; do not time Cargo compilation as part of the memory workload. The probe's
 snapshot and receive measurements allocate their own copies, so its peak RSS
 includes measurement overhead.
@@ -88,18 +88,18 @@ gap. A lagging receiver continues to report its dropped-event count.
 
 ## Git bootstrap
 
-`cargo test -p buzz-acp --test git_bootstrap` starts the actual harness with a
+`cargo test -p colmenis-acp --test git_bootstrap` starts the actual harness with a
 probe adapter, runs real signed commits/tags and scoped credential resolution,
 and verifies key cleanup on startup failure and SIGTERM. No relay is contacted.
 
 To exercise the real runtime boundaries on Unix:
 
 ```sh
-cargo build -p buzz-acp -p buzz-agent -p buzz-dev-mcp
-BUZZ_TEST_BIN_DIR="$PWD/target/debug" cargo test -p buzz-acp git_runtime_tests -- --ignored --nocapture
+cargo build -p colmenis-acp -p colmenis-agent -p colmenis-dev-mcp
+COLMENIS_TEST_BIN_DIR="$PWD/target/debug" cargo test -p colmenis-acp git_runtime_tests -- --ignored --nocapture
 ```
 
-The Buzz Agent test uses a deterministic local OpenAI-compatible response to
+The Colmenis Agent test uses a deterministic local OpenAI-compatible response to
 invoke the actual MCP shell. The Goose test requires an installed, configured
 Goose and uses its provider to invoke the native developer shell. Both operate
 only on temporary local repositories, verify commit/tag signatures and identity,
@@ -114,13 +114,13 @@ leaves. It prints elapsed milliseconds and retained queue bytes/events; there
 is no timing threshold or additional CI job.
 
 ```sh
-cargo test --release -p buzz-acp --lib observer::perf_tests::publish_queue_probe -- \
+cargo test --release -p colmenis-acp --lib observer::perf_tests::publish_queue_probe -- \
   --exact --ignored --nocapture
 
 # Under-budget control:
-BUZZ_OBSERVER_PROBE_EVENTS=10000 BUZZ_OBSERVER_PROBE_BYTES=1024 \
-  BUZZ_OBSERVER_PROBE_FIELDS=1 \
-  cargo test --release -p buzz-acp --lib observer::perf_tests::publish_queue_probe -- \
+COLMENIS_OBSERVER_PROBE_EVENTS=10000 COLMENIS_OBSERVER_PROBE_BYTES=1024 \
+  COLMENIS_OBSERVER_PROBE_FIELDS=1 \
+  cargo test --release -p colmenis-acp --lib observer::perf_tests::publish_queue_probe -- \
   --exact --ignored --nocapture
 ```
 
@@ -134,11 +134,11 @@ when comparing revisions. Queue bytes are serialized JSON, not heap or RSS.
 To isolate frame packing, the drain probe queues 10,000 small events before
 starting its clock, then packs every event into frames. It checks complete FIFO
 delivery, frame byte limits and empty byte accounting, and reports elapsed
-milliseconds and frame count. `BUZZ_OBSERVER_PROBE_EVENTS` changes the count;
+milliseconds and frame count. `COLMENIS_OBSERVER_PROBE_EVENTS` changes the count;
 the workload must fit the existing queue budget.
 
 ```sh
-cargo test --release -p buzz-acp --lib observer::packing_tests::publish_queue_drain_probe -- \
+cargo test --release -p colmenis-acp --lib observer::packing_tests::publish_queue_drain_probe -- \
   --exact --ignored --nocapture
 ```
 

@@ -1,17 +1,17 @@
 # Standalone profile cleanup
 
-`buzz-admin user-deletions profile-batches` previews or removes profile data in
+`colmenis-admin user-deletions profile-batches` previews or removes profile data in
 one explicit community. This is the identity step after content, account and
 media cleanup. The full workflow enforces this order. A direct call checks the prerequisites itself.
 
 ```sh
 # DATABASE_URL selects the operator database. Preview is the default.
-buzz-admin user-deletions profile-batches \
+colmenis-admin user-deletions profile-batches \
   --pubkey <human-hex-or-npub> --community <uuid> --print-only
 
 # --read-only is an alias for --print-only.
 # Use isolated test data and finish earlier cleanup first. Keep the relay online.
-buzz-admin user-deletions profile-batches \
+colmenis-admin user-deletions profile-batches \
   --pubkey <human-hex-or-npub> --community <uuid> --delete
 ```
 
@@ -43,7 +43,7 @@ canonical archive row.
 
 Shared archive snapshots are rebuilt from the retained canonical archive rows.
 The snapshot replacement is a fresh signed event; no old signature is reused.
-Deletion requires `BUZZ_RELAY_PRIVATE_KEY` matching the affected snapshot signer.
+Deletion requires `COLMENIS_RELAY_PRIVATE_KEY` matching the affected snapshot signer.
 Preview never requires or reads this key. Historical snapshots that require a
 different signing key remain blocked pending reconciliation. Do not pass secrets
 on the command line or include them in logs.

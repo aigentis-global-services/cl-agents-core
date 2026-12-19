@@ -1,9 +1,9 @@
 # Shared Huddle audio client
 
-`buzz-audio-client` contains the Huddle v2 audio handshake, wire format, Opus
-sender, and per-peer NetEQ jitter buffer used by Buzz desktop clients. It does
+`colmenis-audio-client` contains the Huddle v2 audio handshake, wire format, Opus
+sender, and per-peer NetEQ jitter buffer used by Colmenis desktop clients. It does
 not depend on Tauri, the v0 desktop application, a relay server, identity stores,
-or speech models. A consumer can select this package from a pinned `block/buzz`
+or speech models. A consumer can select this package from a pinned `aigentis-global-services/cl-agents-core`
 Git revision without building the rest of the workspace.
 
 The host validates the destination and supplies an asynchronous NIP-42 signer
@@ -32,8 +32,8 @@ advisory RUSTSEC-2026-0293. The root security policy documents that unreachable
 path and forbids other consumers of vulnerable ringbuf versions. Re-audit or
 remove that exception when updating NetEQ; 0.9.1 still declares the old ringbuf.
 
-Run `cargo test -p buzz-audio-client` and
-`cargo clippy -p buzz-audio-client --all-targets -- -D warnings` from the root
+Run `cargo test -p colmenis-audio-client` and
+`cargo clippy -p colmenis-audio-client --all-targets -- -D warnings` from the root
 with Hermit active. Tests use real loopback WebSockets and Opus audio, without a
 live community or microphone. Client integration still requires a native
 two-person call, mute, leave, cancellation, and device-switching tryout.

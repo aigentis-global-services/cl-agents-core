@@ -1,33 +1,33 @@
-# Buzz CLI
+# Colmenis CLI
 
-Agent-first command-line interface for Buzz relay. JSON in, JSON out.
+Agent-first command-line interface for Colmenis relay. JSON in, JSON out.
 
 ## Install
 
 ```bash
-cargo install --path crates/buzz-cli
+cargo install --path crates/colmenis-cli
 ```
 
 ## Authentication
 
 | Env Var | Mode | Use Case |
 |---------|------|----------|
-| `BUZZ_PRIVATE_KEY` | NIP-98 Schnorr signature | Agents with a keypair |
+| `COLMENIS_PRIVATE_KEY` | NIP-98 Schnorr signature | Agents with a keypair |
 
 ```bash
 # Private key identity (NIP-98 signed requests)
-export BUZZ_PRIVATE_KEY="nsec1..."
-buzz channels list
+export COLMENIS_PRIVATE_KEY="nsec1..."
+colmenis channels list
 ```
 
 ### Which credentials are used
 
 The CLI uses the first of these that is configured:
 
-1. **An explicit key** (`--private-key` or `BUZZ_PRIVATE_KEY`), with the
+1. **An explicit key** (`--private-key` or `COLMENIS_PRIVATE_KEY`), with the
    headless NIP-FI settings below when they are set.
-2. **The Buzz desktop** (macOS and Linux), through a token it gave this
-   process or one saved by `buzz auth desktop pair`. The desktop signs and
+2. **The Colmenis desktop** (macOS and Linux), through a token it gave this
+   process or one saved by `colmenis auth desktop pair`. The desktop signs and
    supplies NIP-FI evidence itself; headless NIP-FI settings are ignored, with
    a warning naming them.
 
@@ -47,10 +47,10 @@ assertions only for the key bound to the signed-in user. It is not an agent
 grant, and it cannot authorize an agent key.
 
 ```bash
-export BUZZ_PRIVATE_KEY="nsec1..."
-export BUZZ_FEDERATED_IDENTITY_ADAPTER="https://adapter.example"
-export BUZZ_FEDERATED_IDENTITY_TOKEN="..."   # your adapter session token; env only, never a flag
-buzz channels list
+export COLMENIS_PRIVATE_KEY="nsec1..."
+export COLMENIS_FEDERATED_IDENTITY_ADAPTER="https://adapter.example"
+export COLMENIS_FEDERATED_IDENTITY_TOKEN="..."   # your adapter session token; env only, never a flag
+colmenis channels list
 ```
 
 The token goes only to the adapter, never through a redirect, and never into
@@ -59,12 +59,12 @@ of times and then fail as a retryable `adapter_error` before anything reaches
 the relay; an adapter refusal is an `auth_error` and is not retried. On relays without NIP-FI, leave both unset: nothing changes. An
 enforcing relay's `401` without them is an `auth_error` naming both settings.
 
-An agent uses its grant instead of a session: set `BUZZ_AGENT_GRANT_FILE` to the
-file that holds it, beside `BUZZ_FEDERATED_IDENTITY_ADAPTER` and without
-`BUZZ_FEDERATED_IDENTITY_TOKEN`. The file is read for each request to the
-adapter, so it can be replaced at any time. Under `buzz-acp`, which keeps an
+An agent uses its grant instead of a session: set `COLMENIS_AGENT_GRANT_FILE` to the
+file that holds it, beside `COLMENIS_FEDERATED_IDENTITY_ADAPTER` and without
+`COLMENIS_FEDERATED_IDENTITY_TOKEN`. The file is read for each request to the
+adapter, so it can be replaced at any time. Under `colmenis-acp`, which keeps an
 assertion current, the CLI reuses that one
-(`BUZZ_FEDERATED_IDENTITY_ASSERTION_FILE`, set by the harness).
+(`COLMENIS_FEDERATED_IDENTITY_ASSERTION_FILE`, set by the harness).
 
 ## Usage
 
@@ -72,127 +72,127 @@ All output is JSON on stdout. Errors are JSON on stderr. Exit codes: 0=ok, 1=use
 
 ```bash
 # Set relay URL (defaults to http://localhost:3000)
-export BUZZ_RELAY_URL="https://relay.example.com"
+export COLMENIS_RELAY_URL="https://relay.example.com"
 
 # Messages
-buzz messages send --channel <uuid> --content "Hello"
-buzz messages send --channel <uuid> --content "Reply" --reply-to <event-id> --broadcast
-buzz messages send --channel <uuid> --content - < message.md   # read body from stdin
-buzz messages send --channel <uuid> --content "Decision: ship" --from-thread <root-event-id>   # desktop "Send to channel"
-buzz messages get --channel <uuid> --limit 20
-buzz messages thread --channel <uuid> --event <event-id>
-buzz messages thread --link 'buzz://message?channel=<uuid>&id=<event-id>&thread=<root-id>'
-buzz messages search --query "architecture"
-buzz messages search --author <pubkey|npub|name> --since <unix-ts>
-buzz messages search --author <pubkey|npub|name> --before <last created_at> --before-id <last id> --limit 100   # next older page
-buzz messages edit --event <event-id> --content "Updated text"
-buzz messages delete --event <event-id>
-buzz messages report --event <event-id> --reason spam --note "why"   # to moderators only
-buzz messages report --pubkey <pubkey> --reason impersonation
+colmenis messages send --channel <uuid> --content "Hello"
+colmenis messages send --channel <uuid> --content "Reply" --reply-to <event-id> --broadcast
+colmenis messages send --channel <uuid> --content - < message.md   # read body from stdin
+colmenis messages send --channel <uuid> --content "Decision: ship" --from-thread <root-event-id>   # desktop "Send to channel"
+colmenis messages get --channel <uuid> --limit 20
+colmenis messages thread --channel <uuid> --event <event-id>
+colmenis messages thread --link 'colmenis://message?channel=<uuid>&id=<event-id>&thread=<root-id>'
+colmenis messages search --query "architecture"
+colmenis messages search --author <pubkey|npub|name> --since <unix-ts>
+colmenis messages search --author <pubkey|npub|name> --before <last created_at> --before-id <last id> --limit 100   # next older page
+colmenis messages edit --event <event-id> --content "Updated text"
+colmenis messages delete --event <event-id>
+colmenis messages report --event <event-id> --reason spam --note "why"   # to moderators only
+colmenis messages report --pubkey <pubkey> --reason impersonation
 
 # Diffs
-buzz messages send-diff --channel <uuid> --diff - --repo https://github.com/org/repo --commit abc123 < diff.patch
+colmenis messages send-diff --channel <uuid> --diff - --repo https://github.com/org/repo --commit abc123 < diff.patch
 
 # Channels
-buzz channels list
-buzz channels unread                      # unread counts from your synced read state (read-only)
-buzz channels create --name "my-channel" --type stream --visibility open
-buzz channels join --channel <uuid>
-buzz channels topic --channel <uuid> --topic "New topic"
+colmenis channels list
+colmenis channels unread                      # unread counts from your synced read state (read-only)
+colmenis channels create --name "my-channel" --type stream --visibility open
+colmenis channels join --channel <uuid>
+colmenis channels topic --channel <uuid> --topic "New topic"
 
 # Reactions
-buzz reactions add --event <event-id> --emoji "👍"
-buzz reactions get --event <event-id>
+colmenis reactions add --event <event-id> --emoji "👍"
+colmenis reactions get --event <event-id>
 
 # Huddles (read-only)
-buzz huddles list --channel <uuid> --active   # huddles with state and start/end times
-buzz huddles participants --channel <uuid> --huddle <huddle-id>
+colmenis huddles list --channel <uuid> --active   # huddles with state and start/end times
+colmenis huddles participants --channel <uuid> --huddle <huddle-id>
 
 # GIFs (requires relay to advertise buzz-gif / KLIPY)
-buzz gifs search                              # trending GIFs
-buzz gifs search --query "celebration"        # search GIFs
-buzz gifs share --slug <slug>                 # report selection to provider Recents
+colmenis gifs search                              # trending GIFs
+colmenis gifs search --query "celebration"        # search GIFs
+colmenis gifs share --slug <slug>                 # report selection to provider Recents
 # Paste the `cdn_url` from a search result directly into messages send --content
 
 # Custom emoji in messages
-# buzz messages send and buzz messages edit scan outgoing content for :shortcode: patterns and
+# colmenis messages send and colmenis messages edit scan outgoing content for :shortcode: patterns and
 # automatically attaches NIP-30 ["emoji", shortcode, url] tags from the
 # workspace palette — identical to the desktop composer behavior.
 
 # Users & Presence
-buzz users get                          # your own profile
-buzz users get --pubkey <hex>           # single user
-buzz users get --pubkey <hex> --pubkey <hex>  # batch (max 200)
-buzz users get --name Honey --owner me  # exact-name lookup in your managed agents
-buzz users get --name Alice --include-archived  # --name leaves out archived identities unless asked
-# Archived identities (the relay's NIP-IA list, see `buzz agents archived`) carry
+colmenis users get                          # your own profile
+colmenis users get --pubkey <hex>           # single user
+colmenis users get --pubkey <hex> --pubkey <hex>  # batch (max 200)
+colmenis users get --name Honey --owner me  # exact-name lookup in your managed agents
+colmenis users get --name Alice --include-archived  # --name leaves out archived identities unless asked
+# Archived identities (the relay's NIP-IA list, see `colmenis agents archived`) carry
 # "archived": true; --pubkey lookups always return them. If the list can't be
 # read, results are unfiltered and a warning goes to stderr.
 # Where the community advertises verified profiles, `users get` adds a "verified"
 # object ({username, display_name, full_name?, issuer_label, verified_at}) from a
 # kind:30382 signed by the relay's NIP-11 `self` key. Where it is also `searchable`, --name finds verified usernames.
-buzz users set-presence --status online
-buzz users set-status --text "heads down on the CLI" --emoji "🚀"
-buzz users set-status --text "lunch" --emoji "🥪" --expires 1h  # clears itself; also a unix time
-buzz users set-status --clear                 # remove your status
-buzz users status                       # your visible status: [{pubkey, text, emoji, expires_at, updated_at}]
-buzz users status --pubkey <hex|npub|name>  # repeatable, max 100; expired or cleared users are omitted
+colmenis users set-presence --status online
+colmenis users set-status --text "heads down on the CLI" --emoji "🚀"
+colmenis users set-status --text "lunch" --emoji "🥪" --expires 1h  # clears itself; also a unix time
+colmenis users set-status --clear                 # remove your status
+colmenis users status                       # your visible status: [{pubkey, text, emoji, expires_at, updated_at}]
+colmenis users status --pubkey <hex|npub|name>  # repeatable, max 100; expired or cleared users are omitted
 
 # DMs
-buzz dms open --pubkey <hex>
-buzz dms list
+colmenis dms open --pubkey <hex>
+colmenis dms list
 
 # Workflows
-buzz workflows list --channel <uuid>
-buzz workflows trigger --workflow <uuid>
-buzz workflows approve --token <uuid>
-buzz workflows approve --token <uuid> --approved false --note "needs revision"
+colmenis workflows list --channel <uuid>
+colmenis workflows trigger --workflow <uuid>
+colmenis workflows approve --token <uuid>
+colmenis workflows approve --token <uuid> --approved false --note "needs revision"
 
 # Forum
-buzz messages vote --event <event-id> --direction up
+colmenis messages vote --event <event-id> --direction up
 
 # Canvas
-buzz canvas get --channel <uuid>
-buzz canvas set --channel <uuid> --content "# Welcome"
+colmenis canvas get --channel <uuid>
+colmenis canvas set --channel <uuid> --content "# Welcome"
 # Replace only if <rev> is still the head (from `canvas history --limit 1`);
 # a moved head exits 5. `--expected none` creates only when no canvas exists.
-buzz canvas set --channel <uuid> --content - --expected <rev>
+colmenis canvas set --channel <uuid> --content - --expected <rev>
 
-# Sidebar sections (your own sidebar, synced with Buzz desktop)
-buzz sidebar sections create --name "Engineering" --icon "🛠"
-buzz sidebar sections move --section "Engineering" --channel <uuid> --channel <uuid>
-buzz sidebar sections list
+# Sidebar sections (your own sidebar, synced with Colmenis desktop)
+colmenis sidebar sections create --name "Engineering" --icon "🛠"
+colmenis sidebar sections move --section "Engineering" --channel <uuid> --channel <uuid>
+colmenis sidebar sections list
 
 # Sidebar sort modes (alpha or recent per group)
-buzz sidebar sort set --group dms --mode recent
-buzz sidebar sort set --group "Engineering" --mode recent
-buzz sidebar sort reset --group section:<section-id>
-buzz sidebar sort list
+colmenis sidebar sort set --group dms --mode recent
+colmenis sidebar sort set --group "Engineering" --mode recent
+colmenis sidebar sort reset --group section:<section-id>
+colmenis sidebar sort list
 
 # Sidebar stars, mutes, and project pins
-buzz sidebar stars add --channel <uuid> --channel <uuid>
-buzz sidebar mutes remove --channel <uuid>
-buzz sidebar projects add --project 30621:<owner-pubkey>:<d-tag>
-buzz sidebar stars list
+colmenis sidebar stars add --channel <uuid> --channel <uuid>
+colmenis sidebar mutes remove --channel <uuid>
+colmenis sidebar projects add --project 30621:<owner-pubkey>:<d-tag>
+colmenis sidebar stars list
 
 # Agent Memory (NIP-AE)
-buzz mem ls
-buzz mem get <slug>
-buzz mem set <slug> "my-value"
-buzz mem patch <slug> --base-hash <hex> < diff.patch  # or --no-base-hash
-buzz mem rm <slug>
+colmenis mem ls
+colmenis mem get <slug>
+colmenis mem set <slug> "my-value"
+colmenis mem patch <slug> --base-hash <hex> < diff.patch  # or --no-base-hash
+colmenis mem rm <slug>
 
 # Repository protection
-buzz repos protect list --id my-repo
-buzz repos protect set --id my-repo --ref refs/heads/main --push admin --no-force-push --no-delete
-buzz repos protect remove --id my-repo --ref refs/heads/main
+colmenis repos protect list --id my-repo
+colmenis repos protect set --id my-repo --ref refs/heads/main --push admin --no-force-push --no-delete
+colmenis repos protect remove --id my-repo --ref refs/heads/main
 
 # Raw escape hatch: any filter or event, signed with the CLI's own credentials
-buzz raw query '{"kinds":[39002],"#p":["<hex pubkey>"]}'
-buzz raw publish --kind 1 --tag '["t","example"]' --content 'hello'
+colmenis raw query '{"kinds":[39002],"#p":["<hex pubkey>"]}'
+colmenis raw publish --kind 1 --tag '["t","example"]' --content 'hello'
 
 # Pipe to jq
-buzz channels list | jq '.[].name'
+colmenis channels list | jq '.[].name'
 ```
 
 `sidebar sections` edits the signing identity's own sidebar. Each command is
@@ -234,10 +234,10 @@ stored rules in `validation_error` so an owner can remove and repair them.
 
 ## Commands
 
-`buzz --help` prints this whole surface as an indented tree — every group with
+`colmenis --help` prints this whole surface as an indented tree — every group with
 its subcommands and their descriptions — so there is no need to run `--help`
-once per group to find a command. `buzz -h` keeps the short group-level
-summary, and `buzz <group> <subcommand> --help` has the flags and examples.
+once per group to find a command. `colmenis -h` keeps the short group-level
+summary, and `colmenis <group> <subcommand> --help` has the flags and examples.
 The table below mirrors that tree for readers who are not at a terminal.
 
 | Group | Subcommand | Description |
@@ -368,15 +368,15 @@ creator from the start event; the CLI lists the creator once the relay records t
 ## Architecture
 
 ```
-buzz <group> <subcommand> [flags]
+colmenis <group> <subcommand> [flags]
     │
-    ├─ main.rs ──▶ commands/*.rs ──▶ client.rs ──▶ Buzz Relay REST API
+    ├─ main.rs ──▶ commands/*.rs ──▶ client.rs ──▶ Colmenis Relay REST API
     │  (clap)       (handlers)       (reqwest)
     │
     ├─ credentials.rs        (identity, signer, NIP-FI evidence; every request
     │                         is authorized through client.rs `authorize`)
     ├─ federated_identity.rs (NIP-FA adapter session → NIP-FI assertion)
-    ├─ agent_grant.rs        (agent grant → NIP-FI assertion; shared with buzz-acp)
+    ├─ agent_grant.rs        (agent grant → NIP-FI assertion; shared with colmenis-acp)
     ├─ validate.rs   (UUID, hex, content size, percent-encode)
     └─ error.rs      (CliError → JSON stderr + exit code)
 
@@ -392,10 +392,10 @@ After deploying relay support, select an existing published branch without
 renaming or deleting any branch:
 
 ```bash
-buzz repos default-branch get --owner <owner-hex> --id my-repo
-buzz repos default-branch set --owner <owner-hex> --id my-repo --branch main
+colmenis repos default-branch get --owner <owner-hex> --id my-repo
+colmenis repos default-branch set --owner <owner-hex> --id my-repo --branch main
 # For an explicitly reviewed version, use the manifest digest returned by get:
-buzz repos default-branch set --owner <owner-hex> --id my-repo --branch main \
+colmenis repos default-branch set --owner <owner-hex> --id my-repo --branch main \
   --expected-manifest <manifest-digest>
 ```
 

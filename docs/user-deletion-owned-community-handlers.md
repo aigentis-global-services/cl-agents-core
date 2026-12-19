@@ -14,11 +14,11 @@ submission and completion rules, and marks an outstanding owned stage
 
 | Component | Entry point | Responsibility |
 | --- | --- | --- |
-| Community submission | `buzz_deletion::community::submit_and_prepare` | Share the existing submit, inventory and freeze sequence between CLI and parent workflows |
-| Owned-community handler | `buzz_deletion::user::owned_community::handle` | Check/submit the child and save its last observed state on the user stage |
-| Summary handler | `buzz_deletion::user::summary::summarize_request` | Explain the request using a consistent snapshot of user workflow tables |
+| Community submission | `colmenis_deletion::community::submit_and_prepare` | Share the existing submit, inventory and freeze sequence between CLI and parent workflows |
+| Owned-community handler | `colmenis_deletion::user::owned_community::handle` | Check/submit the child and save its last observed state on the user stage |
+| Summary handler | `colmenis_deletion::user::summary::summarize_request` | Explain the request using a consistent snapshot of user workflow tables |
 | Community persistence | Existing `DeletionStore::submit`; `deletion/lookup.rs` | One request-admission implementation, plus lookup by community ID |
-| Waiting persistence | `buzz-db/src/store/entity_deletion/observations.rs` | Save an external observation under the parent lease/generation check |
+| Waiting persistence | `colmenis-db/src/store/entity_deletion/observations.rs` | Save an external observation under the parent lease/generation check |
 
 `submit_and_prepare` is a regular Rust function, not an API object or network
 endpoint. The community CLI and user handler share the database admission, inventory build and freeze operations. The parent checks current user or agent ownership under the community write lock when it creates a child. There is one request
@@ -76,7 +76,7 @@ If preparation fails after child submission, the child row remains `submitted`.
 The error is recorded on the user stage with a retry deadline and propagated.
 On the next due invocation, lookup finds that same child and records a wait
 with preparation instructions. An operator can resume preparation using the
-existing `buzz-admin deletions submit --host ... --requested-by ...` command.
+existing `colmenis-admin deletions submit --host ... --requested-by ...` command.
 This initial implementation deliberately does not retry preparation during
 lookup. A crash between creating the child and saving its ID is also
 recoverable by community-ID lookup. No derived UUID or new linking table is needed.
@@ -126,12 +126,12 @@ community deletion.
 ## Test this slice
 
 Configure a disposable local PostgreSQL administrator connection as described
-in `crates/buzz-db/TESTING.md` (`BUZZ_POSTGRES_ADMIN_URL`, `PGHOST`, `PGPORT`,
+in `crates/colmenis-db/TESTING.md` (`COLMENIS_POSTGRES_ADMIN_URL`, `PGHOST`, `PGPORT`,
 `PGUSER`, `PGPASSWORD`; optionally `PG_BIN_DIR`), then run:
 
 ```bash
 . ./bin/activate-hermit
-./scripts/postgres-test-run.sh -p buzz-deletion --lib \
+./scripts/postgres-test-run.sh -p colmenis-deletion --lib \
   -E 'test(user::owned_community::postgres_tests)'
 ```
 

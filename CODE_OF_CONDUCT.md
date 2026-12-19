@@ -59,8 +59,8 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-**conduct@buzz-relay.org**.
+reported privately to the maintainers of the `aigentis-global-services`
+GitHub organization, who are responsible for enforcement.
 
 All complaints will be reviewed and investigated promptly and fairly.
 

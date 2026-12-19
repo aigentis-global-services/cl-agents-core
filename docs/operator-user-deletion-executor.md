@@ -50,7 +50,7 @@ snapshots (kind 30622) for the user and currently owned agents. A snapshot must 
 signed by that trusted relay, have no channel, and have exactly one canonical
 `d` tag and one `p` tag matching its stored viewer coordinate. Conflicting,
 malformed or untrusted snapshots are left outside the supported scope. Without
-the trusted relay key, a read-only result names this omission. Delete runs with outstanding work require a trusted relay key before claiming the request. Rerunning a finished request returns 0 without a key. The CLI uses `--relay-pubkey` first, then the saved signer, then the public key from `BUZZ_RELAY_PRIVATE_KEY`. Selected snapshots and
+the trusted relay key, a read-only result names this omission. Delete runs with outstanding work require a trusted relay key before claiming the request. Rerunning a finished request returns 0 without a key. The CLI uses `--relay-pubkey` first, then the saved signer, then the public key from `COLMENIS_RELAY_PRIVATE_KEY`. Selected snapshots and
 their dependent delivery records are removed, including historical soft-deleted
 rows. DM conversations, other participants' preferences and encrypted message
 copies are not selected by this rule.
@@ -109,25 +109,25 @@ with incomplete checks.
 
 ## Code map: worker, policy, and persistence
 
-The worker and user-specific routing live in `buzz-deletion`. PostgreSQL
-transactions live in `buzz-db`. Both are libraries in the same CLI process;
+The worker and user-specific routing live in `colmenis-deletion`. PostgreSQL
+transactions live in `colmenis-db`. Both are libraries in the same CLI process;
 there is no additional service or database-side workflow function.
 
 | File | Responsibility |
 | --- | --- |
-| `buzz-deletion/src/user.rs` | Parse command arguments, call the user/shared stores or worker, print results |
-| `buzz-deletion/src/user/worker.rs` | Claim, heartbeat, call transition, dispatch handler, repeat, release |
-| `buzz-deletion/src/user/handlers.rs` | Dispatch user cleanup; save outcomes through the shared store |
-| `buzz-deletion/src/user/transition.rs` | `UserDeletionTransition.get_next_stage`: recover or choose the next saved position |
-| `buzz-deletion/src/user/workflow.rs` | Allowed user stages, result-based branching, community-progress reconstruction |
-| `buzz-db/src/store/entity_deletion/mod.rs` | Shared store definition and exports; no stage policy |
-| `buzz-db/src/store/entity_deletion/requests.rs` | Read/list/inspect requests and calculate/verify inventory fingerprints |
-| `buzz-db/src/store/entity_deletion/approvals.rs` | Persist approval evidence and parent status together |
-| `buzz-db/src/store/entity_deletion/leases.rs` | Claim, heartbeat, release, and owner/generation checks |
-| `buzz-db/src/store/entity_deletion/stages.rs` | Save handler outcomes and commit stage transitions atomically |
-| `buzz-db/src/store/user_deletion/mod.rs` | User-specific store definition and exports |
-| `buzz-db/src/store/user_deletion/requests.rs` | Submit user requests and validate user inventory during approval |
-| `buzz-db/src/store/user_deletion/inventory.rs` | Validate approved inventory and construct handler inputs |
+| `colmenis-deletion/src/user.rs` | Parse command arguments, call the user/shared stores or worker, print results |
+| `colmenis-deletion/src/user/worker.rs` | Claim, heartbeat, call transition, dispatch handler, repeat, release |
+| `colmenis-deletion/src/user/handlers.rs` | Dispatch user cleanup; save outcomes through the shared store |
+| `colmenis-deletion/src/user/transition.rs` | `UserDeletionTransition.get_next_stage`: recover or choose the next saved position |
+| `colmenis-deletion/src/user/workflow.rs` | Allowed user stages, result-based branching, community-progress reconstruction |
+| `colmenis-db/src/store/entity_deletion/mod.rs` | Shared store definition and exports; no stage policy |
+| `colmenis-db/src/store/entity_deletion/requests.rs` | Read/list/inspect requests and calculate/verify inventory fingerprints |
+| `colmenis-db/src/store/entity_deletion/approvals.rs` | Persist approval evidence and parent status together |
+| `colmenis-db/src/store/entity_deletion/leases.rs` | Claim, heartbeat, release, and owner/generation checks |
+| `colmenis-db/src/store/entity_deletion/stages.rs` | Save handler outcomes and commit stage transitions atomically |
+| `colmenis-db/src/store/user_deletion/mod.rs` | User-specific store definition and exports |
+| `colmenis-db/src/store/user_deletion/requests.rs` | Submit user requests and validate user inventory during approval |
+| `colmenis-db/src/store/user_deletion/inventory.rs` | Validate approved inventory and construct handler inputs |
 
 The common store does not know the names `gate_user`, `purge_media`, `purge_content`, or
 `purge_profile`. `UserDeletionTransition` supplies a synchronous decision function
@@ -263,7 +263,7 @@ its result may repeat that handler.
 
 ## Run against disposable test resources
 
-Build `buzz-admin`, configure `DATABASE_URL` and the `BUZZ_S3_*` variables, and
+Build `colmenis-admin`, configure `DATABASE_URL` and the `COLMENIS_S3_*` variables, and
 apply the schema using the operator procedure in [database.md](database.md).
 Use a test public key, an isolated test database and a versioned test bucket.
 Neither the placeholder gate nor a database lease prevents new uploads. Never point these examples at a live account for a smoke test.
@@ -271,24 +271,24 @@ Neither the placeholder gate nor a database lease prevents new uploads. Never po
 The direct command uses the same media implementation without creating a workflow:
 
 ```bash
-./target/debug/buzz-admin user-deletions media-batches --pubkey "$TEST_PUBKEY" --read-only
-./target/debug/buzz-admin user-deletions media-batches --pubkey "$TEST_PUBKEY" --delete
+./target/debug/colmenis-admin user-deletions media-batches --pubkey "$TEST_PUBKEY" --read-only
+./target/debug/colmenis-admin user-deletions media-batches --pubkey "$TEST_PUBKEY" --delete
 ```
 
 To exercise the persisted workflow:
 
 ```bash
-REQUEST_JSON=$(./target/debug/buzz-admin user-deletions submit \
+REQUEST_JSON=$(./target/debug/colmenis-admin user-deletions submit \
   --pubkey "$TEST_PUBKEY" --requested-by operator-a)
 REQUEST_ID=$(printf '%s\n' "$REQUEST_JSON" | jq -r '.id')
 INVENTORY_DIGEST=$(printf '%s\n' "$REQUEST_JSON" | jq -r '.inventory_digest')
-./target/debug/buzz-admin user-deletions approve "$REQUEST_ID" \
+./target/debug/colmenis-admin user-deletions approve "$REQUEST_ID" \
   --approved-by operator-b --inventory-digest "$INVENTORY_DIGEST"
-./target/debug/buzz-admin user-deletions run "$REQUEST_ID" --next-step --delete
-./target/debug/buzz-admin user-deletions inspect "$REQUEST_ID"
-./target/debug/buzz-admin user-deletions run "$REQUEST_ID" --next-step --delete
-./target/debug/buzz-admin user-deletions inspect "$REQUEST_ID"
-./target/debug/buzz-admin user-deletions run "$REQUEST_ID" --delete
+./target/debug/colmenis-admin user-deletions run "$REQUEST_ID" --next-step --delete
+./target/debug/colmenis-admin user-deletions inspect "$REQUEST_ID"
+./target/debug/colmenis-admin user-deletions run "$REQUEST_ID" --next-step --delete
+./target/debug/colmenis-admin user-deletions inspect "$REQUEST_ID"
+./target/debug/colmenis-admin user-deletions run "$REQUEST_ID" --delete
 ```
 
 Approval creates no stages. The first delete step saves `implemented: false`
@@ -305,7 +305,7 @@ before community cleanup. When a stage fails, fix its reported error and rerun
 the same request after its retry deadline. Reuse the same report path to append the next attempt.
 
 ```bash
-./target/debug/buzz-admin user-deletions run "$REQUEST_ID" --delete --write-row-ids rows.ndjson
+./target/debug/colmenis-admin user-deletions run "$REQUEST_ID" --delete --write-row-ids rows.ndjson
 ```
 
 The worker resumes the saved stage and skips handlers recorded as completed.
@@ -321,7 +321,7 @@ Ctrl-C releases the worker lease; after an abrupt kill wait for lease expiry.
 ## Shared agent discovery
 
 Media, content, account, and profile cleanup use the same discovery utility in
-`buzz-db/src/store/user_deletion/agent_ownership.rs`, including account scope
+`colmenis-db/src/store/user_deletion/agent_ownership.rs`, including account scope
 capture. It normalizes the human key, reads current direct ownership from
 `users`, and retains `(community_id, agent_pubkey)` pairs. It does not infer
 ownership from membership, recurse through agents, or exclude deactivated

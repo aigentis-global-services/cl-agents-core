@@ -64,7 +64,7 @@ and namespace isolation. A real CLI child tests legacy auth aliases/cache reuse;
 existing coordinator tests include real subprocess single-flight/locking.
 
 Before integration, require independent compatibility review at an exact commit,
-full `buzz-agent` package-suite evidence, affected desktop checks and repository
+full `colmenis-agent` package-suite evidence, affected desktop checks and repository
 gates. Focused tests are not a substitute. App orchestration, internal build-input
 wiring, credential-removal UX, native preview acceptance and real sign-in are
 separate subsequent work, not claims made by this helper patch.

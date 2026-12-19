@@ -8,17 +8,17 @@ are not relay metrics.
 
 ## In-memory gauges
 
-Every pod exports its own `buzz_total_ws_connections`,
-`buzz_total_users_online_pod`, and `buzz_total_subscriptions`. They come from
+Every pod exports its own `colmenis_total_ws_connections`,
+`colmenis_total_users_online_pod`, and `colmenis_total_subscriptions`. They come from
 live process state, so dashboards aggregate them with `sum()` across pods.
 
 ## Storage gauges
 
-Storage totals come from the `buzz-admin` worker snapshot and carry their own
-`buzz_storage_snapshot_load_ok` and `buzz_storage_snapshot_age_seconds` health
+Storage totals come from the `colmenis-admin` worker snapshot and carry their own
+`colmenis_storage_snapshot_load_ok` and `colmenis_storage_snapshot_age_seconds` health
 gauges; see [storage-accounting.md](storage-accounting.md). Storage gauges are
 leader-only: in a multi-pod deployment, first filter them to the pod where
-`buzz_usage_poller_is_leader == 1`; do not take an unfiltered maximum across
+`colmenis_usage_poller_is_leader == 1`; do not take an unfiltered maximum across
 pods.
 
 ## Leader election

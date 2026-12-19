@@ -1,7 +1,7 @@
 # Read-state accessory extension constraints
 
 Design guidance for follow-up work, not implemented wire capabilities.
-The current [API contract](buzz-v1-read-state.md) remains authoritative.
+The current [API contract](colmenis-v1-read-state.md) remains authoritative.
 
 Thread rows are implemented (see `threads` in the API contract). Richer
 previews that carry signed-event content should be opt-in and preserve the base sidebar's work/byte budgets;

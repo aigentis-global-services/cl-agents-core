@@ -12,16 +12,16 @@ container. These are disposable local credentials.
 ```bash
 . ./bin/activate-hermit
 export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
-docker run --detach --name buzz-user-deletion-intake \
+docker run --detach --name colmenis-user-deletion-intake \
   --publish 127.0.0.1:55433:5432 \
-  --env POSTGRES_USER=buzz \
+  --env POSTGRES_USER=colmenis \
   --env POSTGRES_PASSWORD \
-  --env POSTGRES_DB=buzz postgres:17-alpine
-export DATABASE_URL="postgres://127.0.0.1:55433/buzz?user=buzz&password=${POSTGRES_PASSWORD}"
-cargo build -p buzz-admin
+  --env POSTGRES_DB=colmenis postgres:17-alpine
+export DATABASE_URL="postgres://127.0.0.1:55433/colmenis?user=colmenis&password=${POSTGRES_PASSWORD}"
+cargo build -p colmenis-admin
 # Wait for "accepting connections" before migrating.
-docker exec buzz-user-deletion-intake pg_isready -U buzz -d buzz
-./target/debug/buzz-admin migrate
+docker exec colmenis-user-deletion-intake pg_isready -U colmenis -d colmenis
+./target/debug/colmenis-admin migrate
 ```
 
 Use an unused port and container name if these are occupied. The commands below
@@ -30,7 +30,7 @@ need only PostgreSQL; a relay, Redis, and object storage are unnecessary.
 ## Submit and see the row
 
 ```bash
-./target/debug/buzz-admin user-deletions submit \
+./target/debug/colmenis-admin user-deletions submit \
   --pubkey "$USER_PUBKEY" --requested-by operator-a
 ```
 
@@ -52,15 +52,15 @@ The command prints the saved row as JSON. It contains:
 List recent requests, then inspect the UUID returned above:
 
 ```bash
-./target/debug/buzz-admin user-deletions list --limit 10
+./target/debug/colmenis-admin user-deletions list --limit 10
 REQUEST_ID=<returned-uuid>
-./target/debug/buzz-admin user-deletions inspect "$REQUEST_ID"
+./target/debug/colmenis-admin user-deletions inspect "$REQUEST_ID"
 ```
 
 To see the PostgreSQL row directly:
 
 ```bash
-docker exec buzz-user-deletion-intake psql -X -U buzz -d buzz -c \
+docker exec colmenis-user-deletion-intake psql -X -U colmenis -d colmenis -c \
   "SELECT id, entity_type, target, status, requested_by, created_at
    FROM entity_deletion_requests ORDER BY created_at DESC;"
 ```
@@ -77,9 +77,9 @@ command so approval is bound to what you inspected:
 
 ```bash
 INVENTORY_DIGEST=<digest-from-inspect>
-./target/debug/buzz-admin user-deletions approve "$REQUEST_ID" \
+./target/debug/colmenis-admin user-deletions approve "$REQUEST_ID" \
   --approved-by operator-b --inventory-digest "$INVENTORY_DIGEST"
-./target/debug/buzz-admin user-deletions inspect "$REQUEST_ID"
+./target/debug/colmenis-admin user-deletions inspect "$REQUEST_ID"
 ```
 
 The parent now has `status: approved`. Approval evidence lives in the separate
@@ -94,13 +94,13 @@ stage. Inspection reads parent, approvals, and history from one consistent
 snapshot. No worker is started by approval.
 
 ```bash
-docker exec buzz-user-deletion-intake psql -X -U buzz -d buzz -c \
+docker exec colmenis-user-deletion-intake psql -X -U colmenis -d colmenis -c \
   "SELECT id, status, inventory_digest
    FROM entity_deletion_requests ORDER BY created_at DESC;"
-docker exec buzz-user-deletion-intake psql -X -U buzz -d buzz -c \
+docker exec colmenis-user-deletion-intake psql -X -U colmenis -d colmenis -c \
   "SELECT id, request_id, approved_by, approved_at, inventory_digest
    FROM entity_deletion_approvals ORDER BY approved_at, id;"
-docker exec buzz-user-deletion-intake psql -X -U buzz -d buzz -c \
+docker exec colmenis-user-deletion-intake psql -X -U colmenis -d colmenis -c \
   "SELECT request_id, stage, status, is_current, target_community_id,
           started_at, finished_at, metadata_json
    FROM entity_deletion_stage_history;"
@@ -113,9 +113,9 @@ Another operator adds a new approval row, with its own time, without creating
 another stage or changing the earlier approval:
 
 ```bash
-./target/debug/buzz-admin user-deletions approve "$REQUEST_ID" \
+./target/debug/colmenis-admin user-deletions approve "$REQUEST_ID" \
   --approved-by operator-c --inventory-digest "$INVENTORY_DIGEST"
-./target/debug/buzz-admin user-deletions inspect "$REQUEST_ID"
+./target/debug/colmenis-admin user-deletions inspect "$REQUEST_ID"
 ```
 
 There are now two approvals and still no stage rows. The unique

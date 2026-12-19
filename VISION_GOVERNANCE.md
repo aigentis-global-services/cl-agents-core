@@ -1,4 +1,4 @@
-# 🏛️ Buzz Governance: Your community, your rules for change
+# 🏛️ Colmenis Governance: Your community, your rules for change
 
 > Dana asks her agent to fix a rounding bug in `ledger`. The agent pushes a branch, opens a pull request, and spins up `#fix-rounding` to work it. The conversation comes alive: the community's CI posts green, the secret scan posts clean. A rules card pinned at the top says what's left. One approval from someone who isn't Dana, and one from `#security`, because `ledger` carries the `payments` label. Sam approves. Ines from security approves. Dana hits **Land**. The relay checks every rule one last time and moves `main`. That evening Dana revokes the agent's grant; the job is done.
 >
@@ -14,7 +14,7 @@ There is no separate enterprise version of governance capabilities. A three-pers
 
 ## Three Levels
 
-Git in Buzz is governed at three levels, each owned by the people who already own that space:
+Git in Colmenis is governed at three levels, each owned by the people who already own that space:
 
 | Level | Who sets it | What it decides |
 |---|---|---|
@@ -68,7 +68,7 @@ The rules card on every pull request shows the combined result and where each ru
 
 Every ref change goes through the same gate and leaves a receipt, whether it's a merge, a direct push the rules allow, or a deleted tag. A proposed code change is represented by a pull request. Its work channel gives the discussion a home, not additional authority: the repo channel, or a room spun up just for the work, as in [VISION_PROJECTS.md](VISION_PROJECTS.md). That channel is a workspace, not a permission. Joining `#fix-rounding` grants nothing on `ledger`; who can read, push, and approve always comes from the repo channel and the community floor.
 
-The work can happen in another room; its permissions stay with the repo. Reviews, checks, and code shown from the pull request remain visible only to people allowed to read the repo, wherever Buzz displays them, and stop showing to anyone who loses repo access. Ordinary chat is different: it has the room's audience, and Buzz can't make text someone pastes by hand inherit the repo's privacy. Buzz-generated diffs and check details never fall back to the room's audience.
+The work can happen in another room; its permissions stay with the repo. Reviews, checks, and code shown from the pull request remain visible only to people allowed to read the repo, wherever Colmenis displays them, and stop showing to anyone who loses repo access. Ordinary chat is different: it has the room's audience, and Colmenis can't make text someone pastes by hand inherit the repo's privacy. Colmenis-generated diffs and check details never fall back to the room's audience.
 
 Governance adds two things: evidence that means something, and one door.
 
@@ -109,7 +109,7 @@ Your key is yours. The relay never sees it, and an identity assertion doesn't le
 
 In a community backed by an identity issuer ([NIP-FI](docs/nips/NIP-FI.md)), the issuer vouches for who you are and for how long. The relay checks that voucher when you connect and on every git request, and no session outlives it. Corporate identity says who you are and when that stops. The community says what you may do.
 
-A "no" from inside Buzz (a ban, a removal, a revoked grant) takes effect on the next request. A "no" from the issuer lands when the issuer stops vouching for you. Once it stops issuing, you can't get back in after your current voucher runs out, and the community sets how long a voucher can live. A disconnect from the issuer can cut that short wherever it's applied, but it isn't the bound. Whether a write already in flight can still land is a separate promise: only under authority valid at its final acceptance.
+A "no" from inside Colmenis (a ban, a removal, a revoked grant) takes effect on the next request. A "no" from the issuer lands when the issuer stops vouching for you. Once it stops issuing, you can't get back in after your current voucher runs out, and the community sets how long a voucher can live. A disconnect from the issuer can cut that short wherever it's applied, but it isn't the bound. Whether a write already in flight can still land is a separate promise: only under authority valid at its final acceptance.
 
 A governed community records which person stood behind each change. If you reuse that key on public Nostr, it's linkable to that identity. Use a separate key per governed community if that matters to you.
 
@@ -123,7 +123,7 @@ Public contributions stay portable, and your reputation on open projects travels
 
 **Corporate revocation is as fast as the voucher.** An issuer-backed community trades instant revocation of corporate identity for a stateless front desk with no identity registry. A deployment that needs a tighter bound shortens how long a voucher can live. The time from your directory to your issuer is the issuer's promise, not ours.
 
-**Group sync is young.** Teams come from your directory and live as channels. Until the issuer syncs groups, group changes reach Buzz only when someone makes them.
+**Group sync is young.** Teams come from your directory and live as channels. Until the issuer syncs groups, group changes reach Colmenis only when someone makes them.
 
 **Fail closed.** A required rule the relay doesn't understand means no. Never skip, never warn and continue. Mixed-version rollouts will feel that, on purpose.
 
@@ -143,4 +143,4 @@ Your key is yours. This community's rules apply here. A maintainer can add a rev
 
 ---
 
-*Buzz 🐝: your community, your rules for change.*
+*Colmenis 🐝: your community, your rules for change.*

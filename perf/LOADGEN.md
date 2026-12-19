@@ -1,14 +1,14 @@
 # Relay load generator
 
-`buzz-loadgen` (in `crates/buzz-test-client`) seeds a data shape and then
+`colmenis-loadgen` (in `crates/colmenis-test-client`) seeds a data shape and then
 drives a population of simulated humans and agents through a ramp of user
 multipliers, reporting latency percentiles, errors and rate-limit rejections
 per operation for each step.
 
 ```bash
-cargo run --release -p buzz-test-client --bin buzz-loadgen -- seed perf/scenarios/local-smoke.toml
-cargo run --release -p buzz-test-client --bin buzz-loadgen -- run perf/scenarios/local-smoke.toml
-cargo run --release -p buzz-test-client --bin buzz-loadgen -- teardown perf/scenarios/<templated>.toml
+cargo run --release -p colmenis-test-client --bin colmenis-loadgen -- seed perf/scenarios/local-smoke.toml
+cargo run --release -p colmenis-test-client --bin colmenis-loadgen -- run perf/scenarios/local-smoke.toml
+cargo run --release -p colmenis-test-client --bin colmenis-loadgen -- teardown perf/scenarios/<templated>.toml
 ```
 
 ## Scale vectors
@@ -303,7 +303,7 @@ processes, such as a Kubernetes Indexed Job, with the same scenario. Each
 shard reports its own clients; add counts and take the worst percentiles
 across shards.
 
-`ghcr.io/block/buzz-loadgen:main` (and `:sha-<7>`) packages the binary as the
+`registry.example/colmenis-loadgen:main` (and `:sha-<7>`) packages the binary as the
 image entrypoint, published by `.github/workflows/loadgen-image.yml` from
 `Dockerfile.loadgen`. Mount the scenario and pass the subcommand as the
 container arguments, for example `run /etc/loadgen/scenario.toml --shard

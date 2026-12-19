@@ -2,14 +2,14 @@
 
 `draft`
 
-This document defines how a local process, such as the `buzz` CLI, asks a running
-Buzz Desktop to act as one Nostr identity: to give its public key, sign events,
+This document defines how a local process, such as the `colmenis` CLI, asks a running
+Colmenis Desktop to act as one Nostr identity: to give its public key, sign events,
 encrypt and decrypt with NIP-44, return NIP-FI evidence for a relay, and return
 its NIP-OA `auth` tag. The private key and the sign-in session stay in the
 desktop.
 
 The CLI is the reference client and lives in this repository
-(`crates/buzz-cli`). Buzz Desktop ([block/buzz-app](https://github.com/block/buzz-app))
+(`crates/colmenis-cli`). Colmenis Desktop ([aigentis-global-services/cl-agents-desktop](https://github.com/aigentis-global-services/cl-agents-desktop))
 is the reference provider. Any client or provider that follows this document
 interoperates with both.
 
@@ -69,7 +69,7 @@ When the desktop launches a process for an agent, through any agent harness, it
 sets:
 
 ```text
-BUZZ_CREDENTIAL_PROVIDER={"url":"http://127.0.0.1:<port>/<path>","token":"<token>"}
+COLMENIS_CREDENTIAL_PROVIDER={"url":"http://127.0.0.1:<port>/<path>","token":"<token>"}
 ```
 
 - The token's identity is that agent. It is never the owner.
@@ -90,11 +90,11 @@ and only in their own environment. It MUST NOT write the token to disk.
 
 ### 2. Paired token
 
-A human's own terminal, or a service the human runs such as slack2buzz, gets a
+A human's own terminal, or a service the human runs such as slack2colmenis, gets a
 token by [pairing](#pairing). The caller stores the token in the OS keychain
 (Keychain on macOS, the Secret Service on Linux), never in a file:
 
-- The CLI keeps one keychain entry, service `buzz-cli` and account
+- The CLI keeps one keychain entry, service `colmenis-cli` and account
   `desktop-pairings`, that maps each instance to its token, identity and bound
   relays. Each change reloads the entry under a short cross-process lock and
   touches only its own instance; the lock is never held across an approval
@@ -112,7 +112,7 @@ on every launch. The desktop advertises its current endpoint, which holds no
 secret, in:
 
 ```text
-~/.buzz-foundation/credential-providers/<instance>.json
+~/.colmenis-foundation/credential-providers/<instance>.json
 {"instance":"<instance>","url":"http://127.0.0.1:<port>/<path>"}
 ```
 
@@ -128,8 +128,8 @@ secret, in:
   that a process of the same user holds the server side of that connection
   (`lsof` on macOS, `/proc/net/tcp` on Linux). If it cannot confirm this within
   about one second, it MUST send nothing on that connection. This is the check
-  `buzz-agent-command` performs for advertised agent sessions
-  (block/buzz-app `crates/agent-command`).
+  `colmenis-agent-command` performs for advertised agent sessions
+  (aigentis-global-services/cl-agents-desktop `crates/agent-command`).
 - A refused connection means the desktop is not running. The caller MAY delete
   that advertisement.
 
@@ -146,7 +146,7 @@ paired token: when the inherited token cannot serve, the caller fails.
   MUST bind only to `127.0.0.1`.
 - `Content-Type: application/json`.
 - `Authorization: Bearer <token>` on every request except `pair`.
-- `Buzz-Credential-Provider: <version>` on every request. See
+- `Colmenis-Credential-Provider: <version>` on every request. See
   [Versions](#versions).
 - One request per connection is sufficient. Callers MUST NOT rely on keep-alive.
 
@@ -190,7 +190,7 @@ For `sign_event`, the unsigned event carries `kind`, `tags`, `content` and
 or the provider MUST answer `denied`. The provider sets `pubkey`, computes `id`
 and signs. `sign_event` is subject to the [operation policy](#operation-policy).
 
-### Buzz methods
+### Colmenis methods
 
 | Method | Params | Result |
 |---|---|---|
@@ -305,7 +305,7 @@ state and user status, the identity's own lists (mute, pin, bookmark, emoji,
 follow sets), canvases, artifacts, git patches, issues and status events, DM
 open and hide, archive requests, workflow triggers, jobs, agent memory
 (`30174`) and observer frames. The provider keeps the exact table, keyed by the
-constants in `crates/buzz-core/src/kind.rs`.
+constants in `crates/colmenis-core/src/kind.rs`.
 
 ### Sensitive operations
 
@@ -368,7 +368,7 @@ paired token SHOULD delete it and tell the human to pair again.
 
 | Code | HTTP | Meaning | Caller behavior |
 |---|---|---|---|
-| `approval_required` | 403 | A person must approve and did not decide in time | Tell the human to approve in Buzz, then retry |
+| `approval_required` | 403 | A person must approve and did not decide in time | Tell the human to approve in Colmenis, then retry |
 | `denied` | 403 | Policy or the human refused | Fail; do not retry |
 | `rate_limited` | 429 | Too many requests | Wait `retry_after` seconds |
 | `revoked` | 401 | Token revoked, expired or unknown | Drop a paired token and try the next paired one; with an inherited token, fail (see [Discovery](#discovery)) |
@@ -388,7 +388,7 @@ within a few seconds.
 
 The protocol version is a positive integer. This document defines version `1`.
 
-- A caller sends the highest version it supports in `Buzz-Credential-Provider`.
+- A caller sends the highest version it supports in `Colmenis-Credential-Provider`.
 - A provider that does not support that version answers `unsupported_version`
   with a `versions` field listing the versions it supports, for example
   `"versions":[1,2]`. The caller retries with the highest version both support,
@@ -407,7 +407,7 @@ where it can: no `auth_tag` means the caller sends no `auth` tag, and no
 ## Platforms
 
 Version 1 supports macOS and Linux. On Windows the desktop MUST NOT set
-`BUZZ_CREDENTIAL_PROVIDER` or write advertisements, and callers MUST skip the
+`COLMENIS_CREDENTIAL_PROVIDER` or write advertisements, and callers MUST skip the
 desktop link, because loopback has no same-user check there. A named pipe with
 an access control list is the planned Windows transport.
 
@@ -422,13 +422,13 @@ an access control list is the planned Windows transport.
   [assertion–key binding](nips/NIP-FI.md#assertionkey-binding) means a leaked
   assertion is useless without the identity's key.
 - **Tokens in the environment.** Child processes of an agent inherit
-  `BUZZ_CREDENTIAL_PROVIDER` and act as that agent. That matches the agent's
+  `COLMENIS_CREDENTIAL_PROVIDER` and act as that agent. That matches the agent's
   existing authority.
 - **An agent running as its owner's user can reach the owner's paired tokens.**
   The no-fallback rule binds only callers that follow it. An agent that can run
-  commands as the same OS user can unset `BUZZ_CREDENTIAL_PROVIDER`, or read the
+  commands as the same OS user can unset `COLMENIS_CREDENTIAL_PROVIDER`, or read the
   paired tokens from the OS keychain itself, and then act as the owner. On
-  macOS the keychain item belongs to the `buzz` binary, so it opens with no
+  macOS the keychain item belongs to the `colmenis` binary, so it opens with no
   prompt. On Linux, Secret Service is readable once it is unlocked. The
   same-user check does not help here, because the caller really is the same
   user. Where agents should not act as their owner, sandbox them so they cannot

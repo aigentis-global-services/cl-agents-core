@@ -1,17 +1,17 @@
 # Local task runner
 
-`buzz-acp run` runs one prepared task in one fresh agent process and ACP session,
+`colmenis-acp run` runs one prepared task in one fresh agent process and ACP session,
 then exits. Scripts and automation can use it without starting a conversational
-`buzz-acp` service or sending a chat message.
+`colmenis-acp` service or sending a chat message.
 
 ```sh
-buzz-acp run --task ./task.json
-cat task.json | buzz-acp run --task -
+colmenis-acp run --task ./task.json
+cat task.json | colmenis-acp run --task -
 ```
 
 Put command options after `run`. Use the normal trusted launch settings for
 identity, relay, adapter, model, effort, permissions, prompts, MCP tools, and
-memory. `buzz-acp run --help` lists them. The working directory is the launch
+memory. `colmenis-acp run --help` lists them. The working directory is the launch
 working directory, not the task file's parent. The task cannot change it.
 
 ## Task document, version 1
@@ -142,8 +142,8 @@ terminal output or conversational intake and scheduling, not agent equipment.
 
 ```sh
 . ./bin/activate-hermit
-cargo build --release -p buzz-acp
-cargo test -p buzz-acp
+cargo build --release -p colmenis-acp
+cargo test -p colmenis-acp
 ```
 
 `tests/run_task.rs` invokes the actual binary with a deterministic ACP peer. It

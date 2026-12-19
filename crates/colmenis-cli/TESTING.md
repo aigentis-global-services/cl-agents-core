@@ -1,4 +1,4 @@
-# buzz-cli Live Testing Guide
+# colmenis-cli Live Testing Guide
 
 Manual testing runbook for verifying every CLI command against a local relay.
 An agent or developer follows this step by step, running each command and
@@ -12,8 +12,8 @@ Docker services running and healthy:
 
 ```bash
 docker compose ps
-# buzz-postgres   healthy
-# buzz-redis      healthy
+# colmenis-postgres   healthy
+# colmenis-redis      healthy
 ```
 
 If not running: `just setup` from the repo root.
@@ -25,10 +25,10 @@ Tools: `jq`, `curl`, Rust toolchain.
 ## 2. Build the CLI
 
 ```bash
-cargo build -p buzz-cli
+cargo build -p colmenis-cli
 ```
 
-Use `cargo run -p buzz-cli --` or the built binary at `target/debug/buzz`.
+Use `cargo run -p colmenis-cli --` or the built binary at `target/debug/colmenis`.
 
 ---
 
@@ -37,9 +37,9 @@ Use `cargo run -p buzz-cli --` or the built binary at `target/debug/buzz`.
 In a separate terminal:
 
 ```bash
-cd REPOS/buzz-nostr
+cd REPOS/colmenis-nostr
 set -a && source .env && set +a
-cargo run -p buzz-relay
+cargo run -p colmenis-relay
 ```
 
 Verify:
@@ -49,33 +49,33 @@ curl -s http://localhost:3000/_liveness
 # "ok" or 200 status
 ```
 
-The `.env` should have `BUZZ_REQUIRE_AUTH_TOKEN=false` for local dev.
+The `.env` should have `COLMENIS_REQUIRE_AUTH_TOKEN=false` for local dev.
 
 ---
 
 ## 4. Mint Test Credentials
 
-### Option A: buzz-admin (full scopes including admin)
+### Option A: colmenis-admin (full scopes including admin)
 
 This mints a token with all CLI-relevant scopes (including `admin:channels`)
 via direct DB access. Use this for testing admin operations (archive,
 delete-channel, add/remove-channel-member).
 
 ```bash
-DATABASE_URL="${DATABASE_URL:?set DATABASE_URL for the local Buzz database}" \
-cargo run -p buzz-admin -- mint-token \
+DATABASE_URL="${DATABASE_URL:?set DATABASE_URL for the local Colmenis database}" \
+cargo run -p colmenis-admin -- mint-token \
   --name "cli-test" \
   --scopes "messages:read,messages:write,channels:read,channels:write,users:read,users:write,files:read,files:write,admin:channels"
 ```
 
 This generates a keypair and prints:
-- **Private key (nsec)** — save for `BUZZ_PRIVATE_KEY` testing
+- **Private key (nsec)** — save for `COLMENIS_PRIVATE_KEY` testing
 
 Export:
 
 ```bash
-export BUZZ_RELAY_URL="http://localhost:3000"
-export BUZZ_PRIVATE_KEY="nsec1..."   # from the mint output
+export COLMENIS_RELAY_URL="http://localhost:3000"
+export COLMENIS_PRIVATE_KEY="nsec1..."   # from the mint output
 ```
 
 ### Scope reference
@@ -97,10 +97,10 @@ export BUZZ_PRIVATE_KEY="nsec1..."   # from the mint output
 ## 5. Unit Tests
 
 ```bash
-cargo test -p buzz-cli
-# Expected: see cargo test -p buzz-cli for current count
+cargo test -p colmenis-cli
+# Expected: see cargo test -p colmenis-cli for current count
 
-cargo clippy -p buzz-cli -- -D warnings
+cargo clippy -p colmenis-cli -- -D warnings
 # Expected: zero warnings
 ```
 
@@ -116,62 +116,62 @@ earlier ones create resources that later ones need.
 
 ```bash
 # channels create (stream)
-buzz channels create --name "test-stream" --type stream --visibility open \
+colmenis channels create --name "test-stream" --type stream --visibility open \
   --description "CLI test channel" | jq .
 # Save the channel ID:
-CHANNEL_ID=$(buzz channels create --name "test-cli" --type stream --visibility open | jq -r '.channel_id')
+CHANNEL_ID=$(colmenis channels create --name "test-cli" --type stream --visibility open | jq -r '.channel_id')
 # Expected: {"event_id":"...","accepted":true,"message":"...","channel_id":"<uuid>"}
 
 # channels create (forum) — needed for messages vote later
-FORUM_ID=$(buzz channels create --name "test-forum" --type forum --visibility open | jq -r '.channel_id')
+FORUM_ID=$(colmenis channels create --name "test-forum" --type forum --visibility open | jq -r '.channel_id')
 
 # channels list
-buzz channels list | jq .
+colmenis channels list | jq .
 # Expected: [{"channel_id":"...","name":"...","channel_type":"stream","visibility":"open","labels":[],"archived":false,"description":"..."|null,"topic":null,"purpose":null,"ttl_seconds":null,"created_at":N,"updated_at":N}]
-buzz channels list --visibility open | jq .
-buzz channels list --member | jq .
-buzz channels list --include-archived | jq .   # archived channels are hidden without this
+colmenis channels list --visibility open | jq .
+colmenis channels list --member | jq .
+colmenis channels list --include-archived | jq .   # archived channels are hidden without this
 # `visibility` is "open" or "private" from the relay's ["public"]/["private"] tag. It is null only
-# when an event carries neither (older or non-Buzz relays); NIP-29 would read that as public.
+# when an event carries neither (older or non-Colmenis relays); NIP-29 would read that as public.
 
 # channels get
-buzz channels get --channel "$CHANNEL_ID" | jq .
+colmenis channels get --channel "$CHANNEL_ID" | jq .
 # Expected: {"channel_id":"...","name":"...","channel_type":"stream","visibility":"open","labels":[],"archived":false,"description":"..."|null,"topic":null,"purpose":null,"ttl_seconds":null,"created_at":N,"updated_at":N,"pubkey":"..."} or null
 
 # channels update
-buzz channels update --channel "$CHANNEL_ID" --name "test-cli-updated" \
+colmenis channels update --channel "$CHANNEL_ID" --name "test-cli-updated" \
   --description "Updated" | jq .
 # Expected: {"event_id":"...","accepted":true,"message":"..."}
 
 # channels topic
-buzz channels topic --channel "$CHANNEL_ID" --topic "Test topic" | jq .
+colmenis channels topic --channel "$CHANNEL_ID" --topic "Test topic" | jq .
 # Expected: {"event_id":"...","accepted":true,"message":"..."}
 
 # channels purpose
-buzz channels purpose --channel "$CHANNEL_ID" --purpose "Testing" | jq .
+colmenis channels purpose --channel "$CHANNEL_ID" --purpose "Testing" | jq .
 # Expected: {"event_id":"...","accepted":true,"message":"..."}
 
 # channels join (may already be a member from create)
-buzz channels join --channel "$CHANNEL_ID" | jq .
+colmenis channels join --channel "$CHANNEL_ID" | jq .
 # Expected: {"event_id":"...","accepted":true,"message":"..."}
 
 # channels leave
 # NOTE: Fails with 400 "cannot remove the last owner" if this identity is the
 # sole owner (which it is after channels create). To test leave successfully,
 # first add-member a second pubkey as owner. The relay enforces ≥1 owner.
-buzz channels leave --channel "$CHANNEL_ID" | jq .
+colmenis channels leave --channel "$CHANNEL_ID" | jq .
 # Expected: {"event_id":"...","accepted":true,"message":"..."} (or 400 if last owner)
 
 # Re-join so we can send messages
-buzz channels join --channel "$CHANNEL_ID" | jq .
+colmenis channels join --channel "$CHANNEL_ID" | jq .
 # Expected: {"event_id":"...","accepted":true,"message":"..."}
 
 # channels archive (requires admin:channels scope)
-buzz channels archive --channel "$CHANNEL_ID" | jq .
+colmenis channels archive --channel "$CHANNEL_ID" | jq .
 # Expected: {"event_id":"...","accepted":true,"message":"..."}
 
 # channels unarchive
-buzz channels unarchive --channel "$CHANNEL_ID" | jq .
+colmenis channels unarchive --channel "$CHANNEL_ID" | jq .
 # Expected: {"event_id":"...","accepted":true,"message":"..."}
 ```
 
@@ -179,20 +179,20 @@ buzz channels unarchive --channel "$CHANNEL_ID" | jq .
 
 ```bash
 # canvas set
-buzz canvas set --channel "$CHANNEL_ID" --content "# Test Canvas" | jq .
+colmenis canvas set --channel "$CHANNEL_ID" --content "# Test Canvas" | jq .
 
 # canvas set from stdin
-echo "# Canvas from stdin" | buzz canvas set --channel "$CHANNEL_ID" --content - | jq .
+echo "# Canvas from stdin" | colmenis canvas set --channel "$CHANNEL_ID" --content - | jq .
 
 # canvas get
-buzz canvas get --channel "$CHANNEL_ID"
+colmenis canvas get --channel "$CHANNEL_ID"
 # Expected: raw markdown string, or: null
 
 # canvas set guarded by the head it read
-HEAD=$(buzz canvas history --channel "$CHANNEL_ID" --limit 1 | jq -r '.[0].event_id')
-buzz canvas set --channel "$CHANNEL_ID" --content "# Guarded" --expected "$HEAD" | jq .
+HEAD=$(colmenis canvas history --channel "$CHANNEL_ID" --limit 1 | jq -r '.[0].event_id')
+colmenis canvas set --channel "$CHANNEL_ID" --content "# Guarded" --expected "$HEAD" | jq .
 # Expected: {"event_id":"...","accepted":true,...}
-buzz canvas set --channel "$CHANNEL_ID" --content "# Stale" --expected "$HEAD"; echo "exit $?"
+colmenis canvas set --channel "$CHANNEL_ID" --content "# Stale" --expected "$HEAD"; echo "exit $?"
 # Expected: {"error":"conflict",...} on stderr, exit 5, canvas unchanged
 ```
 
@@ -200,50 +200,50 @@ buzz canvas set --channel "$CHANNEL_ID" --content "# Stale" --expected "$HEAD"; 
 
 ```bash
 # messages send
-MSG=$(buzz messages send --channel "$CHANNEL_ID" --content "Hello from CLI test" | jq .)
+MSG=$(colmenis messages send --channel "$CHANNEL_ID" --content "Hello from CLI test" | jq .)
 echo "$MSG"
 EVENT_ID=$(echo "$MSG" | jq -r '.event_id')
 
 # messages send with reply + broadcast
-REPLY=$(buzz messages send --channel "$CHANNEL_ID" --content "Reply" \
+REPLY=$(colmenis messages send --channel "$CHANNEL_ID" --content "Reply" \
   --reply-to "$EVENT_ID" --broadcast | jq .)
 echo "$REPLY"
 REPLY_ID=$(echo "$REPLY" | jq -r '.event_id')
 
 # messages send with mentions — @name in content is auto-resolved, no flag needed
-buzz messages send --channel "$CHANNEL_ID" --content "Hey @someone" | jq .
+colmenis messages send --channel "$CHANNEL_ID" --content "Hey @someone" | jq .
 
 # messages send with NIP-27 nostr:npub1… inline mention — auto-resolved to p-tag
-buzz messages send --channel "$CHANNEL_ID" \
+colmenis messages send --channel "$CHANNEL_ID" \
   --content "Check with nostr:npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg on this" | jq .
 
 # messages send from stdin — safe path for content with shell metacharacters
 # (backticks, $vars, code blocks) that would otherwise be expanded by the shell.
 echo 'Body with `backticks` and $vars stays literal.' \
-  | buzz messages send --channel "$CHANNEL_ID" --content - | jq .
+  | colmenis messages send --channel "$CHANNEL_ID" --content - | jq .
 
 # messages get
-buzz messages get --channel "$CHANNEL_ID" | jq .
-buzz messages get --channel "$CHANNEL_ID" --limit 5 | jq .
+colmenis messages get --channel "$CHANNEL_ID" | jq .
+colmenis messages get --channel "$CHANNEL_ID" --limit 5 | jq .
 
 # messages thread from the root, a reply, and a canonical link
-buzz messages thread --channel "$CHANNEL_ID" --event "$EVENT_ID" | jq .
-buzz messages thread --channel "$CHANNEL_ID" --event "$REPLY_ID" | jq .
-buzz messages thread \
-  --link "buzz://message?channel=$CHANNEL_ID&id=$REPLY_ID&thread=$EVENT_ID" | jq .
+colmenis messages thread --channel "$CHANNEL_ID" --event "$EVENT_ID" | jq .
+colmenis messages thread --channel "$CHANNEL_ID" --event "$REPLY_ID" | jq .
+colmenis messages thread \
+  --link "colmenis://message?channel=$CHANNEL_ID&id=$REPLY_ID&thread=$EVENT_ID" | jq .
 
 # messages search
-buzz messages search --query "Hello" | jq .
-buzz messages search --query "CLI test" --limit 5 | jq .
+colmenis messages search --query "Hello" | jq .
+colmenis messages search --query "CLI test" --limit 5 | jq .
 
 # messages edit
-buzz messages edit --event "$EVENT_ID" --content "Edited by CLI test" | jq .
+colmenis messages edit --event "$EVENT_ID" --content "Edited by CLI test" | jq .
 # Explicit removal stays removed in a subsequent text edit.
-buzz messages edit --event "$EVENT_ID" --content "Remove attached files" --clear-attachments | jq .
-buzz messages edit --event "$EVENT_ID" --content "Still no attachments" | jq .
+colmenis messages edit --event "$EVENT_ID" --content "Remove attached files" --clear-attachments | jq .
+colmenis messages edit --event "$EVENT_ID" --content "Still no attachments" | jq .
 
 # messages delete
-buzz messages delete --event "$REPLY_ID" | jq .
+colmenis messages delete --event "$REPLY_ID" | jq .
 ```
 
 ### 6.4 Diff Messages
@@ -254,14 +254,14 @@ echo '--- a/foo.rs
 +++ b/foo.rs
 @@ -1,3 +1,3 @@
 -fn old() {}
-+fn new() {}' | buzz messages send-diff \
++fn new() {}' | colmenis messages send-diff \
   --channel "$CHANNEL_ID" \
   --diff - \
   --repo "https://github.com/example/repo" \
   --commit "abcdef1234567890abcdef1234567890abcdef12" | jq .
 
 # messages send-diff with metadata
-echo "diff content" | buzz messages send-diff \
+echo "diff content" | colmenis messages send-diff \
   --channel "$CHANNEL_ID" \
   --diff - \
   --repo "https://github.com/example/repo" \
@@ -271,7 +271,7 @@ echo "diff content" | buzz messages send-diff \
   --description "Refactored main" | jq .
 
 # messages send-diff with branch + PR metadata
-echo "diff content" | buzz messages send-diff \
+echo "diff content" | colmenis messages send-diff \
   --channel "$CHANNEL_ID" \
   --diff - \
   --repo "https://github.com/example/repo" \
@@ -286,40 +286,40 @@ echo "diff content" | buzz messages send-diff \
 
 ```bash
 # Send a message to react to
-REACT_MSG=$(buzz messages send --channel "$CHANNEL_ID" --content "React to this")
+REACT_MSG=$(colmenis messages send --channel "$CHANNEL_ID" --content "React to this")
 REACT_ID=$(echo "$REACT_MSG" | jq -r '.event_id')
 
 # reactions add
-buzz reactions add --event "$REACT_ID" --emoji "👍" | jq .
+colmenis reactions add --event "$REACT_ID" --emoji "👍" | jq .
 
 # reactions get
-buzz reactions get --event "$REACT_ID" | jq .
+colmenis reactions get --event "$REACT_ID" | jq .
 # Expected: {"reactions":[{"emoji":"...","count":N,"pubkeys":["..."]}]}
 
 # reactions remove
-buzz reactions remove --event "$REACT_ID" --emoji "👍" | jq .
+colmenis reactions remove --event "$REACT_ID" --emoji "👍" | jq .
 ```
 
 ### 6.6 DMs
 
 ```bash
 # dms list
-buzz dms list | jq .
+colmenis dms list | jq .
 # Expected: [{"dm_id":"...","participants":["..."],"created_at":N}]
 
 # dms open (needs a real pubkey — use your own or a test one)
 # Get your own pubkey first:
-MY_PUBKEY=$(buzz users get | jq -r '.[0].pubkey // empty')
+MY_PUBKEY=$(colmenis users get | jq -r '.[0].pubkey // empty')
 echo "My pubkey: $MY_PUBKEY"
 
 # dms open with a synthetic pubkey (relay will create the user)
-DM_RESULT=$(buzz dms open --pubkey "0000000000000000000000000000000000000000000000000000000000000001")
+DM_RESULT=$(colmenis dms open --pubkey "0000000000000000000000000000000000000000000000000000000000000001")
 echo "$DM_RESULT" | jq .
 # Expected: {"event_id":"...","accepted":true,"message":"...","dm_id":"<uuid>"}
 DM_ID=$(echo "$DM_RESULT" | jq -r '.dm_id')
 
 # dms add-member (requires messages:write scope — NOT admin:channels)
-buzz dms add-member --channel "$DM_ID" \
+colmenis dms add-member --channel "$DM_ID" \
   --pubkey "0000000000000000000000000000000000000000000000000000000000000002" | jq .
 ```
 
@@ -327,39 +327,39 @@ buzz dms add-member --channel "$DM_ID" \
 
 ```bash
 # users get — own profile (0 pubkeys)
-buzz users get | jq .
+colmenis users get | jq .
 # Expected: [{...profile...}] — always returns an array, even for single results
 
 # users get — single pubkey
-buzz users get --pubkey "$MY_PUBKEY" | jq .
+colmenis users get --pubkey "$MY_PUBKEY" | jq .
 
 # users get — batch (2+ pubkeys)
-buzz users get --pubkey "$MY_PUBKEY" --pubkey "$MY_PUBKEY" | jq .
+colmenis users get --pubkey "$MY_PUBKEY" --pubkey "$MY_PUBKEY" | jq .
 
 # users set-profile
-buzz users set-profile --name "CLI Test Agent" --about "Testing buzz-cli" | jq .
+colmenis users set-profile --name "CLI Test Agent" --about "Testing colmenis-cli" | jq .
 
 # users presence
-buzz users presence --pubkeys "$MY_PUBKEY" | jq .
+colmenis users presence --pubkeys "$MY_PUBKEY" | jq .
 
 # users set-presence
-buzz users set-presence --status online | jq .
-buzz users set-presence --status away | jq .
-buzz users set-presence --status offline | jq .
+colmenis users set-presence --status online | jq .
+colmenis users set-presence --status away | jq .
+colmenis users set-presence --status offline | jq .
 # Note: set-presence may fail — the HTTP bridge rejects kind:20001; presence is WebSocket-only
 
 # users set-status — NIP-38 kind:30315 on the d:general coordinate
-buzz users set-status --text "reviewing PRs" --emoji "🔍" | jq .
-buzz users set-status --text "no emoji this time" | jq .
+colmenis users set-status --text "reviewing PRs" --emoji "🔍" | jq .
+colmenis users set-status --text "no emoji this time" | jq .
 
 # users set-status — emoji-only status (intentional: text is blank, emoji is kept)
-buzz users set-status --text "" --emoji "🎶" | jq .
+colmenis users set-status --text "" --emoji "🎶" | jq .
 
 # users set-status --clear — removes the status (empty content, d:general only)
-buzz users set-status --clear | jq .
+colmenis users set-status --clear | jq .
 
 # --clear is mutually exclusive with --text/--emoji
-buzz users set-status --clear --text "nope" 2>&1; echo "exit: $?"
+colmenis users set-status --clear --text "nope" 2>&1; echo "exit: $?"
 # Expected: exit 1 — clap conflict error
 ```
 
@@ -367,16 +367,16 @@ buzz users set-status --clear --text "nope" 2>&1; echo "exit: $?"
 
 ```bash
 # channels add-member
-buzz channels add-member --channel "$CHANNEL_ID" \
+colmenis channels add-member --channel "$CHANNEL_ID" \
   --pubkey "0000000000000000000000000000000000000000000000000000000000000001" \
   --role member | jq .
 
 # channels members
-buzz channels members --channel "$CHANNEL_ID" | jq .
+colmenis channels members --channel "$CHANNEL_ID" | jq .
 # Expected: [{"pubkey":"...","role":"..."}]
 
 # channels remove-member
-buzz channels remove-member --channel "$CHANNEL_ID" \
+colmenis channels remove-member --channel "$CHANNEL_ID" \
   --pubkey "0000000000000000000000000000000000000000000000000000000000000001" | jq .
 ```
 
@@ -387,7 +387,7 @@ buzz channels remove-member --channel "$CHANNEL_ID" \
 # NOTE: trigger uses `on:` tag (serde internally tagged enum).
 # Valid triggers: message_posted, reaction_added, diff_posted, schedule, webhook
 # Steps use `action:` tag: send_message, send_dm, set_channel_topic, add_reaction, etc.
-WF=$(buzz workflows create --channel "$CHANNEL_ID" \
+WF=$(colmenis workflows create --channel "$CHANNEL_ID" \
   --yaml 'name: test-wf
 trigger:
   on: webhook
@@ -399,14 +399,14 @@ echo "$WF"
 WF_ID=$(echo "$WF" | jq -r '.workflow_id')
 
 # workflows list
-buzz workflows list --channel "$CHANNEL_ID" | jq .
+colmenis workflows list --channel "$CHANNEL_ID" | jq .
 
 # workflows get
-buzz workflows get --workflow "$WF_ID" | jq .
+colmenis workflows get --workflow "$WF_ID" | jq .
 # Expected: {"workflow_id":"...","content":"<yaml>","created_at":N,"pubkey":"..."} or null
 
 # workflows update (requires --channel)
-buzz workflows update --channel "$CHANNEL_ID" --workflow "$WF_ID" \
+colmenis workflows update --channel "$CHANNEL_ID" --workflow "$WF_ID" \
   --yaml 'name: test-wf-updated
 trigger:
   on: webhook
@@ -419,28 +419,28 @@ steps:
 # NOTE: May return 400 "workflow not found" — the relay indexes workflow
 # definitions into a DB table asynchronously. If the definition event hasn't
 # been indexed yet, the trigger handler won't find it.
-buzz workflows trigger --workflow "$WF_ID" | jq .
+colmenis workflows trigger --workflow "$WF_ID" | jq .
 
 # workflows runs
-buzz workflows runs --workflow "$WF_ID" | jq .
+colmenis workflows runs --workflow "$WF_ID" | jq .
 # Expected: [] — relay stores runs in DB, not as Nostr events; empty is normal
 
 # workflows approve — requires a workflow run waiting for approval
 # This is hard to test ad-hoc without a workflow that has an approval gate.
 # Test the validation instead:
-buzz workflows approve --token "00000000-0000-0000-0000-000000000000" 2>&1 || true
+colmenis workflows approve --token "00000000-0000-0000-0000-000000000000" 2>&1 || true
 # Should fail with relay error (token not found), not a validation error
-# To test the deny path: buzz workflows approve --token <UUID> --approved false
+# To test the deny path: colmenis workflows approve --token <UUID> --approved false
 
 # workflows delete
-buzz workflows delete --workflow "$WF_ID" | jq .
+colmenis workflows delete --workflow "$WF_ID" | jq .
 ```
 
 ### 6.10 Feed
 
 ```bash
-buzz feed get | jq .
-buzz feed get --limit 5 | jq .
+colmenis feed get | jq .
+colmenis feed get --limit 5 | jq .
 # Expected: complete signed Nostr events with
 # {id,pubkey,kind,content,created_at,sig,tags}, sorted newest-first
 ```
@@ -449,16 +449,16 @@ buzz feed get --limit 5 | jq .
 
 ```bash
 # Send a forum post (kind 45001) to the forum channel
-FORUM_POST=$(buzz messages send --channel "$FORUM_ID" \
+FORUM_POST=$(colmenis messages send --channel "$FORUM_ID" \
   --content "Forum post for vote testing" --kind 45001 | jq .)
 echo "$FORUM_POST"
 FORUM_EVENT_ID=$(echo "$FORUM_POST" | jq -r '.event_id')
 
 # messages vote (up)
-buzz messages vote --event "$FORUM_EVENT_ID" --direction up | jq .
+colmenis messages vote --event "$FORUM_EVENT_ID" --direction up | jq .
 
 # messages vote (down)
-buzz messages vote --event "$FORUM_EVENT_ID" --direction down | jq .
+colmenis messages vote --event "$FORUM_EVENT_ID" --direction down | jq .
 ```
 
 ### 6.12 Notes (NIP-23 long-form, kind:30023)
@@ -469,34 +469,34 @@ not JSON — except `get`/`ls`, which emit JSON.
 
 ```bash
 # set (first publish — --title required, body from stdin)
-cat <<'EOF' | buzz notes set --name dco-check --title "DCO Check" \
+cat <<'EOF' | colmenis notes set --name dco-check --title "DCO Check" \
   --summary "How we verify DCO" --tag dco --tag ci --content -
 Run `git log --format='%(trailers:key=Signed-off-by)'` ...
 EOF
 # → prints event_id / naddr / coordinate / slug / title
 
 # set (edit — omit --title to carry it forward; published_at preserved)
-echo "Updated body." | buzz notes set --name dco-check --content -
+echo "Updated body." | colmenis notes set --name dco-check --content -
 
 # get by name (own author resolves directly; cross-author #d query otherwise)
-buzz notes get --name dco-check | jq .
-buzz notes get --name dco-check --content-only
+colmenis notes get --name dco-check | jq .
+colmenis notes get --name dco-check --content-only
 
 # get by naddr (exact coordinate; paste the naddr from a set/get above)
-buzz notes get --naddr "$NADDR" | jq .
+colmenis notes get --naddr "$NADDR" | jq .
 
 # ls (own by default; --author all across the team; --tag filters)
-buzz notes ls | jq .
-buzz notes ls --tag dco | jq .
-buzz notes ls --author all --limit 10 | jq .
+colmenis notes ls | jq .
+colmenis notes ls --tag dco | jq .
+colmenis notes ls --author all --limit 10 | jq .
 
 # rm (NIP-09 a-tag deletion; subsequent get must 404)
-buzz notes rm --name dco-check
+colmenis notes rm --name dco-check
 # → prints deleted <coordinate> / deletion <event-id>
-buzz notes get --name dco-check   # exits non-zero: not found
+colmenis notes get --name dco-check   # exits non-zero: not found
 
 # rm of a slug you never published → NotFound, no kind:5 emitted
-buzz notes rm --name does-not-exist   # exits non-zero
+colmenis notes rm --name does-not-exist   # exits non-zero
 ```
 
 ---
@@ -507,37 +507,37 @@ Verify the CLI produces correct JSON on stderr and correct exit codes.
 
 ```bash
 # Exit 1: Invalid UUID
-buzz channels get --channel "not-a-uuid" 2>&1; echo "exit: $?"
+colmenis channels get --channel "not-a-uuid" 2>&1; echo "exit: $?"
 # stderr: {"error":"user_error","message":"invalid UUID: not-a-uuid"}
 # exit: 1
 
 # Exit 1: Invalid hex64
-buzz messages delete --event "not-hex" 2>&1; echo "exit: $?"
+colmenis messages delete --event "not-hex" 2>&1; echo "exit: $?"
 # stderr: {"error":"user_error","message":"must be a 64-character hex string: not-hex"}
 # exit: 1
 
 # Exit 1: Invalid --type value (clap validates the enum — multi-line error)
-buzz channels create --name x --type invalid --visibility open 2>&1; echo "exit: $?"
+colmenis channels create --name x --type invalid --visibility open 2>&1; echo "exit: $?"
 # stderr: {"error":"user_error","message":"error: invalid value 'invalid' for '--type <CHANNEL_TYPE>'\n  [possible values: stream, forum]\n..."}
 # exit: 1
 
 # Exit 1: Invalid --direction value
-buzz messages vote --event "$(printf '0%.0s' {1..64})" \
+colmenis messages vote --event "$(printf '0%.0s' {1..64})" \
   --direction sideways 2>&1; echo "exit: $?"
 # exit: 1
 
 # Exit 1: Empty body guard
-buzz users set-profile 2>&1; echo "exit: $?"
+colmenis users set-profile 2>&1; echo "exit: $?"
 # exit: 1 (at least one field required)
 
 # Exit 3: No auth configured
-env -u BUZZ_PRIVATE_KEY \
-  cargo run -p buzz-cli -- channels list 2>&1; echo "exit: $?"
-# stderr: {"error":"auth_error","message":"auth error: BUZZ_PRIVATE_KEY is required (use --private-key or set env var)"}
+env -u COLMENIS_PRIVATE_KEY \
+  cargo run -p colmenis-cli -- channels list 2>&1; echo "exit: $?"
+# stderr: {"error":"auth_error","message":"auth error: COLMENIS_PRIVATE_KEY is required (use --private-key or set env var)"}
 # exit: 3
 
 # Not-found returns null, not an error (exit 0)
-buzz channels get --channel "00000000-0000-0000-0000-000000000000"
+colmenis channels get --channel "00000000-0000-0000-0000-000000000000"
 # stdout: null
 # exit: 0
 ```
@@ -549,14 +549,14 @@ buzz channels get --channel "00000000-0000-0000-0000-000000000000"
 Test authentication.
 
 ```bash
-# Private key (BUZZ_PRIVATE_KEY)
-BUZZ_PRIVATE_KEY="nsec1..." buzz channels list | jq .
+# Private key (COLMENIS_PRIVATE_KEY)
+COLMENIS_PRIVATE_KEY="nsec1..." colmenis channels list | jq .
 # Should succeed
 
 # No auth → exit 3
-env -u BUZZ_PRIVATE_KEY \
-  cargo run -p buzz-cli -- channels list 2>&1; echo "exit: $?"
-# stderr: {"error":"auth_error","message":"auth error: BUZZ_PRIVATE_KEY is required (use --private-key or set env var)"}
+env -u COLMENIS_PRIVATE_KEY \
+  cargo run -p colmenis-cli -- channels list 2>&1; echo "exit: $?"
+# stderr: {"error":"auth_error","message":"auth error: COLMENIS_PRIVATE_KEY is required (use --private-key or set env var)"}
 # exit: 3
 ```
 
@@ -566,8 +566,8 @@ env -u BUZZ_PRIVATE_KEY \
 
 ```bash
 # Delete test channels
-buzz channels delete --channel "$CHANNEL_ID" | jq .
-buzz channels delete --channel "$FORUM_ID" | jq .
+colmenis channels delete --channel "$CHANNEL_ID" | jq .
+colmenis channels delete --channel "$FORUM_ID" | jq .
 ```
 
 ---

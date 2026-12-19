@@ -1,9 +1,9 @@
-# Buzz push gateway chart
+# Colmenis push gateway chart
 
 ## 0.4.0 release
 
 This release configures one Apple application per gateway through `application`,
-replacing the profile map. Use it with the gateway implementing `buzz-push-v1`;
+replacing the profile map. Use it with the gateway implementing `colmenis-push-v1`;
 clients must enroll again using the new capability. Configure the App Attest
 application ID and APNs topic explicitly before enabling the gateway.
 
@@ -61,5 +61,5 @@ The deployment owner must separately validate the allowed traffic and rolling dr
 
 Use `deploymentAnnotations` for Deployment metadata such as
 `secret.reloader.stakater.com/reload`. These do not apply to runtime Pods or
-migration Jobs. Values must be strings; `buzz.block.xyz/release-namespace` and
-`buzz.block.xyz/external-network-policy` are reserved for chart policy ownership.
+migration Jobs. Values must be strings; `colmenis.ai/release-namespace` and
+`colmenis.ai/external-network-policy` are reserved for chart policy ownership.

@@ -1,11 +1,11 @@
-# Buzz Push Gateway deployment
+# Colmenis Push Gateway deployment
 
-`buzz-push-gateway` is a standalone APNs and FCM last hop. Build it with `Dockerfile.push-gateway`; do not run it in the relay image or give relays APNs or FCM credentials.
+`colmenis-push-gateway` is a standalone APNs and FCM last hop. Build it with `Dockerfile.push-gateway`; do not run it in the relay image or give relays APNs or FCM credentials.
 
 ## Network and health
 
-- Public listener: `BUZZ_PUSH_BIND_ADDR` (default `0.0.0.0:8080`). Route the deployment hostname to this port; the binary needs no public-origin setting.
-- Private health listener: `BUZZ_PUSH_HEALTH_ADDR` (default `0.0.0.0:8081`). Probe `/_liveness` and `/_readiness`; do not expose this port publicly. The chart has no pod-ingress allowance for 8081; Kubernetes node/kubelet-origin probe traffic is exempt from NetworkPolicy. Add a narrowly selected monitoring source only if the target CNI requires pod-origin health scraping.
+- Public listener: `COLMENIS_PUSH_BIND_ADDR` (default `0.0.0.0:8080`). Route the deployment hostname to this port; the binary needs no public-origin setting.
+- Private health listener: `COLMENIS_PUSH_HEALTH_ADDR` (default `0.0.0.0:8081`). Probe `/_liveness` and `/_readiness`; do not expose this port publicly. The chart has no pod-ingress allowance for 8081; Kubernetes node/kubelet-origin probe traffic is exempt from NetworkPolicy. Add a narrowly selected monitoring source only if the target CNI requires pod-origin health scraping.
 - Readiness fails when PostgreSQL authority is unavailable. Graceful shutdown stops accepting new requests before draining in-flight APNs calls.
 
 ## Required configuration
@@ -13,15 +13,16 @@
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | PostgreSQL authority/admission store. Runtime credentials need DML on the six gateway tables, not DDL. |
-| `BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS` | Maximum delegation capability lifetime (`1..=31536000`). |
-| `BUZZ_PUSH_MAX_INSTALLATION_LIFETIME_SECONDS` | Maximum encrypted-token installation lifetime (default 90 days, max one year). Clients must renew before expiry. |
-| `BUZZ_PUSH_APP_ATTEST_ROOT_CERT_PATH` | Read-only mounted Apple App Attest root certificate PEM. |
-| `BUZZ_PUSH_APP_ATTEST_APP_ID` | Exact server-owned Apple App Attest application identifier (`TEAMID.bundle-id`). |
-| `BUZZ_PUSH_APNS_TOPIC` | Server-owned APNs topic. Never accepted from a client. |
-| `BUZZ_PUSH_APNS_ENVIRONMENT` | `production` or `sandbox`, selected by deployment configuration. |
-| `BUZZ_PUSH_APNS_CERT_PATH` | Read-only certificate/private-key PEM. |
-| `BUZZ_PUSH_GRANT_KEYS` | Capability AEAD keyring, `id:base64-32-bytes[,predecessor...]`; current key first. |
-| `BUZZ_PUSH_TOKEN_KEYS` | Independent token-custody AEAD keyring in the same format. Never reuse grant keys. |
+| `COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS` | Maximum delegation capability lifetime (`1..=31536000`). |
+| `COLMENIS_PUSH_MAX_INSTALLATION_LIFETIME_SECONDS` | Maximum encrypted-token installation lifetime (default 90 days, max one year). Clients must renew before expiry. |
+| `COLMENIS_PUSH_APP_ATTEST_ROOT_CERT_PATH` | Read-only mounted Apple App Attest root certificate PEM. |
+| `COLMENIS_PUSH_APP_ATTEST_APP_ID` | Exact server-owned Apple App Attest application identifier (`TEAMID.bundle-id`). |
+| `COLMENIS_PUSH_APNS_TOPIC` | Server-owned APNs topic. Never accepted from a client. |
+| `COLMENIS_PUSH_APNS_ENVIRONMENT` | `production` or `sandbox`, selected by deployment configuration. |
+| `COLMENIS_PUSH_APNS_CERT_PATH` | Read-only certificate/private-key PEM. |
+| `COLMENIS_PUSH_GRANT_KEYS` | Capability AEAD keyring, `id:base64-32-bytes[,predecessor...]`; current key first. |
+| `COLMENIS_PUSH_TOKEN_KEYS` | Independent token-custody AEAD keyring in the same format. Never reuse grant keys. |
+| `COLMENIS_PUSH_AUDIENCE_ORIGIN` | Optional. `https://host[:port]` origin of the App Attest audiences the app signs (`<origin>/v1/installations`, ...). Defaults to `https://push.colmenis.ai`; it must match the value built into the mobile app. |
 
 Each gateway serves one configured Apple application. App Attest validates
 `application.appAttestAppId` (`TEAMID.bundle-id`) before enrollment. APNs uses
@@ -29,7 +30,7 @@ the configured topic, certificate and environment. Clients and relay grants
 cannot select or override that identity. Separate applications use separate
 gateway deployments and authority databases.
 
-See [Buzz push notes](buzz-push.md) for the current experimental contract.
+See [Colmenis push notes](colmenis-push.md) for the current experimental contract.
 
 ## Android (optional)
 
@@ -41,15 +42,15 @@ sees it.
 
 | Variable | Purpose |
 |---|---|
-| `BUZZ_PUSH_ANDROID_PACKAGE_NAME` | Exact Android application package, for example `com.example.buzz`. |
-| `BUZZ_PUSH_ANDROID_SIGNING_CERT_DIGESTS` | Comma-separated SHA-256 digests (64 hex characters each) of the app's accepted signing certificates. |
-| `BUZZ_PUSH_FCM_PROJECT_ID` | Firebase project that owns the app's registration tokens, for example `example-project`. |
-| `BUZZ_PUSH_FCM_CREDENTIALS_PATH` | Read-only mounted Google credential JSON the gateway uses to call FCM, dispatched on its `type`: `service_account` (a key file) or `external_account` (keyless, see below). Never commit it. |
+| `COLMENIS_PUSH_ANDROID_PACKAGE_NAME` | Exact Android application package, for example `com.example.colmenis`. |
+| `COLMENIS_PUSH_ANDROID_SIGNING_CERT_DIGESTS` | Comma-separated SHA-256 digests (64 hex characters each) of the app's accepted signing certificates. |
+| `COLMENIS_PUSH_FCM_PROJECT_ID` | Firebase project that owns the app's registration tokens, for example `example-project`. |
+| `COLMENIS_PUSH_FCM_CREDENTIALS_PATH` | Read-only mounted Google credential JSON the gateway uses to call FCM, dispatched on its `type`: `service_account` (a key file) or `external_account` (keyless, see below). Never commit it. |
 
 ### Keyless FCM credentials
 
 Projects that forbid service account keys use Google workload identity
-federation from AWS. Point `BUZZ_PUSH_FCM_CREDENTIALS_PATH` at the standard
+federation from AWS. Point `COLMENIS_PUSH_FCM_CREDENTIALS_PATH` at the standard
 `external_account` config for an AWS provider (`gcloud iam
 workload-identity-pools create-cred-config` writes it, with
 `--service-account` so it carries `service_account_impersonation_url`, which is
@@ -91,12 +92,12 @@ offline and accepts it only when all of these hold:
   it is on Google's [status list](https://android.googleapis.com/attestation/status).
   Google's [published hardware attestation roots](https://developer.android.com/privacy-and-security/security-key-attestation#root_certificate)
   are built in, pinned by public key. A root change is a reviewed rollout: set
-  `BUZZ_PUSH_ANDROID_ATTESTATION_ROOTS_PATH` to a PEM bundle to replace the
+  `COLMENIS_PUSH_ANDROID_ATTESTATION_ROOTS_PATH` to a PEM bundle to replace the
   built-in list before upgrading.
 - The attestation challenge equals the SHA-256 of the enrollment transcript.
 - The hardware-enforced properties (never the software-enforced ones) report a
   locked bootloader and either a Verified boot state, or SelfSigned with a
-  verified boot key on your `BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS` list. Unverified,
+  verified boot key on your `COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS` list. Unverified,
   Failed, and SelfSigned with any other key are rejected.
 - Both security levels are TrustedEnvironment or StrongBox, and the key is a
   generated, sign-only P-256 key.
@@ -107,10 +108,10 @@ offline and accepts it only when all of these hold:
 
 | Variable | Purpose |
 |---|---|
-| `BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS` | Optional comma-separated SHA-256 digests (64 hex characters each) of verified boot keys accepted with a SelfSigned boot state. Empty by default, which accepts stock Android only. Add the published per-device keys of a custom operating system to support it, and update the list when new devices ship. |
-| `BUZZ_PUSH_ANDROID_ATTESTATION_ROOTS_PATH` | Optional PEM bundle that replaces the built-in Google roots. |
-| `BUZZ_PUSH_ANDROID_REVOCATION_GRACE_SECONDS` | How long the status list may go without a successful refresh before Android enrollment fails closed. Default `604800` (7 days), minimum `3600`. |
-| `BUZZ_PUSH_SIGNED_CALL_WINDOW_SECONDS`, `BUZZ_PUSH_SIGNED_CALL_MAX_CALLS` | Per-attested-key rate limit on signed installation calls (all platforms). Defaults `60` and `30`. Counters are per replica. |
+| `COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS` | Optional comma-separated SHA-256 digests (64 hex characters each) of verified boot keys accepted with a SelfSigned boot state. Empty by default, which accepts stock Android only. Add the published per-device keys of a custom operating system to support it, and update the list when new devices ship. |
+| `COLMENIS_PUSH_ANDROID_ATTESTATION_ROOTS_PATH` | Optional PEM bundle that replaces the built-in Google roots. |
+| `COLMENIS_PUSH_ANDROID_REVOCATION_GRACE_SECONDS` | How long the status list may go without a successful refresh before Android enrollment fails closed. Default `604800` (7 days), minimum `3600`. |
+| `COLMENIS_PUSH_SIGNED_CALL_WINDOW_SECONDS`, `COLMENIS_PUSH_SIGNED_CALL_MAX_CALLS` | Per-attested-key rate limit on signed installation calls (all platforms). Defaults `60` and `30`. Counters are per replica. |
 
 The gateway fetches the status list once at startup and then on Google's cache
 lifetime (between 5 minutes and 1 day), with a 30 second timeout, an 8 MiB size
@@ -128,32 +129,32 @@ the Secret holding the Google credential JSON. `android.bootKeyDigests` and
 `android.revocationGraceSeconds` map to the settings above. To replace the
 built-in roots, name a Secret holding the PEM bundle in
 `android.attestationRoots.secretName` (and its key in `secretKey`); the chart
-mounts it and sets `BUZZ_PUSH_ANDROID_ATTESTATION_ROOTS_PATH`. Android is
+mounts it and sets `COLMENIS_PUSH_ANDROID_ATTESTATION_ROOTS_PATH`. Android is
 disabled by default.
 
-Optional endpoint quota policy variables are `BUZZ_PUSH_ENDPOINT_QUOTA_WINDOW_SECONDS` (default `10`, max `86400`) and `BUZZ_PUSH_ENDPOINT_QUOTA_MAX_DELIVERIES` (default `10`, max `10000`). These are Buzz policy hypotheses, not Apple-published limits; tune under load while retaining a hard ceiling.
+Optional endpoint quota policy variables are `COLMENIS_PUSH_ENDPOINT_QUOTA_WINDOW_SECONDS` (default `10`, max `86400`) and `COLMENIS_PUSH_ENDPOINT_QUOTA_MAX_DELIVERIES` (default `10`, max `10000`). These are Colmenis policy hypotheses, not Apple-published limits; tune under load while retaining a hard ceiling.
 
 ## Personal device development
 
 A development-signed iOS app uses Apple's development App Attest environment.
 The ordinary gateway binary rejects those attestations. For an isolated personal
 stack, build with Cargo feature `personal-dev-app-attest` (Docker build argument
-`BUZZ_PUSH_CARGO_FEATURES=personal-dev-app-attest`) and set
-`BUZZ_PUSH_APP_ATTEST_ENVIRONMENT=development`. The default remains `production`,
+`COLMENIS_PUSH_CARGO_FEATURES=personal-dev-app-attest`) and set
+`COLMENIS_PUSH_APP_ATTEST_ENVIRONMENT=development`. The default remains `production`,
 including in that special build; ordinary builds reject the development setting.
 The gateway accepts exactly the selected AAGUID and still verifies the pinned
 Apple root, certificate chain, nonce, application identity, public key,
 credential ID, and counter. This is not a simulator or attestation bypass.
 
-Set `BUZZ_PUSH_APP_ATTEST_APP_ID` to the personal `TEAMID.bundle-id`,
-`BUZZ_PUSH_APNS_TOPIC` to that same bundle ID,
-`BUZZ_PUSH_APNS_ENVIRONMENT=sandbox`, and supply its APNs certificate.
+Set `COLMENIS_PUSH_APP_ATTEST_APP_ID` to the personal `TEAMID.bundle-id`,
+`COLMENIS_PUSH_APNS_TOPIC` to that same bundle ID,
+`COLMENIS_PUSH_APNS_ENVIRONMENT=sandbox`, and supply its APNs certificate.
 This isolated stack uses its own server-configured application identity.
 Do not point distributed clients at this personal gateway.
 
 Build the mobile client with the personal team and parent bundle ID, its matching
 `.NotificationService` extension, development APNs/App Attest entitlements, and
-an explicit `BUZZ_PUSH_GATEWAY_URL`. See `mobile/README.md` for gitignored signing
+an explicit `COLMENIS_PUSH_GATEWAY_URL`. See `mobile/README.md` for gitignored signing
 overrides. Both targets need matching provisioning profiles; the parent profile
 must include the capabilities in `Runner.entitlements`. Validate enrollment and
 notification presentation on a physical device, not a simulator.
@@ -185,9 +186,9 @@ mobile configured-to-unconfigured migration is supported. Push has no existing
 enabled users. After enabling push, retain gateway configuration in updates to
 that app identity; omitting it is not a push shutdown mechanism.
 
-The gateway's dedicated pool does not consume the relay-oriented `BUZZ_DB_LOCK_TIMEOUT_MS`, `BUZZ_DB_IDLE_TXN_TIMEOUT_MS`, or `BUZZ_DB_STATEMENT_TIMEOUT_MS` settings. Its session-timeout policy remains separate from the `buzz-db` writer policy and must be designed and rolled out independently.
+The gateway's dedicated pool does not consume the relay-oriented `COLMENIS_DB_LOCK_TIMEOUT_MS`, `COLMENIS_DB_IDLE_TXN_TIMEOUT_MS`, or `COLMENIS_DB_STATEMENT_TIMEOUT_MS` settings. Its session-timeout policy remains separate from the `colmenis-db` writer policy and must be designed and rolled out independently.
 
-All replicas must share one PostgreSQL database. Delivery authority, replay admission, and endpoint quota reservation are transactional there, so replica count does not multiply the abuse ceiling. The gateway owns a scoped migration history under `crates/buzz-push-gateway/migrations`; it creates only the six `push_gateway_*` authority tables plus SQLx's migration-history table and never runs relay migrations. `crates/buzz-push-gateway/schema/` mirrors those migrations' end state as declarative desired-state DDL, one file per table; a parity test keeps their `public` tables, columns, table options, constraints, and indexes identical.
+All replicas must share one PostgreSQL database. Delivery authority, replay admission, and endpoint quota reservation are transactional there, so replica count does not multiply the abuse ceiling. The gateway owns a scoped migration history under `crates/colmenis-push-gateway/migrations`; it creates only the six `push_gateway_*` authority tables plus SQLx's migration-history table and never runs relay migrations. `crates/colmenis-push-gateway/schema/` mirrors those migrations' end state as declarative desired-state DDL, one file per table; a parity test keeps their `public` tables, columns, table options, constraints, and indexes identical.
 
 The Helm chart runs a single pre-install/pre-upgrade migration Job using `migration.existingSecret`; that secret contains a DDL-capable `DATABASE_URL`. The URL MUST name a dedicated gateway database, not the relay database: SQLx stores its `_sqlx_migrations` history in `public`, so sharing a database would collide with another application's migration history. `migration.runtimeDatabaseRole` names an existing LOGIN role (the default is `buzz_push_gateway_runtime`) used by runtime `DATABASE_URL`. After scoped migrations, the Job revokes database `CREATE` from that role and schema `CREATE` from both `PUBLIC` and the role, then grants only database `CONNECT`, schema `USAGE`, and `SELECT, INSERT, UPDATE, DELETE` on the six gateway tables. The migration role must own the database/schema objects or otherwise be allowed to issue those grants; it is never provided to runtime replicas. Readiness rejects an empty/partial schema, missing DML, or a runtime role that retains database/schema `CREATE`. Helm waits for the migration hook before updating replicas, so rolling deployments never race unconditional startup migration. Readiness must be removed from load-balancer service endpoints before terminating a pod.
 
@@ -195,7 +196,7 @@ The service reaps expired challenges and replay rows, idle quota rows, expired/r
 
 ## Metrics and alerting
 
-The gateway serves Prometheus metrics at `GET /metrics` on the **private health listener** (`BUZZ_PUSH_HEALTH_ADDR`, default `0.0.0.0:8081`) — the same port as the probes, never on the public `8080`. All series are sanitized and bounded-cardinality: label values are drawn only from closed sets (the five APNs outcome classes, the fixed admission results, the static error codes already returned to callers, and the readiness causes). No endpoint, device token, relay pubkey, request id, or any request-scoped identifier is ever used as a label.
+The gateway serves Prometheus metrics at `GET /metrics` on the **private health listener** (`COLMENIS_PUSH_HEALTH_ADDR`, default `0.0.0.0:8081`) — the same port as the probes, never on the public `8080`. All series are sanitized and bounded-cardinality: label values are drawn only from closed sets (the five APNs outcome classes, the fixed admission results, the static error codes already returned to callers, and the readiness causes). No endpoint, device token, relay pubkey, request id, or any request-scoped identifier is ever used as a label.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
@@ -222,8 +223,8 @@ podAnnotations:
         "init_config": {},
         "instances": [{
           "openmetrics_endpoint": "http://%%host%%:8081/metrics",
-          "service": "buzz-push-gateway",
-          "namespace": "block.buzz_push_gateway",
+          "service": "colmenis-push-gateway",
+          "namespace": "block.colmenis_push_gateway",
           "metrics": ["push_gateway_.*"],
           "histogram_buckets_as_distributions": true,
           "send_distribution_buckets": true,
@@ -247,7 +248,7 @@ Alerting rules ship as an opt-in prometheus-operator `PrometheusRule` (`promethe
 
 | Alert | Fires when | Severity | Action |
 |---|---|---|---|
-| `PushGatewayConfigurationFault` | any `configuration_fault` outcomes for 10m | critical | The APNs certificate/topic/environment is unhealthy. Check `BUZZ_PUSH_APNS_*` configuration. No endpoints are being invalidated. |
+| `PushGatewayConfigurationFault` | any `configuration_fault` outcomes for 10m | critical | The APNs certificate/topic/environment is unhealthy. Check `COLMENIS_PUSH_APNS_*` configuration. No endpoints are being invalidated. |
 | `PushGatewayAdmissionUnavailable` | any admission `unavailable` for 5m | critical | PostgreSQL authority store is unreachable. Check DB connectivity and the pod's `postgresEgressCidrs` NetworkPolicy. |
 | `PushGatewayReadinessAuthorityFailing` | readiness `authority` failures for 5m | warning | Replicas are being pulled from the Service on DB check failure. Fix DB health before capacity drops below the PodDisruptionBudget. |
 | `PushGatewayReaperFailing` | reaper failed ≥2 times within 30m (runs every 5m) | warning | Expired reservations aren't being swept, growing the bounded-until-expiry window. Check DB write availability. |
@@ -255,12 +256,12 @@ Alerting rules ship as an opt-in prometheus-operator `PrometheusRule` (`promethe
 
 ## Relay configuration
 
-Relay push is an explicit deployment opt-in through `BUZZ_PUSH_ENABLED=true`;
+Relay push is an explicit deployment opt-in through `COLMENIS_PUSH_ENABLED=true`;
 the established strict boolean parser rejects unknown values and the default is
-false. When enabled, `BUZZ_PUSH_GATEWAY_DELIVERY_URL` is required and must be an
+false. When enabled, `COLMENIS_PUSH_GATEWAY_DELIVERY_URL` is required and must be an
 exact HTTP(S) URL whose path is `/v1/deliveries/apns` or `/v1/deliveries`.
 Use `/v1/deliveries` only with a gateway that already serves it; the public
-gateway at `push.buzz.xyz` does not yet. A gateway that does not answer on the
+gateway at `push.colmenis.ai` does not yet. A gateway that does not answer on the
 configured path (404 or 403) fails each delivery permanently, so the
 notification is dropped rather than retried.
 Credentials, query and fragment are not accepted. The relay signs and sends the same configured URL. An absent or explicitly empty URL while
@@ -276,22 +277,22 @@ installation, event, or request identifier as a label.
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `buzz_push_enabled` | gauge | — | `1` only when the deployment opt-in is active. |
-| `buzz_push_enqueue_total` | counter | `result` = `completed` \| `full` \| `transaction_full` \| `closed` \| `error` \| `timeout` \| `shutdown` | Best-effort post-commit enqueue outcomes. |
-| `buzz_push_match_jobs_total` | counter | `result` = `matched` \| `unmatched` \| `error` \| `context_error` | Accepted message events evaluated by the matcher. |
-| `buzz_push_match_queue_seconds` | histogram | — | Relay receipt to matcher evaluation latency. |
-| `buzz_push_wakes_total` | counter | `result` = `enqueued` \| `duplicate` \| `inactive_lease` | Durable wake-enqueue outcomes. |
-| `buzz_push_wake_enqueue_errors_total` | counter | — | Set-wise outbox transactions that failed. |
-| `buzz_push_wake_queue_seconds` | histogram | — | First-attempt outbox enqueue-to-worker latency. |
-| `buzz_push_gateway_requests_total` | counter | — | Relay requests that reached the gateway transport seam. |
-| `buzz_push_gateway_request_seconds` | histogram | — | Relay-observed gateway request latency. |
-| `buzz_push_deliveries_total` | counter | `outcome` (static closed set) | Accepted, retried, suppressed, exhausted, invalid, or failed relay delivery outcomes. |
+| `colmenis_push_enabled` | gauge | — | `1` only when the deployment opt-in is active. |
+| `colmenis_push_enqueue_total` | counter | `result` = `completed` \| `full` \| `transaction_full` \| `closed` \| `error` \| `timeout` \| `shutdown` | Best-effort post-commit enqueue outcomes. |
+| `colmenis_push_match_jobs_total` | counter | `result` = `matched` \| `unmatched` \| `error` \| `context_error` | Accepted message events evaluated by the matcher. |
+| `colmenis_push_match_queue_seconds` | histogram | — | Relay receipt to matcher evaluation latency. |
+| `colmenis_push_wakes_total` | counter | `result` = `enqueued` \| `duplicate` \| `inactive_lease` | Durable wake-enqueue outcomes. |
+| `colmenis_push_wake_enqueue_errors_total` | counter | — | Set-wise outbox transactions that failed. |
+| `colmenis_push_wake_queue_seconds` | histogram | — | First-attempt outbox enqueue-to-worker latency. |
+| `colmenis_push_gateway_requests_total` | counter | — | Relay requests that reached the gateway transport seam. |
+| `colmenis_push_gateway_request_seconds` | histogram | — | Relay-observed gateway request latency. |
+| `colmenis_push_deliveries_total` | counter | `outcome` (static closed set) | Accepted, retried, suppressed, exhausted, invalid, or failed relay delivery outcomes. |
 
 ## Relay integration status
 
 The operational relay integration is complete: per-origin event matching with
 read-authorization checks, durable enqueue, send-time revalidation, and NIP-98
-delivery run only when `BUZZ_PUSH_ENABLED=true`. End-to-end use still requires
+delivery run only when `COLMENIS_PUSH_ENABLED=true`. End-to-end use still requires
 the client App Attest enrollment/delegation flow to place a gateway-issued opaque
 capability—not a raw APNs token—into the encrypted relay lease.
 
@@ -299,7 +300,7 @@ capability—not a raw APNs token—into the encrypted relay lease.
 
 Enable push only after a physical-device test with the deployment's configured
 application identity, APNs topic, certificate and environment. Updated clients
-require the NIP-11 `buzz-push-v1` capability. Keep `nip-pl` disabled on production
+require the NIP-11 `colmenis-push-v1` capability. Keep `nip-pl` disabled on production
 relays throughout the cutover.
 
 Build a signed release candidate with both the app and Notification Service
@@ -324,7 +325,7 @@ is designed.
 Migration 0063 removes the push trigger for supported relay message paths.
 Before merge, verify that the deployed primary and profiler relays use the
 bounded post-commit application producer and immediate worker-stop behavior from
-[#8216](https://github.com/block/buzz/pull/8216), or a verified equivalent.
+[#8216](https://github.com/aigentis-global-services/cl-agents-core/pull/8216), or a verified equivalent.
 Investigate any concrete supported path that creates notification-eligible
 messages outside those relays. Hypothetical external SQL clients and unattributed
 database sessions do not require a privileged audit or block retirement.
@@ -358,7 +359,7 @@ plan; never edit published migrations or their checksums.
 
 ### Relay rollback and reactivation
 
-Set `BUZZ_PUSH_ENABLED=false` in the approved configuration for **every writer
+Set `COLMENIS_PUSH_ENABLED=false` in the approved configuration for **every writer
 workload in the affected database scope**, then replace all previously enabled
 relay processes. This is a startup setting, not a live configuration reload.
 Keep the delivery URL, image, relay keys, schema, leases, client preferences and
@@ -399,7 +400,7 @@ pool; it never borrows a message-write connection. Each attempt has a two-second
 deadline, a 500 ms lock timeout and a 1.5 second statement timeout. Saturation,
 errors, deadlines, process loss and shutdown can drop notifications. They cannot
 reject or roll back a committed message, and there is no replay/backfill of
-in-memory work. Monitor `buzz_push_enqueue_total` by result (`completed`, `full`,
+in-memory work. Monitor `colmenis_push_enqueue_total` by result (`completed`, `full`,
 `transaction_full`, `closed`, `error`, `timeout`, `shutdown`). `completed` includes
 jobs with no eligible lease. Database enqueue is conditional on a live event and
 an eligible lease whose recorded update timestamp is no later than event receipt.
@@ -430,15 +431,15 @@ The chart defaults to the `main` image tag because `.github/workflows/docker.yml
 
 ```bash
 gh attestation verify \
-  oci://ghcr.io/block/buzz-push-gateway@sha256:<64-lowercase-hex> \
-  --repo block/buzz \
-  --signer-workflow block/buzz/.github/workflows/docker.yml \
+  oci://registry.example/colmenis-push-gateway@sha256:<64-lowercase-hex> \
+  --repo aigentis-global-services/cl-agents-core \
+  --signer-workflow aigentis-global-services/cl-agents-core/.github/workflows/docker.yml \
   --source-digest <40-lowercase-hex-source-commit>
 ```
 
 Only after that command succeeds, inject the exact digest as `image.digest` in
 the environment's GitOps values; the chart then renders
-`ghcr.io/block/buzz-push-gateway@sha256:...` and ignores the mutable tag.
+`registry.example/colmenis-push-gateway@sha256:...` and ignores the mutable tag.
 `values-production.yaml` remains an intentionally invalid production-input
 contract: deployment CI must inject the verified image digest, the provisioned
 distributed Apple application identifier, its matching APNs topic, and the actual PostgreSQL network. Set
@@ -452,13 +453,13 @@ inputs and fully injected renders.
 
 Network policy keeps APNs HTTPS and PostgreSQL egress in separate CIDR lists. APNs currently requires broad TCP/443 reachability; `networkPolicy.postgresEgressCidrs` must be narrowed to the production database network, and the DNS namespace/pod selectors must match the cluster DNS deployment. The sample private CIDR is not a claim about the production topology.
 
-Kubernetes does not restart pods when referenced Secret bytes change. AEAD or APNs certificate rotation therefore requires an explicit rolling restart after the secret manager update (for example, `kubectl rollout restart deployment/<release>-buzz-push-gateway`) and readiness verification before removing predecessor keys. Service-account token automount is disabled.
+Kubernetes does not restart pods when referenced Secret bytes change. AEAD or APNs certificate rotation therefore requires an explicit rolling restart after the secret manager update (for example, `kubectl rollout restart deployment/<release>-colmenis-push-gateway`) and readiness verification before removing predecessor keys. Service-account token automount is disabled.
 
 ## Gateway chart release
 
 The gateway chart has a collision-free release lane separate from the main
-`buzz` chart. To publish chart version `X.Y.Z`, update `version` in
-`deploy/charts/buzz-push-gateway/Chart.yaml` and keep `appVersion` equal to the
+`colmenis` chart. To publish chart version `X.Y.Z`, update `version` in
+`deploy/charts/colmenis-push-gateway/Chart.yaml` and keep `appVersion` equal to the
 gateway binary's workspace package version.
 
 The render tests require Helm, Ruby, and the repository's Rust toolchain. They
@@ -469,9 +470,9 @@ Validate the chart, then open a same-repository PR whose branch is exactly
 `push-chart-release/X.Y.Z`:
 
 ```bash
-deploy/charts/buzz-push-gateway/tests/render.sh
+deploy/charts/colmenis-push-gateway/tests/render.sh
 git switch -c push-chart-release/X.Y.Z
-git add deploy/charts/buzz-push-gateway/Chart.yaml
+git add deploy/charts/colmenis-push-gateway/Chart.yaml
 git commit -m "release: push gateway chart X.Y.Z"
 git push -u origin push-chart-release/X.Y.Z
 ```
@@ -481,14 +482,14 @@ creates `push-chart-vX.Y.Z` and dispatches
 `.github/workflows/push-gateway-helm-chart.yml` with that immutable tag and bare
 version. The publisher verifies the checked-out commit is the tag target and the
 chart version equals `X.Y.Z` before pushing
-`oci://ghcr.io/block/buzz/charts/buzz-push-gateway`. A manually pushed
+`oci://ghcr.io/aigentis-global-services/cl-agents-core/charts/colmenis-push-gateway`. A manually pushed
 `push-chart-vX.Y.Z` tag is the documented rescue path and runs the same checks.
 After the publisher succeeds, inspect and fetch the published chart version
 before use:
 
 ```bash
-helm show chart oci://ghcr.io/block/buzz/charts/buzz-push-gateway --version X.Y.Z
-helm pull oci://ghcr.io/block/buzz/charts/buzz-push-gateway --version X.Y.Z
+helm show chart oci://ghcr.io/aigentis-global-services/cl-agents-core/charts/colmenis-push-gateway --version X.Y.Z
+helm pull oci://ghcr.io/aigentis-global-services/cl-agents-core/charts/colmenis-push-gateway --version X.Y.Z
 ```
 
 

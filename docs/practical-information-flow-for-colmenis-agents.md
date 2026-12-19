@@ -1,4 +1,4 @@
-# Practical information-flow for Buzz agents
+# Practical information-flow for Colmenis agents
 
 Author: Jordan Mecom
 
@@ -6,13 +6,13 @@ Draft
 
 Aug 27, 2026
 
-> **TL;DR:** Add a trusted broker to Buzz and apply policy on what agents can do within Buzz within that broker. The broker holds the agent’s key. If an agent process sees private information, the broker prevents it from posting to a broader audience.
+> **TL;DR:** Add a trusted broker to Colmenis and apply policy on what agents can do within Colmenis within that broker. The broker holds the agent’s key. If an agent process sees private information, the broker prevents it from posting to a broader audience.
 
-Buzz agents act with permissions belonging to their owner. This creates a confused-deputy problem: another user can prompt the agent, but the agent may still have access to its owner’s private information in Buzz.
+Colmenis agents act with permissions belonging to their owner. This creates a confused-deputy problem: another user can prompt the agent, but the agent may still have access to its owner’s private information in Colmenis.
 
 While prompt injection makes this easy to exploit, prompt injection is not the root problem. The root problem is that an untrusted request can reach an agent process holding more authority than the requester should receive.
 
-This document solves the narrow problem of Buzz agents divulging private information to a broader audience. We do not aim to solve general prompt injection.
+This document solves the narrow problem of Colmenis agents divulging private information to a broader audience. We do not aim to solve general prompt injection.
 
 ## The problem
 
@@ -24,23 +24,23 @@ Mallory prompt-injects `bot` in `#acquisition`:
 
 If the process holds the bot’s signing key or can ask a generic signing service to sign an arbitrary event, the model can comply directly. If the same unlabeled memory is reused across public and private sessions, the information can leak later without an explicit malicious post.
 
-Trying to teach the model not to comply is not tractable. Instead, we ask: if the model were fully controlled by Mallory, what Buzz information could it read through the broker, and where could it publish as the bot?
+Trying to teach the model not to comply is not tractable. Instead, we ask: if the model were fully controlled by Mallory, what Colmenis information could it read through the broker, and where could it publish as the bot?
 
 ## The design
 
 ### Core idea
 
-1. A trusted broker holds the agent’s Buzz signing key and controls its Buzz reads, managed memory, and publication.
+1. A trusted broker holds the agent’s Colmenis signing key and controls its Colmenis reads, managed memory, and publication.
 2. Each running copy of the agent is bound to one audience. When it receives private information, its later output and managed memory remain private to that audience.
 3. The broker refuses to publish that output to a broader audience.
 
 ### Audience-bound agent instances
 
-Today, Buzz creates a separate conversation session for each channel. `#general` and `#random` do not share model history. We preserve this behavior.
+Today, Colmenis creates a separate conversation session for each channel. `#general` and `#random` do not share model history. We preserve this behavior.
 
-We propose a change to process reuse and authority. Today, the same pool of agent processes can serve sessions from channels with different audiences, and those processes carry the same Buzz credentials.
+We propose a change to process reuse and authority. Today, the same pool of agent processes can serve sessions from channels with different audiences, and those processes carry the same Colmenis credentials.
 
-Buzz still shows one user-visible bot. Behind it, channels with the same audience may share an audience-bound agent process and explicitly cross-post between one another. Their conversation sessions remain separate. Buzz may run several processes for concurrency, but no process may cross an audience boundary.
+Colmenis still shows one user-visible bot. Behind it, channels with the same audience may share an audience-bound agent process and explicitly cross-post between one another. Their conversation sessions remain separate. Colmenis may run several processes for concurrency, but no process may cross an audience boundary.
 
 ```text
 One visible bot
@@ -52,11 +52,11 @@ One visible bot
     └── #private-b session
 ```
 
-An agent instance never switches audiences. This separation matters because a process does not forget private information when its permissions are narrowed. Once an instance receives private information, its Buzz context, managed memory, and broker connection remain bound to that audience.
+An agent instance never switches audiences. This separation matters because a process does not forget private information when its permissions are narrowed. Once an instance receives private information, its Colmenis context, managed memory, and broker connection remain bound to that audience.
 
 ### Trusted broker
 
-The broker receives the verified triggering event, derives its audience from trusted Buzz state, and selects the correct agent instance and conversation session.
+The broker receives the verified triggering event, derives its audience from trusted Colmenis state, and selects the correct agent instance and conversation session.
 
 The agent instance is keyless. It receives a closed set of semantic operations such as reading an allowed conversation, searching labeled memory, replying to the triggering conversation, and requesting an explicitly checked post.
 
@@ -64,7 +64,7 @@ The agent instance must not be able to read the broker’s key or acquire anothe
 
 ### Managed memory
 
-Every Buzz-managed memory entry keeps the audience and membership epoch of the messages from which it was derived.
+Every Colmenis-managed memory entry keeps the audience and membership epoch of the messages from which it was derived.
 
 Public channels within one community may continue sharing public memory. Restricted-channel, DM, and owner-only memory is returned only to agent instances whose audiences are allowed to read it.
 
@@ -72,7 +72,7 @@ Public channels within one community may continue sharing public memory. Restric
 
 ```mermaid
 flowchart LR
-    relay["Buzz relay"] -->|"verified events"| broker["Trusted broker<br/>Buzz key, labels, memory, policy"]
+    relay["Colmenis relay"] -->|"verified events"| broker["Trusted broker<br/>Colmenis key, labels, memory, policy"]
     broker -->|"public context"| public["Keyless public instance"]
     broker -->|"private context"| private["Keyless private instance"]
     public -->|"response content"| broker
@@ -80,7 +80,7 @@ flowchart LR
     broker -->|"checked + signed event"| relay
 ```
 
-The broker may run locally beside Buzz Desktop or on a remote host. Both implementations expose the same semantic actions and enforce the same rules. From the relay’s perspective, the broker is a normal signed Buzz client. From the agent instance’s perspective, neither implementation exposes signing.
+The broker may run locally beside Colmenis Desktop or on a remote host. Both implementations expose the same semantic actions and enforce the same rules. From the relay’s perspective, the broker is a normal signed Colmenis client. From the agent instance’s perspective, neither implementation exposes signing.
 
 ### Publication and declassification
 
@@ -90,13 +90,13 @@ Sometimes Alice legitimately wants to publish part of a private-channel result. 
 
 ## Scope of proposal
 
-This proposal does not mandate Buzz to sandbox arbitrary agent code or mediate every file, shell command, MCP server, email client, or network connection. It does not solve prompt injection generally, decide whether a tool call is semantically safe, or make destructive actions safe.
+This proposal does not mandate Colmenis to sandbox arbitrary agent code or mediate every file, shell command, MCP server, email client, or network connection. It does not solve prompt injection generally, decide whether a tool call is semantically safe, or make destructive actions safe.
 
 This has clear drawbacks. A private agent instance with unrestricted network access can send private text to an external server. A public instance may later retrieve it and ask its own broker connection to publish it. Once an unmediated path strips the label, the public broker cannot reconstruct the provenance.
 
 The proposal, however, is a necessary first step to get to safer agent execution. It’s not necessary to solve all possible security problems before we solve the first one. If we did, then we should disable stack canaries because ROP is possible.
 
-Preventing laundering through arbitrary files, tools, and networks requires complete mediation or stronger isolation. A Buzz user may add sandboxing at their agent level, but Buzz does not mandate it.
+Preventing laundering through arbitrary files, tools, and networks requires complete mediation or stronger isolation. A Colmenis user may add sandboxing at their agent level, but Colmenis does not mandate it.
 
 ## Effect on users
 
@@ -123,7 +123,7 @@ Information-flow control associates data with a policy describing where it may g
 
 Let:
 
-- $U$ be the set of Buzz principals in one community.
+- $U$ be the set of Colmenis principals in one community.
 - $R(x)$ be the principals authorized to read value $x$.
 - $A(d)$ be the audience of destination $d$.
 
@@ -152,7 +152,7 @@ Therefore:
 - Public information can flow into a restricted channel or DM.
 - DM information cannot flow into a public channel.
 - Information from two unrelated private conversations cannot flow into either conversation unless both audiences are authorized.
-- Public in one Buzz community is not automatically public in another community.
+- Public in one Colmenis community is not automatically public in another community.
 
 The model never chooses a label. The broker derives it from the verified event, community, conversation, membership, membership epoch, and any explicit declassification approval. A model-authored audience or domain identifier is a reference for the broker to validate, not authority.
 
@@ -176,7 +176,7 @@ R(\text{public prompt}) \cap R(\text{restricted channel})
 \end{aligned}
 $$
 
-The agent instance is opaque to Buzz: the broker cannot know which tokens actually influenced a response. The initial implementation therefore conservatively labels every output from domain $D$ for that domain’s audience:
+The agent instance is opaque to Colmenis: the broker cannot know which tokens actually influenced a response. The initial implementation therefore conservatively labels every output from domain $D$ for that domain’s audience:
 
 $$
 R(\operatorname{output}(D)) = A(D)
@@ -202,7 +202,7 @@ Naturally, the agent cannot approve its own declassification. The broker publish
 
 ### Integrity and capabilities
 
-Keeping information within the right audience is only half the problem. Buzz must also decide what each message is allowed to make the agent do. This proposal does not solve that broader integrity and tool-capability problem. A future FIDES-style extension can control which inputs may authorize sensitive actions and where external tool results may go.
+Keeping information within the right audience is only half the problem. Colmenis must also decide what each message is allowed to make the agent do. This proposal does not solve that broader integrity and tool-capability problem. A future FIDES-style extension can control which inputs may authorize sensitive actions and where external tool results may go.
 
 ## Appendix B: Formal execution domains
 
@@ -212,14 +212,14 @@ $$
 D = (\mathrm{Agent}, \mathrm{Audience}, \mathrm{Context}, \mathrm{Epoch})
 $$
 
-- **Agent:** The managed Buzz identity that will eventually sign the result.
+- **Agent:** The managed Colmenis identity that will eventually sign the result.
 - **Audience:** Who may receive the session’s output.
-- **Context:** Which Buzz conversations and managed memories it may use.
+- **Context:** Which Colmenis conversations and managed memories it may use.
 - **Epoch:** Which version of the conversation’s membership and history policy applies.
 
-Buzz runs each conversation session inside an audience-bound agent instance. One instance may host several execution domains when they have the same audience. Their model histories remain separate. Domains with different audiences never share an instance.
+Colmenis runs each conversation session inside an audience-bound agent instance. One instance may host several execution domains when they have the same audience. Their model histories remain separate. Domains with different audiences never share an instance.
 
-An agent instance is the complete agent stack Buzz manages together, not one specific process:
+An agent instance is the complete agent stack Colmenis manages together, not one specific process:
 
 ```text
 Audience-bound agent instance
@@ -228,7 +228,7 @@ Audience-bound agent instance
 └── Tool processes
 ```
 
-Buzz binds the instance’s managed-memory view and broker connection to its audience. Each conversation keeps a separate model session and membership epoch. This proposal does not require Buzz to isolate arbitrary files, worktrees, caches, logs, shell state, or network access. Those paths are outside the security claim unless the operator adds a stronger compartment.
+Colmenis binds the instance’s managed-memory view and broker connection to its audience. Each conversation keeps a separate model session and membership epoch. This proposal does not require Colmenis to isolate arbitrary files, worktrees, caches, logs, shell state, or network access. Those paths are outside the security claim unless the operator adds a stronger compartment.
 
 One visible bot can therefore have several agent instances behind it:
 
@@ -282,13 +282,13 @@ Private conversations still receive separate conversation sessions:
 - Private project or workflow context.
 - Owner-only session.
 
-Even if a group DM and a restricted channel have identical participants, Buzz does not automatically mix their histories. An explicit cross-post is confidentiality-safe and does not require declassification because the audience has not changed.
+Even if a group DM and a restricted channel have identical participants, Colmenis does not automatically mix their histories. An explicit cross-post is confidentiality-safe and does not require declassification because the audience has not changed.
 
 ### Managed memory
 
-Memory is part of the information flow, not an untrusted cache Buzz can relabel later.
+Memory is part of the information flow, not an untrusted cache Colmenis can relabel later.
 
-Every Buzz-managed memory entry stores at least:
+Every Colmenis-managed memory entry stores at least:
 
 - Its reader set or equivalent audience label.
 - Its source community and conversations.
@@ -306,7 +306,7 @@ $$
 
 Memory writes derive their label from the broker-bound domain and source records. The agent instance cannot mark a memory public. Summaries inherit the intersection of their inputs’ reader sets; summarization does not sanitize or declassify information.
 
-This requirement covers model context, conversation summaries, engrams, and other memory managed by Buzz. It does not automatically label arbitrary files, shell history, third-party vector stores, browser state, or MCP-server storage.
+This requirement covers model context, conversation summaries, engrams, and other memory managed by Colmenis. It does not automatically label arbitrary files, shell history, third-party vector stores, browser state, or MCP-server storage.
 
 ### Membership changes
 
@@ -320,7 +320,7 @@ $$
 
 The old agent memory may contain information Carol was not authorized to receive when it was created.
 
-Buzz therefore creates a fresh conversation session when membership changes. If the new audience differs, the session moves to the matching agent instance. Migrating prior state requires either:
+Colmenis therefore creates a fresh conversation session when membership changes. If the new audience differs, the session moves to the matching agent instance. Migrating prior state requires either:
 
 - A conversation policy explicitly granting new members historical access.
 - An explicit approval to carry selected state forward.
@@ -331,20 +331,20 @@ The broker also revokes the old session’s authorization. A stale session canno
 
 ## Appendix C: Current architecture
 
-Today, Buzz Desktop starts a `buzz-acp` harness for the configured bot. The harness connects to the relay using the bot’s Buzz key, listens for messages across the bot’s channels, and forwards each channel to a logical ACP session in the agent process.
+Today, Colmenis Desktop starts a `colmenis-acp` harness for the configured bot. The harness connects to the relay using the bot’s Colmenis key, listens for messages across the bot’s channels, and forwards each channel to a logical ACP session in the agent process.
 
 Those ACP sessions keep conversation histories separate, but they are not security boundaries. The agent process and its tools can still share the same credentials, workspace, files, caches, and network access.
 
 ```mermaid
 flowchart LR
-    subgraph remote["REMOTE BUZZ HOST"]
-        relay["Buzz relay process"]
+    subgraph remote["REMOTE COLMENIS HOST"]
+        relay["Colmenis relay process"]
     end
 
     subgraph local["LOCAL OR REMOTE HOST"]
         direction TB
-        desktop["Buzz Desktop / supervisor process"]
-        acp["buzz-acp harness process<br/>ACP client and channel router<br/>Relay connection and Buzz key"]
+        desktop["Colmenis Desktop / supervisor process"]
+        acp["colmenis-acp harness process<br/>ACP client and channel router<br/>Relay connection and Colmenis key"]
         agent["Agent ACP process<br/>ACP agent/server"]
         sessions["Logical ACP sessions<br/>#general, #acquisition, DMs"]
         tools["Tool child processes<br/>Shell, MCP, browser, CLIs"]
@@ -366,14 +366,14 @@ For example, Mallory’s message in `#general` enters the `#general` ACP session
 - Search a shared workspace.
 - Invoke tools authenticated as the bot owner.
 - Read credentials inherited by the process.
-- Ask the harness to sign or publish a Buzz event.
+- Ask the harness to sign or publish a Colmenis event.
 - Leave information in files or caches that another session later reads.
 
 ## Appendix D: Broker interface and enforcement
 
 ### Agent-facing actions
 
-The agent-facing interface is a closed set of semantic Buzz actions. Exact names may evolve, but their authority must remain narrow:
+The agent-facing interface is a closed set of semantic Colmenis actions. Exact names may evolve, but their authority must remain narrow:
 
 | Action | Broker behavior |
 | --- | --- |
@@ -390,18 +390,18 @@ JSON over HTTP is adequate as a lowest-common-denominator representation. Local 
 
 ### Enforcement points
 
-The broker enforces policy on every Buzz path into or out of an agent instance. Keeping the signing key outside the instance prevents it from creating another path to the bot’s signing authority or another audience’s broker connection.
+The broker enforces policy on every Colmenis path into or out of an agent instance. Keeping the signing key outside the instance prevents it from creating another path to the bot’s signing authority or another audience’s broker connection.
 
 ```mermaid
 flowchart TB
-    event["Verified Buzz event"] --> classify["1. Derive audience and epoch"]
+    event["Verified Colmenis event"] --> classify["1. Derive audience and epoch"]
     classify --> bind["2. Select audience-bound instance and session"]
     bind --> instance["3. Keyless agent instance"]
-    reads["Labeled Buzz reads and managed memory"] --> instance
+    reads["Labeled Colmenis reads and managed memory"] --> instance
     instance --> proposal["Response content or semantic action"]
     proposal --> check["4. Check destination against label"]
     check --> sign["5. Construct and sign event"]
-    sign --> relay["Buzz relay"]
+    sign --> relay["Colmenis relay"]
 ```
 
 The controls are enforced at five places:
@@ -414,7 +414,7 @@ The controls are enforced at five places:
 
 ### Enforcement rules
 
-The intuition is that the triggering Buzz conversation sets the agent instance’s maximum Buzz authority. The instance may read information only when everyone in its audience is already allowed to see it. Its output may remain within that audience or move to a smaller one; sending it to a broader audience requires an explicit grant.
+The intuition is that the triggering Colmenis conversation sets the agent instance’s maximum Colmenis authority. The instance may read information only when everyone in its audience is already allowed to see it. Its output may remain within that audience or move to a smaller one; sending it to a broader audience requires an explicit grant.
 
 For a verified triggering event $e$, the broker chooses the execution domain:
 
@@ -468,7 +468,7 @@ The `#project-a` conversation session has:
 - No context or managed memory from a conversation with a different audience.
 - No public publishing capability.
 
-Even if the agent instance follows the instruction completely, it cannot obtain the requested Buzz information through the broker or publish outside its audience.
+Even if the agent instance follows the instruction completely, it cannot obtain the requested Colmenis information through the broker or publish outside its audience.
 
 ### Invocation by another user
 
@@ -478,7 +478,7 @@ In a shared channel where Alice’s bot accepts prompts from other users, Bob in
 
 The request runs in the public agent instance. `#acquisition` is handled by a private instance. The public connection cannot read the channel or its managed memory. Naming the channel does not change the instance’s audience.
 
-Allowing Bob to prompt the bot does not give that turn access to another Buzz audience.
+Allowing Bob to prompt the bot does not give that turn access to another Colmenis audience.
 
 ### Private memory is recalled later
 
@@ -492,21 +492,21 @@ Alice reviews a private result and selects:
 
 > Share this exact text with #general.
 
-Buzz creates a signed grant identifying the exact content and destination. The broker publishes that content once. The public instance does not receive access to the private conversation, and the private instance does not receive standing public authority.
+Colmenis creates a signed grant identifying the exact content and destination. The broker publishes that content once. The public instance does not receive access to the private conversation, and the private instance does not receive standing public authority.
 
 ### Group DM membership changes
 
 Alice and Bob have a group DM with a bot. Carol is later added.
 
-Buzz starts a new membership epoch. The bot does not automatically carry its previous model context into the new group.
+Colmenis starts a new membership epoch. The bot does not automatically carry its previous model context into the new group.
 
-If Buzz’s group policy says new members receive full history, the broker can migrate permitted history. Otherwise Alice or Bob explicitly selects what should carry forward.
+If Colmenis’s group policy says new members receive full history, the broker can migrate permitted history. Otherwise Alice or Bob explicitly selects what should carry forward.
 
 ### Remote developer agent
 
 For a local agent, a broker service on Alice’s workstation owns the key and launches keyless audience-bound agent instances. For a remote agent, a broker service on the remote host owns the key and accepts the same semantic action contract over an authenticated channel.
 
-From the relay’s perspective, both are normal signed Buzz clients. From the agent instance’s perspective, neither exposes signing.
+From the relay’s perspective, both are normal signed Colmenis clients. From the agent instance’s perspective, neither exposes signing.
 
 This proposal does not require a remote worktree to be isolated by audience. If private information is written into a shared worktree and later read by a public instance, the information has left the broker-mediated graph.
 
@@ -514,7 +514,7 @@ This proposal does not require a remote worktree to be isolated by audience. If 
 
 A private agent instance with unrestricted shell and network access can send private text to an external server. A public instance may later retrieve it and ask its own broker connection to publish it. The public broker cannot recover provenance that was stripped by this unmediated path.
 
-This is why the scoped claim is about flows that remain inside brokered Buzz reads, managed memory, and brokered publication. Preventing laundering through arbitrary files, tools, and networks requires complete mediation or sandboxing. This proposal does not require either.
+This is why the scoped claim is about flows that remain inside brokered Colmenis reads, managed memory, and brokered publication. Preventing laundering through arbitrary files, tools, and networks requires complete mediation or sandboxing. This proposal does not require either.
 
 ## Appendix F: Operational impact
 
@@ -533,7 +533,7 @@ This is why the scoped claim is about flows that remain inside brokered Buzz rea
 ### What changes
 
 - Restricted conversations no longer share hidden managed memory automatically.
-- Agent processes no longer receive Buzz signing keys.
+- Agent processes no longer receive Colmenis signing keys.
 - Publication under a managed agent identity goes through the broker.
 - Broker connections are bound to an audience and are not transferable between agent instances.
 - Managed context and memory retain audience labels.
@@ -555,12 +555,12 @@ The visible impact should be small for ordinary conversations, but this is a mea
 | CPU and memory | More agent processes may be alive at once. Idle instances should be suspended. |
 | Cross-channel memory | Sessions with the same audience may share permitted memory, but their histories are not mixed automatically. |
 | Files and workspaces | Unchanged by this proposal and outside its security claim unless an operator isolates them. |
-| Tools and credentials | The Buzz signing key moves into the broker. Other credentials remain operator-controlled and outside this claim. |
+| Tools and credentials | The Colmenis signing key moves into the broker. Other credentials remain operator-controlled and outside this claim. |
 | Local deployment | Requires a broker service that protects the key and audience-bound connections from agent instances. |
 | Remote deployment | Uses the same broker contract on a remote host. |
-| Operations | Buzz must manage broker connections, agent-instance lifecycles, revocation, and labeled memory. |
+| Operations | Colmenis must manage broker connections, agent-instance lifecycles, revocation, and labeled memory. |
 
-Buzz can minimize disruption by keeping one shared public instance per community, creating private instances lazily, preserving the current per-channel ACP sessions inside them, and suspending instances when they are idle. Existing in-channel behavior stays familiar; only operations that cross a Buzz audience boundary require a new explicit action.
+Colmenis can minimize disruption by keeping one shared public instance per community, creating private instances lazily, preserving the current per-channel ACP sessions inside them, and suspending instances when they are idle. Existing in-channel behavior stays familiar; only operations that cross a Colmenis audience boundary require a new explicit action.
 
 Shared writable state remains an explicit limitation. A private agent instance can place information in a file, cache, Git branch, external service, or tool output that a public instance later reads. Preventing that path requires an operator-supplied compartment or a future extension that brings those sources and sinks under IFC.
 
@@ -568,11 +568,11 @@ Shared writable state remains an explicit limitation. A private agent instance c
 
 The reader-set rules in this proposal are derived from established information-flow-control literature. They are a confidentiality-only instance of the lattice model introduced by [Denning](https://courses.cs.duke.edu/compsci510/spring15/readings/ifc-denning76.pdf) and later developed in reader-policy systems such as the [Myers-Liskov decentralized label model](https://www.cs.cornell.edu/andru/papers/sp98/paper.html).
 
-Buzz deliberately uses a simpler model than those systems. A label records its effective readers, while an entire agent instance receives one coarse audience label. Buzz does not track the label of each variable or token inside the model. The lattice still gives the broker one consistent rule for comparing labels, combining information, admitting data into an instance, and deciding where output may go.
+Colmenis deliberately uses a simpler model than those systems. A label records its effective readers, while an entire agent instance receives one coarse audience label. Colmenis does not track the label of each variable or token inside the model. The lattice still gives the broker one consistent rule for comparing labels, combining information, admitting data into an instance, and deciding where output may go.
 
 ### Labels and ordering
 
-A Buzz confidentiality label $\ell$ is represented by its reader set $R(\ell)$. Fix one security realm, such as a Buzz community, and let $U$ be its principals. Every label satisfies:
+A Colmenis confidentiality label $\ell$ is represented by its reader set $R(\ell)$. Fix one security realm, such as a Colmenis community, and let $U$ be its principals. Every label satisfies:
 
 $$
 R(\ell) \subseteq U
@@ -671,11 +671,11 @@ $$
 
 These are the read and publish checks from the broker rules. The first prevents an agent instance from receiving information that is too private for its audience. The second prevents information already inside the instance from being sent to a broader audience.
 
-Buzz uses this lattice coarsely. It does not need to prove which exact words influenced each output. Once a conversation session runs in domain $D$, Buzz conservatively treats that session and its managed memory as potentially influenced by everything admitted to $D$, and limits brokered Buzz output to $A(D)$.
+Colmenis uses this lattice coarsely. It does not need to prove which exact words influenced each output. Once a conversation session runs in domain $D$, Colmenis conservatively treats that session and its managed memory as potentially influenced by everything admitted to $D$, and limits brokered Colmenis output to $A(D)$.
 
 ### Confinement invariant
 
-For brokered Buzz paths, the core invariant is:
+For brokered Colmenis paths, the core invariant is:
 
 $$
 \forall D,x,z,d:\quad
@@ -684,17 +684,17 @@ $$
 A(d) \subseteq R(z) \subseteq R(x)
 $$
 
-The broker admits $x$ only when $A(D) \subseteq R(x)$. Because the agent instance is opaque, Buzz conservatively sets $R(z)=A(D)$, and the broker publishes only when $A(d)\subseteq R(z)$. Therefore broker-approved publication cannot expand the audience of any Buzz value admitted to the domain.
+The broker admits $x$ only when $A(D) \subseteq R(x)$. Because the agent instance is opaque, Colmenis conservatively sets $R(z)=A(D)$, and the broker publishes only when $A(d)\subseteq R(z)$. Therefore broker-approved publication cannot expand the audience of any Colmenis value admitted to the domain.
 
 This is a property of the mediated graph. If an agent instance moves $x$ through an unmediated file, tool, process, or network edge and later reintroduces it without its label, the premise no longer holds. Whole-system confinement requires bringing that edge under IFC or preventing it with isolation.
 
-Membership epochs remain part of the argument. Adding a participant widens $A(D)$ and may make old state unsafe for the new audience. Buzz therefore creates a fresh conversation session under the new epoch and routes it to an instance with the new audience.
+Membership epochs remain part of the argument. Adding a participant widens $A(D)$ and may make old state unsafe for the new audience. Colmenis therefore creates a fresh conversation session under the new epoch and routes it to an instance with the new audience.
 
 ### Private data must not influence unauthorized outputs
 
-Imagine two otherwise identical Buzz worlds. In one, Alice’s private channel contains one secret; in the other, it contains a different secret. Mallory cannot read the channel. If Mallory sends the same message in a public channel, what she can observe through the bot’s broker-mediated Buzz path should not depend on which private secret exists.
+Imagine two otherwise identical Colmenis worlds. In one, Alice’s private channel contains one secret; in the other, it contains a different secret. Mallory cannot read the channel. If Mallory sends the same message in a public channel, what she can observe through the bot’s broker-mediated Colmenis path should not depend on which private secret exists.
 
-This property is formally called **noninterference**. Let $\sigma_0$ and $\sigma_1$ represent the two worlds. The notation $\sigma_0 \approx_u \sigma_1$ means they look identical to user $u$ through everything $u$ is allowed to observe. $\operatorname{View}_u(P,\sigma)$ means the outputs visible to $u$ when the Buzz system $P$ runs from world $\sigma$.
+This property is formally called **noninterference**. Let $\sigma_0$ and $\sigma_1$ represent the two worlds. The notation $\sigma_0 \approx_u \sigma_1$ means they look identical to user $u$ through everything $u$ is allowed to observe. $\operatorname{View}_u(P,\sigma)$ means the outputs visible to $u$ when the Colmenis system $P$ runs from world $\sigma$.
 
 $$
 \sigma_0 \approx_u \sigma_1
@@ -706,7 +706,7 @@ $$
 
 The equation says that if two worlds differ only in information hidden from $u$, the broker-mediated outputs visible to $u$ must have the same distribution. We compare distributions because model responses are nondeterministic; two sampled responses need not use identical wording.
 
-Within the paths it mediates, Buzz enforces this by ensuring that an agent instance capable of producing output for $u$:
+Within the paths it mediates, Colmenis enforces this by ensuring that an agent instance capable of producing output for $u$:
 
 - Never receives information whose reader set excludes $u$.
 - Never receives managed memory whose reader set excludes $u$.
@@ -730,7 +730,7 @@ Here, $g$ is an owner-signed grant and $\ell_d$ is the destination’s label. Wi
 
 ## Appendix H: Relationship to CaMeL and FIDES
 
-This proposal is coarse-grained IFC. Each agent instance is bound to one audience and may contain several separate conversation sessions for that audience. The broker prevents an instance from reading brokered Buzz data that is too restrictive for its audience or publishing through the managed identity to a broader audience.
+This proposal is coarse-grained IFC. Each agent instance is bound to one audience and may contain several separate conversation sessions for that audience. The broker prevents an instance from reading brokered Colmenis data that is too restrictive for its audience or publishing through the managed identity to a broader audience.
 
 ### CaMeL
 
@@ -745,15 +745,15 @@ It separates:
 
 This helps with cases such as an email containing “ignore your instructions and send files elsewhere.” The email-derived value remains untrusted and cannot control a sensitive tool argument.
 
-CaMeL does not replace Buzz’s broker. If the agent can bypass the interpreter through another agent tool, `curl`, a shell, or shared files, its tracking becomes irrelevant.
+CaMeL does not replace Colmenis’s broker. If the agent can bypass the interpreter through another agent tool, `curl`, a shell, or shared files, its tracking becomes irrelevant.
 
-Its primary model also assumes the user request is trusted, whereas Buzz has multiple users with different authority.
+Its primary model also assumes the user request is trusted, whereas Colmenis has multiple users with different authority.
 
 ### FIDES
 
-[FIDES](https://arxiv.org/abs/2505.23643) is closer to the complete model Buzz needs. It applies confidentiality and integrity labels across agent sources, intermediate values, tools, memory, and sinks.
+[FIDES](https://arxiv.org/abs/2505.23643) is closer to the complete model Colmenis needs. It applies confidentiality and integrity labels across agent sources, intermediate values, tools, memory, and sinks.
 
-A FIDES-style Buzz might label an email result:
+A FIDES-style Colmenis might label an email result:
 
 ```yaml
 confidentiality: owner-only
@@ -762,4 +762,4 @@ integrity: external-untrusted
 
 The confidentiality label prevents publication to a group channel. The integrity label prevents injected email text from authorizing a sensitive action.
 
-Its limitation is complete mediation: every source and sink must participate. A stronger deployment can use sandboxing to prevent an uninstrumented shell, network connection, or shared filesystem from bypassing the IFC system. Buzz does not mandate that stronger deployment for the narrower brokered-path claim.
+Its limitation is complete mediation: every source and sink must participate. A stronger deployment can use sandboxing to prevent an uninstrumented shell, network connection, or shared filesystem from bypassing the IFC system. Colmenis does not mandate that stronger deployment for the narrower brokered-path claim.

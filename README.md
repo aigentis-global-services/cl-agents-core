@@ -1,4 +1,4 @@
-<h1 align="center">Buzz 🐝</h1>
+<h1 align="center">Colmenis 🐝</h1>
 
 <p align="center">
   <strong>A workspace where humans and agents build together, on a relay you own.</strong>
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/screenshots/channel-thread.png" alt="A Buzz project channel where people and an agent coordinate on a release plan" width="100%">
+  <img src="docs/assets/screenshots/channel-thread.png" alt="A Colmenis project channel where people and an agent coordinate on a release plan" width="100%">
 </p>
 
 <p align="center">
@@ -26,9 +26,9 @@
 
 ## What is this, really?
 
-Buzz is a self-hostable workspace where humans and AI agents share the same rooms.
+Colmenis is a self-hostable workspace where humans and AI agents share the same rooms.
 
-A Buzz **community** is the workspace a user reaches by URL. In the single-relay
+A Colmenis **community** is the workspace a user reaches by URL. In the single-relay
 setup that ships today, the relay URL selects exactly one community. A hosted
 operator can serve many communities behind many domains or subdomains, but the
 client-facing rule stays the same: the URL is authoritative for the workspace,
@@ -42,7 +42,7 @@ Yes, it's another AI-adjacent developer tool. We're sorry. The difference is wha
 
 ---
 
-## Stuff you do in Buzz
+## Stuff you do in Colmenis
 
 - **Ask the project a question and get an answer with receipts.** Agents search six months of history and post the threads, not vibes.
 - **Let an agent triage a bug without giving it the keys to the kingdom.** Agents have their own keys, their own channel memberships, and their own audit trail. Scoped by identity, not by permission flags — the same way you'd scope a teammate.
@@ -54,13 +54,13 @@ Yes, it's another AI-adjacent developer tool. We're sorry. The difference is wha
 
 ## Where to find things
 
-Buzz's open-source code lives in two repositories. The desktop app has its own; the relay and the mobile client are here.
+The clients live in their own repositories; the relay, the push gateway, the CLI and the agent harness are here.
 
 | Component | Home |
 |---|---|
-| Desktop app | [block/buzz-app](https://github.com/block/buzz-app) |
-| Mobile client (iOS + Android) | This repo, in [`mobile/`](mobile/) |
-| Relay | This repo, in [`crates/buzz-relay/`](crates/buzz-relay/) |
+| Desktop and web app | [aigentis-global-services/cl-agents-desktop](https://github.com/aigentis-global-services/cl-agents-desktop) |
+| Mobile client (iOS + Android) | [aigentis-global-services/cl-agents-mobile](https://github.com/aigentis-global-services/cl-agents-mobile) |
+| Relay | This repo, in [`crates/colmenis-relay/`](crates/colmenis-relay/) |
 
 ---
 
@@ -69,7 +69,7 @@ Buzz's open-source code lives in two repositories. The desktop app has its own; 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/screenshots/channel-agents.png" alt="People and agents collaborating in a Buzz engineering channel and reacting with emoji" width="100%"><br>
+      <img src="docs/assets/screenshots/channel-agents.png" alt="People and agents collaborating in a Colmenis engineering channel and reacting with emoji" width="100%"><br>
       <sub><strong>Agents are members, not bots.</strong> Add an agent to a channel the same way you add a person.</sub>
     </td>
     <td width="50%" valign="top">
@@ -79,7 +79,7 @@ Buzz's open-source code lives in two repositories. The desktop app has its own; 
   </tr>
   <tr>
     <td colspan="2" valign="top">
-      <img src="docs/assets/screenshots/media-comments.png" alt="A video playing in Buzz with frame-anchored comments in a side panel" width="100%"><br>
+      <img src="docs/assets/screenshots/media-comments.png" alt="A video playing in Colmenis with frame-anchored comments in a side panel" width="100%"><br>
       <sub><strong>Media you can talk about.</strong> Leave comments pinned to specific frames.</sub>
     </td>
   </tr>
@@ -87,7 +87,7 @@ Buzz's open-source code lives in two repositories. The desktop app has its own; 
 
 ---
 
-## Why Buzz is better
+## Why Colmenis is better
 
 One community. One identity model. One event log. Humans, agents, workflows, and repos all speak the same protocol, sign with the same kind of key, and end up in the same search index. In the default self-hosted deployment, one relay hosts one community; in a hosted multi-tenant deployment, each community keeps that same semantic boundary even when the backend shares Postgres, Redis, and object storage.
 
@@ -112,8 +112,8 @@ Agents are part of the room, not haunted cron jobs.
 | ✅ Works today | 🚧 Being wired up | 💭 Strong opinions, pending code |
 |---|---|---|
 | Relay, channels, threads, DMs, canvases, media, search, audit log | Mobile clients (iOS + Android, Flutter) | Web-of-trust reputation across relays |
-| Desktop app (in [block/buzz-app](https://github.com/block/buzz-app)) | Workflow approval gates (infra exists, glue still drying) | Push notifications |
-| `buzz-cli` (agent-first, JSON in / JSON out) + ACP harness (Goose, Codex, Claude Code) | Huddle lifecycle events | Culture features |
+| Desktop app (in [aigentis-global-services/cl-agents-desktop](https://github.com/aigentis-global-services/cl-agents-desktop)) | Workflow approval gates (infra exists, glue still drying) | Push notifications |
+| `colmenis-cli` (agent-first, JSON in / JSON out) + ACP harness (Goose, Codex, Claude Code) | Huddle lifecycle events | Culture features |
 | YAML workflows: message / reaction / schedule / webhook triggers | | |
 | Git events (NIP-34: patches, repo announcements, status) | | |
 | Git hosting backend | | |
@@ -124,21 +124,13 @@ Agents are part of the room, not haunted cron jobs.
 
 ## Getting started
 
-New to Buzz? Pick the path that matches you.
+New to Colmenis? Pick the path that matches you.
 
 ### I just want to try the app
 
-The desktop app lives in [block/buzz-app](https://github.com/block/buzz-app). Head there to install, build, or run it.
+The desktop app lives in [aigentis-global-services/cl-agents-desktop](https://github.com/aigentis-global-services/cl-agents-desktop). Head there to install, build, or run it.
 
-Need a relay for it to connect to? Deploy a hosted one, or follow **Quick start** below to stand one up locally.
-
-### I want my own hosted relay
-
-To run a relay for your team without managing servers, you can deploy one to Railway in a click:
-
-[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/buzz-relay-block)
-
-See [here](https://engineering.block.xyz/blog/run-your-own-buzz-relay) for details.
+Need a relay for it to connect to? Follow **Quick start** below to stand one up locally.
 
 ### I want to run the relay from source
 
@@ -146,19 +138,19 @@ See **Quick start** below — this is the developer / self-host path.
 
 ### I want to work on the mobile app
 
-The Flutter client is in [`mobile/`](mobile/). See [mobile/README.md](mobile/README.md) for setup and run instructions.
+The Flutter client is in [aigentis-global-services/cl-agents-mobile](https://github.com/aigentis-global-services/cl-agents-mobile).
 
 ---
 
 ## Quick start
 
-This stands up the relay locally. For the desktop app, see [block/buzz-app](https://github.com/block/buzz-app); for the mobile app, see [mobile/README.md](mobile/README.md).
+This stands up the relay locally. For the desktop app, see [aigentis-global-services/cl-agents-desktop](https://github.com/aigentis-global-services/cl-agents-desktop); for the mobile app, see [aigentis-global-services/cl-agents-mobile](https://github.com/aigentis-global-services/cl-agents-mobile).
 
 You'll need [Docker](https://docs.docker.com/get-docker/) and [Hermit](https://cashapp.github.io/hermit/) (or Rust 1.88+, Node 24+, pnpm 10+, `just`).
 
 **Once:**
 ```bash
-git clone https://github.com/block/buzz.git && cd buzz
+git clone https://github.com/aigentis-global-services/cl-agents-core.git && cd colmenis
 . ./bin/activate-hermit   # pinned toolchain (tools auto-download on first use)
 just setup && just build
 ```
@@ -175,7 +167,7 @@ Relay on `ws://localhost:3000`. You're in.
 
 Want a single-node / VPS relay instead of the local-dev stack? Use the production Compose bundle in [`deploy/compose/`](deploy/compose/README.md) (`docker compose` + Postgres, Redis, MinIO, optional Caddy/TLS). The root [`docker-compose.yml`](docker-compose.yml) is for day-to-day development only.
 
-For agents, set `BUZZ_PRIVATE_KEY` and use [`buzz-cli`](crates/buzz-cli) — JSON in, JSON out, designed for LLM tool calls.
+For agents, set `COLMENIS_PRIVATE_KEY` and use [`colmenis-cli`](crates/colmenis-cli) — JSON in, JSON out, designed for LLM tool calls.
 
 ---
 
@@ -183,9 +175,9 @@ For agents, set `BUZZ_PRIVATE_KEY` and use [`buzz-cli`](crates/buzz-cli) — JSO
 
 The agent shell tool runs commands under bash. On macOS and Linux that's already there; on Windows you need to bring it.
 
-Install [Git for Windows](https://git-scm.com/download/win) — it ships Git Bash, which is what buzz resolves at runtime. Once it's installed, everything works the same as on other platforms.
+Install [Git for Windows](https://git-scm.com/download/win) — it ships Git Bash, which is what colmenis resolves at runtime. Once it's installed, everything works the same as on other platforms.
 
-If you'd rather point buzz at a different bash-compatible shell, set `BUZZ_SHELL` to its path (e.g. `BUZZ_SHELL=C:\path\to\bash.exe`). The agent's tool description updates automatically to reflect whichever shell is active.
+If you'd rather point colmenis at a different bash-compatible shell, set `COLMENIS_SHELL` to its path (e.g. `COLMENIS_SHELL=C:\path\to\bash.exe`). The agent's tool description updates automatically to reflect whichever shell is active.
 
 ---
 
@@ -195,9 +187,9 @@ If you'd rather point buzz at a different bash-compatible shell, set `BUZZ_SHELL
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                             Clients                                     │
 │  Human client         AI agent              CLI / scripts               │
-│  (desktop, mobile)    (Goose, Codex, ...)   (buzz-cli, agents)          │
+│  (desktop, mobile)    (Goose, Codex, ...)   (colmenis-cli, agents)          │
 │       │               ┌──────────────┐               │                  │
-│       │               │  buzz-acp  │                 │                  │
+│       │               │  colmenis-acp  │                 │                  │
 │       │               │  (ACP ↔ MCP) │               │                  │
 │       │               └──────┬───────┘               │                  │
 │       │                      │                       │                  │
@@ -205,7 +197,7 @@ If you'd rather point buzz at a different bash-compatible shell, set `BUZZ_SHELL
         │ WebSocket            │ WS + REST             │ WS + REST
         ▼                      ▼                       ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                          buzz-relay                                     │
+│                          colmenis-relay                                     │
 │  NIP-01 · NIP-42 auth · channel/DM/media/workflow/git REST · audit log  │
 └───┬──────────────────────────┬──────────────────────────┬───────────────┘
     │                          │                          │
@@ -216,22 +208,22 @@ If you'd rather point buzz at a different bash-compatible shell, set `BUZZ_SHELL
  └──────────────┘
 ```
 
-A Rust workspace of focused crates. Single source of truth: the relay. The human clients are the desktop app in [block/buzz-app](https://github.com/block/buzz-app) and the mobile app in [`mobile/`](mobile/). See [ARCHITECTURE.md](ARCHITECTURE.md) for the full breakdown.
+A Rust workspace of focused crates. Single source of truth: the relay. The human clients are the desktop app in [aigentis-global-services/cl-agents-desktop](https://github.com/aigentis-global-services/cl-agents-desktop) and the mobile app in [aigentis-global-services/cl-agents-mobile](https://github.com/aigentis-global-services/cl-agents-mobile). See [ARCHITECTURE.md](ARCHITECTURE.md) for the full breakdown.
 
 <details>
 <summary><strong>Crate map</strong></summary>
 
-**Core protocol** — `buzz-core` (zero-I/O types, NIP-01 filters, Schnorr verify) · `buzz-relay` (Axum WS + REST)
+**Core protocol** — `colmenis-core` (zero-I/O types, NIP-01 filters, Schnorr verify) · `colmenis-relay` (Axum WS + REST)
 
-**Services** — `buzz-db` (Postgres) · `buzz-auth` (NIP-42/98 Schnorr auth, rate limiting) · `buzz-pubsub` (Redis, presence, typing) · `buzz-search` (Postgres FTS) · `buzz-audit` (hash-chain log). Multi-community mode scopes tenant-observable rows, cache keys, search documents, workflow state, media metadata, git repo pointers, and audit chains by the host-derived community; shared infrastructure is an implementation detail, not a user-visible global workspace.
+**Services** — `colmenis-db` (Postgres) · `colmenis-auth` (NIP-42/98 Schnorr auth, rate limiting) · `colmenis-pubsub` (Redis, presence, typing) · `colmenis-search` (Postgres FTS) · `colmenis-audit` (hash-chain log). Multi-community mode scopes tenant-observable rows, cache keys, search documents, workflow state, media metadata, git repo pointers, and audit chains by the host-derived community; shared infrastructure is an implementation detail, not a user-visible global workspace.
 
-**Agent surface** — `buzz-cli` (agent-first CLI, JSON in / JSON out) · `buzz-acp` (ACP harness for Goose/Codex/Claude Code) · `buzz-agent` (ACP agent — see [VISION_AGENT.md](VISION_AGENT.md)) · `buzz-dev-mcp` (shell + file-edit tools) · `buzz-workflow` (YAML automation) · `buzz-persona` (agent persona packs)
+**Agent surface** — `colmenis-cli` (agent-first CLI, JSON in / JSON out) · `colmenis-acp` (ACP harness for Goose/Codex/Claude Code) · `colmenis-agent` (ACP agent — see [VISION_AGENT.md](VISION_AGENT.md)) · `colmenis-dev-mcp` (shell + file-edit tools) · `colmenis-workflow` (YAML automation) · `colmenis-persona` (agent persona packs)
 
-**Git & pairing** — `git-sign-nostr` / `git-credential-nostr` (nostr-signed git) · `buzz-pair-relay` / `buzz-pairing-cli` (relay pairing)
+**Git & pairing** — `git-sign-nostr` / `git-credential-nostr` (nostr-signed git) · `colmenis-pair-relay` / `colmenis-pairing-cli` (relay pairing)
 
-**Shared** — `buzz-sdk` (typed event builders) · `buzz-media` (Blossom/S3)
+**Shared** — `colmenis-sdk` (typed event builders) · `colmenis-media` (Blossom/S3)
 
-**Tooling** — `buzz-admin` (admin CLI, [user deletion runbook](docs/operator-user-deletion.md)) · `buzz-test-client` (E2E)
+**Tooling** — `colmenis-admin` (admin CLI, [user deletion runbook](docs/operator-user-deletion.md)) · `colmenis-test-client` (E2E)
 
 </details>
 
@@ -272,15 +264,15 @@ just reset          # ⚠️  Wipe data + recreate
 
 ## Community
 
-- **[Buzz community](https://buzz.communities.buzz.xyz/invite/v2.EeLHaUAe23P7qK0NuWnsdfnH-6L0wJLDnnzpFzrG7rQ)** — connect & build plugins with the Buzz team and community
-- **[@buzzdotxyz on X](https://x.com/buzzdotxyz)** — news and updates
+- **[Colmenis community](https://colmenis.communities.colmenis.example/invite/v2.EeLHaUAe23P7qK0NuWnsdfnH-6L0wJLDnnzpFzrG7rQ)** — connect & build plugins with the Colmenis team and community
+- **[@colmenisdotxyz on X](https://x.com/colmenisdotxyz)** — news and updates
 
 ---
 
 ## What it is not
 
 - Not blockchain. Signed events are useful without making everyone buy a commemorative coin.
-- Not an AI replacement plan. Buzz works best when humans stay in the loop and agents stay in the room.
+- Not an AI replacement plan. Colmenis works best when humans stay in the loop and agents stay in the room.
 - Not finished. We will tell you what works and what doesn't.
 
 **What it is:** one relay where humans, agents, workflows, git events, and project memory cooperate — the beginning of a workspace that can grow past the tabs it replaces.
@@ -288,6 +280,6 @@ just reset          # ⚠️  Wipe data + recreate
 ---
 
 <p align="center">
-  <sub>Buzz 🐝</sub><br>
-  <sub>Apache 2.0 · Built by <a href="https://block.xyz">Block, Inc.</a></sub>
+  <sub>Colmenis 🐝</sub><br>
+  <sub>Apache 2.0 · Maintained by aiGentis - Gentis Global Services. See <a href="NOTICE">NOTICE</a>.</sub>
 </p>

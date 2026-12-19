@@ -1,12 +1,12 @@
 # Relay deployment identity
 
-Canonical relay images from `ghcr.io/block/buzz` carry two signed
+Canonical relay images from `ghcr.io/aigentis-global-services/cl-agents-core` carry two signed
 attestations:
 
 - SLSA build provenance maps the immutable image digest to the source commit
   and Docker workflow run.
-- The Buzz deployment-eligibility predicate records the successful same-SHA
-  CI run and the exact Buzz Helm chart version from that source commit.
+- The Colmenis deployment-eligibility predicate records the successful same-SHA
+  CI run and the exact Colmenis Helm chart version from that source commit.
 
 The Docker workflow creates tagged multi-architecture manifests only after the
 same full source SHA has a successful `CI` push run on `main` or `release`.
@@ -18,19 +18,19 @@ Verify a canonical eligible digest with:
 
 ```bash
 gh attestation verify \
-  oci://ghcr.io/block/buzz@sha256:<digest> \
-  --repo block/buzz \
-  --signer-workflow block/buzz/.github/workflows/docker.yml \
-  --predicate-type https://buzz.block.xyz/attestations/deployment-eligibility/v1 \
+  oci://ghcr.io/aigentis-global-services/cl-agents-core@sha256:<digest> \
+  --repo aigentis-global-services/cl-agents-core \
+  --signer-workflow aigentis-global-services/cl-agents-core/.github/workflows/docker.yml \
+  --predicate-type https://colmenis.ai/attestations/deployment-eligibility/v1 \
   --source-ref refs/heads/main
 ```
 
 The predicate's `helm_chart.compatible_version` is image-to-chart metadata. It
-does not describe database schema compatibility and does not relax Buzz's rule
+does not describe database schema compatibility and does not relax Colmenis's rule
 that migrations remain backwards compatible.
 
 The manual pre-merge workflow publishes only to
-`ghcr.io/block/buzz-staging-dev`. Those preview images are intentionally
+`registry.example/colmenis-staging-dev`. Those preview images are intentionally
 ineligible: they use a different package, may name non-main source, and do not
 receive the canonical deployment-eligibility predicate.
 
@@ -40,13 +40,13 @@ The relay health listener exposes intrinsic build identity at `/_status`:
 
 ```json
 {
-  "service": "buzz-relay",
+  "service": "colmenis-relay",
   "version": "0.2.1",
   "uptime_seconds": 123,
   "build": {
     "source_sha": "<40-character-source-sha>",
     "id": "github-actions:<run-id>:<attempt>",
-    "url": "https://github.com/block/buzz/actions/runs/<run-id>/attempts/<attempt>"
+    "url": "https://github.com/aigentis-global-services/cl-agents-core/actions/runs/<run-id>/attempts/<attempt>"
   },
   "dependencies": {
     "sample": "fresh",
@@ -70,16 +70,16 @@ so polling it costs nothing. `sample` is always present and reports whether
 that cached verdict is `fresh`, `stale`, or `not_yet_sampled` — before the
 first cycle completes the health fields are absent rather than defaulted.
 `/_readiness` does not consult any of this — see
-[the readiness contract](../deploy/charts/buzz/README.md#readiness-contract) —
+[the readiness contract](../deploy/charts/colmenis/README.md#readiness-contract) —
 so this endpoint must never be wired to a Kubernetes probe.
 
 ## Helm digest pinning
 
-Buzz chart `0.1.8` and newer accept an immutable image digest:
+Colmenis chart `0.1.8` and newer accept an immutable image digest:
 
 ```yaml
 image:
-  repository: ghcr.io/block/buzz
+  repository: ghcr.io/aigentis-global-services/cl-agents-core
   digest: sha256:<64-lowercase-hex-characters>
 ```
 
@@ -98,7 +98,7 @@ otherwise `Chart.AppVersion`.
 
 The exact runtime identity stays exact elsewhere: the Pod's image reference is
 `repository@digest` when a digest is pinned, and the storage-accounting
-`BUZZ_STORAGE_SNAPSHOT_CODE_SHA` (persisted as `code_sha` on every snapshot
+`COLMENIS_STORAGE_SNAPSHOT_CODE_SHA` (persisted as `code_sha` on every snapshot
 row) is the digest when set, otherwise the tag, otherwise `Chart.AppVersion`.
 
 The label value has to be sanitized: a

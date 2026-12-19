@@ -62,12 +62,12 @@ is not a string, never matches. Content that PostgreSQL cannot read as `jsonb`
 (for example a `\u0000` escape), and content with more than 4096 `[` and `{`,
 which bounds how deeply it can nest, has no names, so it never matches and
 never makes the search fail (`PROFILE_NAME_FIELDS` in
-`crates/buzz-search/src/query.rs`).
+`crates/colmenis-search/src/query.rs`).
 
 ## Deployment
 
 Verified-name matching reads `idx_nip_fi_profile_heads_names`. Relay startup
-migration and `buzz-admin migrate` build it before migration `0081` under a
+migration and `colmenis-admin migrate` build it before migration `0081` under a
 one-second lock and five-second statement budget. Applied directly as SQL,
 `0081` builds it only while `nip_fi_profile_heads` is empty. A deployment that
 applies migrations out of band (auto-migration off) builds it first, outside a

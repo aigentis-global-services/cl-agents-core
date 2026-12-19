@@ -1,10 +1,10 @@
-# Contributing to Buzz
+# Contributing to Colmenis
 
-Welcome, and thank you for your interest in contributing! Buzz is an
+Welcome, and thank you for your interest in contributing! Colmenis is an
 open-source project and we're glad you're here. This guide will help you
 get from zero to a merged pull request.
 
-If you have questions that aren't answered here, [open an issue](https://github.com/block/buzz/issues/new).
+If you have questions that aren't answered here, [open an issue](https://github.com/aigentis-global-services/cl-agents-core/issues/new).
 
 If you believe you found a security vulnerability, do not open a public issue.
 Follow our [security policy](SECURITY.md) to submit a private vulnerability
@@ -33,17 +33,17 @@ report instead.
 
 This project follows the [Contributor Covenant v2.1](CODE_OF_CONDUCT.md).
 By participating you agree to uphold these standards. Please report
-unacceptable behavior to **conduct@buzz-relay.org**.
+unacceptable behavior to **conduct@colmenis-relay.org**.
 
 ---
 
 ## Before You Open a PR
 
-Before starting, search [open PRs](https://github.com/block/buzz/pulls) and [open issues](https://github.com/block/buzz/issues) for duplicates — someone may already be working on the same thing. When you open your PR, link the closest existing one in the description (or say "none found").
+Before starting, search [open PRs](https://github.com/aigentis-global-services/cl-agents-core/pulls) and [open issues](https://github.com/aigentis-global-services/cl-agents-core/issues) for duplicates — someone may already be working on the same thing. When you open your PR, link the closest existing one in the description (or say "none found").
 
 For anything beyond a small fix, opening an issue first is strongly recommended. Describe the problem and proposed solution so a maintainer can acknowledge the approach before you build — it avoids two people building the same thing in parallel.
 
-Buzz is an agent platform, so AI-assisted PRs are welcome. No need to disclose the tools you used, but you own and must have reviewed the final code. Submissions that are clearly unreviewed may be closed with a pointer here.
+Colmenis is an agent platform, so AI-assisted PRs are welcome. No need to disclose the tools you used, but you own and must have reviewed the final code. Submissions that are clearly unreviewed may be closed with a pointer here.
 
 We squash-merge, so your PR title becomes the commit subject in `main`. Use [Conventional Commits](https://www.conventionalcommits.org/) format: `feat(mcp): add get_feed_actions tool`. The type prefix (`feat`, `fix`, `docs`, `refactor`, `test`, `chore`) is required. See the [Commit Messages](#commit-messages) section for the full reference.
 
@@ -81,10 +81,8 @@ We review as capacity allows — focused PRs that follow this guide move fastest
 | Tool | Version | Notes |
 |------|---------|-------|
 | Rust | 1.88+ | Install via [rustup](https://rustup.rs/) |
-| Node.js | 24+ | Required for desktop app commands and `just ci` |
-| pnpm | 10+ | Required for desktop app commands and `just ci` |
-| Flutter | 3.47.9+ | Required for mobile app — install via [flutter.dev](https://docs.flutter.dev/get-started/install) |
-| Xcode | 27.1 recommended; 26 supported | Required for iOS builds; see [iOS toolchain setup](mobile/README.md#ios-toolchain) |
+| Node.js | 24+ | Required for the web bundles and `just ci` |
+| pnpm | 10+ | Required for the web bundles and `just ci` |
 | Docker | 24+ | For Postgres, Redis, MinIO (and opt-in OpenSearch) |
 | `just` | latest | Task runner — `cargo install just` |
 | `cargo-nextest` | 0.9.136+ | Faster unit tests; required for `just test-postgres` and `just test-search` |
@@ -104,43 +102,12 @@ Hermit pins Rust, `just`, Node, pnpm, and other tools to the versions in
 upfront. If you don't use Hermit, ensure your toolchain meets the minimum
 versions in the table above.
 
-#### Linux: Tauri system libraries
-
-Hermit pins language toolchains, not system libraries. On Linux, the desktop
-app's Rust crates link against GTK and WebKitGTK, so `just ci` (and any
-`just desktop-tauri-*` recipe) needs these installed system-wide first. On
-Debian/Ubuntu:
-
-```bash
-sudo apt-get install -y --no-install-recommends \
-  build-essential curl file libasound2-dev libayatana-appindicator3-dev \
-  libgtk-3-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev \
-  patchelf wget
-```
-
-This is the same list CI installs (see `.github/workflows/ci.yml`), so matching
-it locally keeps your results comparable to CI. Other distributions ship these
-under different package names — see the
-[Tauri prerequisites](https://tauri.app/start/prerequisites/) for the
-equivalents.
-
-Without them, `just ci` fails partway through `just check` with a pkg-config
-error such as:
-
-```
-The system library `gdk-pixbuf-2.0` required by crate `gdk-pixbuf-sys` was not found.
-```
-
-If you're only touching the relay, CLI, or other server-side crates, you can
-skip this and run the narrower recipes instead — `just fmt-check`, `just
-clippy`, `just test-unit`, and `just test` need no GTK.
-
 ### First-Time Setup
 
 ```bash
 # 1. Clone the repo
-git clone https://github.com/block/buzz.git
-cd buzz
+git clone https://github.com/aigentis-global-services/cl-agents-core.git
+cd colmenis
 
 # 2. Activate Hermit (optional but recommended)
 . ./bin/activate-hermit
@@ -163,42 +130,29 @@ Adminer on `:8082`, Keycloak on `:8180` for local OAuth/OIDC testing, MinIO on
 `:9000` for media storage, and Prometheus on `:9090` for metrics) and runs all
 pending database migrations.
 
-### Running the Relay and Desktop App
+### Running the Relay
 
 ```bash
-just dev   # starts the relay + desktop app in one command
+just relay        # relay on ws://localhost:3000
+just web          # web frontend dev server
 ```
 
-`just dev` builds all agent tools, starts the relay (`ws://localhost:3000`) in
-the background, and launches the Tauri desktop app. The relay process is
-automatically killed when you quit the app or press Ctrl+C.
-
-For a split-terminal workflow (relay logs visible separately from Vite output):
-
-```bash
-just relay        # terminal 1 — relay on ws://localhost:3000
-just desktop-dev  # terminal 2 — Vite dev server only (no Tauri shell)
-```
+The desktop client lives in
+[aigentis-global-services/cl-agents-desktop](https://github.com/aigentis-global-services/cl-agents-desktop).
 
 To also run the opt-in local OpenSearch message index (auto-starts the
-`buzz-opensearch` container on `:9200`):
+`colmenis-opensearch` container on `:9200`):
 
 ```bash
-just search=1 relay   # or `just search=1 dev`
+just search=1 relay
 ```
 
 ### Stopping / Resetting
 
 ```bash
 just down    # Stop Docker services, keep data
-just reset   # Wipe all dev state and recreate it; installed Buzz is preserved
+just reset   # Wipe all dev state and recreate it; installed Colmenis is preserved
 ```
-
-Development desktop state uses separate bundle identifiers
-(`xyz.block.buzz.app.dev` and per-worktree variants), a separate keyring service
-(`buzz-desktop-dev`), and `~/.buzz-dev`. `just reset` removes those dev-only
-locations and the local Docker volumes. It does not touch the installed app's
-`xyz.block.buzz.app` data, `buzz-desktop` keyring service, or `~/.buzz` nest.
 
 ---
 
@@ -233,7 +187,7 @@ filename prefix instead. Tests that also require infrastructure beyond
 PostgreSQL and Redis live under an `external_infra*_tests` module and are
 excluded without changing their descriptive function names.
 
-See the [buzz-db testing guide](crates/buzz-db/TESTING.md) for the crate-level
+See the [colmenis-db testing guide](crates/colmenis-db/TESTING.md) for the crate-level
 checklist.
 
 `scripts/test-postgres-test-discovery.sh` enforces the convention across every
@@ -245,15 +199,15 @@ does not require a separate package-list update.
 
 The `postgres-ci` nextest profile creates one database per test process, so
 destructive and concurrent tests must use the database URL supplied through
-`BUZZ_TEST_DATABASE_URL`, `TEST_DATABASE_URL`, or `DATABASE_URL`; do not
+`COLMENIS_TEST_DATABASE_URL`, `TEST_DATABASE_URL`, or `DATABASE_URL`; do not
 hard-code the shared development database. Ordinary tests receive the committed
 desired-state schema from `schema/schema.sql`. Tests under
 `migration::postgres_tests` receive an empty database and own the embedded
 migration lifecycle. A test outside that module whose behavior intentionally
 depends on migration-created triggers or seed rows uses a
 `migration_schema_` function-name prefix and also receives an empty database
-with `BUZZ_TEST_SCHEMA_MODE=migration`. Test helpers that normally call the
-migrator honor `BUZZ_TEST_SCHEMA_MODE=desired` so the desired-state contract is
+with `COLMENIS_TEST_SCHEMA_MODE=migration`. Test helpers that normally call the
+migrator honor `COLMENIS_TEST_SCHEMA_MODE=desired` so the desired-state contract is
 not re-migrated.
 
 Tests that inspect cluster-wide PostgreSQL state or open least-privilege
@@ -267,7 +221,7 @@ superuser access. The complete inventory includes privilege-boundary tests that
 create temporary roles and inspect all sessions, so grant that role
 `CREATEROLE` and membership in `pg_read_all_stats` (or use an ephemeral
 superuser, as CI does).
-Set `BUZZ_POSTGRES_ADMIN_URL` to that role's maintenance database, and set
+Set `COLMENIS_POSTGRES_ADMIN_URL` to that role's maintenance database, and set
 `PGHOST`, `PGPORT`, `PGUSER`, and `PGPASSWORD` for the desired-state
 schema bootstrap. PostgreSQL client tools are resolved from `PATH` unless
 `PG_BIN_DIR` is set. Tests that use Redis read `REDIS_URL`.
@@ -280,11 +234,11 @@ for you (requires `cargo-nextest` and PostgreSQL client tools such as `psql` /
 ```bash
 just test-search                              # Postgres FTS + OpenSearch tests
 just test-postgres                            # full PostgreSQL-backed lane
-just test-postgres -p buzz-db --lib           # a single package or filter
+just test-postgres -p colmenis-db --lib           # a single package or filter
 ```
 
 Against native PostgreSQL and Redis (or CI), run the script directly after
-setting `BUZZ_POSTGRES_ADMIN_URL`, `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`,
+setting `COLMENIS_POSTGRES_ADMIN_URL`, `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`,
 and `REDIS_URL`:
 
 ```bash
@@ -293,7 +247,7 @@ and `REDIS_URL`:
 
 ### End-to-End Tests
 
-End-to-end tests live in `crates/buzz-test-client/tests/`:
+End-to-end tests live in `crates/colmenis-test-client/tests/`:
 
 - `e2e_relay.rs` — WebSocket relay tests
 - `e2e_mcp.rs` — MCP tool tests
@@ -304,7 +258,7 @@ End-to-end tests live in `crates/buzz-test-client/tests/`:
 Run them with (requires running infrastructure):
 
 ```bash
-cargo test -p buzz-test-client -- --ignored
+cargo test -p colmenis-test-client -- --ignored
 ```
 
 See `TESTING.md` for the full multi-agent E2E testing guide.
@@ -315,39 +269,11 @@ Before opening a PR, run the full CI gate locally:
 
 ```bash
 just ci
-# Runs: check + unit tests + desktop build + Tauri check + mobile tests
+# Runs: check + unit tests + web builds
 ```
 
 This is the same check that runs in CI. PRs that fail `just ci` will not be
-merged. If `just ci` fails on formatting, `just fix-all` fixes it in one shot (`rustfmt` + Tauri fmt + desktop, web, and mobile formatters).
-
-Pull requests also get an advisory **flake check**. `scripts/flake-check.mjs
-select` maps the diff against the base branch to the Rust tests (in the root
-and desktop Tauri workspaces), desktop `node --test` files, Playwright smoke
-journeys and Flutter test files it changed: a hunk inside a test body selects
-that test; a change anywhere else in a test file (imports, helpers, hooks,
-the code under test beside Rust tests) or a new file selects the whole file.
-An integration test binary's tests include those of the file modules its
-root declares (`mod x;`, `#[path = "…"] mod x;`), and a change to a helper
-module under a crate's `tests/` selects every integration test binary that
-includes it. The `Flake check (…)` lanes then
-run that selection ten times with retries off; a repetition that fails is
-usually a race in the test or the code under it, worth fixing before it
-lands, though a test that needs infrastructure or the regular lane's
-cross-file concurrency can fail every repetition instead. Some changed tests
-are deliberately not repeated: `#[ignore]`d and Postgres-backed Rust tests,
-Playwright specs outside the `smoke` project, `*.perf.ts` measurements, and a
-selection too large for its lane (over 64 KiB of entries, or more Playwright
-journeys than ten repetitions can finish within the lane's timeout).
-A Rust test repeats in every feature graph the regular lanes test its
-package in that lists it (LaunchDarkly, the App Attest development feature,
-the desktop crate's lib under `mesh-llm`), since a `#[cfg(feature = …)]` arm
-compiles only in its own graph; the step summary marks a row from a feature
-graph with that feature. A selected test that no such graph lists on the
-Linux runner, such as a macOS-only one, fails its lane by name rather than
-passing unrepeated.
-The lanes skip when no test changed and are not required to merge; their
-step summaries show the selection and the test × iteration table.
+merged. If `just ci` fails on formatting, `just fix-all` fixes it in one shot (`rustfmt` and the web formatter).
 
 ---
 
@@ -444,7 +370,7 @@ required. The scope (in parentheses) is optional but encouraged.
    - How to test it manually (if applicable)
    - Any follow-up work deferred to a future PR
 
-6. **Shows the UI** — any PR that changes the desktop or mobile UI includes
+6. **Shows the UI** — any PR that changes the web or admin UI includes
    before/after screenshots (or a short recording for interactions) in the
    description. We can't run every branch locally — screenshots let us review
    UI changes same-day instead of waiting for someone to build your branch.
@@ -459,11 +385,6 @@ because we can't safely review them without prior discussion:
 - **Cosmetic renames or style-only churn** that doesn't fix a bug or improve
   clarity
 - **Entirely new features** with no prior discussion
-- **Feature work in `desktop/`** — `desktop/` is the deprecated Buzz 0.X
-  desktop app. Build desktop features in
-  [block/buzz-app](https://github.com/block/buzz-app) instead; change
-  `desktop/` here only to fix a 0.X bug or to keep it compiling after a shared
-  crate change
 - **Drive-by changes bundled into an unrelated fix** — split them out
 
 If you're considering any of these, open an issue first and we'll tell you
@@ -492,7 +413,7 @@ design principles:
 **The relay is the single source of truth.** All state flows through the
 event store. Crates communicate through the database and Redis pub/sub — not
 through direct function calls across crate boundaries (with the exception
-of `buzz-core` types, which are shared everywhere).
+of `colmenis-core` types, which are shared everywhere).
 
 **Event kinds are the only switch.** Every action in the system — a message,
 a reaction, a workflow step, a canvas update — is a Nostr event with a kind
@@ -503,30 +424,19 @@ to existing clients.
 
 ## Ecosystem
 
-Buzz is developed across multiple repositories. This repo (`block/buzz`)
-is the open-source home for the relay, mobile app, CLI, and agent harness.
-It also holds `desktop/`, the deprecated Buzz 0.X desktop app. The Buzz 1.0
-desktop and web app lives in [block/buzz-app](https://github.com/block/buzz-app),
-and all new desktop feature work goes there. Internal repositories handle
-enterprise-signed builds and infrastructure deployment.
-
-See [AGENTS.md § Ecosystem](AGENTS.md#ecosystem) for the full repo table and
-dependency diagram.
-
-**External contributors:** Fork `block/buzz` (or `block/buzz-app` for
-desktop work), open a PR, and CI runs automatically. No special access is
-required.
-
-**Block team members:** See the internal
-[sprout-releases CONTRIBUTING.md](https://github.com/squareup/sprout-releases/blob/main/CONTRIBUTING.md)
-for team access setup, onboarding, and the full repo inventory. See
-[RELEASING.md](RELEASING.md) for the release process.
+This repository (`aigentis-global-services/cl-agents-core`) holds the relay,
+push gateway, CLI and agent harness. The desktop and web client lives in
+[aigentis-global-services/cl-agents-desktop](https://github.com/aigentis-global-services/cl-agents-desktop)
+and the mobile client in
+[aigentis-global-services/cl-agents-mobile](https://github.com/aigentis-global-services/cl-agents-mobile).
+See [AGENTS.md § Ecosystem](AGENTS.md#ecosystem) and
+[RELEASING.md](RELEASING.md).
 
 ---
 
 ## How to Add a New Event Kind
 
-1. **Define the kind constant** in `buzz-core/src/kind.rs`:
+1. **Define the kind constant** in `colmenis-core/src/kind.rs`:
 
    ```rust
    /// My new event kind — description of what it represents.
@@ -537,7 +447,7 @@ for team access setup, onboarding, and the full repo inventory. See
    Check the `ALL_KINDS` array for collisions. Each sub-range is documented
    with comments in the file.
 
-2. **Define the payload type** in the appropriate module in `buzz-core/src/`
+2. **Define the payload type** in the appropriate module in `colmenis-core/src/`
    (e.g., alongside `event.rs`) if the content field is structured JSON:
 
    ```rust
@@ -549,7 +459,7 @@ for team access setup, onboarding, and the full repo inventory. See
    ```
 
 3. **Register the kind's required scope** in
-   `crates/buzz-relay/src/handlers/ingest.rs` inside
+   `crates/colmenis-relay/src/handlers/ingest.rs` inside
    `required_scope_for_kind()`. This controls which auth scope a caller
    needs to submit the event:
 
@@ -558,7 +468,7 @@ for team access setup, onboarding, and the full repo inventory. See
    ```
 
 4. **Handle post-storage side effects** by adding a match arm in
-   `crates/buzz-relay/src/handlers/side_effects.rs` inside
+   `crates/colmenis-relay/src/handlers/side_effects.rs` inside
    `handle_side_effects()`:
 
    ```rust
@@ -569,11 +479,11 @@ for team access setup, onboarding, and the full repo inventory. See
    notifications, cache invalidation, or derived data. If the new kind
    also needs an HTTP bridge surface (for example, a protocol helper that
    cannot practically use WebSocket), add a handler in
-   `crates/buzz-relay/src/api/` and register it in
-   `crates/buzz-relay/src/router.rs`.
+   `crates/colmenis-relay/src/api/` and register it in
+   `crates/colmenis-relay/src/router.rs`.
 
 5. **Persist to the database** — if the event needs to be queryable, add a
-   handler in `buzz-db/src/` (e.g., `buzz-db/src/my_feature.rs`) with
+   handler in `colmenis-db/src/` (e.g., `colmenis-db/src/my_feature.rs`) with
    the appropriate `INSERT` and `SELECT` queries.
 
 6. **Index for search** (if applicable) — Postgres FTS indexes persisted
@@ -586,7 +496,7 @@ for team access setup, onboarding, and the full repo inventory. See
    needed unless you need custom audit metadata.
 
 8. **Write tests** — add a unit test for payload serialization in
-   `buzz-core` and an integration test in `buzz-test-client` that sends
+   `colmenis-core` and an integration test in `colmenis-test-client` that sends
    the new event kind and verifies the expected behavior.
 
 9. **Document** — `kind.rs` is the authoritative registry of all kind numbers.
@@ -605,23 +515,23 @@ health probes.
 If an HTTP endpoint is still necessary:
 
 1. **Define the handler** in the appropriate module under
-   `crates/buzz-relay/src/api/`. Resolve the request tenant before any auth or
+   `crates/colmenis-relay/src/api/`. Resolve the request tenant before any auth or
    data lookup, use NIP-98 when the endpoint accepts user credentials, and keep
    community scoping explicit.
 
-2. **Register the route** in `crates/buzz-relay/src/router.rs` using the
+2. **Register the route** in `crates/colmenis-relay/src/router.rs` using the
    narrowest path possible. Do not add new `/api/*` compatibility routes unless
    the product decision explicitly calls for one.
 
-3. **Add database queries** in `buzz-db/src/` only when the endpoint cannot be
+3. **Add database queries** in `colmenis-db/src/` only when the endpoint cannot be
    expressed through the existing event query paths.
 
 4. **Handle errors** using the `api_error()`, `internal_error()`, and
-   `not_found()` helpers in `buzz-relay/src/api/mod.rs`. Return
+   `not_found()` helpers in `colmenis-relay/src/api/mod.rs`. Return
    `(StatusCode, Json<Value>)` tuples.
 
-5. **Write tests** with the `buzz-test-client` harness in
-   `crates/buzz-test-client/tests/`, covering auth, community scoping, and the
+5. **Write tests** with the `colmenis-test-client` harness in
+   `crates/colmenis-test-client/tests/`, covering auth, community scoping, and the
    relevant success path.
 
 6. **Document** any public endpoint in `ARCHITECTURE.md` and user-facing docs.
@@ -630,7 +540,7 @@ If an HTTP endpoint is still necessary:
 
 ## License and CLA
 
-Buzz is licensed under the **Apache License, Version 2.0**. See
+Colmenis is licensed under the **Apache License, Version 2.0**. See
 [LICENSE](LICENSE) for the full text.
 
 By submitting a pull request, you agree that your contribution is licensed
@@ -641,5 +551,5 @@ their sign-off. When in doubt, check with your legal team.
 
 ---
 
-*Thank you for contributing to Buzz. Every bug report, documentation fix,
+*Thank you for contributing to Colmenis. Every bug report, documentation fix,
 and code contribution makes the project better for everyone. 🐝*

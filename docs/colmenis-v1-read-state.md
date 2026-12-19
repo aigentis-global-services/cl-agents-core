@@ -1,6 +1,6 @@
 # Private read-state accessory API
 
-`BUZZ_V1_ENABLED=true` opts into `/buzz/v1`; it is disabled by default.
+`COLMENIS_V1_ENABLED=true` opts into `/colmenis/v1`; it is disabled by default.
 Conversation history, live events, edits and deletion remain Nostr-authoritative.
 This API neither replaces Nostr reads nor writes artificial signed events.
 Legacy NIP-RS continues unchanged, but does not synchronize with these tables.
@@ -8,20 +8,20 @@ Legacy NIP-RS continues unchanged, but does not synchronize with these tables.
 ## Discovery and identity
 
 On a known community host, NIP-11 (`GET /` with `Accept:
-application/nostr+json`, or `GET /info`) includes `buzz_v1` only when enabled:
+application/nostr+json`, or `GET /info`) includes `colmenis_v1` only when enabled:
 
 ```json
-{"buzz_v1":{"version":1,"base_path":"/buzz/v1","retention_seconds":2592000,
+{"colmenis_v1":{"version":1,"base_path":"/colmenis/v1","retention_seconds":2592000,
 "max_channels":20,"max_intents":100,"eligible_kinds":[9,40002,45001,45003]}}
 ```
 
 Use the requesting origin plus this relative prefix. Discovery is a configured
 capability, not a promise that the next request cannot fail. Unknown hosts and
 disabled deployments omit it, and a disabled deployment does not mount
-`/buzz/v1` at all. Absence means read state is unavailable, not that everything
+`/colmenis/v1` at all. Absence means read state is unavailable, not that everything
 is read: show no count rather than zero, and keep unsent intents. A client may
 also speak NIP-RS, which the relay still serves, but the two never synchronize;
-buzz-app uses v1 only.
+colmenis-app uses v1 only.
 
 Every API request requires NIP-98, including on development relays. Sign the
 exact externally addressed URL, including the encoded query, and method. POST
@@ -48,14 +48,14 @@ Unknown request fields are rejected. Never turn a transport failure into read.
 
 ## Sidebar
 
-`GET /buzz/v1/me/sidebar?limit=20&cursor=<exclusive-channel-uuid>` returns
+`GET /colmenis/v1/me/sidebar?limit=20&cursor=<exclusive-channel-uuid>` returns
 `channels` and `next_cursor`. Omit the cursor on the first request. Only
 joined, nondeleted channels are listed; names, types, archived and hidden state
 come from Nostr channel metadata, not this API. Each page has a
 writer-consistent snapshot; separate pages do not share a snapshot, and an
 unfinished traversal cannot prove channel removal.
 
-`GET /buzz/v1/me/sidebar?channel_ids=<uuid>,<uuid>` refreshes 1–20 unique
+`GET /colmenis/v1/me/sidebar?channel_ids=<uuid>,<uuid>` refreshes 1–20 unique
 channels in one snapshot, ordered by ID with `next_cursor: null`. It cannot be
 combined with `limit` or `cursor`. A requested ID absent from the result was not
 a joined, nondeleted, accessible sidebar row at that snapshot: remove its row.
@@ -114,7 +114,7 @@ whose tags are unusable, whose ancestry is unresolved, or whose conversation
 membership is undecided is left out, as are messages beyond the scan bounds
 (see [Bounds](#bounds-and-deployment)).
 
-The unread horizon defaults to 30 days (`BUZZ_V1_RETENTION_SECONDS`) and is
+The unread horizon defaults to 30 days (`COLMENIS_V1_RETENTION_SECONDS`) and is
 measured in author time (`created_at`). It filters unread and mentions, not
 latest activity, event storage or frontier state. Frontiers use a different
 clock, relay arrival (see [Order](#order)). Three consequences:
@@ -132,7 +132,7 @@ A later configuration expansion can change counts without having lost progress.
 
 ## Fixed-operand writes
 
-`POST /buzz/v1/me/read-state` accepts 1–100 independent intents:
+`POST /colmenis/v1/me/read-state` accepts 1–100 independent intents:
 
 ```json
 {"intents":[
@@ -226,14 +226,14 @@ nullable `personal_read_accounts.started_at` column, and 0058 adds the nullable
 served by the existing `idx_events_community_channel_created`. No new
 per-message ingest write path or stored unread counters are introduced.
 
-Use existing HTTP route/status/latency metrics for `/buzz/v1/me/sidebar` and
-`/buzz/v1/me/read-state`, plus database pool/statement metrics. No payload,
+Use existing HTTP route/status/latency metrics for `/colmenis/v1/me/sidebar` and
+`/colmenis/v1/me/read-state`, plus database pool/statement metrics. No payload,
 actor, channel or frontier values should become metric labels. The measured
 local seed is not a DAU/concurrency or p95/p99 production acceptance result.
 
 ## Compatibility and extension rules
 
-Within `/buzz/v1`, clients must ignore unknown response object fields. The
+Within `/colmenis/v1`, clients must ignore unknown response object fields. The
 shape is stable: existing fields, their types, status variants and what a
 `mark_through` does remain. What the counts include is not yet: which messages
 are unread or directed, which threads are listed, and the bounds may change
@@ -245,7 +245,7 @@ advertises the corresponding capability. Missing optional data means unsupported
 or not requested, never an empty list, zero count or unchanged revision.
 
 Follow-up design constraints are recorded in
-[the extension design note](buzz-v1-extension-design.md); they do not advertise
+[the extension design note](colmenis-v1-extension-design.md); they do not advertise
 additional capabilities.
 
 ## Privacy and lifecycle
@@ -266,7 +266,7 @@ must use the established authenticated operational process and explicitly scope
 both community and actor; never equate the read-time horizon with data erasure.
 
 There is no down migration, and disabling the API is not a rollback. A relay
-built before 0056 that restarts with `BUZZ_AUTO_MIGRATE=true` (the Helm default)
+built before 0056 that restarts with `COLMENIS_AUTO_MIGRATE=true` (the Helm default)
 refuses to start on the migrated schema. Whole-community deletion run from a
 build before 0056 rejects the two new tables. A deletion approved on the
 earlier schema and not yet fenced fails structural revalidation after 0056:

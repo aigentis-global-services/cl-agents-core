@@ -8,7 +8,7 @@ channels, DMs, workflow and system channels may repeat names.
 The rule ships in two releases:
 
 1. **Writer release: the first relay release that contains
-   [#8782](https://github.com/block/buzz/pull/8782).** The relay refuses a
+   [#8782](https://github.com/aigentis-global-services/cl-agents-core/pull/8782).** The relay refuses a
    create or rename that would give a listed channel a name another listed
    channel has, with an `invalid:` reply. It
    also reports a write that the contract index refuses with the same reply,
@@ -48,7 +48,7 @@ that release no longer checks names in the relay.
    so clients show the new name.
 
    ```sh
-   DATABASE_URL=postgres://... BUZZ_PRIVATE_KEY=<operator key> \
+   DATABASE_URL=postgres://... COLMENIS_PRIVATE_KEY=<operator key> \
      scripts/maintenance/rename_duplicate_listed_channel_names.sh <community host>
    ```
 
@@ -59,10 +59,10 @@ that release no longer checks names in the relay.
    key that is not a member. Add it first:
 
    ```sh
-   RELAY_URL=wss://<community host> buzz-admin add-member --pubkey <operator npub>
+   RELAY_URL=wss://<community host> colmenis-admin add-member --pubkey <operator npub>
    ```
 
-   The script stops at the first auth refusal and says so. `BUZZ_RELAY_URL`
+   The script stops at the first auth refusal and says so. `COLMENIS_RELAY_URL`
    defaults to `wss://<community host>`. The script needs `psql` and
    `python3`. Run it with `--dry-run` first to see
    the plan. The host must match `communities.host` exactly; the script stops
@@ -83,9 +83,9 @@ that release no longer checks names in the relay.
    when no open, unarchived stream has the name, and the relay refuses that
    create while an archived channel holds the name. The apps create each
    starter at a fixed id, a UUIDv5 of the relay's HTTP origin and the name.
-   The script computes those ids with `python3` from `BUZZ_RELAY_URL` (so it
-   must be the URL clients use), or from `BUZZ_STARTER_ORIGIN` when set (for
-   a desktop build with its own `BUZZ_RELAY_HTTP`), and prints them; check
+   The script computes those ids with `python3` from `COLMENIS_RELAY_URL` (so it
+   must be the URL clients use), or from `COLMENIS_STARTER_ORIGIN` when set (for
+   a desktop build with its own `COLMENIS_RELAY_HTTP`), and prints them; check
    them against a client before the real run. When any channel row has one
    of those ids, whatever its name or state, the relay refuses the create
    there, so the script renames nothing for that starter name, and an
@@ -95,7 +95,7 @@ that release no longer checks names in the relay.
 
    If a rename fails on every run because another channel holds its new name,
    rename that channel by hand with
-   `buzz channels update --channel=<id> --name=<new name>`.
+   `colmenis channels update --channel=<id> --name=<new name>`.
 
    The relay applies no rename in an archived community, and the script
    stops for one. Unarchive it first, then add the operator key as a member
@@ -103,11 +103,11 @@ that release no longer checks names in the relay.
    and archive it again. Its channels show to members while it is unarchived:
 
    ```sh
-   buzz-admin communities unarchive --host <community host> \
+   colmenis-admin communities unarchive --host <community host> \
      --owner-pubkey <owner hex> --operator-id <you> --reason "rename duplicate channels"
-   RELAY_URL=wss://<community host> buzz-admin add-member --pubkey <operator npub>
+   RELAY_URL=wss://<community host> colmenis-admin add-member --pubkey <operator npub>
    # run the rename script for <community host>
-   buzz-admin communities archive --host <community host> \
+   colmenis-admin communities archive --host <community host> \
      --owner-pubkey <owner hex> --operator-id <you> --reason "rename duplicate channels"
    ```
 
@@ -177,7 +177,7 @@ that release no longer checks names in the relay.
    - **Auto-migration on:** deploy the contract release. The relay applies
      0083 at startup. It does not start while a duplicate remains, so finish
      steps 2 and 3 first.
-   - **Auto-migration off:** run `buzz-admin migrate` with the target
+   - **Auto-migration off:** run `colmenis-admin migrate` with the target
      `DATABASE_URL`, confirm that it records 0083, then deploy the contract
      release. Nothing at startup checks the index, and the contract release
      no longer checks names in the relay. Do not run the file with `psql`: that
@@ -199,7 +199,7 @@ DROP INDEX CONCURRENTLY IF EXISTS public.idx_channels_listed_name;
 
 Roll back from the contract release to the writer release, not further: an
 older relay cannot report the index's refusal as `invalid:`. Keep the index.
-Run the writer release with auto-migration off (`BUZZ_AUTO_MIGRATE=false`, or
+Run the writer release with auto-migration off (`COLMENIS_AUTO_MIGRATE=false`, or
 `migrate.autoMigrate=false` in the Helm chart). With it on, the writer release
 refuses a database that has migration 0083, which it does not know
 (`VersionMissing`).

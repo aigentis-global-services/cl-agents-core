@@ -40,12 +40,12 @@ These 2 x 2 fixtures were produced on an iOS simulator with UIKit, not by a gene
    ```sh
    cp uikit-encoded.png mobile/ios/RunnerTests/Fixtures/UIKitEncoded.png
    cp uikit-encoded.jpg mobile/ios/RunnerTests/Fixtures/UIKitEncoded.jpg
-   cp uikit-encoded.png crates/buzz-media/tests/fixtures/ios/
-   cp uikit-encoded.jpg crates/buzz-media/tests/fixtures/ios/
+   cp uikit-encoded.png crates/colmenis-media/tests/fixtures/ios/
+   cp uikit-encoded.jpg crates/colmenis-media/tests/fixtures/ios/
    ```
 
 3. Add a temporary Runner test that loads `UIKitEncoded.png` and `UIKitEncoded.jpg`, calls `MediaSanitizer.scrubPng` and `MediaSanitizer.scrubJpeg`, and writes those outputs to `uikit-sanitized.png` and `uikit-sanitized.jpg`. Run it once, copy the files here, then remove the temporary test.
 4. Run `cmp` on each encoded copy to confirm that the Runner and Rust fixtures are byte-identical.
-5. Run `cargo test -p buzz-media test_ios_uikit` to verify that UIKit's encoded output is rejected and the matching sanitizer output is accepted by the relay contract.
+5. Run `cargo test -p colmenis-media test_ios_uikit` to verify that UIKit's encoded output is rejected and the matching sanitizer output is accepted by the relay contract.
 
 Regenerate both encoded and sanitized pairs whenever UIKit encoding or `MediaSanitizer` changes. Do not update only the sanitized files, because the test is intended to cover the exact encoder-to-sanitizer boundary.

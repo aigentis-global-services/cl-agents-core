@@ -1,6 +1,6 @@
-# buzz-feature-flags
+# colmenis-feature-flags
 
-Provider-neutral, typed feature-flag contracts for Buzz server crates.
+Provider-neutral, typed feature-flag contracts for Colmenis server crates.
 
 This crate is infrastructure-only. It defines a small API for flag evaluation,
 plus a static evaluator and an optional LaunchDarkly adapter behind a compile
@@ -8,7 +8,7 @@ feature.
 
 ## Purpose
 
-`buzz-feature-flags` centralizes typed flag evaluation so server crates can use
+`colmenis-feature-flags` centralizes typed flag evaluation so server crates can use
 flags without importing vendor SDK types.
 
 Provider-neutral types:
@@ -23,7 +23,7 @@ Provider-neutral types:
 - `EnvironmentDiagnostic` (sanitized malformed-value report)
 
 LaunchDarkly support is optional and compile-gated behind
-`buzz-feature-flags/launchdarkly`.
+`colmenis-feature-flags/launchdarkly`.
 
 `EnvironmentEvaluator` is provider-neutral and always available (no Cargo
 feature and no external dependency).
@@ -31,16 +31,16 @@ feature and no external dependency).
 ## Environment Variable Naming
 
 `EnvironmentEvaluator` reads only the fixed namespace
-`BUZZ_FEATURE_FLAG_`.
+`COLMENIS_FEATURE_FLAG_`.
 
 For each flag key:
 
 - uppercase ASCII letters,
 - replace each run of non-ASCII-alphanumeric characters with `_`,
 - trim leading/trailing `_`,
-- prepend `BUZZ_FEATURE_FLAG_`.
+- prepend `COLMENIS_FEATURE_FLAG_`.
 
-Example: `relay.feature.query-v2` → `BUZZ_FEATURE_FLAG_RELAY_FEATURE_QUERY_V2`.
+Example: `relay.feature.query-v2` → `COLMENIS_FEATURE_FLAG_RELAY_FEATURE_QUERY_V2`.
 
 Normalized names must be unique across declared flags. Collisions (for example
 `a-b` and `a_b`) intentionally map to the same environment variable. Enforcing
@@ -49,24 +49,24 @@ registry yet.
 
 ## Relay Provider Selection
 
-`buzz-relay` builds exactly one evaluator at startup, chosen by
-`BUZZ_FEATURE_FLAGS_PROVIDER` (outside the `BUZZ_FEATURE_FLAG_` namespace, so
+`colmenis-relay` builds exactly one evaluator at startup, chosen by
+`COLMENIS_FEATURE_FLAGS_PROVIDER` (outside the `COLMENIS_FEATURE_FLAG_` namespace, so
 it can never be read as a flag):
 
 | Value | Evaluator |
 |-------|-----------|
 | unset, `static` | `StaticEvaluator` |
 | `environment` | `EnvironmentEvaluator::from_process_environment()` |
-| `launchdarkly` | `LaunchDarklyEvaluator`, from `BUZZ_LAUNCHDARKLY_SDK_KEY` and the optional Relay Proxy URL `BUZZ_LAUNCHDARKLY_RELAY_PROXY_URL` |
+| `launchdarkly` | `LaunchDarklyEvaluator`, from `COLMENIS_LAUNCHDARKLY_SDK_KEY` and the optional Relay Proxy URL `COLMENIS_LAUNCHDARKLY_RELAY_PROXY_URL` |
 
 The value is parsed into one provider; there is no stacking, no precedence and
 no fallback from one provider to another, and the evaluator never changes for
 the life of the process. Every relay build carries the LaunchDarkly adapter
-(`buzz-feature-flags/launchdarkly`), which stays inert unless selected, so one
+(`colmenis-feature-flags/launchdarkly`), which stays inert unless selected, so one
 published artifact serves every deployment and the deployment's configuration
 pins its provider.
 
-The composition root lives in `crates/buzz-relay/src/feature_flags.rs`. It
+The composition root lives in `crates/colmenis-relay/src/feature_flags.rs`. It
 constructs the evaluator once and hands consumers the shared
 `Arc<dyn FlagEvaluator>`, keeping the concrete owner to drain environment
 diagnostics and to call LaunchDarkly's `close()` at shutdown.
@@ -75,24 +75,24 @@ Startup fails on a local configuration error: an unknown provider,
 `launchdarkly` without an SDK key, or a malformed Relay Proxy URL. It does not
 fail when LaunchDarkly is unreachable: the relay waits briefly for flag data,
 then serves declared defaults while the SDK keeps connecting, and
-`buzz_feature_flags_ready{provider}` reports whether the provider has
+`colmenis_feature_flags_ready{provider}` reports whether the provider has
 initialized. Once initialized, LaunchDarkly serves its last-known values
 through a later outage, so the gauge stays 1 and flag values do not revert to
 defaults until the SDK reconnects and receives new data.
 
-## `buzz-db` Boundary (approved correction)
+## `colmenis-db` Boundary (approved correction)
 
-`buzz-db` may evaluate flags internally when choosing between equivalent query
-implementations. It should depend on `buzz-feature-flags` without enabling the
+`colmenis-db` may evaluate flags internally when choosing between equivalent query
+implementations. It should depend on `colmenis-feature-flags` without enabling the
 LaunchDarkly feature, and it should never construct or import provider types.
 
 Concise example (query path selection only):
 
 ```rust
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use std::sync::Arc;
 
-use buzz_feature_flags::{EvaluationContext, FlagEvaluator, IntegerFlag};
+use colmenis_feature_flags::{EvaluationContext, FlagEvaluator, IntegerFlag};
 
 pub struct Db {
     feature_flags: Arc<dyn FlagEvaluator>,
@@ -132,9 +132,9 @@ For LaunchDarkly, a community evaluation always includes kind `community` plus
 optional global kind `pubkey`; a process evaluation is a single kind `relay`
 context keyed `relay`. Percentage rollouts must explicitly choose a
 kind present in evaluation: rollouts must set `contextKind` to a kind present
-in evaluation (`community` or `pubkey`) when they are intended to bucket Buzz
+in evaluation (`community` or `pubkey`) when they are intended to bucket Colmenis
 traffic. LaunchDarkly rollouts where configuration omits `contextKind` defaults
-to `user`; Buzz does not synthesize a `user` alias, so those rollouts bucket as
+to `user`; Colmenis does not synthesize a `user` alias, so those rollouts bucket as
 zero and pick the first positive-weight variation.
 
 ## Guardrails
@@ -178,29 +178,29 @@ Build modes:
 
 ```bash
 # Provider-neutral (default): no LaunchDarkly dependency activated
-cargo build -p buzz-feature-flags
+cargo build -p colmenis-feature-flags
 
 # Provider-neutral environment evaluator is included in the default build
-cargo test -p buzz-feature-flags --test environment_evaluator
+cargo test -p colmenis-feature-flags --test environment_evaluator
 
 # LaunchDarkly adapter enabled
-cargo build -p buzz-feature-flags --features launchdarkly
+cargo build -p colmenis-feature-flags --features launchdarkly
 ```
 
 Dependency-graph expectation checks:
 
 ```bash
 # Default graph should exclude launchdarkly-server-sdk
-cargo tree -p buzz-feature-flags
+cargo tree -p colmenis-feature-flags
 
 # Feature graph should include launchdarkly-server-sdk
-cargo tree -p buzz-feature-flags --features launchdarkly
+cargo tree -p colmenis-feature-flags --features launchdarkly
 ```
 
 Testing expectations:
 
 - Run provider-neutral tests and LaunchDarkly-feature tests for this crate.
-- When `buzz-db` adopts flag-gated query selection, add parity tests proving
+- When `colmenis-db` adopts flag-gated query selection, add parity tests proving
   old/new query paths return equivalent rows, ordering, and transactional
   behavior for the same inputs.
 

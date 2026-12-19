@@ -1,6 +1,6 @@
-# Buzz domain language
+# Colmenis domain language
 
-Shared terminology for Buzz product behavior. This glossary currently covers mobile [push suppression](#push-suppression), the [notification body](#notification-body), the [notification reply](#notification-reply), [mobile builds](#mobile-builds), [diagnostic reporting](#diagnostic-reporting), [sharing](#sharing), [quick send](#quick-send) and the [open-channel directory](#open-channel-directory); it is not a complete model of Buzz.
+Shared terminology for Colmenis product behavior. This glossary currently covers mobile [push suppression](#push-suppression), the [notification body](#notification-body), the [notification reply](#notification-reply), [mobile builds](#mobile-builds), [diagnostic reporting](#diagnostic-reporting), [sharing](#sharing), [quick send](#quick-send) and the [open-channel directory](#open-channel-directory); it is not a complete model of Colmenis.
 
 ## Notifications
 
@@ -36,13 +36,13 @@ _Avoid_: Read receipt, mark as read, mute
 
 ### Desktop activity
 
-User interaction with the computer running Buzz, including interaction with another application. It is the interaction itself, not a state that lasts afterward, and does not imply that a particular Buzz message was displayed or read.
+User interaction with the computer running Colmenis, including interaction with another application. It is the interaction itself, not a state that lasts afterward, and does not imply that a particular Colmenis message was displayed or read.
 
 _Avoid_: Message visibility, read activity
 
 ### In-app activity
 
-User interaction inside Buzz. Recent in-app activity remains evidence of [desktop activity](#desktop-activity) after Buzz loses focus; current window focus is a separate condition.
+User interaction inside Colmenis. Recent in-app activity remains evidence of [desktop activity](#desktop-activity) after Colmenis loses focus; current window focus is a separate condition.
 
 ### Desktop inactivity
 
@@ -102,7 +102,7 @@ _Avoid_: DSN, Sentry project
 
 ### Share
 
-Bringing content such as a screenshot, screen recording, URL or text from another app into a Buzz conversation through the system share sheet. A share ends in that conversation's composer, where the person adds their own text and sends it.
+Bringing content such as a screenshot, screen recording, URL or text from another app into a Colmenis conversation through the system share sheet. A share ends in that conversation's composer, where the person adds their own text and sends it.
 
 _Avoid_: Forward, post
 
@@ -122,7 +122,7 @@ _Avoid_: Default agent, main agent, assistant
 
 ### Quick send
 
-Sending a message to Buzz from outside the app (Siri, Shortcuts, the Action button) without opening Buzz. A quick send to the [Bestie](#bestie) posts the message in the person's DM with the Bestie.
+Sending a message to Colmenis from outside the app (Siri, Shortcuts, the Action button) without opening Colmenis. A quick send to the [Bestie](#bestie) posts the message in the person's DM with the Bestie.
 
 _Avoid_: Siri message, dictation, background send
 

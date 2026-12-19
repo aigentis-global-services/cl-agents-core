@@ -1,10 +1,10 @@
-# Buzz push notes
+# Colmenis push notes
 
 Push is experimental. These notes capture current decisions; we will write a
 stable specification after validating the design through launch and use.
-[NIP-PL](nips/NIP-PL.md) is background, not the current Buzz contract.
+[NIP-PL](nips/NIP-PL.md) is background, not the current Colmenis contract.
 
-- Relays advertise `buzz-push-v1`, never `nip-pl`. Updated clients require it.
+- Relays advertise `colmenis-push-v1`, never `nip-pl`. Updated clients require it.
 - Compatible changes keep the capability name. Incompatible behavior that
   clients must distinguish gets a new version.
 - Each gateway serves one server-configured Apple application and APNs transport.
