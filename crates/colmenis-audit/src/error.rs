@@ -16,7 +16,7 @@ pub enum AuditError {
 
     /// Community write admission failed before the audit chain was locked.
     #[error("audit write admission failed")]
-    Admission(#[from] buzz_db::DbError),
+    Admission(#[from] colmenis_db::DbError),
 
     /// The `prev_hash` of an entry does not match the hash of the preceding
     /// entry in the same community's chain.
@@ -81,7 +81,7 @@ mod tests {
             AuditError::HashMismatch { seq: 42 },
             AuditError::UnknownAction,
             AuditError::UnsupportedHashVersion { version: 99 },
-            AuditError::Admission(buzz_db::DbError::AccessDenied(format!(
+            AuditError::Admission(colmenis_db::DbError::AccessDenied(format!(
                 "community {community} is write-fenced"
             ))),
         ];

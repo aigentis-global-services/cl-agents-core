@@ -1,4 +1,4 @@
-//! Integration test: fake LLM HTTP server + buzz-agent subprocess.
+//! Integration test: fake LLM HTTP server + colmenis-agent subprocess.
 //!
 //! Drives the agent through the ACP wire protocol and verifies:
 //!   - initialize / session/new responses
@@ -215,20 +215,20 @@ struct Harness {
 
 impl Harness {
     async fn spawn(base_url: &str) -> Self {
-        let bin = env!("CARGO_BIN_EXE_buzz-agent");
+        let bin = env!("CARGO_BIN_EXE_colmenis-agent");
         let mut cmd = tokio::process::Command::new(bin);
-        cmd.env("BUZZ_AGENT_PROVIDER", "openai")
+        cmd.env("COLMENIS_AGENT_PROVIDER", "openai")
             .env("OPENAI_COMPAT_API_KEY", "test")
             .env("OPENAI_COMPAT_MODEL", "fake-model")
             .env("OPENAI_COMPAT_BASE_URL", base_url)
-            .env("BUZZ_AGENT_LLM_TIMEOUT_SECS", "5")
-            .env("BUZZ_AGENT_TOOL_TIMEOUT_SECS", "5")
-            .env("BUZZ_AGENT_MAX_ROUNDS", "4")
+            .env("COLMENIS_AGENT_LLM_TIMEOUT_SECS", "5")
+            .env("COLMENIS_AGENT_TOOL_TIMEOUT_SECS", "5")
+            .env("COLMENIS_AGENT_MAX_ROUNDS", "4")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .kill_on_drop(true);
-        let mut child = cmd.spawn().expect("spawn buzz-agent");
+        let mut child = cmd.spawn().expect("spawn colmenis-agent");
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         Self {
@@ -317,7 +317,7 @@ async fn init_session(h: &mut Harness) -> String {
     .await;
     let r = h.recv().await;
     assert_eq!(r["result"]["protocolVersion"], 2);
-    assert_eq!(r["result"]["agentInfo"]["name"], "buzz-agent");
+    assert_eq!(r["result"]["agentInfo"]["name"], "colmenis-agent");
     h.send("session/new", json!({"cwd":"/tmp","mcpServers":[]}))
         .await;
     let r = h.recv().await;
@@ -607,13 +607,13 @@ async fn rejects_oversized_line() {
     // Set a tiny max line and send something larger; agent must abort with an
     // io error and not OOM.
     let url = spawn_fake_llm(vec![]).await;
-    let bin = env!("CARGO_BIN_EXE_buzz-agent");
+    let bin = env!("CARGO_BIN_EXE_colmenis-agent");
     let mut cmd = tokio::process::Command::new(bin);
-    cmd.env("BUZZ_AGENT_PROVIDER", "openai")
+    cmd.env("COLMENIS_AGENT_PROVIDER", "openai")
         .env("OPENAI_COMPAT_API_KEY", "test")
         .env("OPENAI_COMPAT_MODEL", "fake-model")
         .env("OPENAI_COMPAT_BASE_URL", &url)
-        .env("BUZZ_AGENT_MAX_LINE_BYTES", "256")
+        .env("COLMENIS_AGENT_MAX_LINE_BYTES", "256")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -726,7 +726,7 @@ async fn system_prompt_reaches_llm_system_role() {
 
     // The agent's default prompt must NOT appear — it is suppressed when
     // the harness provides a systemPrompt.
-    let default_prompt = "You are buzz-agent";
+    let default_prompt = "You are colmenis-agent";
     assert!(
         !system_content.contains(default_prompt),
         "system message must NOT contain the default prompt when systemPrompt is provided.\nGot: {system_content}"
@@ -787,7 +787,7 @@ async fn system_prompt_absent_no_canary() {
 
     // But the agent's default prompt should still be there.
     assert!(
-        system_content.contains("You are buzz-agent"),
+        system_content.contains("You are colmenis-agent"),
         "system message must still contain the agent's default prompt"
     );
 
@@ -796,7 +796,7 @@ async fn system_prompt_absent_no_canary() {
 
 // ─── Steering (_goose/unstable/session/steer) ───────────────────────────────
 
-/// Wait for the `activeRunId` advert buzz-agent emits at prompt start and
+/// Wait for the `activeRunId` advert colmenis-agent emits at prompt start and
 /// return the run id, so a steer can target the live turn.
 async fn recv_active_run_id(h: &mut Harness) -> String {
     let v = h
@@ -1005,7 +1005,7 @@ async fn steer_rejected_on_run_id_mismatch() {
 // ─── Usage notification (_goose/unstable/session/update usage_update) ───────
 
 /// An OpenAI chat completion response with a `usage` block (prompt_tokens +
-/// completion_tokens). buzz-agent maps these to `accumulatedInputTokens` /
+/// completion_tokens). colmenis-agent maps these to `accumulatedInputTokens` /
 /// `accumulatedOutputTokens` in the `_goose/unstable/session/update` notification.
 fn openai_text_with_usage(content: &str, input_tokens: u64, output_tokens: u64) -> Value {
     json!({
@@ -1025,7 +1025,7 @@ fn openai_text_with_usage(content: &str, input_tokens: u64, output_tokens: u64) 
 
 /// An OpenAI chat completion response WITH i/o usage but WITHOUT `total_tokens`.
 /// Simulates a provider that omits the genuine total from its usage block.
-/// buzz-agent must treat this turn's total as Unknown and poison the cumulative.
+/// colmenis-agent must treat this turn's total as Unknown and poison the cumulative.
 fn openai_text_with_usage_no_total(content: &str, input_tokens: u64, output_tokens: u64) -> Value {
     json!({
         "id": "cc-nt", "object": "chat.completion", "model": "fake-model",
@@ -1066,7 +1066,7 @@ where
     }
 }
 
-/// buzz-agent must emit `_goose/unstable/session/update` with `sessionUpdate:
+/// colmenis-agent must emit `_goose/unstable/session/update` with `sessionUpdate:
 /// "usage_update"` **before** the `session/prompt` response on each turn, and
 /// must accumulate counters across turns (turn 2 reports turn1+turn2 sums).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1154,7 +1154,7 @@ async fn usage_notification_emitted_before_prompt_response() {
     h.shutdown().await;
 }
 
-/// When the provider returns a response with no `usage` block, buzz-agent must
+/// When the provider returns a response with no `usage` block, colmenis-agent must
 /// NOT emit a `_goose/unstable/session/update` notification for that turn.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_usage_turn_emits_no_usage_notification() {
@@ -1315,7 +1315,7 @@ async fn mid_turn_usage_includes_earlier_turns() {
 }
 
 /// When a turn is cancelled AFTER the provider has already returned a response
-/// (so token counts are observed), buzz-agent must still emit the usage
+/// (so token counts are observed), colmenis-agent must still emit the usage
 /// notification before the cancelled `session/prompt` response.
 ///
 /// Setup: round 1 is a tool call WITH usage (tokens are captured). After the

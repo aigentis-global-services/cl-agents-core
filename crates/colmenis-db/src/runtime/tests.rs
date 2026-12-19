@@ -1,13 +1,13 @@
 use super::*;
 use crate::test_support::ScratchDb;
 use crate::{relay_members, thread};
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use metrics_util::debugging::{DebugValue, DebuggingRecorder, Snapshotter};
 use sqlx::{Connection, PgPool};
 use std::time::Instant;
 use uuid::Uuid;
 
-const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1 -- local test-only credentials
+const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1 -- local test-only credentials
 
 type ConnectionCounters = std::collections::BTreeMap<(String, String, Option<String>), u64>;
 
@@ -19,8 +19,8 @@ fn connection_counters(snapshotter: &Snapshotter) -> ConnectionCounters {
         .filter_map(|(key, _, _, value)| {
             let metric_name = key.key().name();
             if ![
-                "buzz_db_connection_step_started_total",
-                "buzz_db_connection_step_attempts_total",
+                "colmenis_db_connection_step_started_total",
+                "colmenis_db_connection_step_attempts_total",
             ]
             .contains(&metric_name)
             {
@@ -71,7 +71,7 @@ async fn setup_db() -> Db {
     let pool = PgPool::connect(&database_url)
         .await
         .expect("connect to test DB");
-    if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() == Ok("migration") {
+    if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() == Ok("migration") {
         crate::migration::run_migrations(&pool)
             .await
             .expect("apply migration schema");
@@ -134,8 +134,8 @@ async fn event_write_transaction_preserves_legacy_acquisition_metrics() {
         .filter_map(|(key, _, _, value)| {
             let name = key.key().name();
             if ![
-                "buzz_db_pool_acquire_attempts_total",
-                "buzz_db_pool_acquisitions_total",
+                "colmenis_db_pool_acquire_attempts_total",
+                "colmenis_db_pool_acquisitions_total",
             ]
             .contains(&name)
             {
@@ -155,7 +155,7 @@ async fn event_write_transaction_preserves_legacy_acquisition_metrics() {
     let expected = [
         (
             (
-                "buzz_db_pool_acquire_attempts_total".to_owned(),
+                "colmenis_db_pool_acquire_attempts_total".to_owned(),
                 [
                     ("operation".to_owned(), "event_write".to_owned()),
                     ("outcome".to_owned(), "error".to_owned()),
@@ -168,7 +168,7 @@ async fn event_write_transaction_preserves_legacy_acquisition_metrics() {
         ),
         (
             (
-                "buzz_db_pool_acquisitions_total".to_owned(),
+                "colmenis_db_pool_acquisitions_total".to_owned(),
                 [
                     ("operation".to_owned(), "event_write".to_owned()),
                     ("outcome".to_owned(), "error".to_owned()),
@@ -238,7 +238,7 @@ fn legacy_acquisition_count(
     snapshot
         .iter()
         .filter_map(|(key, _, _, value)| {
-            (key.key().name() == "buzz_db_pool_acquisitions_total")
+            (key.key().name() == "colmenis_db_pool_acquisitions_total")
                 .then_some(value)
                 .map(|value| match value {
                     metrics_util::debugging::DebugValue::Counter(value) => *value,
@@ -751,7 +751,7 @@ async fn match_nothing_reads_take_no_connection() {
             .snapshot()
             .into_vec()
             .into_iter()
-            .filter(|(key, _, _, _)| key.key().name() == "buzz_db_pool_acquire_attempts_total")
+            .filter(|(key, _, _, _)| key.key().name() == "colmenis_db_pool_acquire_attempts_total")
             .filter_map(|(key, _, _, _)| {
                 key.key()
                     .labels()
@@ -817,7 +817,7 @@ fn read_budget_zero_disables_and_large_values_clamp_to_staleness() {
 
 /// Truth table for [`RoutePredicate::for_query`]: the strongest sound
 /// predicate per query shape, and — the deploy-day default row — that
-/// `routing_enabled = false` (BUZZ_REPLICA_READ_MAX_AGE_MS unset)
+/// `routing_enabled = false` (COLMENIS_REPLICA_READ_MAX_AGE_MS unset)
 /// forces `Bounded` even for covered-eligible shapes, so the zero
 /// budget fails the new seams closed (Dawn's covered-at-zero-budget
 /// catch, design doc rev 5).
@@ -907,7 +907,7 @@ fn channel_cursor_predicate_is_not_budget_gated() {
 }
 
 /// D5 wiring: `read_pool_stats().max` must be the READER pool's own
-/// ceiling, not the writer's — `buzz_db_read_pool_active / _max` is the
+/// ceiling, not the writer's — `colmenis_db_read_pool_active / _max` is the
 /// operator's utilisation signal and inheriting the writer's max hides
 /// reader saturation by exactly the sizing ratio. Pure wiring test:
 /// `connect_lazy` never touches the network, but it does spawn the
@@ -1366,7 +1366,7 @@ async fn history_permit_follows_the_read_session_and_a_full_gate_rejects() {
         .snapshot()
         .into_vec()
         .into_iter()
-        .filter(|(key, ..)| key.key().name() == "buzz_db_route_decision")
+        .filter(|(key, ..)| key.key().name() == "colmenis_db_route_decision")
         .map(|(key, ..)| {
             let label = |name: &str| {
                 key.key()
@@ -1911,7 +1911,7 @@ async fn pending_default_channel_join_routed_reads_the_bounded_replica() {
 /// sole connection is established and then HELD (so every further acquire
 /// must time out), with `reader_aurora_identity` asserted cold. It routes
 /// through `count_events_routed` rather than calling `proved_reader`
-/// directly, because `buzz_db_route_decision` is emitted by `route_read`
+/// directly, because `colmenis_db_route_decision` is emitted by `route_read`
 /// — a direct call would prove the timing but never emit the label.
 ///
 /// Timing uses an upper bound of 2x the budget minus a margin: it must
@@ -2026,10 +2026,10 @@ async fn saturated_reader_spends_one_acquire_budget_and_rejects_history_reads() 
         .snapshot()
         .into_vec()
         .into_iter()
-        .filter(|(key, ..)| key.key().name() == "buzz_db_route_decision")
+        .filter(|(key, ..)| key.key().name() == "colmenis_db_route_decision")
         .map(|(key, _, _, value)| {
             let metrics_util::debugging::DebugValue::Counter(n) = value else {
-                panic!("buzz_db_route_decision must be a counter");
+                panic!("colmenis_db_route_decision must be a counter");
             };
             let labels: Vec<_> = key.key().labels().collect();
             let get = |name: &str| {
@@ -2660,7 +2660,7 @@ async fn writer_pool_metrics_record_every_initial_connection_ready() {
     assert_eq!(
         connection_counter(
             &counters,
-            "buzz_db_connection_step_started_total",
+            "colmenis_db_connection_step_started_total",
             DbConnectionStep::WriterPool,
             None,
         ),
@@ -2669,7 +2669,7 @@ async fn writer_pool_metrics_record_every_initial_connection_ready() {
     assert_eq!(
         connection_counter(
             &counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::WriterPool,
             Some(DbConnectionOutcome::Succeeded),
         ),
@@ -2678,7 +2678,7 @@ async fn writer_pool_metrics_record_every_initial_connection_ready() {
     assert_eq!(
         connection_counter(
             &counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::PhysicalConnect,
             Some(DbConnectionOutcome::Succeeded),
         ),
@@ -2691,7 +2691,7 @@ async fn writer_pool_metrics_record_every_initial_connection_ready() {
         assert_eq!(
             connection_counter(
                 &counters,
-                "buzz_db_connection_step_started_total",
+                "colmenis_db_connection_step_started_total",
                 step,
                 None,
             ),
@@ -2702,7 +2702,7 @@ async fn writer_pool_metrics_record_every_initial_connection_ready() {
         assert_eq!(
             connection_counter(
                 &counters,
-                "buzz_db_connection_step_attempts_total",
+                "colmenis_db_connection_step_attempts_total",
                 step,
                 Some(DbConnectionOutcome::Succeeded),
             ),
@@ -2714,7 +2714,7 @@ async fn writer_pool_metrics_record_every_initial_connection_ready() {
     assert_eq!(
         connection_counter(
             &counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::Ready,
             Some(DbConnectionOutcome::Succeeded),
         ),
@@ -2741,7 +2741,7 @@ async fn writer_pool_metrics_record_connection_created_after_startup() {
     assert_eq!(
         connection_counter(
             &startup_counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::Ready,
             Some(DbConnectionOutcome::Succeeded),
         ),
@@ -2757,7 +2757,7 @@ async fn writer_pool_metrics_record_connection_created_after_startup() {
     assert_eq!(
         connection_counter(
             &growth_counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::Ready,
             Some(DbConnectionOutcome::Succeeded),
         ),
@@ -2767,7 +2767,7 @@ async fn writer_pool_metrics_record_connection_created_after_startup() {
     assert_eq!(
         connection_counter(
             &growth_counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::PhysicalConnect,
             Some(DbConnectionOutcome::Succeeded),
         ),
@@ -2817,7 +2817,7 @@ async fn writer_pool_rejects_non_read_committed_database_default() {
     assert!(
         connection_counter(
             &counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::Isolation,
             Some(DbConnectionOutcome::Failed),
         ) > 0,
@@ -2826,7 +2826,7 @@ async fn writer_pool_rejects_non_read_committed_database_default() {
     assert_eq!(
         connection_counter(
             &counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::Ready,
             Some(DbConnectionOutcome::Succeeded),
         ),
@@ -2862,7 +2862,7 @@ async fn writer_pool_metrics_stop_after_session_timeout_setup_failure() {
     assert!(
         connection_counter(
             &counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::SessionTimeouts,
             Some(DbConnectionOutcome::Failed),
         ) > 0,
@@ -2871,7 +2871,7 @@ async fn writer_pool_metrics_stop_after_session_timeout_setup_failure() {
     assert_eq!(
         connection_counter(
             &counters,
-            "buzz_db_connection_step_started_total",
+            "colmenis_db_connection_step_started_total",
             DbConnectionStep::Isolation,
             None,
         ),
@@ -2881,7 +2881,7 @@ async fn writer_pool_metrics_stop_after_session_timeout_setup_failure() {
     assert_eq!(
         connection_counter(
             &counters,
-            "buzz_db_connection_step_attempts_total",
+            "colmenis_db_connection_step_attempts_total",
             DbConnectionStep::Ready,
             Some(DbConnectionOutcome::Succeeded),
         ),
@@ -2897,9 +2897,9 @@ fn session_timeout_env_overlay_zero_passthrough_and_invalid_fallback() {
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = ENV_LOCK.lock().unwrap();
     let keys = [
-        "BUZZ_DB_LOCK_TIMEOUT_MS",
-        "BUZZ_DB_IDLE_TXN_TIMEOUT_MS",
-        "BUZZ_DB_STATEMENT_TIMEOUT_MS",
+        "COLMENIS_DB_LOCK_TIMEOUT_MS",
+        "COLMENIS_DB_IDLE_TXN_TIMEOUT_MS",
+        "COLMENIS_DB_STATEMENT_TIMEOUT_MS",
     ];
     let previous: Vec<_> = keys.iter().map(std::env::var_os).collect();
     let read = |config: DbConfig| {
@@ -2915,9 +2915,9 @@ fn session_timeout_env_overlay_zero_passthrough_and_invalid_fallback() {
     }
     let unset = read(DbConfig::default().with_session_timeouts_from_env());
 
-    std::env::set_var("BUZZ_DB_LOCK_TIMEOUT_MS", "2000");
-    std::env::set_var("BUZZ_DB_IDLE_TXN_TIMEOUT_MS", "30000");
-    std::env::set_var("BUZZ_DB_STATEMENT_TIMEOUT_MS", "10000");
+    std::env::set_var("COLMENIS_DB_LOCK_TIMEOUT_MS", "2000");
+    std::env::set_var("COLMENIS_DB_IDLE_TXN_TIMEOUT_MS", "30000");
+    std::env::set_var("COLMENIS_DB_STATEMENT_TIMEOUT_MS", "10000");
     let overridden = read(DbConfig::default().with_session_timeouts_from_env());
 
     for key in keys {
@@ -3534,7 +3534,7 @@ async fn thread_window_statement_cancel_propagates_without_writer_rerun() {
     use crate::thread_window::{AuxQuery, ScanBudget};
     let fx = e_tag_fixture("twcxl").await;
     let db = fx.routed_db().await;
-    let request = buzz_core::thread_window::Request::parse(&serde_json::json!({
+    let request = colmenis_core::thread_window::Request::parse(&serde_json::json!({
         "thread_window": true, "#h": [fx.channel], "#e": [fx.root_hex],
         "kinds": [9], "limit": 10,
     }))

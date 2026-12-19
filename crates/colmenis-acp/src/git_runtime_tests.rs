@@ -1,5 +1,5 @@
 //! Opt-in real runtime checks. Uses real ACP, MCP and Git processes, with a
-//! deterministic local model for buzz-agent and the installed Goose provider.
+//! deterministic local model for colmenis-agent and the installed Goose provider.
 use super::*;
 use std::path::PathBuf;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -69,7 +69,8 @@ async fn scripted_model(command: String) -> (String, tokio::task::JoinHandle<()>
 
 async fn check_runtime(goose: bool) {
     let binaries = PathBuf::from(
-        std::env::var("BUZZ_TEST_BIN_DIR").expect("set BUZZ_TEST_BIN_DIR to built binaries"),
+        std::env::var("COLMENIS_TEST_BIN_DIR")
+            .expect("set COLMENIS_TEST_BIN_DIR to built binaries"),
     );
     let temp = tempfile::tempdir().unwrap();
     let mut config = build_mcp_servers_tests::test_config();
@@ -77,11 +78,14 @@ async fn check_runtime(goose: bool) {
     config.mcp_command = if goose {
         String::new()
     } else {
-        binaries.join("buzz-dev-mcp").to_str().unwrap().into()
+        binaries.join("colmenis-dev-mcp").to_str().unwrap().into()
     };
-    let git =
-        git::GitEnvironment::install(&config.keys, &config.relay_url, &binaries.join("buzz-acp"))
-            .unwrap();
+    let git = git::GitEnvironment::install(
+        &config.keys,
+        &config.relay_url,
+        &binaries.join("colmenis-acp"),
+    )
+    .unwrap();
     config.persona_env_vars.extend(git.env.iter().cloned());
     let keyfile = git
         .env
@@ -123,13 +127,16 @@ printf 'passed' > ../result
         )
     } else {
         config.persona_env_vars.extend([
-            ("BUZZ_AGENT_PROVIDER".into(), "openai".into()),
+            ("COLMENIS_AGENT_PROVIDER".into(), "openai".into()),
             ("OPENAI_COMPAT_BASE_URL".into(), url),
             ("OPENAI_COMPAT_API_KEY".into(), "test".into()),
             ("OPENAI_COMPAT_MODEL".into(), "probe".into()),
         ]);
         (
-            binaries.join("buzz-agent").to_string_lossy().into_owned(),
+            binaries
+                .join("colmenis-agent")
+                .to_string_lossy()
+                .into_owned(),
             vec![],
         )
     };
@@ -170,13 +177,13 @@ printf 'passed' > ../result
 }
 
 #[tokio::test]
-#[ignore = "requires built buzz-acp, buzz-agent and buzz-dev-mcp; BUZZ_TEST_BIN_DIR"]
-async fn real_buzz_agent_git_shell() {
+#[ignore = "requires built colmenis-acp, colmenis-agent and colmenis-dev-mcp; COLMENIS_TEST_BIN_DIR"]
+async fn real_colmenis_agent_git_shell() {
     check_runtime(false).await;
 }
 
 #[tokio::test]
-#[ignore = "requires installed/configured Goose and built buzz-acp; BUZZ_TEST_BIN_DIR"]
+#[ignore = "requires installed/configured Goose and built colmenis-acp; COLMENIS_TEST_BIN_DIR"]
 async fn real_goose_native_git_shell() {
     check_runtime(true).await;
 }

@@ -1,7 +1,7 @@
 //! NIP-PM pin list writes through the production entry points.
 
 use super::*;
-use buzz_core::kind::{KIND_PIN_MESSAGE, KIND_SYSTEM_MESSAGE, KIND_UNPIN_MESSAGE};
+use colmenis_core::kind::{KIND_PIN_MESSAGE, KIND_SYSTEM_MESSAGE, KIND_UNPIN_MESSAGE};
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use sqlx::PgPool;
 

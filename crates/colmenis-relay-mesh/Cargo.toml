@@ -1,5 +1,5 @@
 [package]
-name        = "buzz-relay-mesh"
+name        = "colmenis-relay-mesh"
 description = "Inter-relay QUIC mesh: transport, membership, and the fenced wire contract"
 version.workspace      = true
 edition.workspace      = true
@@ -9,7 +9,7 @@ repository.workspace   = true
 
 [dependencies]
 tokio        = { workspace = true }
-buzz-pubsub  = { workspace = true }
+colmenis-pubsub  = { workspace = true }
 serde        = { workspace = true }
 serde_json   = { workspace = true }
 postcard     = { workspace = true }

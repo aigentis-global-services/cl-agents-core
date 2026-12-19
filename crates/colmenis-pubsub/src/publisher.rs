@@ -1,7 +1,7 @@
 //! Event publishing — PUBLISH to Redis via pool connection.
 
 use crate::RedisConnection;
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::JsonUtil;
 use uuid::Uuid;
 

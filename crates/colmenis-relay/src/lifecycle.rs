@@ -17,7 +17,7 @@ use std::{
 use serde::Serialize;
 use uuid::Uuid;
 
-const EVENT_NAME: &str = "buzz_process_lifecycle";
+const EVENT_NAME: &str = "colmenis_process_lifecycle";
 const SCHEMA_VERSION: u8 = 1;
 
 /// A bounded early-startup phase.

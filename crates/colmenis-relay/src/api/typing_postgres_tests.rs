@@ -9,7 +9,7 @@ struct Fixture {
     state: Arc<crate::state::AppState>,
     pool: sqlx::PgPool,
     host: String,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     channel: Uuid,
     member: Keys,
 }
@@ -77,9 +77,9 @@ impl Fixture {
     /// Subscribes to the channel's Redis topic; acknowledged before returning,
     /// so a later publish is not missed.
     async fn subscribe_channel(&self) -> redis::aio::PubSub {
-        let topic = buzz_pubsub::EventTopicKey {
+        let topic = colmenis_pubsub::EventTopicKey {
             community_id: self.community,
-            topic: buzz_pubsub::EventTopic::Channel(self.channel),
+            topic: colmenis_pubsub::EventTopic::Channel(self.channel),
         }
         .redis_channel();
         let client = redis::Client::open(self.state.config.redis_url.as_str()).unwrap();
@@ -165,7 +165,7 @@ async fn typing_uses_cached_restriction_row() {
     let f = Fixture::new().await;
     f.state.seed_restriction(
         (f.community, f.member.public_key().to_bytes().to_vec()),
-        buzz_db::moderation::RestrictionState {
+        colmenis_db::moderation::RestrictionState {
             banned: true,
             own_banned: true,
             muted_until: None,
@@ -199,7 +199,7 @@ async fn typing_ban_gate_uses_cached_restriction_row() {
         .unwrap();
     f.state.seed_restriction(
         (f.community, member),
-        buzz_db::moderation::RestrictionState {
+        colmenis_db::moderation::RestrictionState {
             banned: false,
             own_banned: false,
             muted_until: None,
@@ -221,7 +221,7 @@ async fn persistent_post_ban_gate_uses_cached_restriction_row() {
     let f = Fixture::new().await;
     f.state.seed_restriction(
         (f.community, f.member.public_key().to_bytes().to_vec()),
-        buzz_db::moderation::RestrictionState {
+        colmenis_db::moderation::RestrictionState {
             banned: true,
             own_banned: true,
             muted_until: None,

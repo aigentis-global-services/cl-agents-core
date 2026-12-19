@@ -1,6 +1,6 @@
-//! Harness-side Buzz relay client.
+//! Harness-side Colmenis relay client.
 //!
-//! Connects to the Buzz relay via NIP-01 WebSocket, authenticates via NIP-42,
+//! Connects to the Colmenis relay via NIP-01 WebSocket, authenticates via NIP-42,
 //! discovers channels via REST API, and streams events back to the harness main
 //! loop. Also publishes ephemeral events (typing indicators) via the same
 //! WebSocket connection.
@@ -13,7 +13,7 @@
 //!
 //! A background tokio task owns the WebSocket stream. It:
 //! - Responds to Ping frames with Pong (preventing relay disconnect on long turns)
-//! - Forwards `BuzzEvent`s through an `mpsc` channel
+//! - Forwards `ColmenisEvent`s through an `mpsc` channel
 //! - Handles reconnection with `since` filters to avoid event loss
 //! - Responds to mid-session AUTH challenges
 //! - Publishes ephemeral events (typing indicators) via `PublishEvent` commands
@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 /// Default capacity of the event channel from background task to harness.
-/// Override with `BUZZ_ACP_EVENT_BUFFER` env var at startup.
+/// Override with `COLMENIS_ACP_EVENT_BUFFER` env var at startup.
 const EVENT_CHANNEL_CAPACITY_DEFAULT: usize = 256;
 /// Capacity of the command channel from harness to background task.
 const CMD_CHANNEL_CAPACITY: usize = 64;
@@ -33,7 +33,7 @@ const CMD_CHANNEL_CAPACITY: usize = 64;
 /// Read the event channel capacity from the environment, falling back to the
 /// compiled-in default. Parsed once at call-site (connect time).
 fn event_channel_capacity() -> usize {
-    std::env::var("BUZZ_ACP_EVENT_BUFFER")
+    std::env::var("COLMENIS_ACP_EVENT_BUFFER")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .map(|v| v.max(1)) // mpsc::channel panics on capacity 0
@@ -124,7 +124,7 @@ const GATED_OBSERVER_QUEUE_CAP: usize = 256;
 
 use std::time::Instant;
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     KIND_AGENT_OBSERVER_FRAME, KIND_MEMBER_ADDED_NOTIFICATION, KIND_MEMBER_REMOVED_NOTIFICATION,
     KIND_TYPING_INDICATOR,
 };
@@ -302,7 +302,7 @@ impl RestClient {
     /// matches this key. Missing, malformed, or unavailable identity data fails
     /// closed by returning an error/`None` to the caller. NIP-11 is standardized
     /// at the relay root; `/info` remains a compatibility fallback for relays
-    /// that expose the document through Buzz's explicit alias.
+    /// that expose the document through Colmenis's explicit alias.
     pub async fn relay_self(&self) -> Result<Option<String>, RelayError> {
         let mut failures = Vec::new();
         let mut saw_document_without_self = false;
@@ -618,7 +618,7 @@ impl RestClient {
 
 /// Events the harness cares about.
 #[derive(Debug, Clone)]
-pub struct BuzzEvent {
+pub struct ColmenisEvent {
     /// Which authenticated relay connection delivered this event. Generation 0
     /// is the initial connection; each successful reconnect increments it
     /// before any buffered or live event from that connection is forwarded.
@@ -723,14 +723,14 @@ type WsStream = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 /// Harness-side relay client.
 ///
-/// Connects to the Buzz relay, authenticates via NIP-42, and streams
+/// Connects to the Colmenis relay, authenticates via NIP-42, and streams
 /// matching events for subscribed channels.
 ///
 /// A background tokio task owns the WebSocket connection and responds to
 /// Ping frames, preventing disconnection during long agent turns.
 pub struct HarnessRelay {
     /// Receiver for events forwarded by the background task.
-    event_rx: mpsc::Receiver<Option<BuzzEvent>>,
+    event_rx: mpsc::Receiver<Option<ColmenisEvent>>,
     /// Receiver for encrypted observer control events addressed to this agent.
     observer_control_rx: Option<mpsc::Receiver<Event>>,
     /// Sender for commands to the background task.
@@ -807,7 +807,7 @@ impl HarnessRelay {
         let (ws, handshake_buffer) =
             retry_initial_connect(|| do_connect(relay_url, keys, auth_tag.as_ref())).await?;
 
-        let (event_tx, event_rx) = mpsc::channel::<Option<BuzzEvent>>(event_channel_capacity());
+        let (event_tx, event_rx) = mpsc::channel::<Option<ColmenisEvent>>(event_channel_capacity());
         let (observer_control_tx, observer_control_rx) =
             mpsc::channel::<Event>(event_channel_capacity());
         let (cmd_tx, cmd_rx) = mpsc::channel::<RelayCommand>(CMD_CHANNEL_CAPACITY);
@@ -864,7 +864,7 @@ impl HarnessRelay {
         let p_tag = SingleLetterTag::lowercase(Alphabet::P);
         let member_filter = nostr::Filter::new()
             .kind(Kind::Custom(
-                buzz_core::kind::KIND_NIP29_GROUP_MEMBERS as u16,
+                colmenis_core::kind::KIND_NIP29_GROUP_MEMBERS as u16,
             ))
             .custom_tags(p_tag, [pk_hex.as_str()]);
         let member_events = rest.query(&[member_filter]).await?;
@@ -901,7 +901,7 @@ impl HarnessRelay {
         let d_values: Vec<String> = channel_uuids.iter().map(|u| u.to_string()).collect();
         let meta_filter = nostr::Filter::new()
             .kind(Kind::Custom(
-                buzz_core::kind::KIND_NIP29_GROUP_METADATA as u16,
+                colmenis_core::kind::KIND_NIP29_GROUP_METADATA as u16,
             ))
             .custom_tags(d_tag, d_values);
         let meta_events = rest.query(&[meta_filter]).await?;
@@ -1009,7 +1009,7 @@ impl HarnessRelay {
     ///
     /// Reads from the background task's event channel. Returns `None` on
     /// connection loss — the caller should call [`reconnect`](Self::reconnect).
-    pub async fn next_event(&mut self) -> Option<BuzzEvent> {
+    pub async fn next_event(&mut self) -> Option<ColmenisEvent> {
         // The background task sends `None` to signal connection loss.
         self.event_rx.recv().await.flatten()
     }
@@ -1866,7 +1866,7 @@ async fn execute_connected_command(
 async fn run_background_task(
     mut ws: WsStream,
     initial_handshake_buffer: std::collections::VecDeque<RelayMessage>,
-    event_tx: mpsc::Sender<Option<BuzzEvent>>,
+    event_tx: mpsc::Sender<Option<ColmenisEvent>>,
     observer_control_tx: mpsc::Sender<Event>,
     mut cmd_rx: mpsc::Receiver<RelayCommand>,
     keys: Keys,
@@ -2328,7 +2328,7 @@ async fn run_background_task(
 async fn handle_ws_message(
     msg: Message,
     ws: &mut WsStream,
-    event_tx: &mpsc::Sender<Option<BuzzEvent>>,
+    event_tx: &mpsc::Sender<Option<ColmenisEvent>>,
     observer_control_tx: &mpsc::Sender<Event>,
     state: &mut BgState,
     keys: &Keys,
@@ -2356,7 +2356,7 @@ async fn handle_ws_message(
                     // harness queues.
                     let event_id = event.id.to_hex();
                     let event = match tokio::task::spawn_blocking(move || {
-                        buzz_core::verify_event(&event).map(|()| event)
+                        colmenis_core::verify_event(&event).map(|()| event)
                     })
                     .await
                     {
@@ -2419,7 +2419,7 @@ async fn handle_ws_message(
                             return true;
                         }
                         let ts = event.created_at.as_secs();
-                        let buzz_event = BuzzEvent {
+                        let colmenis_event = ColmenisEvent {
                             connection_generation: state.connection_generation,
                             channel_id: channel_uuid,
                             event: *event,
@@ -2433,7 +2433,7 @@ async fn handle_ws_message(
                                 "event channel at ≥80% capacity — backpressure imminent"
                             );
                         }
-                        match event_tx.try_send(Some(buzz_event)) {
+                        match event_tx.try_send(Some(colmenis_event)) {
                             Ok(()) => {
                                 state.membership_last_seen =
                                     Some(state.membership_last_seen.unwrap_or(0).max(ts));
@@ -2459,7 +2459,7 @@ async fn handle_ws_message(
                         let ts = event.created_at.as_secs();
                         let event_id_hex = event.id.to_hex();
                         if state.record_event(channel_id, &event) {
-                            let buzz_event = BuzzEvent {
+                            let colmenis_event = ColmenisEvent {
                                 connection_generation: state.connection_generation,
                                 channel_id,
                                 event: *event,
@@ -2474,7 +2474,7 @@ async fn handle_ws_message(
                                     "event channel at ≥80% capacity — backpressure imminent"
                                 );
                             }
-                            match event_tx.try_send(Some(buzz_event)) {
+                            match event_tx.try_send(Some(colmenis_event)) {
                                 Ok(()) => {}
                                 Err(mpsc::error::TrySendError::Full(_)) => {
                                     // Remove from dedup set so the replayed event
@@ -2730,7 +2730,7 @@ async fn handle_ws_message(
 async fn process_handshake_buffer(
     ws: &mut WsStream,
     buffer: std::collections::VecDeque<RelayMessage>,
-    event_tx: &mpsc::Sender<Option<BuzzEvent>>,
+    event_tx: &mpsc::Sender<Option<ColmenisEvent>>,
     observer_control_tx: &mpsc::Sender<Event>,
     state: &mut BgState,
     keys: &Keys,
@@ -3234,7 +3234,7 @@ async fn try_autonomous_reconnect(
     keys: &Keys,
     relay_url: &str,
     agent_pubkey_hex: &str,
-    event_tx: &mpsc::Sender<Option<BuzzEvent>>,
+    event_tx: &mpsc::Sender<Option<ColmenisEvent>>,
     observer_control_tx: &mpsc::Sender<Event>,
     auth_tag: Option<&nostr::Tag>,
 ) -> ReconnectOutcome {
@@ -3370,7 +3370,7 @@ async fn wait_for_reconnect(
     keys: &Keys,
     relay_url: &str,
     agent_pubkey_hex: &str,
-    event_tx: &mpsc::Sender<Option<BuzzEvent>>,
+    event_tx: &mpsc::Sender<Option<ColmenisEvent>>,
     observer_control_tx: &mpsc::Sender<Event>,
     skip_drain: bool,
     auth_tag: Option<&nostr::Tag>,
@@ -4222,7 +4222,7 @@ fn is_terminal_rustls_io_error(err: &std::io::Error) -> bool {
 
 /// Whether a relay's `OK false <message>` denial during NIP-42 auth is
 /// terminal, per the NIP-01 machine-readable prefixes the relay actually
-/// sends (`crates/buzz-relay/src/handlers/auth.rs`).
+/// sends (`crates/colmenis-relay/src/handlers/auth.rs`).
 ///
 /// `error:` marks the relay's own dependency failures (e.g. a ban-state DB
 /// lookup that couldn't run) — the relay is failing closed on itself, not
@@ -4283,7 +4283,7 @@ where
 }
 
 /// `User-Agent` sent on every relay WebSocket upgrade.
-const RELAY_USER_AGENT: &str = concat!("buzz-acp/", env!("CARGO_PKG_VERSION"));
+const RELAY_USER_AGENT: &str = concat!("colmenis-acp/", env!("CARGO_PKG_VERSION"));
 
 /// Perform a single WebSocket connect + NIP-42 auth handshake.
 ///
@@ -5095,7 +5095,7 @@ mod tests {
 
     async fn handle_test_relay_event(
         ws: &mut WsStream,
-        event_tx: &mpsc::Sender<Option<BuzzEvent>>,
+        event_tx: &mpsc::Sender<Option<ColmenisEvent>>,
         observer_control_tx: &mpsc::Sender<Event>,
         state: &mut BgState,
         subscription_id: &str,
@@ -6478,7 +6478,7 @@ mod tests {
     /// WebSocket endpoint, and tungstenite returns `Error::Http` (non-101
     /// response) or `Error::Url(UnsupportedUrlScheme)` depending on how far
     /// the handshake gets. Either way it must not be retried.
-    /// The upgrade `do_connect()` sends names buzz-acp and its version.
+    /// The upgrade `do_connect()` sends names colmenis-acp and its version.
     #[allow(clippy::result_large_err)] // tungstenite's handshake callback type
     #[tokio::test]
     async fn do_connect_sends_user_agent() {
@@ -6503,7 +6503,7 @@ mod tests {
         // The server hangs up after the upgrade, so the AUTH handshake fails.
         let _ = do_connect(&url, &nostr::Keys::generate(), None).await;
         assert_eq!(server.await.unwrap().unwrap(), RELAY_USER_AGENT);
-        assert!(RELAY_USER_AGENT.starts_with("buzz-acp/"));
+        assert!(RELAY_USER_AGENT.starts_with("colmenis-acp/"));
     }
 
     #[tokio::test]
@@ -6748,14 +6748,14 @@ mod tests {
     /// A rate-limited `OK(id, false, …)` must arm the backoff gate and re-park
     /// the refused frame, driven through the real frame dispatcher.
     ///
-    /// This is the buzz-acp side of the relay's rejection-correlation change:
+    /// This is the colmenis-acp side of the relay's rejection-correlation change:
     /// a refused EVENT is now acknowledged on its own channel instead of via
     /// NOTICE. Reverting either the gate arming or the requeue in the `Ok` arm
     /// must fail this test.
     #[tokio::test]
     async fn rate_limited_ok_arms_gate_and_reparks_refused_observer_frame() {
         let (mut client, _server) = test_ws_pair().await;
-        let (event_tx, _event_rx) = mpsc::channel::<Option<BuzzEvent>>(4);
+        let (event_tx, _event_rx) = mpsc::channel::<Option<ColmenisEvent>>(4);
         let (observer_control_tx, _observer_control_rx) = mpsc::channel::<Event>(4);
         let keys = Keys::generate();
         let mut state = BgState::new();
@@ -6853,7 +6853,7 @@ mod tests {
     #[tokio::test]
     async fn non_rate_limited_ok_rejection_retires_frame_without_arming_gate() {
         let (mut client, _server) = test_ws_pair().await;
-        let (event_tx, _event_rx) = mpsc::channel::<Option<BuzzEvent>>(4);
+        let (event_tx, _event_rx) = mpsc::channel::<Option<ColmenisEvent>>(4);
         let (observer_control_tx, _observer_control_rx) = mpsc::channel::<Event>(4);
         let keys = Keys::generate();
         let mut state = BgState::new();
@@ -6893,13 +6893,13 @@ mod tests {
     /// Build a signed observer telemetry frame (kind 24200) for gate tests.
     fn make_observer_frame(keys: &Keys) -> Event {
         let recipient = Keys::generate();
-        let encrypted = buzz_core::observer::encrypt_observer_payload(
+        let encrypted = colmenis_core::observer::encrypt_observer_payload(
             keys,
             &recipient.public_key(),
             &json!({"type": "test"}),
         )
         .expect("encrypt test observer payload");
-        buzz_sdk::build_agent_observer_frame(
+        colmenis_sdk::build_agent_observer_frame(
             &recipient.public_key().to_hex(),
             &keys.public_key().to_hex(),
             "telemetry",

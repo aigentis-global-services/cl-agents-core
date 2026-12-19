@@ -1,4 +1,4 @@
-// Model of the parts of Buzz's Git-on-object-storage push path that the TLA+
+// Model of the parts of Colmenis's Git-on-object-storage push path that the TLA+
 // model (docs/spec/GitOnObjectStore.tla) leaves out: the serving-write lease
 // around the pointer CAS and the timestamps of the kind:30618 events. It also
 // states the publish decision over what clients are told, which complements
@@ -12,10 +12,10 @@
 //   carry no commands at all.
 // - finalize_push decides whether to publish (`push_disposition`), then CASes
 //   the manifest pointer inside a serving-write lease that can be lost around
-//   the CAS (buzz-deletion).
+//   the CAS (colmenis-deletion).
 // - after the CAS, the relay emits a kind:30618 ref-state event; clients read
 //   the newest one, ties broken by lowest id
-//   (desktop/src/features/projects/hooks.ts, buzz-db ORDER BY created_at DESC,
+//   (desktop/src/features/projects/hooks.ts, colmenis-db ORDER BY created_at DESC,
 //   id ASC).
 //
 // Invariants are stated over what clients observe, not over protocol
@@ -36,7 +36,7 @@
 // written before `published_at` existed carry none; the argument for them
 // rests on an assumption about clocks that is stated in
 // docs/git-on-object-storage.md and is not modeled here.
-module buzzgit {
+module colmenisgit {
   // "refs":   publish when receive-pack changed the workspace refs (the
   //           implemented rule, `push_disposition`).
   // "report": publish when the status report has an `ok` line or no `ng`
@@ -295,12 +295,12 @@ module buzzgit {
 
 // The code before the fixes.
 module current {
-  import buzzgit(PUBLISH_RULE = "no_ng", FIX_LEASE = false, FIX_TIMESTAMPS = false).*
+  import colmenisgit(PUBLISH_RULE = "no_ng", FIX_LEASE = false, FIX_TIMESTAMPS = false).*
 }
 
 // The code as it is.
 module fixed {
-  import buzzgit(PUBLISH_RULE = "refs", FIX_LEASE = true, FIX_TIMESTAMPS = true).*
+  import colmenisgit(PUBLISH_RULE = "refs", FIX_LEASE = true, FIX_TIMESTAMPS = true).*
 }
 
 // One defect at a time, to attribute each counterexample.
@@ -308,20 +308,20 @@ module fixed {
 // The original rule: violates noFalseSuccess (a partially accepted push is
 // not published) and publicationChangesRefs.
 module partialBugOnly {
-  import buzzgit(PUBLISH_RULE = "no_ng", FIX_LEASE = true, FIX_TIMESTAMPS = true).*
+  import colmenisgit(PUBLISH_RULE = "no_ng", FIX_LEASE = true, FIX_TIMESTAMPS = true).*
 }
 
 // The rule that reads the status report: satisfies noFalseSuccess, violates
 // publicationChangesRefs (a request with no commands, or a declined push from
 // a client without report-status, is published).
 module reportRuleOnly {
-  import buzzgit(PUBLISH_RULE = "report", FIX_LEASE = true, FIX_TIMESTAMPS = true).*
+  import colmenisgit(PUBLISH_RULE = "report", FIX_LEASE = true, FIX_TIMESTAMPS = true).*
 }
 
 module leaseBugOnly {
-  import buzzgit(PUBLISH_RULE = "refs", FIX_LEASE = false, FIX_TIMESTAMPS = true).*
+  import colmenisgit(PUBLISH_RULE = "refs", FIX_LEASE = false, FIX_TIMESTAMPS = true).*
 }
 
 module timestampBugOnly {
-  import buzzgit(PUBLISH_RULE = "refs", FIX_LEASE = true, FIX_TIMESTAMPS = false).*
+  import colmenisgit(PUBLISH_RULE = "refs", FIX_LEASE = true, FIX_TIMESTAMPS = false).*
 }

@@ -2,7 +2,7 @@
 //!
 //! This module hosts the [`Tracer`] re-export and the per-request emit
 //! helpers that translate the relay's actual decisions into [`TraceStep`]s
-//! from `buzz-conformance`. See `crates/buzz-conformance/src/lib.rs` for
+//! from `colmenis-conformance`. See `crates/colmenis-conformance/src/lib.rs` for
 //! the schema and `docs/spec/MultiTenantRelay.tla` for what the schema is
 //! grounded in.
 //!
@@ -33,11 +33,11 @@
 
 use std::sync::Arc;
 
-use buzz_core::tenant::TenantContext;
+use colmenis_core::tenant::TenantContext;
 use nostr::PublicKey;
 use uuid::Uuid;
 
-pub use buzz_conformance::{
+pub use colmenis_conformance::{
     AbstractState, ActorLabel, ChannelLabel, CommunityLabel, HostLabel, OpaqueId, SanitizedReason,
     TraceAction, TraceStep, Tracer, Verdict,
 };
@@ -171,7 +171,7 @@ pub fn record_req_authcheck(
 ///
 /// - If the row is **channel-scoped** (`row.channel_id == Some(ch)`):
 ///   look up `ch` in `channel_communities` (precomputed via
-///   [`buzz_db::Buzz::communities_of_channels`]). On a hit, return the
+///   [`colmenis_db::Colmenis::communities_of_channels`]). On a hit, return the
 ///   looked-up label. On a miss, return `None` — the caller MUST treat
 ///   this as a coverage breach and fail closed.
 /// - If the row is **channel-less** (`row.channel_id == None`):
@@ -186,7 +186,7 @@ pub fn record_req_authcheck(
 fn project_row_community(
     row_channel_id: Option<Uuid>,
     resolved: &CommunityLabel,
-    channel_communities: &std::collections::HashMap<Uuid, buzz_core::CommunityId>,
+    channel_communities: &std::collections::HashMap<Uuid, colmenis_core::CommunityId>,
 ) -> Option<CommunityLabel> {
     match row_channel_id {
         None => Some(*resolved),
@@ -229,12 +229,12 @@ pub enum RowCommunityProjection {
 /// `rows` is the list of `(channel_id_option)` per row in the result
 /// set, in the order the relay will deliver them.
 /// `channel_communities` is the result of
-/// [`buzz_db::Buzz::communities_of_channels`] over the distinct
+/// [`colmenis_db::Colmenis::communities_of_channels`] over the distinct
 /// channel ids in `rows`.
 pub fn project_row_communities(
     rows: &[Option<Uuid>],
     resolved: &CommunityLabel,
-    channel_communities: &std::collections::HashMap<Uuid, buzz_core::CommunityId>,
+    channel_communities: &std::collections::HashMap<Uuid, colmenis_core::CommunityId>,
 ) -> RowCommunityProjection {
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
@@ -267,7 +267,7 @@ pub fn record_read_message_rows(
     state: &AbstractState,
     filter_channel: Option<Uuid>,
     rows: &[Option<Uuid>],
-    channel_communities: &std::collections::HashMap<Uuid, buzz_core::CommunityId>,
+    channel_communities: &std::collections::HashMap<Uuid, colmenis_core::CommunityId>,
 ) {
     let projection = project_row_communities(rows, &state.resolved_community, channel_communities);
     match projection {
@@ -302,7 +302,7 @@ pub fn record_read_by_id_rows(
     state: &AbstractState,
     filter_channel: Option<Uuid>,
     rows: &[Option<Uuid>],
-    channel_communities: &std::collections::HashMap<Uuid, buzz_core::CommunityId>,
+    channel_communities: &std::collections::HashMap<Uuid, colmenis_core::CommunityId>,
 ) {
     let projection = project_row_communities(rows, &state.resolved_community, channel_communities);
     match projection {
@@ -678,7 +678,7 @@ mod tests {
     /// resolved community is NOT substituted.
     #[test]
     fn project_row_communities_channel_scoped_uses_lookup_label() {
-        use buzz_core::CommunityId;
+        use colmenis_core::CommunityId;
         let resolved = CommunityLabel::from_uuid(Uuid::from_u128(0xA));
         let foreign = Uuid::from_u128(0xF0);
         let ch_id = Uuid::from_u128(0xC0);
@@ -755,7 +755,7 @@ mod tests {
     /// label, not the resolved one.
     #[test]
     fn record_read_by_id_rows_ok_emits_read_by_id_rows() {
-        use buzz_core::CommunityId;
+        use colmenis_core::CommunityId;
         let typed = Arc::new(VecTracer::default());
         let inner: Arc<dyn Tracer> = typed.clone();
         let state = dummy_state();

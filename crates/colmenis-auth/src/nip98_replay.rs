@@ -19,8 +19,8 @@
 //! attacker who knows a future event id of a victim DoS the legitimate event.
 //!
 //! ```ignore
-//! let pubkey = buzz_auth::verify_nip98_event(json, url, method, body)?;
-//! if !replay.try_mark(&ctx, &event_id, buzz_auth::DEFAULT_REPLAY_TTL_SECS).await? {
+//! let pubkey = colmenis_auth::verify_nip98_event(json, url, method, body)?;
+//! if !replay.try_mark(&ctx, &event_id, colmenis_auth::DEFAULT_REPLAY_TTL_SECS).await? {
 //!     return Err(AuthError::Nip98Replay);
 //! }
 //! // safe to honor the request as `pubkey`
@@ -33,7 +33,7 @@
 
 use std::{future::Future, pin::Pin};
 
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::EventId;
 
 use crate::{error::AuthError, TIMESTAMP_TOLERANCE_SECS};
@@ -73,7 +73,7 @@ pub const MAX_REPLAY_TTL_SECS: u64 = 3600;
 
 /// Shared seen-set for NIP-98 event ids, scoped per community.
 ///
-/// The production implementation lives in `buzz-pubsub` (Redis `SET NX EX`).
+/// The production implementation lives in `colmenis-pubsub` (Redis `SET NX EX`).
 /// A test impl is provided behind `cfg(any(test, feature = "test-utils"))`.
 pub trait Nip98ReplayGuard: Send + Sync {
     /// Atomically claim `event_id` in an explicit deployment or community scope.
@@ -156,7 +156,7 @@ impl Nip98ReplayGuard for AlwaysFreshReplayGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::CommunityId;
+    use colmenis_core::CommunityId;
     use nostr::{EventBuilder, Keys, Kind};
     use sha2::{Digest, Sha256};
     use uuid::Uuid;

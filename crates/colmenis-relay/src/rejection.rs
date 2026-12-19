@@ -10,7 +10,7 @@ use crate::admission::AdmissionError;
 use crate::connection::{AuthState, ConnectionState};
 use crate::protocol::{ClientMessage, RelayMessage};
 use crate::state::AppState;
-use buzz_auth::LimitType;
+use colmenis_auth::LimitType;
 
 /// What a rejected client frame is correlated back to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,7 +87,7 @@ pub(crate) async fn enforce_ws_admission(
     .await;
     send_admission_result(conn, state, ws_result, msg, "ws_operations").await?;
 
-    if matches!(msg, ClientMessage::Event(event) if !buzz_core::kind::is_ephemeral(event.kind.as_u16() as u32))
+    if matches!(msg, ClientMessage::Event(event) if !colmenis_core::kind::is_ephemeral(event.kind.as_u16() as u32))
     {
         let message_limit = if is_agent {
             limits.agent_standard_messages_per_min
@@ -138,7 +138,7 @@ async fn send_admission_result(
             "admission_unavailable",
         ),
     };
-    metrics::counter!("buzz_admission_rejections_total", "transport" => "websocket", "reason" => label, "bucket" => bucket).increment(1);
+    metrics::counter!("colmenis_admission_rejections_total", "transport" => "websocket", "reason" => label, "bucket" => bucket).increment(1);
     match msg {
         // A refused REQ or sync retires whatever held its ID before `CLOSED`.
         ClientMessage::Req { sub_id, .. } | ClientMessage::ArtifactSync { sub_id, .. } => {

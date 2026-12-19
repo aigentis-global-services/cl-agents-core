@@ -1,7 +1,7 @@
 //! Metadata-only recovery after a reply deletion whose live recount was missed.
 
 use axum::{http::StatusCode, Json};
-use buzz_core::{kind::KIND_THREAD_SUMMARY, TenantContext};
+use colmenis_core::{kind::KIND_THREAD_SUMMARY, TenantContext};
 use nostr::{EventBuilder, Filter, Kind, Tag};
 use serde_json::Value;
 use uuid::Uuid;

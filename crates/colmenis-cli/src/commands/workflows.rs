@@ -2,15 +2,15 @@ use sha2::{Digest, Sha256};
 
 use crate::client::{
     extract_d_tag, extract_relay_response_field, normalize_write_response, print_create_response,
-    BuzzClient,
+    ColmenisClient,
 };
 use crate::error::CliError;
 use crate::validate::{parse_uuid, read_or_stdin, sdk_err, validate_uuid};
 
-// TODO(phase-4): Replace raw nostr::EventBuilder usage with buzz-sdk builder functions
+// TODO(phase-4): Replace raw nostr::EventBuilder usage with colmenis-sdk builder functions
 
 /// List workflows in a channel — query kind:30620 workflow definition events.
-pub async fn cmd_list_workflows(client: &BuzzClient, channel_id: &str) -> Result<(), CliError> {
+pub async fn cmd_list_workflows(client: &ColmenisClient, channel_id: &str) -> Result<(), CliError> {
     validate_uuid(channel_id)?;
     let filter = serde_json::json!({
         "kinds": [30620],
@@ -35,7 +35,7 @@ pub async fn cmd_list_workflows(client: &BuzzClient, channel_id: &str) -> Result
 }
 
 /// Get a single workflow definition.
-pub async fn cmd_get_workflow(client: &BuzzClient, workflow_id: &str) -> Result<(), CliError> {
+pub async fn cmd_get_workflow(client: &ColmenisClient, workflow_id: &str) -> Result<(), CliError> {
     validate_uuid(workflow_id)?;
     let filter = serde_json::json!({
         "kinds": [30620],
@@ -64,7 +64,7 @@ pub async fn cmd_get_workflow(client: &BuzzClient, workflow_id: &str) -> Result<
 /// This command will return an empty array until the relay adds event emission
 /// or a dedicated REST endpoint for run history.
 pub async fn cmd_get_workflow_runs(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     workflow_id: &str,
     limit: Option<u32>,
 ) -> Result<(), CliError> {
@@ -96,7 +96,7 @@ pub async fn cmd_get_workflow_runs(
 
 /// Create a workflow — sign and submit a kind:30620 event.
 pub async fn cmd_create_workflow(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     yaml: &str,
 ) -> Result<(), CliError> {
@@ -104,7 +104,7 @@ pub async fn cmd_create_workflow(
     let yaml_definition = read_or_stdin(yaml)?;
 
     let workflow_id = uuid::Uuid::new_v4();
-    let builder = buzz_sdk::build_workflow_def(channel_uuid, workflow_id, &yaml_definition)
+    let builder = colmenis_sdk::build_workflow_def(channel_uuid, workflow_id, &yaml_definition)
         .map_err(sdk_err)?;
     let event = client.sign_event(builder).await?;
 
@@ -117,7 +117,7 @@ pub async fn cmd_create_workflow(
 
 /// Update a workflow — sign and submit an updated kind:30620 event with same d-tag.
 pub async fn cmd_update_workflow(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     workflow_id: &str,
     yaml: &str,
@@ -138,9 +138,13 @@ pub async fn cmd_update_workflow(
         .and_then(|id| id.as_str())
         .ok_or_else(|| CliError::NotFound(format!("workflow {workflow_id} not found")))?;
 
-    let builder =
-        buzz_sdk::build_workflow_update(channel_uuid, wf_uuid, &yaml_definition, expected_revision)
-            .map_err(sdk_err)?;
+    let builder = colmenis_sdk::build_workflow_update(
+        channel_uuid,
+        wf_uuid,
+        &yaml_definition,
+        expected_revision,
+    )
+    .map_err(sdk_err)?;
     let event = client.sign_event(builder).await?;
 
     let resp = client.submit_event(event).await?;
@@ -149,10 +153,13 @@ pub async fn cmd_update_workflow(
 }
 
 /// Delete a workflow — sign and submit a kind:5 deletion event.
-pub async fn cmd_delete_workflow(client: &BuzzClient, workflow_id: &str) -> Result<(), CliError> {
+pub async fn cmd_delete_workflow(
+    client: &ColmenisClient,
+    workflow_id: &str,
+) -> Result<(), CliError> {
     let wf_uuid = parse_uuid(workflow_id)?;
-    let builder =
-        buzz_sdk::build_workflow_delete(&client.public_key().to_hex(), wf_uuid).map_err(sdk_err)?;
+    let builder = colmenis_sdk::build_workflow_delete(&client.public_key().to_hex(), wf_uuid)
+        .map_err(sdk_err)?;
     let event = client.sign_event(builder).await?;
 
     let resp = client.submit_event(event).await?;
@@ -165,7 +172,7 @@ pub async fn cmd_delete_workflow(client: &BuzzClient, workflow_id: &str) -> Resu
 /// When `inputs` is provided, it is parsed as a JSON object and used as the
 /// event content (MCP parity). When omitted, the event content is `{}`.
 pub async fn cmd_trigger_workflow(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     workflow_id: &str,
     inputs: Option<&str>,
 ) -> Result<(), CliError> {
@@ -184,7 +191,7 @@ pub async fn cmd_trigger_workflow(
         let tags = vec![Tag::parse(["d", &wf_uuid.to_string()])
             .map_err(|e| CliError::Other(format!("tag error: {e}")))?];
         let builder = EventBuilder::new(
-            Kind::Custom(buzz_sdk::kind::KIND_WORKFLOW_TRIGGER as u16),
+            Kind::Custom(colmenis_sdk::kind::KIND_WORKFLOW_TRIGGER as u16),
             &content,
         )
         .tags(tags);
@@ -192,7 +199,7 @@ pub async fn cmd_trigger_workflow(
         let resp = client.submit_event(event).await?;
         println!("{}", normalize_write_response(&resp));
     } else {
-        let builder = buzz_sdk::build_workflow_trigger(wf_uuid).map_err(sdk_err)?;
+        let builder = colmenis_sdk::build_workflow_trigger(wf_uuid).map_err(sdk_err)?;
         let event = client.sign_event(builder).await?;
         let resp = client.submit_event(event).await?;
         println!("{}", normalize_write_response(&resp));
@@ -202,7 +209,7 @@ pub async fn cmd_trigger_workflow(
 
 /// Approve or deny a workflow step — sign and submit a kind:46030 (grant) or 46031 (deny) event.
 pub async fn cmd_approve_step(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     approval_token: &str,
     approved: bool,
     note: Option<&str>,
@@ -214,7 +221,7 @@ pub async fn cmd_approve_step(
     // The relay expects d-tag = hex(SHA256(token)), not the raw token UUID.
     let token_hash = hex::encode(Sha256::digest(approval_token.as_bytes()));
     let builder =
-        buzz_sdk::build_workflow_approval(&token_hash, approved, content).map_err(sdk_err)?;
+        colmenis_sdk::build_workflow_approval(&token_hash, approved, content).map_err(sdk_err)?;
     let event = client.sign_event(builder).await?;
 
     let resp = client.submit_event(event).await?;
@@ -222,7 +229,7 @@ pub async fn cmd_approve_step(
     Ok(())
 }
 
-pub async fn dispatch(cmd: crate::WorkflowsCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::WorkflowsCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::WorkflowsCmd;
     match cmd {
         WorkflowsCmd::List { channel } => cmd_list_workflows(client, &channel).await,

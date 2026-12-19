@@ -9,12 +9,12 @@ use nostr::Event;
 use sqlx::{PgPool, QueryBuilder, Row};
 use uuid::Uuid;
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     event_kind_i32, is_ephemeral, is_parameterized_replaceable, KIND_AUTH, KIND_CANVAS,
     KIND_EVENT_REMINDER, KIND_HUDDLE_STARTED, SHARED_GATED_KINDS,
 };
-use buzz_core::{CommunityId, StoredEvent};
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::{CommunityId, StoredEvent};
+use colmenis_datastore_tracing::datastore_span;
 
 use crate::error::{DbError, Result};
 use crate::store::recent_pass::Range;
@@ -35,8 +35,8 @@ pub const DEFAULT_MAX_PAGE_LIMIT: i64 = 1_000;
 
 /// NIP-AR revision and removal kinds, whose stable identity is a `d` tag.
 pub const ARTIFACT_KINDS: [i32; 2] = [
-    buzz_core::kind::KIND_ARTIFACT as i32,
-    buzz_core::kind::KIND_ARTIFACT_REMOVAL as i32,
+    colmenis_core::kind::KIND_ARTIFACT as i32,
+    colmenis_core::kind::KIND_ARTIFACT_REMOVAL as i32,
 ];
 
 /// Optional filters for [`query_events`].
@@ -134,7 +134,7 @@ pub struct EventQuery {
     pub shared_gated_reader: Option<Vec<u8>>,
     /// The channel types whose membership notices (44100/44101) the query may
     /// return: the filter's `#t` values
-    /// ([`buzz_core::filter::notice_channel_types`]). `None` means the legacy
+    /// ([`colmenis_core::filter::notice_channel_types`]). `None` means the legacy
     /// types only, so a read path that does not set it never returns a notice
     /// about a type added later, such as a system channel (NIP-CL).
     pub notice_channel_types: Option<Vec<String>>,
@@ -496,7 +496,7 @@ async fn insert_event_on(
     let pubkey_bytes = event.pubkey.to_bytes();
     let sig_bytes = event.sig.serialize();
     let tags_json = serde_json::to_value(&event.tags)?;
-    // Cast chain: nostr Kind (u16) → i32 (Postgres INT column). Safe: all Buzz kinds fit in i32.
+    // Cast chain: nostr Kind (u16) → i32 (Postgres INT column). Safe: all Colmenis kinds fit in i32.
     let kind_i32 = event_kind_i32(event);
     let created_at_secs = event.created_at.as_secs() as i64;
     let created_at = DateTime::from_timestamp(created_at_secs, 0)
@@ -924,8 +924,8 @@ fn push_event_filters(qb: &mut QueryBuilder<sqlx::Postgres>, col_prefix: &str, q
 /// `thread_metadata`: channel messages, whose clients always mark the root
 /// with NIP-10 `root`/`reply` tags.
 const THREAD_REPLY_KINDS: [i32; 2] = [
-    buzz_core::kind::KIND_STREAM_MESSAGE as i32,
-    buzz_core::kind::KIND_STREAM_MESSAGE_V2 as i32,
+    colmenis_core::kind::KIND_STREAM_MESSAGE as i32,
+    colmenis_core::kind::KIND_STREAM_MESSAGE_V2 as i32,
 ];
 
 /// The candidate thread root of a "replies to this message" read: one channel,
@@ -1005,7 +1005,8 @@ async fn is_recorded_reply(
         .transpose()
         .map_err(|_| DbError::InvalidData("invalid message tags".into()))?
         .unwrap_or_default();
-    let markers = buzz_core::nip10::parse_thread_markers_from_parts(tags.iter().map(Vec::as_slice));
+    let markers =
+        colmenis_core::nip10::parse_thread_markers_from_parts(tags.iter().map(Vec::as_slice));
     Ok(markers.resolve().is_some())
 }
 
@@ -1419,15 +1420,15 @@ fn push_channel_scope(qb: &mut QueryBuilder<sqlx::Postgres>, col_prefix: &str, q
 }
 
 /// Return only membership notices whose channel type the query may see
-/// (NIP-CL), as [`buzz_core::filter::notice_visible`] does in `filters_match`:
+/// (NIP-CL), as [`colmenis_core::filter::notice_visible`] does in `filters_match`:
 /// `AND (kind NOT IN (44100, 44101) OR <type tag in visible types>
 /// [OR <no type tag>])`. An untagged notice is a legacy type, so it is kept
 /// only when a legacy type is visible. Pushed before `LIMIT` so hidden rows
 /// cannot take page slots. Skipped when the query's kinds cannot match a
 /// notice.
 fn push_notice_visibility(qb: &mut QueryBuilder<sqlx::Postgres>, col_prefix: &str, q: &EventQuery) {
-    use buzz_core::channel::LEGACY_CHANNEL_TYPES;
-    use buzz_core::filter::{MEMBERSHIP_NOTICE_KINDS, NOTICE_CHANNEL_TYPE_TAG};
+    use colmenis_core::channel::LEGACY_CHANNEL_TYPES;
+    use colmenis_core::filter::{MEMBERSHIP_NOTICE_KINDS, NOTICE_CHANNEL_TYPE_TAG};
     if let Some(kinds) = q.kinds.as_deref() {
         if !kinds
             .iter()
@@ -2344,7 +2345,7 @@ pub async fn insert_canvas_head_checked(
     channel_id: Uuid,
     precondition: ChannelHeadPrecondition<'_>,
 ) -> Result<(StoredEvent, ChannelHeadWriteStatus)> {
-    let kind_i32 = buzz_core::kind::event_kind_i32(event);
+    let kind_i32 = colmenis_core::kind::event_kind_i32(event);
     if kind_i32 != KIND_CANVAS as i32 {
         return Err(DbError::InvalidData(format!(
             "insert_canvas_head_checked requires kind {KIND_CANVAS}, got {kind_i32}"
@@ -2517,7 +2518,7 @@ impl Db {
     /// ([`crate::RoutePredicate::for_query`]): a channel-pinned query with an
     /// `until` upper bound may be served covered (provably complete below
     /// the fence wall); anything else is bounded-staleness only. The whole
-    /// seam is gated on `BUZZ_REPLICA_READ_MAX_AGE_MS` (default off): when
+    /// seam is gated on `COLMENIS_REPLICA_READ_MAX_AGE_MS` (default off): when
     /// unset, even covered-eligible queries stay on the writer, so merging
     /// this seam is a true no-op until the budget is configured. Every
     /// failure fails closed to the writer, except a statement-timeout cancel
@@ -3417,10 +3418,10 @@ mod postgres_tests {
     use crate::test_support::ScratchDb;
     use nostr::{EventBuilder, Keys, Kind, Tag};
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
 
@@ -5400,7 +5401,9 @@ mod postgres_tests {
             .snapshot()
             .into_vec()
             .into_iter()
-            .filter(|(key, ..)| key.key().name() == "buzz_db_channel_ttl_refresh_failures_total")
+            .filter(|(key, ..)| {
+                key.key().name() == "colmenis_db_channel_ttl_refresh_failures_total"
+            })
             .collect();
         assert!(
             refresh_failures.is_empty(),
@@ -5742,17 +5745,20 @@ mod postgres_tests {
         let db = Db::from_pool(setup_pool().await);
         let community = CommunityId::from_uuid(make_test_community(&db.pool).await);
         let keys = Keys::generate();
-        let kind = buzz_core::kind::KIND_PROJECT as i32;
+        let kind = colmenis_core::kind::KIND_PROJECT as i32;
         let d_tag = "stale-tombstone-project";
         let pubkey = keys.public_key().to_bytes().to_vec();
         let base = Timestamp::now().as_secs();
 
         let version = |content: &str, offset: u64| {
-            EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_PROJECT as u16), content)
-                .tags(vec![Tag::parse(["d", d_tag]).expect("d tag")])
-                .custom_created_at(Timestamp::from(base + offset))
-                .sign_with_keys(&keys)
-                .expect("sign project version")
+            EventBuilder::new(
+                Kind::Custom(colmenis_core::kind::KIND_PROJECT as u16),
+                content,
+            )
+            .tags(vec![Tag::parse(["d", d_tag]).expect("d tag")])
+            .custom_created_at(Timestamp::from(base + offset))
+            .sign_with_keys(&keys)
+            .expect("sign project version")
         };
 
         for (content, offset) in [("v1", 0), ("v2", 100)] {
@@ -5877,12 +5883,12 @@ mod postgres_tests {
             counters,
             [
                 (
-                    ("buzz_db_pool_acquire_started_total".to_owned(), None),
+                    ("colmenis_db_pool_acquire_started_total".to_owned(), None),
                     1,
                 ),
                 (
                     (
-                        "buzz_db_pool_acquire_attempts_total".to_owned(),
+                        "colmenis_db_pool_acquire_attempts_total".to_owned(),
                         Some("success".to_owned()),
                     ),
                     1,
@@ -5924,7 +5930,7 @@ mod postgres_tests {
 
         let pool = setup_pool().await;
         let community = make_test_community(&pool).await;
-        let community_id = buzz_core::CommunityId::from_uuid(community);
+        let community_id = colmenis_core::CommunityId::from_uuid(community);
         let parent = make_test_channel(&pool, community, None).await;
         let session = make_test_channel(&pool, community, None).await;
         let creator = vec![0xAAu8; 32];
@@ -6046,7 +6052,7 @@ mod postgres_tests {
     fn make_canvas_event_at(base: u64, content: &str, created_at: u64) -> nostr::Event {
         // Each test owns its fresh base; logical seconds and ties stay explicit.
         make_event_at(
-            buzz_core::kind::KIND_CANVAS as u16,
+            colmenis_core::kind::KIND_CANVAS as u16,
             content,
             base + created_at,
         )
@@ -6439,7 +6445,7 @@ mod postgres_tests {
     fn canvas_lock_key(community: CommunityId, channel: Uuid) -> i64 {
         crate::store::replaceable::event_replacement_lock_key(
             community,
-            buzz_core::kind::KIND_CANVAS as i32,
+            colmenis_core::kind::KIND_CANVAS as i32,
             &[],
             Some(channel.as_bytes().as_slice()),
         )
@@ -6597,7 +6603,7 @@ mod postgres_tests {
              ORDER BY created_at DESC, id ASC LIMIT 1",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_CANVAS as i32)
+        .bind(colmenis_core::kind::KIND_CANVAS as i32)
         .bind(channel)
         .fetch_one(&pool)
         .await
@@ -6714,7 +6720,7 @@ mod postgres_tests {
              WHERE community_id = $1 AND kind = $2 AND channel_id = $3 AND deleted_at IS NULL",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_CANVAS as i32)
+        .bind(colmenis_core::kind::KIND_CANVAS as i32)
         .bind(channel)
         .fetch_one(&pool)
         .await
@@ -6728,7 +6734,7 @@ mod postgres_tests {
              ORDER BY created_at DESC, id ASC LIMIT 1",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_CANVAS as i32)
+        .bind(colmenis_core::kind::KIND_CANVAS as i32)
         .bind(channel)
         .fetch_one(&pool)
         .await
@@ -6839,7 +6845,7 @@ mod postgres_tests {
              WHERE community_id = $1 AND kind = $2 AND channel_id = $3 AND deleted_at IS NULL",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_CANVAS as i32)
+        .bind(colmenis_core::kind::KIND_CANVAS as i32)
         .bind(channel)
         .fetch_one(&pool)
         .await
@@ -6853,7 +6859,7 @@ mod postgres_tests {
              ORDER BY created_at DESC, id ASC LIMIT 1",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_CANVAS as i32)
+        .bind(colmenis_core::kind::KIND_CANVAS as i32)
         .bind(channel)
         .fetch_one(&pool)
         .await

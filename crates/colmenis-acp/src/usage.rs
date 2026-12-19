@@ -2,7 +2,7 @@
 //!
 //! Agents that support usage reporting emit a `_goose/unstable/session/update`
 //! notification (with `sessionUpdate: "usage_update"`) at the end of every
-//! turn.  Both goose and buzz-agent use this same wire format.  The payload
+//! turn.  Both goose and colmenis-agent use this same wire format.  The payload
 //! carries session-cumulative token counts from which we derive per-turn
 //! deltas.
 //!
@@ -51,7 +51,7 @@ use std::collections::HashMap;
 /// }
 /// ```
 ///
-/// `used` and `contextLimit` are optional because buzz-agent does not track a
+/// `used` and `contextLimit` are optional because colmenis-agent does not track a
 /// context window limit; the fields are present when goose emits them.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -74,18 +74,18 @@ pub(crate) enum GooseSessionUpdateVariant {
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct UsageUpdatePayload {
-    /// Total tokens used (context-usage proxy). Optional — buzz-agent omits
+    /// Total tokens used (context-usage proxy). Optional — colmenis-agent omits
     /// this field or sends 0 because it does not track a context window limit.
     #[serde(default)]
     #[allow(dead_code)]
     pub used: u64,
-    /// Context window size. Optional — buzz-agent omits this field.
+    /// Context window size. Optional — colmenis-agent omits this field.
     #[serde(default)]
     #[allow(dead_code)]
     pub context_limit: u64,
     /// Session-cumulative inclusive input tokens.
     ///
-    /// `None` when buzz-agent omitted the field — this happens when the
+    /// `None` when colmenis-agent omitted the field — this happens when the
     /// session-cumulative sum overflowed `u64::MAX`.  Goose always emits this
     /// field, so `None` from goose is not expected; `#[serde(default)]` keeps
     /// backward compatibility with any producer that omits it.
@@ -117,7 +117,7 @@ pub(crate) struct UsageUpdatePayload {
     pub accumulated_cache_write_tokens: Option<u64>,
     pub accumulated_cost: Option<f64>,
     /// Session-cumulative genuine provider total tokens. Optional — only
-    /// emitted by buzz-agent when every turn in the session so far supplied a
+    /// emitted by colmenis-agent when every turn in the session so far supplied a
     /// provider-reported total. Absent for goose (field ignore-if-absent for
     /// backward compat), for Anthropic-backed turns, and for sessions where any
     /// turn lacked a provider total. NIP-AM forbids deriving this by summing
@@ -136,7 +136,7 @@ pub(crate) struct UsageUpdatePayload {
     /// Do NOT use this value directly to advance the session-cumulative
     /// baseline: it is per-turn only and must not persist to `SessionState`.
     #[serde(default)]
-    pub pricing_identity: Option<buzz_core::agent_turn_metric::PricingIdentity>,
+    pub pricing_identity: Option<colmenis_core::agent_turn_metric::PricingIdentity>,
 }
 
 /// Per-session normalization state: the last cumulative snapshot we saw.
@@ -221,17 +221,17 @@ pub struct TurnUsage {
     /// Session-cumulative output tokens as reported by goose at end of turn.
     /// `None` when the publisher omitted the field (overflow-poisoned session).
     pub cumulative_output_tokens: Option<u64>,
-    /// Session-cumulative genuine provider total tokens as reported by buzz-agent;
+    /// Session-cumulative genuine provider total tokens as reported by colmenis-agent;
     /// `None` when the session has never emitted one or any turn lacked one.
     pub cumulative_total_tokens: Option<u64>,
     /// Session-cumulative estimated cost in USD; `None` if goose did not report it.
     pub cumulative_cost_usd: Option<f64>,
-    /// Session-cumulative cache-read input tokens as reported by buzz-agent.
+    /// Session-cumulative cache-read input tokens as reported by colmenis-agent.
     /// `None` when the harness has never reported this field (e.g. goose or
     /// any harness that omits `accumulatedCachedInputTokens`).
     /// `Some(0)` when the harness reported zero cache hits.
     pub cumulative_cache_read_tokens: Option<u64>,
-    /// Session-cumulative cache-write tokens as reported by buzz-agent.
+    /// Session-cumulative cache-write tokens as reported by colmenis-agent.
     /// `None` when the harness has never reported this field.
     /// `Some(0)` when the harness reported zero cache writes.
     pub cumulative_cache_write_tokens: Option<u64>,
@@ -241,7 +241,7 @@ pub struct TurnUsage {
     /// Billing identity for this turn, as received from the publisher.
     /// `None` when the publisher omitted it (unrecognised endpoint, mixed
     /// identities, old harness). Per-turn only — not session-cumulative.
-    pub pricing_identity: Option<buzz_core::agent_turn_metric::PricingIdentity>,
+    pub pricing_identity: Option<colmenis_core::agent_turn_metric::PricingIdentity>,
 }
 
 /// Per-turn usage carried by a standard ACP `session/prompt` response.
@@ -437,7 +437,7 @@ pub(crate) struct UsageTracker {
     /// wrong contract for cumulative-snapshot notifications — a later
     /// notification that carries A after an unproven/absent one must NOT
     /// resurrect the identity). Reset to `None` in `begin_turn()` and `take()`.
-    pending_identity: Option<Option<buzz_core::agent_turn_metric::PricingIdentity>>,
+    pending_identity: Option<Option<colmenis_core::agent_turn_metric::PricingIdentity>>,
     /// Per-in-flight-turn fold accumulator for input-field absence.
     ///
     /// Set to `true` the first time any in-flight `record()` call for the
@@ -825,9 +825,9 @@ impl UsageTracker {
         }
     }
 
-    /// Seed a zero baseline for a session that buzz-acp just spawned.
+    /// Seed a zero baseline for a session that colmenis-acp just spawned.
     ///
-    /// When buzz-acp creates a session itself via `session/new`, the session's
+    /// When colmenis-acp creates a session itself via `session/new`, the session's
     /// prior token usage is zero by definition — no provider calls have been
     /// made yet.  Seeding a zero baseline here means the first usage
     /// notification for this session will see `current − 0 == cumulative` and
@@ -926,7 +926,7 @@ impl UsageTracker {
 mod tests {
     use super::*;
 
-    /// The camelCase key buzz-agent actually puts on the wire must land on the
+    /// The camelCase key colmenis-agent actually puts on the wire must land on the
     /// field. A rename mismatch here would deserialize to None, and every trial
     /// would be treated as "not reported" — the exact silent failure this field
     /// was added to remove.
@@ -1354,9 +1354,9 @@ mod tests {
 
     #[test]
     fn notification_deserializes_without_used_and_context_limit() {
-        // buzz-agent emits usage_update without used/contextLimit.
+        // colmenis-agent emits usage_update without used/contextLimit.
         let raw = serde_json::json!({
-            "sessionId": "buzz-sess",
+            "sessionId": "colmenis-sess",
             "update": {
                 "sessionUpdate": "usage_update",
                 "accumulatedInputTokens": 500,
@@ -1414,11 +1414,11 @@ mod tests {
     }
 
     #[test]
-    fn buzz_agent_notification_flows_through_tracker() {
-        // End-to-end: a buzz-agent-shaped usage_update (no used/contextLimit)
+    fn colmenis_agent_notification_flows_through_tracker() {
+        // End-to-end: a colmenis-agent-shaped usage_update (no used/contextLimit)
         // deserializes and flows through UsageTracker to produce correct TurnUsage.
         let raw1 = serde_json::json!({
-            "sessionId": "buzz-s1",
+            "sessionId": "colmenis-s1",
             "update": {
                 "sessionUpdate": "usage_update",
                 "accumulatedInputTokens": 300,
@@ -1426,7 +1426,7 @@ mod tests {
             }
         });
         let raw2 = serde_json::json!({
-            "sessionId": "buzz-s1",
+            "sessionId": "colmenis-s1",
             "update": {
                 "sessionUpdate": "usage_update",
                 "accumulatedInputTokens": 700,
@@ -1437,20 +1437,20 @@ mod tests {
         let mut tracker = UsageTracker::default();
 
         // Turn 1 — first turn, delta unreliable.
-        tracker.begin_turn("buzz-s1");
+        tracker.begin_turn("colmenis-s1");
         let notif1: GooseSessionUpdateNotification = serde_json::from_value(raw1).expect("deser");
         if let GooseSessionUpdateVariant::UsageUpdate(p) = notif1.update {
-            tracker.record("buzz-s1", &p);
+            tracker.record("colmenis-s1", &p);
         }
         let t1 = tracker.take().expect("turn 1");
         assert!(!t1.delta_reliable, "first turn: unreliable");
         assert_eq!(t1.cumulative_input_tokens, Some(300));
 
         // Turn 2 — delta reliable.
-        tracker.begin_turn("buzz-s1");
+        tracker.begin_turn("colmenis-s1");
         let notif2: GooseSessionUpdateNotification = serde_json::from_value(raw2).expect("deser");
         if let GooseSessionUpdateVariant::UsageUpdate(p) = notif2.update {
-            tracker.record("buzz-s1", &p);
+            tracker.record("colmenis-s1", &p);
         }
         let t2 = tracker.take().expect("turn 2");
         assert!(t2.delta_reliable, "second turn: reliable");
@@ -1459,7 +1459,7 @@ mod tests {
     }
 
     #[test]
-    fn buzz_agent_payload_no_context_fields_processes_correctly() {
+    fn colmenis_agent_payload_no_context_fields_processes_correctly() {
         // UsageTracker handles payloads with used=0 / context_limit=0 correctly.
         let mut tracker = UsageTracker::default();
         tracker.begin_turn("s");
@@ -1962,7 +1962,7 @@ mod tests {
 
     #[test]
     fn pool_omitted_cache_field_publishes_no_cache_read_tokens_in_kind44200() {
-        // End-to-end: a buzz-agent or goose payload that omits the cache field
+        // End-to-end: a colmenis-agent or goose payload that omits the cache field
         // must NOT publish cacheReadTokens in the kind:44200 event — neither
         // in turn nor cumulative counts.
         //
@@ -2008,7 +2008,7 @@ mod tests {
 
     #[test]
     fn pool_reported_cache_field_publishes_nonzero_cache_read_tokens_in_kind44200() {
-        // End-to-end: a buzz-agent payload with a nonzero cache count must
+        // End-to-end: a colmenis-agent payload with a nonzero cache count must
         // publish cacheReadTokens in both turn and cumulative counts.
         use crate::pool::build_turn_metric_counts;
 
@@ -2243,7 +2243,7 @@ mod tests {
             accumulated_cost: None,
             accumulated_total_tokens: None,
             model: Some(model.to_string()),
-            pricing_identity: Some(buzz_core::agent_turn_metric::PricingIdentity {
+            pricing_identity: Some(colmenis_core::agent_turn_metric::PricingIdentity {
                 authority: authority.to_string(),
                 model: model.to_string(),
                 cache_class: None,
@@ -2277,7 +2277,7 @@ mod tests {
         assert_eq!(usage.turn_input_tokens, Some(1000));
     }
 
-    /// Old harnesses (goose, older buzz-agent) that do not emit `pricingIdentity`
+    /// Old harnesses (goose, older colmenis-agent) that do not emit `pricingIdentity`
     /// must produce `TurnUsage.pricing_identity = None` — no default injection.
     #[test]
     fn old_harness_no_pricing_identity_field_yields_none() {
@@ -2444,7 +2444,7 @@ mod tests {
     //
     // The publisher fold (agent.rs `fold_pricing_identity`) covers the case where
     // a single cumulative snapshot has no provable identity within the agent loop.
-    // The ACP tracker has a DISTINCT multi-notification path: buzz-agent sends
+    // The ACP tracker has a DISTINCT multi-notification path: colmenis-agent sends
     // multiple `usage_update` notifications per turn (one per round), and the ACP
     // tracker must fold identity across those notifications — not last-update-wins.
     //

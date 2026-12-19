@@ -78,7 +78,7 @@ use crate::api::git::manifest::{
     MAX_MANIFEST_REFS, PACK_COMPACTION_THRESHOLD,
 };
 use crate::api::git::store::{CasOutcome, ETag, GitStore, Precond, StoreError};
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 
 const PACK_CAPTURE_TIMEOUT: Duration = Duration::from_secs(300);
 const PACK_COMPACTION_OPERATION_TIMEOUT: Duration = Duration::from_secs(600);
@@ -1047,15 +1047,15 @@ fn record_compaction(
     packs_after: Option<usize>,
     compacted_bytes: Option<u64>,
 ) {
-    metrics::counter!("buzz_git_pack_compactions_total", "outcome" => outcome).increment(1);
-    metrics::histogram!("buzz_git_pack_compaction_seconds", "outcome" => outcome)
+    metrics::counter!("colmenis_git_pack_compactions_total", "outcome" => outcome).increment(1);
+    metrics::histogram!("colmenis_git_pack_compaction_seconds", "outcome" => outcome)
         .record(started_at.elapsed().as_secs_f64());
-    metrics::histogram!("buzz_git_pack_compaction_packs_before").record(packs_before as f64);
+    metrics::histogram!("colmenis_git_pack_compaction_packs_before").record(packs_before as f64);
     if let Some(packs_after) = packs_after {
-        metrics::histogram!("buzz_git_pack_compaction_packs_after").record(packs_after as f64);
+        metrics::histogram!("colmenis_git_pack_compaction_packs_after").record(packs_after as f64);
     }
     if let Some(compacted_bytes) = compacted_bytes {
-        metrics::histogram!("buzz_git_pack_compaction_bytes").record(compacted_bytes as f64);
+        metrics::histogram!("colmenis_git_pack_compaction_bytes").record(compacted_bytes as f64);
     }
 }
 
@@ -1218,7 +1218,7 @@ async fn cas_publish_inner(
                         "repository already names {packs_before} packs and compaction failed"
                     ))
                 });
-            metrics::counter!("buzz_git_pack_compaction_required_failures_total").increment(1);
+            metrics::counter!("colmenis_git_pack_compaction_required_failures_total").increment(1);
             return Err(error);
         }
         let new_pack_key = if let Some(bytes) = pack_bytes {
@@ -1746,24 +1746,24 @@ mod tests {
     }
 
     fn probe_enabled() -> bool {
-        std::env::var("BUZZ_GIT_S3_PROBE").as_deref() == Ok("1")
+        std::env::var("COLMENIS_GIT_S3_PROBE").as_deref() == Ok("1")
     }
 
     fn live_store() -> GitStore {
         GitStore::new(
             "http://localhost:9000",
-            "buzz_dev",
-            "buzz_dev_secret",
-            "buzz-media",
+            "colmenis_dev",
+            "colmenis_dev_secret",
+            "colmenis-media",
             "us-east-1",
-            buzz_media::config::S3AddressingStyle::Path,
+            colmenis_media::config::S3AddressingStyle::Path,
         )
         .expect("connect local MinIO")
     }
 
     fn tenant() -> TenantContext {
         TenantContext::resolved(
-            buzz_core::CommunityId::from_uuid(uuid::Uuid::from_u128(1)),
+            colmenis_core::CommunityId::from_uuid(uuid::Uuid::from_u128(1)),
             "git.example",
         )
     }

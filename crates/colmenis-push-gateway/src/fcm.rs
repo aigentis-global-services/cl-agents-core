@@ -26,10 +26,10 @@ use crate::fcm_federation::FederatedMinter;
 /// The one collapse key every wake carries. FCM replaces a wake it is still
 /// holding for an unreachable phone, so a phone coming back online gets one
 /// wake instead of a burst. An online phone still gets one wake per message.
-pub const FCM_COLLAPSE_KEY: &str = "buzz-wake";
+pub const FCM_COLLAPSE_KEY: &str = "colmenis-wake";
 /// The only application data a wake carries: a constant, like
 /// `APNS_RECONNECT_PAYLOAD`.
-pub const FCM_WAKE_DATA: [(&str, &str); 1] = [("buzz_wake", "1")];
+pub const FCM_WAKE_DATA: [(&str, &str); 1] = [("colmenis_wake", "1")];
 /// FCM discards messages held longer than four weeks.
 const MAX_TTL_SECONDS: i64 = 2_419_200;
 const FCM_SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
@@ -699,8 +699,8 @@ mod tests {
                 body,
                 serde_json::json!({"message": {
                     "token": TOKEN,
-                    "data": {"buzz_wake": "1"},
-                    "android": {"priority": "HIGH", "collapse_key": "buzz-wake", "ttl": "TTL"},
+                    "data": {"colmenis_wake": "1"},
+                    "android": {"priority": "HIGH", "collapse_key": "colmenis-wake", "ttl": "TTL"},
                 }})
             );
         }

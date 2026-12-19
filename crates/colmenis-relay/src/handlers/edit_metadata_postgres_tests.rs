@@ -1,7 +1,7 @@
 //! Postgres-backed tests for kind:9002: the event and the channel changes it
 //! names commit together, or not at all.
 
-use buzz_db::event::EventQuery;
+use colmenis_db::event::EventQuery;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use uuid::Uuid;
 
@@ -13,7 +13,7 @@ use crate::handlers::ingest::ingest_event;
 /// Count stored events of `kind` in `channel_id`.
 async fn count_kind(
     state: &crate::state::AppState,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     channel_id: Uuid,
     kind: i32,
 ) -> usize {
@@ -842,7 +842,7 @@ fn refused() -> Result<(), String> {
 /// Seed `agent` as a user whose NIP-OA owner is `owner`.
 async fn seed_agent(
     state: &crate::state::AppState,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     agent: &Keys,
     owner: &Keys,
 ) {
@@ -875,7 +875,7 @@ async fn seed_agent(
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn private_to_open_needs_no_other_members() {
-    use buzz_db::channel::MemberRole;
+    use colmenis_db::channel::MemberRole;
 
     let state = state().await;
     let tenant = community(&state, "private-to-open").await;

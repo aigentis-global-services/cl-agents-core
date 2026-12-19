@@ -1,6 +1,6 @@
 //! UC fallback routing preserves model identity; GPT routes retain neutral effort,
 //! while uncurated Claude routes intentionally advertise no effort controls.
-use buzz_agent::model_capabilities::{resolve, DatabricksV2Route};
+use colmenis_agent::model_capabilities::{resolve, DatabricksV2Route};
 
 #[test]
 fn gpt_fqn_route_preserves_neutral_capabilities() {

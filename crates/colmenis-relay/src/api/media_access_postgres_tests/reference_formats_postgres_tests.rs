@@ -3,7 +3,7 @@ use super::*;
 // Exercise the client wire formats through real upload, ingest and download paths.
 pub(super) async fn run(
     state: &Arc<AppState>,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     host: &str,
     owner: &Keys,
     member: &Keys,
@@ -11,9 +11,9 @@ pub(super) async fn run(
     channel: Uuid,
 ) {
     let images: [&[u8]; 2] = [
-        include_bytes!("../../../../buzz-media/tests/fixtures/ios/uikit-sanitized.png"),
+        include_bytes!("../../../../colmenis-media/tests/fixtures/ios/uikit-sanitized.png"),
         include_bytes!(
-            "../../../../buzz-media/tests/fixtures/android/sanitized/bitmap-srgb-sanitized.png"
+            "../../../../colmenis-media/tests/fixtures/android/sanitized/bitmap-srgb-sanitized.png"
         ),
     ];
     for (index, format) in ["snapshot", "animated", "image"].into_iter().enumerate() {

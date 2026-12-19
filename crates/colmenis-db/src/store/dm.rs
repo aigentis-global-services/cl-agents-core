@@ -17,8 +17,8 @@ use uuid::Uuid;
 use crate::channel::ChannelRecord;
 use crate::error::{DbError, Result};
 use crate::{AdmittedTx, Db};
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 
 // -- Public structs -----------------------------------------------------------
 
@@ -1231,7 +1231,7 @@ pub async fn lock_dm_visibility(
     viewer: &[u8],
 ) -> Result<DmVisibilityState> {
     let community_id = tx.community();
-    let kind = buzz_core::kind::KIND_DM_VISIBILITY as i32;
+    let kind = colmenis_core::kind::KIND_DM_VISIBILITY as i32;
     let d_tag = hex::encode(viewer);
     let lock_key = crate::replaceable::event_replacement_lock_key(
         community_id,

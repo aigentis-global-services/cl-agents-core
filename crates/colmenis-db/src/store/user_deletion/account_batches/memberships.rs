@@ -1,6 +1,6 @@
 //! Membership removal and the three signed discovery lists share one commit.
 use super::*;
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use nostr::Tag;
 
 impl UserDeletionStore {
@@ -30,7 +30,7 @@ impl UserDeletionStore {
         }
         let signer = self.account_snapshot_signer.as_ref().ok_or_else(|| {
             invalid(
-            "membership cleanup requires the existing relay signing key (BUZZ_RELAY_PRIVATE_KEY)",
+            "membership cleanup requires the existing relay signing key (COLMENIS_RELAY_PRIVATE_KEY)",
         )
         })?;
         let mismatch: bool = sqlx::query_scalar(

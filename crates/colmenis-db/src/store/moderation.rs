@@ -14,8 +14,8 @@
 //! Lane ownership: L1 (Max). Signatures below are the contract; changes go
 //! through the integration thread.
 
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 
@@ -144,7 +144,7 @@ pub struct NewAction<'a> {
     pub actor_authority: Option<&'a str>,
 }
 
-/// An audit row as read back for `buzz moderation audit`.
+/// An audit row as read back for `colmenis moderation audit`.
 #[derive(Debug, Clone)]
 pub struct ActionRecord {
     /// Row id.
@@ -832,7 +832,7 @@ pub async fn insert_action(
     Ok(row.try_get("id")?)
 }
 
-/// List audit rows, newest first (`buzz moderation audit`).
+/// List audit rows, newest first (`colmenis moderation audit`).
 pub async fn list_actions(
     pool: &PgPool,
     community: CommunityId,
@@ -1142,10 +1142,10 @@ mod postgres_tests {
     use chrono::Duration;
     use uuid::Uuid;
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
         PgPool::connect(&database_url)

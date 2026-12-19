@@ -59,7 +59,7 @@ pub enum ClaimOutcome {
 
 /// Shared seen-set and durable deny store for NIP-FI commands.
 ///
-/// The production implementation lives in `buzz-pubsub` (one Redis script).
+/// The production implementation lives in `colmenis-pubsub` (one Redis script).
 /// An in-memory implementation is provided behind
 /// `cfg(any(test, feature = "test-utils"))`.
 pub trait CommandReplayGuard: Send + Sync {

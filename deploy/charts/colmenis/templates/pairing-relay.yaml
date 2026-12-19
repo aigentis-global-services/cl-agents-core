@@ -1,22 +1,22 @@
-{{- include "buzz.validate" . -}}
+{{- include "colmenis.validate" . -}}
 {{- if .Values.pairingRelay.enabled -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "buzz.fullname" . }}-pairing
+  name: {{ include "colmenis.fullname" . }}-pairing
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
     app.kubernetes.io/component: pairing-relay
 spec:
   replicas: {{ .Values.pairingRelay.replicaCount }}
   selector:
     matchLabels:
-      {{- include "buzz.pairingRelaySelectorLabels" . | nindent 6 }}
+      {{- include "colmenis.pairingRelaySelectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "buzz.pairingRelaySelectorLabels" . | nindent 8 }}
-        {{- include "buzz.podLabelsWithVersion" (dict "root" . "labels" .Values.pairingRelay.podLabels) | nindent 8 }}
+        {{- include "colmenis.pairingRelaySelectorLabels" . | nindent 8 }}
+        {{- include "colmenis.podLabelsWithVersion" (dict "root" . "labels" .Values.pairingRelay.podLabels) | nindent 8 }}
       {{- with .Values.pairingRelay.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -26,13 +26,13 @@ spec:
         {{- toYaml .Values.relay.securityContext | nindent 8 }}
       containers:
         - name: pairing-relay
-          image: {{ include "buzz.image" . }}
+          image: {{ include "colmenis.image" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: ["/usr/local/bin/buzz-pair-relay"]
+          command: ["/usr/local/bin/colmenis-pair-relay"]
           securityContext:
             {{- toYaml .Values.relay.containerSecurityContext | nindent 12 }}
           env:
-            - name: BUZZ_PAIR_RELAY_BIND_ADDR
+            - name: COLMENIS_PAIR_RELAY_BIND_ADDR
               value: "0.0.0.0:{{ .Values.pairingRelay.service.port }}"
           ports:
             - name: websocket
@@ -50,9 +50,9 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "buzz.fullname" . }}-pairing
+  name: {{ include "colmenis.fullname" . }}-pairing
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
     app.kubernetes.io/component: pairing-relay
   {{- with .Values.pairingRelay.service.annotations }}
   annotations:
@@ -61,7 +61,7 @@ metadata:
 spec:
   type: {{ .Values.pairingRelay.service.type }}
   selector:
-    {{- include "buzz.pairingRelaySelectorLabels" . | nindent 4 }}
+    {{- include "colmenis.pairingRelaySelectorLabels" . | nindent 4 }}
   ports:
     - name: websocket
       port: {{ .Values.pairingRelay.service.port }}

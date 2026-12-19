@@ -63,7 +63,7 @@ impl Drop for QrPayload {
 /// # Example
 ///
 /// ```
-/// use buzz_core::pairing::qr::{QrPayload, encode_qr};
+/// use colmenis_core::pairing::qr::{QrPayload, encode_qr};
 /// use nostr::Keys;
 ///
 /// let keys = Keys::generate();

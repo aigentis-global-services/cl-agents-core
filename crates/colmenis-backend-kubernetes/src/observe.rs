@@ -458,7 +458,7 @@ mod tests {
                 name: CONTAINER_NAME.into(),
                 env_from: Some(vec![k8s_openapi::api::core::v1::EnvFromSource {
                     secret_ref: Some(k8s_openapi::api::core::v1::SecretEnvSource {
-                        name: "buzz-agent-abc-gen1".into(),
+                        name: "colmenis-agent-abc-gen1".into(),
                         optional: Some(false),
                     }),
                     ..Default::default()
@@ -470,7 +470,7 @@ mod tests {
         assert_eq!(
             decode_startup(&pod),
             StartupObservation::ConfigErrorPendingSecretCheck {
-                secret_name: "buzz-agent-abc-gen1".into()
+                secret_name: "colmenis-agent-abc-gen1".into()
             }
         );
     }
@@ -549,14 +549,14 @@ mod tests {
     /// can echo a registry token.
     #[test]
     fn pull_failure_messages_are_actionable_and_redacted() {
-        let image = format!("ghcr.io/block/buzz-sprig@sha256:{}", "a".repeat(64));
+        let image = format!("registry.example/colmenis-sprig@sha256:{}", "a".repeat(64));
         for failure in [
             PullFailure::Unauthorized,
             PullFailure::ManifestUnknown,
             PullFailure::ArchMismatch,
         ] {
             let msg = pull_failure_message(failure, &image);
-            assert!(msg.contains("ghcr.io"), "{msg}");
+            assert!(msg.contains("registry.example"), "{msg}");
             assert!(msg.contains(&image), "{msg}");
             for secret in ["Bearer", "password", "nsec1", "token"] {
                 assert!(!msg.contains(secret), "leaked {secret}: {msg}");

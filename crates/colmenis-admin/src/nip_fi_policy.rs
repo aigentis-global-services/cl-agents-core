@@ -424,7 +424,7 @@ mod tests {
             .unwrap();
         let event = String::from_utf8(STANDARD.decode(encoded).unwrap()).unwrap();
         let url = format!("{}{uri}", policy.origin);
-        buzz_auth::verify_nip98_event(
+        colmenis_auth::verify_nip98_event(
             &event,
             &url,
             method.as_str(),
@@ -436,7 +436,9 @@ mod tests {
                 serde_json::from_slice::<Value>(&body).unwrap(),
                 policy.expected_body
             );
-            assert!(buzz_auth::verify_nip98_event(&event, &url, "POST", Some(b"changed")).is_err());
+            assert!(
+                colmenis_auth::verify_nip98_event(&event, &url, "POST", Some(b"changed")).is_err()
+            );
         } else if uri.query().unwrap().starts_with("community_id=") {
             assert_eq!(
                 uri.query(),
@@ -458,7 +460,7 @@ mod tests {
                 uri.query(),
                 Some(format!("operation_id={}", policy.operation_id).as_str())
             );
-            assert!(buzz_auth::verify_nip98_event(
+            assert!(colmenis_auth::verify_nip98_event(
                 &event,
                 &format!("{}{PATH}", policy.origin),
                 "GET",

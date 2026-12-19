@@ -1,10 +1,10 @@
-//! Persistence for deployment-level Buzz product feedback.
+//! Persistence for deployment-level Colmenis product feedback.
 //!
 //! Feedback retains its source [`CommunityId`] as provenance, but is not a
 //! community moderation concern and is never inserted into the events table.
 
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use serde::Serialize;
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
@@ -159,9 +159,9 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires migrated Postgres"]
     async fn duplicate_event_keeps_first_community_provenance() {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .expect("BUZZ_TEST_DATABASE_URL or DATABASE_URL");
+            .expect("COLMENIS_TEST_DATABASE_URL or DATABASE_URL");
         let pool = PgPool::connect(&database_url)
             .await
             .expect("connect test DB");

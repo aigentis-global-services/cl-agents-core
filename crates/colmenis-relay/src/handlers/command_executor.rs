@@ -18,13 +18,13 @@ use sha2::{Digest, Sha256};
 use tracing::warn;
 use uuid::Uuid;
 
-use buzz_core::kind::*;
-use buzz_core::tenant::{CommunityId, TenantContext};
-use buzz_datastore_tracing::datastore_span;
-use buzz_db::dm::{DmGrowth, MAX_DM_PEOPLE};
-use buzz_db::workflow::{ApprovalStatus, RunStatus};
-use buzz_db::DbError;
-use buzz_workflow::executor::TriggerContext;
+use colmenis_core::kind::*;
+use colmenis_core::tenant::{CommunityId, TenantContext};
+use colmenis_datastore_tracing::datastore_span;
+use colmenis_db::dm::{DmGrowth, MAX_DM_PEOPLE};
+use colmenis_db::workflow::{ApprovalStatus, RunStatus};
+use colmenis_db::DbError;
+use colmenis_workflow::executor::TriggerContext;
 
 use crate::state::AppState;
 use crate::webhook_secret;
@@ -55,7 +55,7 @@ pub async fn handle_command(
     {
         Ok(true) => {
             metrics::counter!(
-                "buzz_users_created_total",
+                "colmenis_users_created_total",
                 "community" => tenant.host().to_owned()
             )
             .increment(1);
@@ -87,7 +87,7 @@ enum PersistResult {
     /// Event was already processed — return idempotent success.
     Duplicate,
     /// Event inserted — transaction is open, handler must commit after mutations.
-    Inserted(buzz_db::AdmittedTx),
+    Inserted(colmenis_db::AdmittedTx),
 }
 
 /// Persist a command event inside a transaction. Returns the OPEN transaction
@@ -105,31 +105,31 @@ enum PersistResult {
 /// operations (open_dm, hide_dm, update_approval, upsert_workflow).
 #[datastore_span(name = "persist_command_event", system = "postgresql")]
 async fn persist_command_event(
-    db: &buzz_db::Db,
+    db: &colmenis_db::Db,
     tenant: &TenantContext,
     event: &Event,
     channel_id_override: Option<Uuid>,
 ) -> Result<PersistResult, IngestError> {
-    use buzz_db::replaceable::{ParameterizedReplacePrecondition, ParameterizedReplaceStatus};
+    use colmenis_db::replaceable::{ParameterizedReplacePrecondition, ParameterizedReplaceStatus};
 
     let channel_id = channel_id_override.or_else(|| extract_channel_id(event));
     let mut tx = db
         .begin_event_write_transaction(tenant.community())
         .await
         .map_err(|error| match error {
-            buzz_db::DbError::AccessDenied(_) => {
+            colmenis_db::DbError::AccessDenied(_) => {
                 IngestError::Rejected(format!("restricted: community writes are fenced: {error}"))
             }
             error => IngestError::Internal(format!("error: begin transaction: {error}")),
         })?;
 
-    let d_tag = buzz_db::event::extract_d_tag(event);
+    let d_tag = colmenis_db::event::extract_d_tag(event);
     if let Some(d_tag) = d_tag.as_deref() {
-        if d_tag.len() > buzz_db::event::D_TAG_MAX_LEN {
+        if d_tag.len() > colmenis_db::event::D_TAG_MAX_LEN {
             return Err(IngestError::Rejected(format!(
                 "invalid: d tag too long ({} bytes, max {})",
                 d_tag.len(),
-                buzz_db::event::D_TAG_MAX_LEN,
+                colmenis_db::event::D_TAG_MAX_LEN,
             )));
         }
 
@@ -187,9 +187,10 @@ async fn persist_command_event(
         };
     }
 
-    let (_, was_inserted) = buzz_db::event::insert_event_in_transaction(&mut tx, event, channel_id)
-        .await
-        .map_err(|e| IngestError::Internal(format!("error: insert event: {}", e.kind())))?;
+    let (_, was_inserted) =
+        colmenis_db::event::insert_event_in_transaction(&mut tx, event, channel_id)
+            .await
+            .map_err(|e| IngestError::Internal(format!("error: insert event: {}", e.kind())))?;
     if was_inserted {
         Ok(PersistResult::Inserted(tx))
     } else {
@@ -368,7 +369,7 @@ async fn announce_dm_created(
     participants: &[Vec<u8>],
 ) {
     metrics::counter!(
-        "buzz_channels_created_total",
+        "colmenis_channels_created_total",
         "community" => tenant.host().to_owned(),
         "type" => "dm"
     )
@@ -953,7 +954,7 @@ async fn handle_workflow_def(
         .get_member_role(tenant.community(), channel_id, &self_bytes)
         .await
         .map_err(|e| IngestError::Internal(format!("error: role check: {e}")))?
-        .and_then(|r| r.parse::<buzz_db::channel::MemberRole>().ok())
+        .and_then(|r| r.parse::<colmenis_db::channel::MemberRole>().ok())
         .is_some_and(|r| r.can_post());
     if !may_write {
         return Err(IngestError::Rejected(
@@ -962,7 +963,7 @@ async fn handle_workflow_def(
     }
 
     // 3. Parse YAML from event.content
-    let (def, definition_json_str) = buzz_workflow::WorkflowEngine::parse_yaml(&event.content)
+    let (def, definition_json_str) = colmenis_workflow::WorkflowEngine::parse_yaml(&event.content)
         .map_err(|e| IngestError::Rejected(format!("invalid: workflow YAML parse error: {e}")))?;
     let workflow_name = extract_tag(event, "name").unwrap_or_else(|| def.name.clone());
 
@@ -1006,7 +1007,7 @@ async fn handle_workflow_def(
 
     // Preserve the existing webhook secret across updates. A new secret is
     // returned only when the workflow first gains a webhook trigger.
-    let webhook_secret = if matches!(def.trigger, buzz_workflow::TriggerDef::Webhook) {
+    let webhook_secret = if matches!(def.trigger, colmenis_workflow::TriggerDef::Webhook) {
         let existing_secret = existing_workflow
             .as_ref()
             .and_then(|workflow| webhook_secret::extract_secret(&workflow.definition));
@@ -1149,13 +1150,15 @@ async fn handle_workflow_trigger(
     // recheck the owner's *current* channel authority before creating a run.
     // Without this, a disabled workflow — including one disabled because its
     // owner was removed from the channel — could still be fired by the owner.
-    if !workflow.enabled || workflow.status != buzz_db::workflow::WorkflowStatus::Active {
+    if !workflow.enabled || workflow.status != colmenis_db::workflow::WorkflowStatus::Active {
         return Err(IngestError::Rejected(
             "forbidden: workflow is disabled or inactive".into(),
         ));
     }
-    let def: buzz_workflow::WorkflowDef = serde_json::from_value(workflow.definition.clone())
-        .map_err(|e| IngestError::Internal(format!("error: corrupt workflow definition: {e}")))?;
+    let def: colmenis_workflow::WorkflowDef = serde_json::from_value(workflow.definition.clone())
+        .map_err(|e| {
+        IngestError::Internal(format!("error: corrupt workflow definition: {e}"))
+    })?;
     let Some(wf_channel_id) = workflow.channel_id else {
         // No channel scope means no channel authority to verify — fail closed.
         return Err(IngestError::Rejected(
@@ -1214,7 +1217,7 @@ async fn handle_workflow_trigger(
             workflow_id,
             Some(&event_id_bytes),
             trigger_ctx_json.as_ref(),
-            &buzz_db::workflow::RunCause::Manual(self_bytes.clone()),
+            &colmenis_db::workflow::RunCause::Manual(self_bytes.clone()),
         )
         .await
         .map_err(|e| IngestError::Internal(format!("error: db create_workflow_run: {e}")))?;
@@ -1230,7 +1233,7 @@ async fn handle_workflow_trigger(
     let def_value = workflow.definition.clone();
     let trigger_ctx_clone = trigger_ctx.clone();
     tokio::spawn(async move {
-        let def: buzz_workflow::WorkflowDef = match serde_json::from_value(def_value) {
+        let def: colmenis_workflow::WorkflowDef = match serde_json::from_value(def_value) {
             Ok(d) => d,
             Err(e) => {
                 tracing::error!("workflow_trigger: failed to parse definition: {e}");
@@ -1241,7 +1244,7 @@ async fn handle_workflow_trigger(
                         RunStatus::Failed,
                         0,
                         &serde_json::json!([]),
-                        Some(buzz_db::workflow::WorkflowRunFailure {
+                        Some(colmenis_db::workflow::WorkflowRunFailure {
                             code: "invalid_definition",
                             message: &format!("definition parse error: {e}"),
                         }),
@@ -1254,7 +1257,7 @@ async fn handle_workflow_trigger(
             }
         };
 
-        let result = buzz_workflow::executor::execute_run(
+        let result = colmenis_workflow::executor::execute_run(
             &engine,
             community_id,
             run_id,
@@ -1539,7 +1542,7 @@ async fn handle_approval_deny(
                 RunStatus::Cancelled,
                 run.current_step,
                 &run.execution_trace,
-                Some(buzz_db::workflow::WorkflowRunFailure {
+                Some(colmenis_db::workflow::WorkflowRunFailure {
                     code: "approval_denied",
                     message: &cancel_msg,
                 }),
@@ -1566,8 +1569,8 @@ async fn handle_approval_deny(
 
 /// Resume a suspended workflow run after an approval gate has been granted.
 pub(crate) async fn resume_workflow_after_approval(
-    engine: Arc<buzz_workflow::WorkflowEngine>,
-    db: buzz_db::Db,
+    engine: Arc<colmenis_workflow::WorkflowEngine>,
+    db: colmenis_db::Db,
     community_id: CommunityId,
     run_id: Uuid,
     workflow_id: Uuid,
@@ -1598,30 +1601,30 @@ pub(crate) async fn resume_workflow_after_approval(
         }
     };
 
-    let def: buzz_workflow::WorkflowDef = match serde_json::from_value(workflow.definition.clone())
-    {
-        Ok(d) => d,
-        Err(e) => {
-            tracing::error!("resume_workflow: failed to parse workflow definition: {e}");
-            if let Err(db_err) = db
-                .update_workflow_run(
-                    community_id,
-                    run_id,
-                    RunStatus::Failed,
-                    run.current_step,
-                    &run.execution_trace,
-                    Some(buzz_db::workflow::WorkflowRunFailure {
-                        code: "invalid_definition",
-                        message: &format!("definition parse error: {e}"),
-                    }),
-                )
-                .await
-            {
-                tracing::error!("resume_workflow: failed to mark run as failed: {db_err}");
+    let def: colmenis_workflow::WorkflowDef =
+        match serde_json::from_value(workflow.definition.clone()) {
+            Ok(d) => d,
+            Err(e) => {
+                tracing::error!("resume_workflow: failed to parse workflow definition: {e}");
+                if let Err(db_err) = db
+                    .update_workflow_run(
+                        community_id,
+                        run_id,
+                        RunStatus::Failed,
+                        run.current_step,
+                        &run.execution_trace,
+                        Some(colmenis_db::workflow::WorkflowRunFailure {
+                            code: "invalid_definition",
+                            message: &format!("definition parse error: {e}"),
+                        }),
+                    )
+                    .await
+                {
+                    tracing::error!("resume_workflow: failed to mark run as failed: {db_err}");
+                }
+                return;
             }
-            return;
-        }
-    };
+        };
 
     // Reconstruct step_outputs from execution trace for template resolution
     let mut initial_outputs: std::collections::HashMap<String, serde_json::Value> =
@@ -1646,7 +1649,7 @@ pub(crate) async fn resume_workflow_after_approval(
 
     // Execute remaining steps
     let existing_trace = run.execution_trace.as_array().cloned();
-    let result = buzz_workflow::executor::execute_from_step(
+    let result = colmenis_workflow::executor::execute_from_step(
         &engine,
         community_id,
         run_id,
@@ -1666,15 +1669,17 @@ mod postgres_tests {
     use super::*;
     use nostr::{EventBuilder, Keys, Kind, Tag, Timestamp};
 
-    async fn persistence_test_context() -> (buzz_db::Db, TenantContext) {
-        let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    async fn persistence_test_context() -> (colmenis_db::Db, TenantContext) {
+        let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1 -- local test-only credentials
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            }); // sadscan:disable np.postgres.1 -- local test-only credentials
         let pool = sqlx::PgPool::connect(&url)
             .await
             .expect("connect workflow persistence test database");
-        let db = buzz_db::Db::from_pool(pool);
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        let db = colmenis_db::Db::from_pool(pool);
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             db.migrate()
                 .await
                 .expect("migrate workflow persistence test database");
@@ -1898,7 +1903,7 @@ mod postgres_tests {
             .begin_event_write_transaction(tenant.community())
             .await
             .expect("begin legacy seed");
-        let (_, was_inserted) = buzz_db::event::insert_event_in_transaction(
+        let (_, was_inserted) = colmenis_db::event::insert_event_in_transaction(
             &mut tx,
             &legacy,
             extract_channel_id(&legacy),

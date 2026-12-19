@@ -15,7 +15,7 @@ pub(super) async fn authenticate(
     body: &[u8],
 ) -> Result<
     (
-        buzz_core::TenantContext,
+        colmenis_core::TenantContext,
         nostr::PublicKey,
         Option<nostr::PublicKey>,
     ),
@@ -59,16 +59,16 @@ pub(super) async fn authenticate(
 /// The claim write's refusal, recording an active ban or timeout on `slot`.
 pub(super) fn map_claim_error(
     slot: &crate::access::AccessSlot,
-    error: buzz_db::DbError,
+    error: colmenis_db::DbError,
 ) -> (StatusCode, Json<Value>) {
     match error {
-        buzz_db::DbError::InviteRestricted => {
+        colmenis_db::DbError::InviteRestricted => {
             slot.finish(crate::access::AuthResult::Denied(
                 crate::access::AuthReason::Restricted,
             ));
             api_error(StatusCode::FORBIDDEN, "invite_restricted")
         }
-        buzz_db::DbError::InviteOwnerMismatch => {
+        colmenis_db::DbError::InviteOwnerMismatch => {
             api_error(StatusCode::FORBIDDEN, "invite_owner_mismatch")
         }
         e => internal_error(&format!("invite claim: {e}")),

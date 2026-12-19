@@ -1,6 +1,6 @@
 //! `agent-launch <command> [args…]`: starts the command in the agent's
 //! container and is its stdin and stdout. The harness runs it as
-//! `BUZZ_ACP_LAUNCH_PREFIX`; ending it ends the command.
+//! `COLMENIS_ACP_LAUNCH_PREFIX`; ending it ends the command.
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
@@ -27,11 +27,11 @@ fn passes(name: &str) -> bool {
     name.starts_with("GIT_CONFIG_")
         || matches!(
             name,
-            "BUZZ_ACP_DISPLAY_NAME"
-                | "BUZZ_CREDENTIAL_PROVIDER"
-                | "BUZZ_GIT_IDENTITY"
-                | "BUZZ_OUTPUT_FORMAT"
-                | "BUZZ_RELAY_URL"
+            "COLMENIS_ACP_DISPLAY_NAME"
+                | "COLMENIS_CREDENTIAL_PROVIDER"
+                | "COLMENIS_GIT_IDENTITY"
+                | "COLMENIS_OUTPUT_FORMAT"
+                | "COLMENIS_RELAY_URL"
                 | "GIT_TERMINAL_PROMPT"
         )
 }
@@ -100,8 +100,8 @@ mod tests {
     #[test]
     fn no_credential_passes_to_the_agent() {
         for name in crate::CREDENTIAL_ENV.into_iter().chain([
-            "BUZZ_AUTH_TAG",
-            "BUZZ_ACP_SYSTEM_PROMPT",
+            "COLMENIS_AUTH_TAG",
+            "COLMENIS_ACP_SYSTEM_PROMPT",
             "OPENAI_COMPAT_API_KEY",
             "ANTHROPIC_AUTH_TOKEN",
             "HOME",
@@ -111,6 +111,6 @@ mod tests {
             assert!(!passes(name), "{name}");
         }
         assert!(passes("GIT_CONFIG_KEY_0"));
-        assert!(passes("BUZZ_CREDENTIAL_PROVIDER"));
+        assert!(passes("COLMENIS_CREDENTIAL_PROVIDER"));
     }
 }

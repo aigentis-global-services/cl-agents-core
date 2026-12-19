@@ -1,5 +1,5 @@
 //! The one cached NIP-FI assertion the headless adapter session holds for its
-//! relay: one `exp` parser and one refresh rule. The Buzz desktop link keeps
+//! relay: one `exp` parser and one refresh rule. The Colmenis desktop link keeps
 //! no copy; the desktop app's cache is the only owner of its assertions.
 
 use std::time::Duration;

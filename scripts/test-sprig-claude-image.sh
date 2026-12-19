@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# aiGentis addition (not part of upstream block/buzz): runtime contract for the
+# aiGentis addition (not part of upstream aigentis-global-services/cl-agents-core): runtime contract for the
 # `sprig-claude` target of Dockerfile.sprig, the sprig image plus Claude Code
 # (claude-agent-acp). It reuses the upstream sprig contract, then checks the
 # Claude-specific parts. No step contacts a relay or a model provider.
@@ -8,7 +8,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-IMAGE="${1:-buzz-sprig-claude:contract-test}"
+IMAGE="${1:-colmenis-sprig-claude:contract-test}"
 if [[ "${SKIP_BUILD:-0}" != 1 ]]; then
     docker build --file "$ROOT/Dockerfile.sprig" --target sprig-claude --tag "$IMAGE" "$ROOT"
 fi
@@ -20,7 +20,7 @@ ADAPTER_VERSION=$(sed -n 's/.*"@agentclientprotocol\/claude-agent-acp": "\([^"]*
     exit 1
 }
 
-# 1. The variant is "buzz-sprig plus your tools": the upstream runtime ABI holds.
+# 1. The variant is "colmenis-sprig plus your tools": the upstream runtime ABI holds.
 (cd "$ROOT" && SKIP_BUILD=1 ./scripts/test-sprig-image.sh "$IMAGE")
 
 # 2. Claude Code runs on Alpine/musl as the non-root user, with no credentials
@@ -79,8 +79,8 @@ grep -q '"id":1' <<<"$response" && grep -q '"protocolVersion":1' <<<"$response" 
 # 4. agent-launch carries an answer back while its input stays open and both ends are
 #    pipes, as the harness runs it. Linux only: `std::io::copy` once held the answer back.
 docker run --rm --network none --entrypoint /bin/bash \
-  -e BUZZ_BOUNDARY_DIR=/tmp -e BUZZ_BOUNDARY_SERVICE=127.0.0.1:4870 \
-  -e BUZZ_BOUNDARY_LAUNCH=127.0.0.1:4871 "$IMAGE" -ceu '
+  -e COLMENIS_BOUNDARY_DIR=/tmp -e COLMENIS_BOUNDARY_SERVICE=127.0.0.1:4870 \
+  -e COLMENIS_BOUNDARY_LAUNCH=127.0.0.1:4871 "$IMAGE" -ceu '
   agent-worker &
   # A held pipe blocks `read` past its own timeout, so end the launch instead.
   coproc AGENT { timeout -k 5 30 agent-launch cat; }
@@ -96,8 +96,8 @@ docker run --rm --network none --entrypoint /bin/bash \
 # 5. A command of an agent with its own shell finds the knowledge service through the
 #    worker's environment and prints what it answers. Node stands in for the harness.
 docker run --rm --network none --entrypoint /bin/bash \
-  -e BUZZ_BOUNDARY_DIR=/tmp -e BUZZ_BOUNDARY_SERVICE=127.0.0.1:4870 \
-  -e BUZZ_BOUNDARY_LAUNCH=127.0.0.1:4871 "$IMAGE" -ceu '
+  -e COLMENIS_BOUNDARY_DIR=/tmp -e COLMENIS_BOUNDARY_SERVICE=127.0.0.1:4870 \
+  -e COLMENIS_BOUNDARY_LAUNCH=127.0.0.1:4871 "$IMAGE" -ceu '
   node -e "
     require(\"http\").createServer((request, response) => {
       const found = request.url === \"/knowledge/hr/search\";
@@ -120,8 +120,8 @@ docker run --rm --network none --entrypoint /bin/bash \
 # 6. The MCP bridge an agent's harness starts in the worker relays a message to the
 #    service and writes the answer as one line. Node stands in for the harness.
 docker run --rm --network none --entrypoint /bin/bash \
-  -e BUZZ_BOUNDARY_DIR=/tmp -e BUZZ_BOUNDARY_SERVICE=127.0.0.1:4870 \
-  -e BUZZ_BOUNDARY_LAUNCH=127.0.0.1:4871 "$IMAGE" -ceu '
+  -e COLMENIS_BOUNDARY_DIR=/tmp -e COLMENIS_BOUNDARY_SERVICE=127.0.0.1:4870 \
+  -e COLMENIS_BOUNDARY_LAUNCH=127.0.0.1:4871 "$IMAGE" -ceu '
   node -e "
     require(\"http\").createServer((request, response) => {
       const found = request.url === \"/mcp/odoo\";

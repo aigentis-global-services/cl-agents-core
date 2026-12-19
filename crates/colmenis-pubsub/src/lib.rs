@@ -1,11 +1,11 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
-//! `buzz-pubsub` — Redis pub/sub fan-out, presence tracking, and typing indicators.
+//! `colmenis-pubsub` — Redis pub/sub fan-out, presence tracking, and typing indicators.
 //!
 //! # Architecture
 //!
 //! ```text
-//! buzz-relay process
+//! colmenis-relay process
 //!   │
 //!   ├── shared RedisConnection (one multiplexed socket) → PUBLISH, SET, ZADD, etc.
 //!   │
@@ -55,7 +55,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::PublicKey;
 use tokio::sync::{broadcast, mpsc, oneshot, watch, Mutex, Notify};
 
@@ -71,7 +71,7 @@ pub use crate::topic::{channel_key, global_key, EventTopic, EventTopicKey};
 #[derive(Debug, Clone)]
 pub struct ChannelEvent {
     /// Server-resolved community that scoped the Redis topic.
-    pub community_id: buzz_core::CommunityId,
+    pub community_id: colmenis_core::CommunityId,
     /// Tenant-local routing scope for this event.
     pub topic: EventTopic,
     /// The Nostr event payload.
@@ -124,7 +124,7 @@ impl PubSubConfig {
 /// subscribe hint: the desired-topic map is reconciled separately.
 const SUBSCRIPTION_COMMAND_CAPACITY: usize = 4096;
 
-/// Central pub/sub manager for a Buzz relay instance.
+/// Central pub/sub manager for a Colmenis relay instance.
 pub struct PubSubManager {
     pool: crate::RedisConnection,
     /// Redis URL used by the reconnect loop to re-establish pub/sub connections.
@@ -525,7 +525,7 @@ pub(crate) mod test_util {
 mod tests {
     use super::*;
     use crate::test_util::make_test_pool;
-    use buzz_core::{CommunityId, TenantContext};
+    use colmenis_core::{CommunityId, TenantContext};
     use nostr::{EventBuilder, Keys, Kind};
     use uuid::Uuid;
 

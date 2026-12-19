@@ -2,7 +2,7 @@
 //!
 //! The relay never trusts a hit by itself: this layer returns canonical event
 //! ids ordered by relevance, the relay refetches `StoredEvent`s through
-//! buzz-db's `(community_id, event_id)` scoped fetcher, and runs the access
+//! colmenis-db's `(community_id, event_id)` scoped fetcher, and runs the access
 //! predicate (`search_hit_accepted` in `bridge.rs`) per hit. Search is never
 //! the access boundary — it cannot widen visibility.
 //!
@@ -11,8 +11,8 @@
 use sqlx::{PgPool, QueryBuilder, Row};
 use uuid::Uuid;
 
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 
 use crate::error::SearchError;
 

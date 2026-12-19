@@ -2,10 +2,10 @@
 
 use crate::build_inventory;
 use anyhow::Result;
-use buzz_core::CommunityId;
-use buzz_db::deletion::{DeletionRequest, DeletionStage, DeletionStore};
-use buzz_db::DbError;
-use buzz_media::MediaStorage;
+use colmenis_core::CommunityId;
+use colmenis_db::deletion::{DeletionRequest, DeletionStage, DeletionStore};
+use colmenis_db::DbError;
+use colmenis_media::MediaStorage;
 
 /// Submit operator intent and freeze inventory using the existing community
 /// operations. A pinned community ID makes admission create-only: a concurrent

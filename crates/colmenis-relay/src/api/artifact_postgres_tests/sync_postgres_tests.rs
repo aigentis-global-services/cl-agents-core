@@ -15,7 +15,7 @@ async fn fixture() -> Fixture {
 static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn query() -> Value {
-    json!({"artifact":"current","#type":["buzz.task"]})
+    json!({"artifact":"current","#type":[colmenis_core::wire::TASK_ARTIFACT_TYPE]})
 }
 async fn sync(f: &Fixture, checkpoint: Option<&Value>) -> Value {
     let mut request = json!({"artifact":"incremental","query":query()});
@@ -27,8 +27,8 @@ async fn sync(f: &Fixture, checkpoint: Option<&Value>) -> Value {
     body
 }
 async fn accept(f: &Fixture, event: &Event) {
-    let envelope = buzz_core::artifact::validate(event).unwrap();
-    let source = if envelope.op == buzz_core::artifact::ArtifactOp::Move {
+    let envelope = colmenis_core::artifact::validate(event).unwrap();
+    let source = if envelope.op == colmenis_core::artifact::ArtifactOp::Move {
         f.state
             .db
             .artifact_home(f.community, envelope.id)
@@ -49,7 +49,7 @@ async fn accept(f: &Fixture, event: &Event) {
             )
             .await
             .unwrap(),
-        buzz_db::artifact::ArtifactOutcome::Accepted(_)
+        colmenis_db::artifact::ArtifactOutcome::Accepted(_)
     ));
 }
 
@@ -173,12 +173,12 @@ async fn sync_grant_finds_old_heads_and_removal_names_only_own_membership() {
         )
         .await;
     assert_eq!(first["changes"], json!([]));
-    buzz_db::channel_members::add_member(
+    colmenis_db::channel_members::add_member(
         &f.pool,
         f.community,
         f.private,
         f.peer.public_key().as_bytes(),
-        buzz_db::channel_members::MemberRole::Member,
+        colmenis_db::channel_members::MemberRole::Member,
         Some(f.owner.public_key().as_bytes()),
     )
     .await
@@ -198,7 +198,7 @@ async fn sync_grant_finds_old_heads_and_removal_names_only_own_membership() {
             .any(|c| c["event"]["id"] == event.id.to_hex()),
         "{granted}"
     );
-    buzz_db::channel_members::remove_member(
+    colmenis_db::channel_members::remove_member(
         &f.pool,
         f.community,
         f.private,
@@ -261,11 +261,11 @@ async fn sync_policy_changes_reset_without_hidden_channel_ids() {
     }
     let first = sync(&f, None).await;
     assert!(first["nextCursor"].is_string());
-    buzz_db::channel::update_channel(
+    colmenis_db::channel::update_channel(
         &f.pool,
         f.community,
         f.home,
-        buzz_db::channel::ChannelUpdate {
+        colmenis_db::channel::ChannelUpdate {
             visibility: Some("private".into()),
             ..Default::default()
         },

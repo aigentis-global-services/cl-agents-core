@@ -21,13 +21,13 @@
       },
       "owner_pubkey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "policy_env": {
-        "BUZZ_ACP_AGENTS": "10",
-        "BUZZ_ACP_DISPLAY_NAME": "worker",
-        "BUZZ_ACP_LAZY_POOL": "true",
-        "BUZZ_ACP_MODEL": "gpt-5",
-        "BUZZ_ACP_RELAY_OBSERVER": "true",
-        "BUZZ_ACP_SESSION_POLICY": "channel",
-        "BUZZ_ACP_SESSION_TITLE": "worker",
+        "COLMENIS_ACP_AGENTS": "10",
+        "COLMENIS_ACP_DISPLAY_NAME": "worker",
+        "COLMENIS_ACP_LAZY_POOL": "true",
+        "COLMENIS_ACP_MODEL": "gpt-5",
+        "COLMENIS_ACP_RELAY_OBSERVER": "true",
+        "COLMENIS_ACP_SESSION_POLICY": "channel",
+        "COLMENIS_ACP_SESSION_TITLE": "worker",
         "GOOSE_MODE": "auto"
       }
     },
@@ -47,8 +47,8 @@
     "turn_timeout_seconds": 300
   },
   "provider_config": {
-    "namespace": "buzz-agents-test",
-    "image": "ghcr.io/block/buzz-sprig@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "namespace": "colmenis-agents-test",
+    "image": "registry.example/colmenis-sprig@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "inactivity_seconds": 3600
   }
 }

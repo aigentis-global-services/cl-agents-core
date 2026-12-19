@@ -3,7 +3,7 @@ use crate::{
     channel::{ChannelType, ChannelVisibility},
     Db,
 };
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use nostr::{Event, EventBuilder, Keys, Kind, Tag, Timestamp};
 
 async fn allowed(
@@ -735,7 +735,7 @@ async fn media_edit_target_sql_parity_and_partition_inheritance() {
             .tags(valid_tags)
             .sign_with_keys(&keys)
             .unwrap();
-        let expected = buzz_core::media::first_edit_target(&event);
+        let expected = colmenis_core::media::first_edit_target(&event);
         let actual: Option<Vec<u8>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT {expression} FROM (SELECT $1::jsonb AS tags) input"
         )))

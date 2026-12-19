@@ -1,11 +1,11 @@
 //! NIP-CW thread-mode newest-first reply windows. This path deliberately does not change
 //! legacy forward threads or the permissive generic event reconstruction path.
 
-use buzz_core::{
+use chrono::{DateTime, Utc};
+use colmenis_core::{
     thread_window::{Cursor, Request, MAX_LIMIT, ROW_KINDS},
     CommunityId, StoredEvent,
 };
-use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use sqlx::{PgConnection, PgPool, QueryBuilder, Row};
 use uuid::Uuid;
@@ -14,7 +14,7 @@ use crate::{
     event::row_to_stored_event, Db, DbError, ReadSession, ReadSessionInner, Result, RouteDecision,
     RoutePredicate,
 };
-use buzz_datastore_tracing::datastore_span;
+use colmenis_datastore_tracing::datastore_span;
 
 /// One bounded raw scan; damaged reply rows can shorten `rows`, never the
 /// authoritative scan bounds.
@@ -474,7 +474,7 @@ impl ReadSession {
                 Err(error) if error.is_statement_cancelled() => return Err(error),
                 Err(error) => {
                     tracing::warn!(%error, "thread auxiliary read failed; degrading to writer");
-                    metrics::counter!("buzz_db_read_session_degraded").increment(1);
+                    metrics::counter!("colmenis_db_read_session_degraded").increment(1);
                     writer.clone()
                 }
             },

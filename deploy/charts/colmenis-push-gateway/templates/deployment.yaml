@@ -5,8 +5,8 @@ metadata:
   labels: {{- include "push.runtimeLabels" . | nindent 4 }}
   {{- $annotations := deepCopy .Values.deploymentAnnotations }}
   {{- if not .Values.networkPolicy.enabled }}
-  {{- $_ := set $annotations "buzz.block.xyz/release-namespace" .Release.Namespace }}
-  {{- $_ := set $annotations "buzz.block.xyz/external-network-policy" .Values.networkPolicy.externalPolicyName }}
+  {{- $_ := set $annotations "colmenis.ai/release-namespace" .Release.Namespace }}
+  {{- $_ := set $annotations "colmenis.ai/external-network-policy" .Values.networkPolicy.externalPolicyName }}
   {{- end }}
   {{- with $annotations }}
   annotations: {{- toYaml . | nindent 4 }}
@@ -44,40 +44,43 @@ spec:
             - { name: public, containerPort: 8080 }
             - { name: health, containerPort: 8081 }
           env:
-            - { name: BUZZ_PUSH_BIND_ADDR, value: "0.0.0.0:8080" }
-            - { name: BUZZ_PUSH_HEALTH_ADDR, value: "0.0.0.0:8081" }
+            - { name: COLMENIS_PUSH_BIND_ADDR, value: "0.0.0.0:8080" }
+            - { name: COLMENIS_PUSH_HEALTH_ADDR, value: "0.0.0.0:8081" }
             {{/* Schema bounds this integer; normalize YAML numbers before quote can emit scientific notation. */}}
-            - { name: BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS, value: {{ .Values.maxGrantLifetimeSeconds | int64 | quote }} }
-            - { name: BUZZ_PUSH_APP_ATTEST_ROOT_CERT_PATH, value: /run/buzz/app-attest/root.pem }
-            - { name: BUZZ_PUSH_APP_ATTEST_APP_ID, value: {{ .Values.application.appAttestAppId | quote }} }
-            - { name: BUZZ_PUSH_APNS_TOPIC, value: {{ .Values.application.apnsTopic | quote }} }
-            - { name: BUZZ_PUSH_APNS_ENVIRONMENT, value: {{ .Values.application.apnsEnvironment | quote }} }
-            - { name: BUZZ_PUSH_APNS_CERT_PATH, value: /run/buzz/apns/identity.pem }
+            - { name: COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS, value: {{ .Values.maxGrantLifetimeSeconds | int64 | quote }} }
+            - { name: COLMENIS_PUSH_APP_ATTEST_ROOT_CERT_PATH, value: /run/colmenis/app-attest/root.pem }
+            - { name: COLMENIS_PUSH_APP_ATTEST_APP_ID, value: {{ .Values.application.appAttestAppId | quote }} }
+            {{- with .Values.audienceOrigin }}
+            - { name: COLMENIS_PUSH_AUDIENCE_ORIGIN, value: {{ . | quote }} }
+            {{- end }}
+            - { name: COLMENIS_PUSH_APNS_TOPIC, value: {{ .Values.application.apnsTopic | quote }} }
+            - { name: COLMENIS_PUSH_APNS_ENVIRONMENT, value: {{ .Values.application.apnsEnvironment | quote }} }
+            - { name: COLMENIS_PUSH_APNS_CERT_PATH, value: /run/colmenis/apns/identity.pem }
             {{/* Schema bounds these integers; normalize before quote. */}}
-            - { name: BUZZ_PUSH_SIGNED_CALL_WINDOW_SECONDS, value: {{ .Values.signedCallRateLimit.windowSeconds | int64 | quote }} }
-            - { name: BUZZ_PUSH_SIGNED_CALL_MAX_CALLS, value: {{ .Values.signedCallRateLimit.maxCalls | int64 | quote }} }
+            - { name: COLMENIS_PUSH_SIGNED_CALL_WINDOW_SECONDS, value: {{ .Values.signedCallRateLimit.windowSeconds | int64 | quote }} }
+            - { name: COLMENIS_PUSH_SIGNED_CALL_MAX_CALLS, value: {{ .Values.signedCallRateLimit.maxCalls | int64 | quote }} }
             {{- if .Values.android.enabled }}
-            - { name: BUZZ_PUSH_ANDROID_PACKAGE_NAME, value: {{ .Values.android.packageName | quote }} }
-            - { name: BUZZ_PUSH_ANDROID_SIGNING_CERT_DIGESTS, value: {{ join "," .Values.android.signingCertDigests | quote }} }
-            - { name: BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS, value: {{ join "," .Values.android.bootKeyDigests | quote }} }
-            - { name: BUZZ_PUSH_ANDROID_REVOCATION_GRACE_SECONDS, value: {{ .Values.android.revocationGraceSeconds | int64 | quote }} }
-            - { name: BUZZ_PUSH_FCM_PROJECT_ID, value: {{ .Values.android.fcmProjectId | quote }} }
-            - { name: BUZZ_PUSH_FCM_CREDENTIALS_PATH, value: /run/buzz/fcm/credentials.json }
+            - { name: COLMENIS_PUSH_ANDROID_PACKAGE_NAME, value: {{ .Values.android.packageName | quote }} }
+            - { name: COLMENIS_PUSH_ANDROID_SIGNING_CERT_DIGESTS, value: {{ join "," .Values.android.signingCertDigests | quote }} }
+            - { name: COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS, value: {{ join "," .Values.android.bootKeyDigests | quote }} }
+            - { name: COLMENIS_PUSH_ANDROID_REVOCATION_GRACE_SECONDS, value: {{ .Values.android.revocationGraceSeconds | int64 | quote }} }
+            - { name: COLMENIS_PUSH_FCM_PROJECT_ID, value: {{ .Values.android.fcmProjectId | quote }} }
+            - { name: COLMENIS_PUSH_FCM_CREDENTIALS_PATH, value: /run/colmenis/fcm/credentials.json }
             {{- if .Values.android.attestationRoots.secretName }}
-            - { name: BUZZ_PUSH_ANDROID_ATTESTATION_ROOTS_PATH, value: /run/buzz/android-attestation/roots.pem }
+            - { name: COLMENIS_PUSH_ANDROID_ATTESTATION_ROOTS_PATH, value: /run/colmenis/android-attestation/roots.pem }
             {{- end }}
             {{- end }}
-            {{- range $name := list "DATABASE_URL" "BUZZ_PUSH_GRANT_KEYS" "BUZZ_PUSH_TOKEN_KEYS" }}
+            {{- range $name := list "DATABASE_URL" "COLMENIS_PUSH_GRANT_KEYS" "COLMENIS_PUSH_TOKEN_KEYS" }}
             - name: {{ $name }}
               valueFrom: { secretKeyRef: { name: {{ $.Values.existingSecret }}, key: {{ $name }} } }
             {{- end }}
           volumeMounts:
-            - { name: app-attest-root, mountPath: /run/buzz/app-attest, readOnly: true }
-            - { name: apns, mountPath: /run/buzz/apns, readOnly: true }
+            - { name: app-attest-root, mountPath: /run/colmenis/app-attest, readOnly: true }
+            - { name: apns, mountPath: /run/colmenis/apns, readOnly: true }
             {{- if .Values.android.enabled }}
-            - { name: fcm, mountPath: /run/buzz/fcm, readOnly: true }
+            - { name: fcm, mountPath: /run/colmenis/fcm, readOnly: true }
             {{- if .Values.android.attestationRoots.secretName }}
-            - { name: android-attestation-roots, mountPath: /run/buzz/android-attestation, readOnly: true }
+            - { name: android-attestation-roots, mountPath: /run/colmenis/android-attestation, readOnly: true }
             {{- end }}
             {{- end }}
           livenessProbe: { httpGet: { path: /_liveness, port: health }, periodSeconds: 10, timeoutSeconds: 3, failureThreshold: 3 }

@@ -66,7 +66,7 @@ pub mod partition;
 pub mod personal_read;
 /// NIP-PM channel pin list persistence.
 pub mod pins;
-/// Buzz product-feedback sidecar persistence.
+/// Colmenis product-feedback sidecar persistence.
 pub mod product_feedback;
 /// Community-scoped push lease and durable wake-outbox persistence.
 pub mod push;

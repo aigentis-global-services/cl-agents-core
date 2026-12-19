@@ -9,7 +9,7 @@
 //! timeout. Community deletion's quiesce step waits for that batch, and once
 //! the community is quiescing no new batch for it can start.
 //!
-//! Only the lease holder backfills (see `buzz_db::search_backfill`), so a
+//! Only the lease holder backfills (see `colmenis_db::search_backfill`), so a
 //! fleet queues each stored event once, and only while the outbox has room,
 //! so live rows wait behind a bounded number of backfill rows.
 
@@ -18,12 +18,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use buzz_db::{search_backfill, search_outbox, Db, DbError};
+use colmenis_db::{search_backfill, search_outbox, Db, DbError};
 use tracing::{debug, error, info, warn};
 
 use crate::opensearch::{SearchIndex, BULK_TIMEOUT};
 use crate::SearchError;
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 
 /// Deployment-global advisory lock electing the indexing instance.
 const INDEXER_LOCK_KEY: i64 = 0x4255_5A5A_5345_4152;
@@ -111,12 +111,12 @@ enum PassOutcome {
 /// concurrent `drain_worker()` tasks can re-check liveness mid-pass.
 #[derive(Clone)]
 struct LeaseGuard {
-    leader: Arc<tokio::sync::Mutex<buzz_db::SessionLeader>>,
+    leader: Arc<tokio::sync::Mutex<colmenis_db::SessionLeader>>,
     lost: Arc<AtomicBool>,
 }
 
 impl LeaseGuard {
-    fn new(leader: buzz_db::SessionLeader) -> Self {
+    fn new(leader: colmenis_db::SessionLeader) -> Self {
         Self {
             leader: Arc::new(tokio::sync::Mutex::new(leader)),
             lost: Arc::new(AtomicBool::new(false)),
@@ -234,13 +234,13 @@ impl Indexer {
                 break;
             };
             let community = step.community.to_string();
-            metrics::counter!("buzz_search_backfill_queued_total", "community" => community.clone())
+            metrics::counter!("colmenis_search_backfill_queued_total", "community" => community.clone())
                 .increment(step.queued);
             if let Some(cursor) = step.cursor {
-                metrics::gauge!("buzz_search_backfill_cursor_timestamp_seconds", "community" => community.clone())
+                metrics::gauge!("colmenis_search_backfill_cursor_timestamp_seconds", "community" => community.clone())
                     .set(cursor.timestamp() as f64);
             }
-            metrics::gauge!("buzz_search_backfill_complete", "community" => community)
+            metrics::gauge!("colmenis_search_backfill_complete", "community" => community)
                 .set(if step.completed { 1.0 } else { 0.0 });
             if step.completed {
                 info!(community = %step.community, queued = step.total_queued, "search backfill complete");
@@ -429,7 +429,7 @@ impl Indexer {
                 // parked rows rotate to the back of the parked queue so they
                 // cannot starve other communities on retry.
                 warn!(%community, items = total_items, error = %error.kind(), "search index rejected a batch; its rows stay queued");
-                metrics::counter!("buzz_search_index_rejected_total", "community" => label)
+                metrics::counter!("colmenis_search_index_rejected_total", "community" => label)
                     .increment(total_items as u64);
                 if batch.is_parked() {
                     let all: Vec<[u8; 32]> = batch
@@ -460,9 +460,9 @@ impl Indexer {
         batch
             .complete_with(&outcome.failed, &outcome.rejected)
             .await?;
-        metrics::counter!("buzz_search_indexed_documents_total", "community" => label.clone(), "op" => "write")
+        metrics::counter!("colmenis_search_indexed_documents_total", "community" => label.clone(), "op" => "write")
             .increment(written);
-        metrics::counter!("buzz_search_indexed_documents_total", "community" => label.clone(), "op" => "remove")
+        metrics::counter!("colmenis_search_indexed_documents_total", "community" => label.clone(), "op" => "remove")
             .increment(removed);
         report.batches += 1;
         report.written += written;
@@ -473,7 +473,7 @@ impl Indexer {
         let reason = outcome.reason.as_deref().unwrap_or("unknown");
         if !outcome.rejected.is_empty() {
             warn!(%community, items = outcome.rejected.len(), reason, "search index rejected documents; their rows were parked");
-            metrics::counter!("buzz_search_index_rejected_total", "community" => label.clone())
+            metrics::counter!("colmenis_search_index_rejected_total", "community" => label.clone())
                 .increment(outcome.rejected.len() as u64);
         }
         if outcome.conflicts > 0 {
@@ -483,7 +483,7 @@ impl Indexer {
             // an asynchronous replica. Keep the rows: the retry carries a later version
             // once the sequence passes the one held.
             error!(%community, items = outcome.conflicts, "search index holds a newer version than the batch writing it; the version sequence went back; its rows stay queued");
-            metrics::counter!("buzz_search_index_version_conflicts_total", "community" => label)
+            metrics::counter!("colmenis_search_index_version_conflicts_total", "community" => label)
                 .increment(outcome.conflicts as u64);
         }
         if outcome.throttled {
@@ -501,7 +501,7 @@ impl Indexer {
         Ok(BatchOutcome::Continue)
     }
 
-    /// Set `buzz_search_outbox_parked` for communities with parked rows and
+    /// Set `colmenis_search_outbox_parked` for communities with parked rows and
     /// reset to 0 any community whose parked rows have cleared (including
     /// deleted communities).
     async fn publish_parked_counts(&self) {
@@ -509,7 +509,7 @@ impl Indexer {
             Ok(counts) => {
                 let mut current = HashSet::with_capacity(counts.len());
                 for (community, count) in counts {
-                    metrics::gauge!("buzz_search_outbox_parked", "community" => community.to_string())
+                    metrics::gauge!("colmenis_search_outbox_parked", "community" => community.to_string())
                         .set(count as f64);
                     current.insert(community);
                 }
@@ -518,7 +518,7 @@ impl Indexer {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner());
                 for gone in prev.difference(&current) {
-                    metrics::gauge!("buzz_search_outbox_parked", "community" => gone.to_string())
+                    metrics::gauge!("colmenis_search_outbox_parked", "community" => gone.to_string())
                         .set(0.0);
                 }
                 *prev = current;
@@ -527,7 +527,7 @@ impl Indexer {
         }
     }
 
-    /// Reset previously published `buzz_search_outbox_parked` gauges to 0 when
+    /// Reset previously published `colmenis_search_outbox_parked` gauges to 0 when
     /// this relay loses the indexer lease so it does not keep exporting stale
     /// non-zero counts after handoff.
     fn clear_published_parked(&self) {
@@ -536,12 +536,12 @@ impl Indexer {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         for community in prev.drain() {
-            metrics::gauge!("buzz_search_outbox_parked", "community" => community.to_string())
+            metrics::gauge!("colmenis_search_outbox_parked", "community" => community.to_string())
                 .set(0.0);
         }
     }
 
-    /// Set `buzz_search_backfill_complete` for every community from stored
+    /// Set `colmenis_search_backfill_complete` for every community from stored
     /// progress. A backfill step sets it only for the community it advanced,
     /// so a relay that takes the lease after a backfill finished would never
     /// report it.
@@ -549,7 +549,7 @@ impl Indexer {
         match search_backfill::progress(self.db.pool()).await {
             Ok(progress) => {
                 for (community, completed) in progress {
-                    metrics::gauge!("buzz_search_backfill_complete", "community" => community.to_string())
+                    metrics::gauge!("colmenis_search_backfill_complete", "community" => community.to_string())
                         .set(if completed { 1.0 } else { 0.0 });
                 }
             }
@@ -738,7 +738,7 @@ impl Indexer {
                     }
                     Err(IndexerError::Throttled) => {
                         throttled = throttled.saturating_add(1);
-                        metrics::counter!("buzz_search_indexer_throttled_total").increment(1);
+                        metrics::counter!("colmenis_search_indexer_throttled_total").increment(1);
                         info!(throttled, "search index throttled the indexer; backing off");
                     }
                     Err(error) => {

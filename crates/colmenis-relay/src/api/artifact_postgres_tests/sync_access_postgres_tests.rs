@@ -18,7 +18,7 @@ async fn sync_redaction_and_query_exit_return_removals() {
         .sign_with_keys(&f.owner)
         .unwrap();
     accept(&f, &first).await;
-    let scope = json!({"artifact":"current","#type":["buzz.task"],"#project":["alpha"]});
+    let scope = json!({"artifact":"current","#type":[colmenis_core::wire::TASK_ARTIFACT_TYPE],"#project":["alpha"]});
     let (_, page) = f
         .request("/query", json!([{"artifact":"incremental","query":scope}]))
         .await;
@@ -37,7 +37,7 @@ async fn sync_redaction_and_query_exit_return_removals() {
         json!([{ "type":"remove","artifactId":id }])
     );
     let before = sync(&f, None).await;
-    assert!(buzz_db::event::soft_delete_event_and_update_thread(
+    assert!(colmenis_db::event::soft_delete_event_and_update_thread(
         &f.pool,
         f.community,
         changed.id.as_bytes(),
@@ -66,12 +66,12 @@ async fn sync_rejoin_replays_old_heads_without_resetting_on_task_edits() {
         .execute(&f.pool)
         .await
         .unwrap();
-    buzz_db::channel_members::add_member(
+    colmenis_db::channel_members::add_member(
         &f.pool,
         f.community,
         f.private,
         f.peer.public_key().as_bytes(),
-        buzz_db::channel_members::MemberRole::Member,
+        colmenis_db::channel_members::MemberRole::Member,
         Some(f.owner.public_key().as_bytes()),
     )
     .await
@@ -83,7 +83,7 @@ async fn sync_rejoin_replays_old_heads_without_resetting_on_task_edits() {
             json!([{"artifact":"incremental","query":query()}]),
         )
         .await;
-    buzz_db::channel_members::remove_member(
+    colmenis_db::channel_members::remove_member(
         &f.pool,
         f.community,
         f.private,
@@ -92,12 +92,12 @@ async fn sync_rejoin_replays_old_heads_without_resetting_on_task_edits() {
     )
     .await
     .unwrap();
-    buzz_db::channel_members::add_member(
+    colmenis_db::channel_members::add_member(
         &f.pool,
         f.community,
         f.private,
         f.peer.public_key().as_bytes(),
-        buzz_db::channel_members::MemberRole::Member,
+        colmenis_db::channel_members::MemberRole::Member,
         Some(f.owner.public_key().as_bytes()),
     )
     .await
@@ -133,11 +133,11 @@ async fn sync_ignores_unchanged_visibility_and_resets_on_ttl_changes() {
     let permanent = f.revision(permanent_id, "create", None);
     accept(&f, &permanent).await;
     let first = sync(&f, None).await;
-    buzz_db::channel::update_channel(
+    colmenis_db::channel::update_channel(
         &f.pool,
         f.community,
         f.home,
-        buzz_db::channel::ChannelUpdate {
+        colmenis_db::channel::ChannelUpdate {
             visibility: Some("open".into()),
             name: Some("renamed".into()),
             ..Default::default()
@@ -148,11 +148,11 @@ async fn sync_ignores_unchanged_visibility_and_resets_on_ttl_changes() {
     .unwrap();
     let renamed = sync(&f, Some(&first["checkpoint"])).await;
     assert!(renamed["checkpoint"].is_string());
-    buzz_db::channel::update_channel(
+    colmenis_db::channel::update_channel(
         &f.pool,
         f.community,
         f.private,
-        buzz_db::channel::ChannelUpdate {
+        colmenis_db::channel::ChannelUpdate {
             ttl_seconds: Some(Some(3600)),
             ..Default::default()
         },
@@ -331,16 +331,16 @@ async fn incremental_resets_when_a_move_source_loses_access() {
         assert_eq!(heads, 0);
         if delete_channel {
             assert!(
-                buzz_db::channel::soft_delete_channel(&f.pool, f.community, f.home)
+                colmenis_db::channel::soft_delete_channel(&f.pool, f.community, f.home)
                     .await
                     .unwrap()
             );
         } else {
-            buzz_db::channel::update_channel(
+            colmenis_db::channel::update_channel(
                 &f.pool,
                 f.community,
                 f.home,
-                buzz_db::channel::ChannelUpdate {
+                colmenis_db::channel::ChannelUpdate {
                     visibility: Some("private".into()),
                     ..Default::default()
                 },
@@ -388,11 +388,11 @@ async fn sync_policy_update_can_pass_a_channel_key_share() {
         .unwrap();
     tokio::time::timeout(
         std::time::Duration::from_secs(2),
-        buzz_db::channel::update_channel(
+        colmenis_db::channel::update_channel(
             &f.pool,
             f.community,
             f.home,
-            buzz_db::channel::ChannelUpdate {
+            colmenis_db::channel::ChannelUpdate {
                 visibility: Some("private".into()),
                 ..Default::default()
             },
@@ -410,7 +410,7 @@ async fn sync_policy_update_can_pass_a_channel_key_share() {
 async fn sync_progress_replays_queries_with_escaped_values() {
     let _guard = SERIAL.lock().await;
     let f = fixture().await;
-    let scope = json!({"artifact":"current","#type":["buzz.task"],"#project":vec!["\u{1}".repeat(4096);15]});
+    let scope = json!({"artifact":"current","#type":[colmenis_core::wire::TASK_ARTIFACT_TYPE],"#project":vec!["\u{1}".repeat(4096);15]});
     let (status, first) = f
         .request("/query", json!([{"artifact":"incremental","query":scope}]))
         .await;
@@ -440,7 +440,7 @@ async fn sync_current_intersects_known_ids_with_query_scope() {
         .request(
             "/query",
             json!([{"artifact":"incremental","action":"current",
-                "query":{"artifact":"current","#type":["buzz.task"],"#d":[included]},
+                "query":{"artifact":"current","#type":[colmenis_core::wire::TASK_ARTIFACT_TYPE],"#d":[included]},
                 "artifactIds":[included,excluded]}]),
         )
         .await;
@@ -469,11 +469,11 @@ async fn incremental_unlisted_channels_require_membership_or_named_scope() {
         )
         .await;
     assert_eq!(before["changes"][0]["event"]["id"], event.id.to_hex());
-    buzz_db::channel::update_channel(
+    colmenis_db::channel::update_channel(
         &f.pool,
         f.community,
         f.home,
-        buzz_db::channel::ChannelUpdate {
+        colmenis_db::channel::ChannelUpdate {
             unlisted: Some(true),
             ..Default::default()
         },
@@ -493,7 +493,7 @@ async fn incremental_unlisted_channels_require_membership_or_named_scope() {
     for (scope, visible) in [
         (query(), false),
         (
-            json!({"artifact":"current","#type":["buzz.task"],"#h":[f.home]}),
+            json!({"artifact":"current","#type":[colmenis_core::wire::TASK_ARTIFACT_TYPE],"#h":[f.home]}),
             true,
         ),
     ] {
@@ -520,11 +520,11 @@ async fn incremental_unlisted_channels_require_membership_or_named_scope() {
         sync(&f, None).await["changes"][0]["event"]["id"],
         event.id.to_hex()
     );
-    buzz_db::channel::update_channel(
+    colmenis_db::channel::update_channel(
         &f.pool,
         f.community,
         f.home,
-        buzz_db::channel::ChannelUpdate {
+        colmenis_db::channel::ChannelUpdate {
             unlisted: Some(false),
             ..Default::default()
         },
@@ -559,7 +559,7 @@ async fn incremental_poll_access_level_follows_its_change_count() {
     };
 
     let (_capture, out) = crate::access::tests::capture_scoped();
-    let (status, body) = f.request("/query", poll("buzz.none")).await;
+    let (status, body) = f.request("/query", poll("colmenis.none")).await;
     assert!(status.is_success(), "{status}: {body}");
     let empty = line(&out);
     assert_eq!(
@@ -569,7 +569,9 @@ async fn incremental_poll_access_level_follows_its_change_count() {
     );
 
     let (_capture, out) = crate::access::tests::capture_scoped();
-    let (status, body) = f.request("/query", poll("buzz.task")).await;
+    let (status, body) = f
+        .request("/query", poll(colmenis_core::wire::TASK_ARTIFACT_TYPE))
+        .await;
     assert!(status.is_success(), "{status}: {body}");
     let served = line(&out);
     assert_eq!(

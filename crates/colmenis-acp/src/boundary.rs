@@ -1,5 +1,5 @@
 //! Colmenis: the agent may run in another container, without its credentials
-//! (`agent-boundary`). Off unless `BUZZ_BOUNDARY_DIR` is set; everything the
+//! (`agent-boundary`). Off unless `COLMENIS_BOUNDARY_DIR` is set; everything the
 //! harness does differently then is here or asks [`dir`].
 #[cfg(unix)]
 pub(crate) use enabled::*;
@@ -19,7 +19,7 @@ mod enabled {
     pub(crate) use agent_boundary::service::Guard;
     use agent_boundary::service::{self, Bases, Bridges, Identity, Model};
     use anyhow::Context;
-    use buzz_cli::desktop_provider::{discover, Provider, PROVIDER_ENV};
+    use colmenis_cli::desktop_provider::{discover, Provider, PROVIDER_ENV};
     use std::path::PathBuf;
     use std::sync::Arc;
 
@@ -37,13 +37,13 @@ mod enabled {
         let required =
             |name: &str| std::env::var(name).with_context(|| format!("{name} is not set"));
         // Without it the agent would start here, beside the credentials.
-        required("BUZZ_ACP_LAUNCH_PREFIX")?;
+        required("COLMENIS_ACP_LAUNCH_PREFIX")?;
         let address = required(agent_boundary::SERVICE_ADDRESS_ENV)?;
         let relay = config.relay_url.clone();
         let identity = Identity {
             keys: config.keys.clone(),
             relay_url: relay.clone(),
-            auth_tag: std::env::var("BUZZ_AUTH_TAG").ok(),
+            auth_tag: std::env::var("COLMENIS_AUTH_TAG").ok(),
             assertion: Box::new(move || match crate::agent_identity::for_relay(&relay) {
                 None => Ok(String::new()),
                 Some(identity) => identity
@@ -62,7 +62,7 @@ mod enabled {
             service::start(&dir, identity, model, bases, bridges).context("credential service")?;
         config.persona_env_vars.extend([
             (PROVIDER_ENV.into(), guard.provider_env(&address)),
-            // buzz-agent starts its MCP server without the worker's variables.
+            // colmenis-agent starts its MCP server without the worker's variables.
             (agent_boundary::SERVICE_ADDRESS_ENV.into(), address),
         ]);
         Ok(Some(guard))
@@ -74,7 +74,8 @@ mod enabled {
         E: ToString,
         F: std::future::Future<Output = Result<T, E>>,
     {
-        let relay = std::env::var("BUZZ_RELAY_URL").map_err(|_| "BUZZ_RELAY_URL is not set")?;
+        let relay =
+            std::env::var("COLMENIS_RELAY_URL").map_err(|_| "COLMENIS_RELAY_URL is not set")?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

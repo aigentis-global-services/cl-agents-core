@@ -1,10 +1,10 @@
-//! Thin `buzz-admin user-deletions` adapter.
+//! Thin `colmenis-admin user-deletions` adapter.
 
-pub use buzz_deletion::user::Command as UserDeletionsCommand;
+pub use colmenis_deletion::user::Command as UserDeletionsCommand;
 
 /// Delegate request intake to the shared deletion crate.
 pub async fn run(command: UserDeletionsCommand) -> anyhow::Result<i32> {
-    buzz_deletion::user::run(command).await
+    colmenis_deletion::user::run(command).await
 }
 
 #[cfg(test)]
@@ -15,14 +15,14 @@ mod tests {
     fn user_workflow_commands_are_registered() {
         for args in [
             vec![
-                "buzz-admin",
+                "colmenis-admin",
                 "user-deletions",
                 "inventory",
                 "--pubkey",
                 "5e4083a7a793d02575876eaf47932b4835999f5af2653d26250a909b450da7c9",
             ],
             vec![
-                "buzz-admin",
+                "colmenis-admin",
                 "user-deletions",
                 "submit",
                 "--pubkey",
@@ -31,7 +31,7 @@ mod tests {
                 "operator-a",
             ],
             vec![
-                "buzz-admin",
+                "colmenis-admin",
                 "user-deletions",
                 "approve",
                 "00000000-0000-0000-0000-000000000001",
@@ -41,7 +41,7 @@ mod tests {
                 "digest-from-inspect",
             ],
             vec![
-                "buzz-admin",
+                "colmenis-admin",
                 "user-deletions",
                 "run",
                 "00000000-0000-0000-0000-000000000001",
@@ -50,9 +50,9 @@ mod tests {
                 "test-worker",
                 "--delete",
             ],
-            vec!["buzz-admin", "user-deletions", "list"],
+            vec!["colmenis-admin", "user-deletions", "list"],
             vec![
-                "buzz-admin",
+                "colmenis-admin",
                 "user-deletions",
                 "inspect",
                 "00000000-0000-0000-0000-000000000001",
@@ -61,7 +61,7 @@ mod tests {
             assert!(crate::Cli::try_parse_from(args).is_ok());
         }
         assert!(crate::Cli::try_parse_from([
-            "buzz-admin",
+            "colmenis-admin",
             "user-deletions",
             "approve",
             "00000000-0000-0000-0000-000000000001",
@@ -75,7 +75,7 @@ mod tests {
             ("--fail-stage", "real_delete"),
         ] {
             assert!(crate::Cli::try_parse_from([
-                "buzz-admin",
+                "colmenis-admin",
                 "user-deletions",
                 "run",
                 "00000000-0000-0000-0000-000000000001",
@@ -85,7 +85,7 @@ mod tests {
             .is_err());
         }
         assert!(crate::Cli::try_parse_from([
-            "buzz-admin",
+            "colmenis-admin",
             "user-deletions",
             "run",
             "00000000-0000-0000-0000-000000000001",
@@ -93,10 +93,12 @@ mod tests {
         ])
         .is_err());
         for command in ["run", "drain", "worker"] {
-            assert!(crate::Cli::try_parse_from(["buzz-admin", "user-deletions", command]).is_err());
+            assert!(
+                crate::Cli::try_parse_from(["colmenis-admin", "user-deletions", command]).is_err()
+            );
         }
         assert!(crate::Cli::try_parse_from([
-            "buzz-admin",
+            "colmenis-admin",
             "user-deletions",
             "inventory",
             "--pubkey",

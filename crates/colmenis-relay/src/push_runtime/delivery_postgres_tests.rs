@@ -4,7 +4,7 @@ use metrics_util::debugging::{DebugValue, DebuggingRecorder};
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires Postgres"]
 async fn idle_delivery_worker_does_not_admit_empty_communities() {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL").expect("isolated database URL");
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL").expect("isolated database URL");
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
         .connect(&url)
@@ -42,7 +42,7 @@ async fn idle_delivery_worker_does_not_admit_empty_communities() {
             let DebugValue::Counter(count) = value else {
                 continue;
             };
-            if key.key().name() == "buzz_db_pool_acquire_attempts_total"
+            if key.key().name() == "colmenis_db_pool_acquire_attempts_total"
                 && key
                     .key()
                     .labels()
@@ -50,7 +50,7 @@ async fn idle_delivery_worker_does_not_admit_empty_communities() {
             {
                 discoveries += count;
             }
-            if key.key().name() == "buzz_db_advisory_lock_acquisitions_total"
+            if key.key().name() == "colmenis_db_advisory_lock_acquisitions_total"
                 && key
                     .key()
                     .labels()
@@ -88,7 +88,7 @@ async fn delivery_worker_reaches_later_pages_before_revisiting_busy_communities(
         Json(serde_json::json!({"status": "accepted"}))
     }
 
-    let pool = sqlx::PgPool::connect(&std::env::var("BUZZ_TEST_DATABASE_URL").unwrap())
+    let pool = sqlx::PgPool::connect(&std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap())
         .await
         .unwrap();
     // 1,000 empty communities and 65 ready communities cross the discovery page.
@@ -228,7 +228,7 @@ async fn nonmember_mention_wakes_reach_the_gateway_only_for_admitted_readers() {
         .await
         .expect("ensure community")
         .id;
-    let tenant = buzz_core::TenantContext::resolved(community, &host);
+    let tenant = colmenis_core::TenantContext::resolved(community, &host);
     let owner = nostr::Keys::generate();
     let [admitted, banned, removed, not_allowlisted, agent] =
         std::array::from_fn(|_| nostr::Keys::generate());
@@ -303,26 +303,26 @@ async fn nonmember_mention_wakes_reach_the_gateway_only_for_admitted_readers() {
             .await
             .expect("remove from community")
             .outcome,
-        buzz_db::relay_members::RemoveResult::Removed
+        colmenis_db::relay_members::RemoveResult::Removed
     ));
 
     let channel = create_channel(&state, &tenant, &owner, &[]).await;
     let outsiders = [&admitted, &banned, &removed, &not_allowlisted, &agent];
     for (source, keys) in (1u8..).zip(outsiders) {
         assert_eq!(
-            buzz_db::push::replace_active_lease(
+            colmenis_db::push::replace_active_lease(
                 state.db.pool(),
                 community,
                 &keys.public_key().to_bytes(),
                 "phone",
-                buzz_db::push::LeaseVersion {
+                colmenis_db::push::LeaseVersion {
                     source_event_id: &[source; 32],
                     source_created_at: 10,
                     generation: 1,
                     expires_at: i64::MAX / 2,
                 },
                 // The outbox is unique per endpoint and event, so each lease gets its own.
-                buzz_db::push::ActiveLease {
+                colmenis_db::push::ActiveLease {
                     endpoint_hash: &keys.public_key().to_bytes(),
                     endpoint_grant: "opaque-grant",
                     max_class: "default",
@@ -331,7 +331,7 @@ async fn nonmember_mention_wakes_reach_the_gateway_only_for_admitted_readers() {
             )
             .await
             .expect("activate lease"),
-            buzz_db::push::ReplaceLeaseOutcome::Accepted
+            colmenis_db::push::ReplaceLeaseOutcome::Accepted
         );
     }
 

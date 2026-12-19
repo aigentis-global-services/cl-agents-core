@@ -1,12 +1,14 @@
 //! Explicit deployment-global reads for the private deployment-admin plane.
 //!
 //! This module is the only moderation repository allowed to omit a
-//! [`CommunityId`](buzz_core::CommunityId). Keep ordinary moderation reads in
+//! [`CommunityId`](colmenis_core::CommunityId). Keep ordinary moderation reads in
 //! [`crate::moderation`] tenant-fenced.
 
-use buzz_core::kind::{AUTHOR_ONLY_KINDS, P_GATED_KINDS, RESULT_GATED_KINDS, SHARED_GATED_KINDS};
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_core::kind::{
+    AUTHOR_ONLY_KINDS, P_GATED_KINDS, RESULT_GATED_KINDS, SHARED_GATED_KINDS,
+};
+use colmenis_datastore_tracing::datastore_span;
 use serde::Serialize;
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
@@ -32,7 +34,7 @@ fn admin_hidden_kinds() -> Vec<i32> {
 }
 
 /// `k` values that make a NIP-09 deletion as private as the author-only event
-/// it deletes (see `buzz_core::kind::is_author_only_event_kind`). Admin reads
+/// it deletes (see `colmenis_core::kind::is_author_only_event_kind`). Admin reads
 /// hide such deletions with `NOT (kind = 5 AND tags name one of these)`.
 fn private_deletion_k_values() -> Vec<String> {
     AUTHOR_ONLY_KINDS.iter().map(u32::to_string).collect()
@@ -118,7 +120,7 @@ pub struct AdminActionDto {
     pub status: String,
     /// Principal who cancelled the action (hex pubkey); null unless `status` is
     /// `"cancelled"`. Attributes the one mutation that would otherwise carry no
-    /// actor trail while `BUZZ_AUDIT_ENABLED=false`.
+    /// actor trail while `COLMENIS_AUDIT_ENABLED=false`.
     pub cancelled_by: Option<String>,
     /// Operator reason, if provided.
     pub reason: Option<String>,
@@ -673,10 +675,10 @@ impl Db {
 mod postgres_tests {
     use super::*;
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
         PgPool::connect(&database_url)
@@ -989,7 +991,7 @@ mod postgres_tests {
         }
         // Deletions of author-only events are private by their `k` tag alone,
         // live or soft-deleted; a deletion with a public or non-canonical `k`
-        // stays readable, matching `buzz_core::kind::k_tag_kinds`.
+        // stays readable, matching `colmenis_core::kind::k_tag_kinds`.
         // An unrelated tag that merely contains `"k"` and an author-only kind
         // is not a marker: matching is positional, as in Rust.
         let mut public_deletions = Vec::new();

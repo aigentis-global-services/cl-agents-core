@@ -1,7 +1,7 @@
-use buzz_core::kind::KIND_MANAGED_AGENT;
+use colmenis_core::kind::KIND_MANAGED_AGENT;
 use nostr::PublicKey;
 
-use crate::client::{extract_d_tag, normalize_write_response, BuzzClient};
+use crate::client::{extract_d_tag, normalize_write_response, ColmenisClient};
 use crate::error::CliError;
 use crate::validate::validate_hex64;
 
@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 /// Longest query `POST /profiles/search` accepts, in characters.
 const PROFILE_SEARCH_MAX_CHARS: usize = 100;
 
-// TODO(phase-4): Replace raw nostr::EventBuilder usage in cmd_set_presence with buzz-sdk builder
+// TODO(phase-4): Replace raw nostr::EventBuilder usage in cmd_set_presence with colmenis-sdk builder
 
 /// Get user profiles (kind:0 metadata events).
 ///
@@ -29,7 +29,7 @@ const PROFILE_SEARCH_MAX_CHARS: usize = 100;
 /// A name search leaves them out unless `include_archived`; a pubkey lookup
 /// always returns them, since whoever has the key is not discovering anyone.
 pub async fn cmd_get_users(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkeys: &[String],
     name: Option<&str>,
     owner: Option<&str>,
@@ -43,7 +43,7 @@ pub async fn cmd_get_users(
 
 /// What [`cmd_get_users`] prints.
 async fn get_users_output(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkeys: &[String],
     name: Option<&str>,
     owner: Option<&str>,
@@ -99,7 +99,7 @@ async fn get_users_output(
 /// on stderr and gives `None`: archive filtering fails open, never failing
 /// the lookup.
 async fn alongside_archive(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     profiles: impl std::future::Future<Output = Result<Option<Vec<serde_json::Value>>, CliError>>,
 ) -> Result<Option<(Vec<serde_json::Value>, Option<HashSet<String>>)>, CliError> {
     let archive = archived_pubkeys(client);
@@ -126,7 +126,7 @@ async fn alongside_archive(
 
 /// The relay's archived pubkeys, or the warning to show when the list can't
 /// be read or verified.
-async fn archived_pubkeys(client: &BuzzClient) -> Result<HashSet<String>, String> {
+async fn archived_pubkeys(client: &ColmenisClient) -> Result<HashSet<String>, String> {
     archived_pubkeys_within(client, ARCHIVE_READ_DEADLINE).await
 }
 
@@ -134,7 +134,7 @@ async fn archived_pubkeys(client: &BuzzClient) -> Result<HashSet<String>, String
 const ARCHIVE_READ_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 async fn archived_pubkeys_within(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     deadline: std::time::Duration,
 ) -> Result<HashSet<String>, String> {
     let read = tokio::time::timeout(deadline, fetch_archived_snapshot(client))
@@ -184,7 +184,7 @@ fn with_archived(
 /// A failed verified-profile check never drops the kind:0 output; it is
 /// reported as a warning on stderr so it is never read as "not verified".
 async fn get_profiles(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkeys: &[String],
 ) -> Result<Vec<serde_json::Value>, CliError> {
     let (profiles, warning) = lookup_profiles(client, pubkeys).await?;
@@ -196,7 +196,7 @@ async fn get_profiles(
 
 /// [`get_profiles`] with its warning returned instead of printed.
 async fn lookup_profiles(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkeys: &[String],
 ) -> Result<(Vec<serde_json::Value>, Option<serde_json::Value>), CliError> {
     let my_pk = client.public_key().to_hex();
@@ -261,7 +261,7 @@ fn verified_unavailable(error: &CliError) -> serde_json::Value {
 
 /// Verified profiles for `pubkeys`; empty where the community advertises none.
 async fn verified_for(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkeys: &[String],
 ) -> Result<HashMap<String, VerifiedProfile>, CliError> {
     match discover_authority(client).await? {
@@ -313,7 +313,7 @@ fn search_page_profiles(events: &[serde_json::Value], authority: &str) -> Vec<se
                 .get("pubkey")
                 .and_then(|v| v.as_str())
                 .map(str::to_ascii_lowercase)
-        } else if kind == Some(u64::from(buzz_core::kind::KIND_VERIFIED_PROFILE)) {
+        } else if kind == Some(u64::from(colmenis_core::kind::KIND_VERIFIED_PROFILE)) {
             // Only a valid projection by the advertised key finds anybody.
             Some(extract_d_tag(event)).filter(|subject| verified.contains_key(subject))
         } else {
@@ -368,13 +368,13 @@ fn compact_profile(profile: &serde_json::Value, extra: &[&str]) -> serde_json::V
     value
 }
 
-fn effective_owner(client: &BuzzClient) -> String {
+fn effective_owner(client: &ColmenisClient) -> String {
     client
         .auth_tag_owner_hex()
         .unwrap_or_else(|| client.public_key().to_hex())
 }
 
-fn resolve_owner(client: &BuzzClient, owner: Option<&str>) -> Result<Option<String>, CliError> {
+fn resolve_owner(client: &ColmenisClient, owner: Option<&str>) -> Result<Option<String>, CliError> {
     owner
         .map(|owner| {
             if owner == "me" {
@@ -410,7 +410,7 @@ fn owned_agent_pubkeys_from_events(events: &[serde_json::Value], query: &str) ->
 }
 
 async fn owned_agent_pubkeys_by_name(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     owner: &str,
     query: &str,
 ) -> Result<Vec<String>, CliError> {
@@ -529,7 +529,7 @@ fn owner_verification(event: &serde_json::Value, expected_owner: &str) -> &'stat
     let Ok(auth_tag_json) = serde_json::to_string(auth_tag) else {
         return "invalid_auth";
     };
-    match buzz_sdk::nip_oa::verify_auth_tag(&auth_tag_json, &agent_pubkey) {
+    match colmenis_sdk::nip_oa::verify_auth_tag(&auth_tag_json, &agent_pubkey) {
         Ok(owner) if owner.to_hex() != expected_owner => "owner_mismatch",
         Ok(_) if !auth_conditions_apply(auth_tag, event) => "condition_mismatch",
         Ok(_) => "verified",
@@ -579,7 +579,7 @@ fn owner_scoped_profiles(
 /// unsupported), with verified profiles attached where advertised. As for
 /// [`get_profiles`], a failed verified check is a stderr warning, not an error.
 async fn search_profiles(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     query: &str,
 ) -> Result<Vec<serde_json::Value>, CliError> {
     let (profiles, warning) = find_profiles(client, query).await?;
@@ -591,7 +591,7 @@ async fn search_profiles(
 
 /// [`search_profiles`] with its warning returned instead of printed.
 async fn find_profiles(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     query: &str,
 ) -> Result<(Vec<serde_json::Value>, Option<serde_json::Value>), CliError> {
     let parse = |raw: String| -> Result<Vec<serde_json::Value>, CliError> {
@@ -631,7 +631,7 @@ async fn find_profiles(
 /// Search for users by name. Owner-scoped searches resolve managed-agent records
 /// and verify their profiles; unscoped searches go through [`search_profiles`].
 async fn search_by_name(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     query: &str,
     owner: Option<&str>,
     include_archived: bool,
@@ -698,7 +698,7 @@ async fn search_by_name(
 }
 
 pub async fn cmd_set_profile(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     display_name: Option<&str>,
     avatar_url: Option<&str>,
     about: Option<&str>,
@@ -747,7 +747,7 @@ pub async fn cmd_set_profile(
             .map(|s| s.to_string())
     });
 
-    let builder = buzz_sdk::build_profile(
+    let builder = colmenis_sdk::build_profile(
         merged_name.as_deref(),
         None, // `name` field (username) — not exposed by CLI
         merged_picture.as_deref(),
@@ -766,7 +766,7 @@ pub async fn cmd_set_profile(
 /// Fetch the current user's profile metadata via POST /query (kind:0).
 /// Returns the parsed content JSON object, or an empty object if no profile exists.
 async fn fetch_current_profile(
-    client: &BuzzClient,
+    client: &ColmenisClient,
 ) -> Result<serde_json::Map<String, serde_json::Value>, CliError> {
     let my_pk = client.public_key().to_hex();
     let filter = serde_json::json!({
@@ -794,7 +794,7 @@ async fn fetch_current_profile(
 }
 
 /// Get presence status for users — query kind:40902 presence snapshot events.
-pub async fn cmd_get_presence(client: &BuzzClient, pubkeys_csv: &str) -> Result<(), CliError> {
+pub async fn cmd_get_presence(client: &ColmenisClient, pubkeys_csv: &str) -> Result<(), CliError> {
     let pubkeys: Vec<&str> = pubkeys_csv
         .split(',')
         .map(|s| s.trim())
@@ -845,8 +845,8 @@ pub(crate) fn presence_subject(event: &serde_json::Value) -> &str {
 /// Kind 20001 is ephemeral and only accepted via WebSocket connections. This
 /// method connects to the relay over WS, performs NIP-42 authentication, and
 /// publishes the event directly — bypassing the HTTP bridge.
-pub async fn cmd_set_presence(client: &BuzzClient, status: &str) -> Result<(), CliError> {
-    let builder = buzz_sdk::build_presence_update(status).map_err(crate::validate::sdk_err)?;
+pub async fn cmd_set_presence(client: &ColmenisClient, status: &str) -> Result<(), CliError> {
+    let builder = colmenis_sdk::build_presence_update(status).map_err(crate::validate::sdk_err)?;
     let event = client.sign_event(builder).await?;
 
     let resp = client.publish_ephemeral_event(event).await?;
@@ -918,14 +918,14 @@ fn now_secs() -> u64 {
 /// profile status line. A blank `text` with no `emoji` clears the status.
 /// `expires` is validated before anything is signed.
 async fn publish_status(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     text: &str,
     emoji: Option<&str>,
     expires: Option<&str>,
     now: u64,
 ) -> Result<String, CliError> {
     let expires_at = expires.map(|value| parse_expiry(value, now)).transpose()?;
-    let builder = buzz_sdk::build_user_status_expiring(text, emoji, expires_at)
+    let builder = colmenis_sdk::build_user_status_expiring(text, emoji, expires_at)
         .map_err(crate::validate::sdk_err)?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
@@ -934,7 +934,7 @@ async fn publish_status(
 
 /// Set user status and print the write response.
 pub async fn cmd_set_status(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     text: &str,
     emoji: Option<&str>,
     expires: Option<&str>,
@@ -1023,7 +1023,7 @@ fn visible_statuses(
 
 /// Read the visible `d:general` statuses for `pubkeys` (default: you).
 async fn read_statuses(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkeys: &[String],
     now: u64,
 ) -> Result<Vec<serde_json::Value>, CliError> {
@@ -1043,7 +1043,7 @@ async fn read_statuses(
         authors.push(client.public_key().to_hex());
     }
     let filter = serde_json::json!({
-        "kinds": [buzz_core::kind::KIND_USER_STATUS],
+        "kinds": [colmenis_core::kind::KIND_USER_STATUS],
         "authors": authors,
         "#d": ["general"],
         "limit": authors.len(),
@@ -1055,7 +1055,7 @@ async fn read_statuses(
 }
 
 /// Print the visible statuses for `pubkeys` as a JSON array.
-pub async fn cmd_get_status(client: &BuzzClient, pubkeys: &[String]) -> Result<(), CliError> {
+pub async fn cmd_get_status(client: &ColmenisClient, pubkeys: &[String]) -> Result<(), CliError> {
     let statuses = read_statuses(client, pubkeys, now_secs()).await?;
     println!("{}", serde_json::Value::Array(statuses));
     Ok(())
@@ -1063,7 +1063,7 @@ pub async fn cmd_get_status(client: &BuzzClient, pubkeys: &[String]) -> Result<(
 
 pub async fn dispatch(
     cmd: crate::UsersCmd,
-    client: &BuzzClient,
+    client: &ColmenisClient,
     format: &crate::OutputFormat,
 ) -> Result<(), CliError> {
     use crate::UsersCmd;
@@ -1128,7 +1128,7 @@ mod tests {
         owner_verification, parse_expiration_tag, parse_expiry, presence_subject, publish_status,
         read_statuses, search_profiles, with_archived, ARCHIVE_READ_DEADLINE,
     };
-    use crate::client::BuzzClient;
+    use crate::client::ColmenisClient;
     use crate::error::CliError;
     use axum::{
         body::Bytes, extract::State, http::StatusCode, routing::get, routing::post, Json, Router,
@@ -1267,15 +1267,15 @@ mod tests {
         format!("http://{addr}")
     }
 
-    async fn setup() -> (BuzzClient, Shared) {
+    async fn setup() -> (ColmenisClient, Shared) {
         setup_as(Keys::generate()).await
     }
 
-    async fn setup_as(keys: Keys) -> (BuzzClient, Shared) {
+    async fn setup_as(keys: Keys) -> (ColmenisClient, Shared) {
         let relay = Shared::default();
         let url = fake_relay(relay.clone()).await;
         let client =
-            BuzzClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap();
+            ColmenisClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap();
         (client, relay)
     }
 
@@ -1660,9 +1660,9 @@ mod tests {
         assert!(found[1].get("archived").is_none());
     }
 
-    /// `buzz users get` output, parsed, in both normal and compact format.
+    /// `colmenis users get` output, parsed, in both normal and compact format.
     async fn users_get(
-        client: &BuzzClient,
+        client: &ColmenisClient,
         pubkeys: &[String],
         name: Option<&str>,
         include: bool,
@@ -1740,14 +1740,14 @@ mod tests {
     #[tokio::test]
     async fn profile_errors_return_without_waiting_for_the_archive_read() {
         // Rerun in a child process to read its stderr: no archive warning.
-        if std::env::var_os("BUZZ_USERS_STDERR_CHILD").is_none() {
+        if std::env::var_os("COLMENIS_USERS_STDERR_CHILD").is_none() {
             let out = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
                     "commands::users::tests::profile_errors_return_without_waiting_for_the_archive_read",
                     "--nocapture",
                 ])
-                .env("BUZZ_USERS_STDERR_CHILD", "1")
+                .env("COLMENIS_USERS_STDERR_CHILD", "1")
                 .output()
                 .unwrap();
             let stderr = String::from_utf8_lossy(&out.stderr);
@@ -2178,12 +2178,16 @@ mod tests {
         let agent_keys = Keys::generate();
         let foreign_owner_keys = Keys::generate();
         let valid_tag: serde_json::Value = serde_json::from_str(
-            &buzz_sdk::nip_oa::compute_auth_tag(&owner_keys, &agent_keys.public_key(), "kind=0")
-                .unwrap(),
+            &colmenis_sdk::nip_oa::compute_auth_tag(
+                &owner_keys,
+                &agent_keys.public_key(),
+                "kind=0",
+            )
+            .unwrap(),
         )
         .unwrap();
         let foreign_tag: serde_json::Value = serde_json::from_str(
-            &buzz_sdk::nip_oa::compute_auth_tag(
+            &colmenis_sdk::nip_oa::compute_auth_tag(
                 &foreign_owner_keys,
                 &agent_keys.public_key(),
                 "kind=9",
@@ -2243,7 +2247,7 @@ mod tests {
         let agent_keys = Keys::generate();
         let verification = |conditions: &str| {
             let auth_tag: serde_json::Value = serde_json::from_str(
-                &buzz_sdk::nip_oa::compute_auth_tag(
+                &colmenis_sdk::nip_oa::compute_auth_tag(
                     &owner_keys,
                     &agent_keys.public_key(),
                     conditions,
@@ -2272,8 +2276,12 @@ mod tests {
         let agent_keys = Keys::generate();
         let missing_keys = Keys::generate();
         let auth_tag: serde_json::Value = serde_json::from_str(
-            &buzz_sdk::nip_oa::compute_auth_tag(&owner_keys, &agent_keys.public_key(), "kind=0")
-                .unwrap(),
+            &colmenis_sdk::nip_oa::compute_auth_tag(
+                &owner_keys,
+                &agent_keys.public_key(),
+                "kind=0",
+            )
+            .unwrap(),
         )
         .unwrap();
         let events = vec![profile_event(&agent_keys, vec![auth_tag])];

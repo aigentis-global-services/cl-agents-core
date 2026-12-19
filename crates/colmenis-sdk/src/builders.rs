@@ -3,7 +3,7 @@
 //! All functions return `Result<nostr::EventBuilder, SdkError>`.
 //! The caller signs: `builder.sign_with_keys(&keys)?`.
 
-use buzz_core::{
+use colmenis_core::{
     kind::{
         KIND_AGENT_OBSERVER_FRAME, KIND_APPROVAL_DENY, KIND_APPROVAL_GRANT, KIND_DELETION,
         KIND_DM_ADD_MEMBER, KIND_DM_OPEN, KIND_EMOJI_ENTRY, KIND_EMOJI_SET, KIND_GIT_ISSUE,
@@ -127,7 +127,7 @@ pub const MAX_CUSTOM_EMOJI_REACTION_LEN: usize = MAX_CUSTOM_EMOJI_SHORTCODE_LEN 
 
 /// Validate and normalize a NIP-30 custom emoji shortcode.
 ///
-/// Shortcodes are case-insensitive in Buzz's relay-global set; lowercase
+/// Shortcodes are case-insensitive in Colmenis's relay-global set; lowercase
 /// normalization prevents `party_parrot` and `Party_Parrot` from colliding.
 pub fn normalize_custom_emoji_shortcode(shortcode: &str) -> Result<String, SdkError> {
     let trimmed = shortcode.trim().trim_matches(':');
@@ -500,7 +500,7 @@ pub struct DeleteMessageOptions<'a> {
     pub public_reason: Option<&'a str>,
 }
 
-/// Build a Buzz-native delete event (kind 9005).
+/// Build a Colmenis-native delete event (kind 9005).
 pub fn build_delete_message(
     channel_id: Uuid,
     target_event_id: nostr::EventId,
@@ -508,7 +508,7 @@ pub fn build_delete_message(
     build_delete_message_with_options(channel_id, target_event_id, DeleteMessageOptions::default())
 }
 
-/// Build a Buzz-native delete event (kind 9005) with optional moderation metadata.
+/// Build a Colmenis-native delete event (kind 9005) with optional moderation metadata.
 pub fn build_delete_message_with_options(
     channel_id: Uuid,
     target_event_id: nostr::EventId,
@@ -601,12 +601,12 @@ pub fn build_remove_reaction(reaction_event_id: nostr::EventId) -> Result<EventB
 /// d-tag for a member's own custom emoji set. Each member publishes one
 /// user-signed kind:30030 under this d-tag; the workspace palette is the
 /// client-side union of every member's set.
-pub const CUSTOM_EMOJI_SET_D_TAG: &str = "buzz:custom-emoji";
+pub const CUSTOM_EMOJI_SET_D_TAG: &str = colmenis_core::wire::CUSTOM_EMOJI_SET_D_TAG;
 
 /// Build a member's own custom emoji set event (kind:30030, NIP-30/NIP-51).
 ///
 /// User-signed and parameterized-replaceable, keyed by `(pubkey, 30030,
-/// "buzz:custom-emoji")`. Replaces the caller's prior set. The workspace
+/// colmenis_core::wire::CUSTOM_EMOJI_SET_D_TAG)`. Replaces the caller's prior set. The workspace
 /// palette shown in clients is the union of every member's set, deduped by
 /// `(shortcode, url)` on read. Add/remove is read-own-set → mutate → rebuild.
 pub fn build_custom_emoji_set(emojis: &[CustomEmoji]) -> Result<EventBuilder, SdkError> {
@@ -711,7 +711,7 @@ pub fn build_set_canvas_after_head(
 ///
 /// Unlike [`build_set_canvas_after_head`], no `expected-revision` tag is added
 /// — the write is an unconditional append that can never conflict. Use this for
-/// `buzz canvas set`, which documents unconditional replace semantics.
+/// `colmenis canvas set`, which documents unconditional replace semantics.
 ///
 /// Returns an error if `head_created_at` is more than
 /// [`CANVAS_MAX_FUTURE_SKEW_SECS`] beyond `now` (poisoned timeline guard).
@@ -950,7 +950,7 @@ pub fn build_update_channel(
     about: Option<&str>,
     visibility: Option<&str>,
     ttl: Option<Option<i32>>,
-    join_role: Option<buzz_core::channel::ChannelJoinRole>,
+    join_role: Option<colmenis_core::channel::ChannelJoinRole>,
     unlisted: Option<bool>,
     auto_join: Option<bool>,
 ) -> Result<EventBuilder, SdkError> {
@@ -975,7 +975,7 @@ pub fn build_update_channel(
         }
     }
     if name
-        .map(buzz_core::channel::canonical_channel_name)
+        .map(colmenis_core::channel::canonical_channel_name)
         .is_some_and(|name| name.trim().is_empty())
     {
         return Err(SdkError::InvalidTag("channel name is required".into()));
@@ -984,7 +984,7 @@ pub fn build_update_channel(
     if let Some(n) = name {
         tags.push(tag(&[
             "name",
-            buzz_core::channel::canonical_channel_name(n),
+            colmenis_core::channel::canonical_channel_name(n),
         ])?);
     }
     if let Some(a) = about {
@@ -1053,7 +1053,7 @@ pub fn build_create_channel(
     ttl: Option<i32>,
     unlisted: bool,
 ) -> Result<EventBuilder, SdkError> {
-    let name = buzz_core::channel::canonical_channel_name(name);
+    let name = colmenis_core::channel::canonical_channel_name(name);
     if name.trim().is_empty() {
         return Err(SdkError::InvalidTag("channel name is required".into()));
     }
@@ -2579,7 +2579,7 @@ impl ProjectMemberCoord {
 /// ingest rules.  This is the single source of protocol truth used by both
 /// `build_project_with_tags` (raw path) and `build_project` (policy path).
 ///
-/// Rules enforced (matches relay `buzz-db` ingest logic):
+/// Rules enforced (matches relay `colmenis-db` ingest logic):
 /// 1. `d` cardinality: exactly one `d` tag.
 /// 2. `d` value: non-empty, ≤1024 bytes.
 /// 3. Member cap: raw count of every `a` tag ≤ 64 (checked **before** per-tag
@@ -2670,13 +2670,13 @@ pub fn validate_project_envelope(tags: &[Tag], _content: &str) -> Result<(), Sdk
             "metadata-length",
         ),
         (
-            "buzz-channel",
+            colmenis_core::wire::CHANNEL_TAG,
             PROJECT_CHANNEL_MAX,
             "metadata-cardinality",
             "metadata-length",
         ),
         (
-            "buzz-visibility",
+            colmenis_core::wire::VISIBILITY_TAG,
             PROJECT_VISIBILITY_MAX,
             "metadata-cardinality",
             "metadata-length",
@@ -2790,10 +2790,10 @@ pub fn build_project(
         );
     }
     if let Some(ch) = channel {
-        tags.push(tag(&["buzz-channel", ch])?);
+        tags.push(tag(&[colmenis_core::wire::CHANNEL_TAG, ch])?);
     }
     if let Some(vis) = visibility {
-        tags.push(tag(&["buzz-visibility", vis])?);
+        tags.push(tag(&[colmenis_core::wire::VISIBILITY_TAG, vis])?);
     }
 
     build_project_with_tags("", tags)
@@ -2979,7 +2979,7 @@ mod tests {
         let sender = keys();
         let recipient = keys();
         let agent = keys();
-        let encrypted = buzz_core::observer::encrypt_observer_payload(
+        let encrypted = colmenis_core::observer::encrypt_observer_payload(
             &sender,
             &recipient.public_key(),
             &serde_json::json!({"type": "acp_read"}),
@@ -4201,7 +4201,7 @@ mod tests {
 
     #[test]
     fn update_channel_join_role_is_always_explicit() {
-        use buzz_core::channel::ChannelJoinRole;
+        use colmenis_core::channel::ChannelJoinRole;
         let cid = uuid();
         let on = sign(
             build_update_channel(
@@ -4704,7 +4704,7 @@ mod tests {
         let tags = vec![
             Tag::parse(["d", "wrong-repo"]).unwrap(),
             Tag::parse(["name", "Protected Repo"]).unwrap(),
-            Tag::parse(["buzz-channel", "channel-id"]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, "channel-id"]).unwrap(),
             Tag::parse(["future-metadata", "preserve-me"]).unwrap(),
         ];
 
@@ -4723,7 +4723,7 @@ mod tests {
             1
         );
         assert!(has_tag(&ev, "d", "protected-repo"));
-        assert!(has_tag(&ev, "buzz-channel", "channel-id"));
+        assert!(has_tag(&ev, colmenis_core::wire::CHANNEL_TAG, "channel-id"));
         assert!(has_tag(&ev, "future-metadata", "preserve-me"));
     }
 
@@ -5107,7 +5107,7 @@ mod tests {
 
     #[test]
     fn git_patch_rejects_whitespace_only_content() {
-        // Regression: a failed `git format-patch | buzz patches send
+        // Regression: a failed `git format-patch | colmenis patches send
         // --patch-file -` must not silently publish a whitespace-only
         // (i.e. unappliable) patch.
         let repo = GitRepoCoord {
@@ -6085,7 +6085,7 @@ mod tests {
     #[test]
     fn build_project_emitted_envelope_has_correct_shape() {
         // slug, name, description, channel, visibility, and one member.
-        let m = member_coord("buzz");
+        let m = member_coord("colmenis");
         let ev = sign(
             build_project(
                 "my-proj",
@@ -6119,13 +6119,16 @@ mod tests {
         assert_eq!(desc_tags.len(), 1);
         assert_eq!(desc_tags[0][1], "A description");
 
-        let ch_tags: Vec<_> = all_tags.iter().filter(|t| t[0] == "buzz-channel").collect();
+        let ch_tags: Vec<_> = all_tags
+            .iter()
+            .filter(|t| t[0] == colmenis_core::wire::CHANNEL_TAG)
+            .collect();
         assert_eq!(ch_tags.len(), 1);
         assert_eq!(ch_tags[0][1], VALID_UUID);
 
         let vis_tags: Vec<_> = all_tags
             .iter()
-            .filter(|t| t[0] == "buzz-visibility")
+            .filter(|t| t[0] == colmenis_core::wire::VISIBILITY_TAG)
             .collect();
         assert_eq!(vis_tags.len(), 1);
         assert_eq!(vis_tags[0][1], "listed");
@@ -6133,7 +6136,7 @@ mod tests {
         // member a tag.
         let a_tags: Vec<_> = all_tags.iter().filter(|t| t[0] == "a").collect();
         assert_eq!(a_tags.len(), 1);
-        assert_eq!(a_tags[0][1], format!("30617:{OWNER64}:buzz"));
+        assert_eq!(a_tags[0][1], format!("30617:{OWNER64}:colmenis"));
     }
 
     #[test]

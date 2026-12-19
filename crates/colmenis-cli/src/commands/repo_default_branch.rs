@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::{client::BuzzClient, error::CliError, ReposDefaultBranchCmd};
+use crate::{client::ColmenisClient, error::CliError, ReposDefaultBranchCmd};
 
 #[derive(Deserialize)]
 struct DefaultBranch {
@@ -40,7 +40,7 @@ fn classify(error: CliError) -> CliError {
 
 pub(super) async fn dispatch(
     command: ReposDefaultBranchCmd,
-    client: &BuzzClient,
+    client: &ColmenisClient,
 ) -> Result<(), CliError> {
     let (id, owner, update) = match command {
         ReposDefaultBranchCmd::Get { id, owner } => (id, owner, None),
@@ -129,12 +129,12 @@ mod tests {
                 &"a".repeat(64),
             ],
         ] {
-            let mut args = vec!["buzz", "repos", "default-branch"];
+            let mut args = vec!["colmenis", "repos", "default-branch"];
             args.extend(operation);
             assert!(crate::Cli::try_parse_from(args).is_ok());
         }
         assert!(crate::Cli::try_parse_from([
-            "buzz",
+            "colmenis",
             "repos",
             "default-branch",
             "set",
@@ -169,7 +169,7 @@ mod tests {
             let app = Router::new().route(&path, route);
             let server = tokio::spawn(async { axum::serve(listener, app).await.unwrap() });
             let client =
-                BuzzClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap();
+                ColmenisClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap();
             let result = dispatch(
                 ReposDefaultBranchCmd::Get {
                     id: "demo".into(),
@@ -278,7 +278,7 @@ mod tests {
             );
             let server = tokio::spawn(async { axum::serve(listener, app).await.unwrap() });
             let client =
-                BuzzClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap();
+                ColmenisClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap();
             let result = crate::commands::repos::dispatch(
                 crate::ReposCmd::DefaultBranch(ReposDefaultBranchCmd::Set {
                     id: "demo".into(),

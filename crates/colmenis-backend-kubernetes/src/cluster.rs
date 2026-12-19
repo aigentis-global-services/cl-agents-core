@@ -302,7 +302,7 @@ mod tests {
         });
         let cluster = Cluster::new(Client::new(service, "ignored"), "owned-ns");
         let result = cluster
-            .list_with_date::<Pod>("app.kubernetes.io/managed-by=buzz-backend-kubernetes")
+            .list_with_date::<Pod>("app.kubernetes.io/managed-by=colmenis-backend-kubernetes")
             .await
             .unwrap();
         let uri = observed_uri.lock().unwrap().take().unwrap();
@@ -320,9 +320,9 @@ mod tests {
         assert_eq!(pods.len(), 1, "fixture must contain one decoded pod");
         assert_eq!(pods[0].metadata.name.as_deref(), Some("sprig"));
         assert!(uri.starts_with("/api/v1/namespaces/owned-ns/pods?"));
-        assert!(
-            uri.contains("labelSelector=app.kubernetes.io%2Fmanaged-by%3Dbuzz-backend-kubernetes")
-        );
+        assert!(uri.contains(
+            "labelSelector=app.kubernetes.io%2Fmanaged-by%3Dcolmenis-backend-kubernetes"
+        ));
         assert!(
             !uri.contains("resourceVersion"),
             "cache read leaked into {uri}"

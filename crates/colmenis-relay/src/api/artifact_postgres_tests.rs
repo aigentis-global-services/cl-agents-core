@@ -9,7 +9,7 @@ struct Fixture {
     state: Arc<crate::state::AppState>,
     pool: sqlx::PgPool,
     host: String,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     home: Uuid,
     private: Uuid,
     owner: Keys,
@@ -29,7 +29,7 @@ impl Fixture {
             .db
             .maintain_partitions(
                 1,
-                buzz_db::partition::PartitionMaintenancePolicy {
+                colmenis_db::partition::PartitionMaintenancePolicy {
                     create_enabled: true,
                     advance_enabled: false,
                 },
@@ -75,7 +75,10 @@ impl Fixture {
             vec!["ar".into(), "1".into()],
             vec!["d".into(), id.to_string()],
             vec!["h".into(), home.to_string()],
-            vec!["type".into(), "buzz.task".into()],
+            vec![
+                "type".into(),
+                colmenis_core::wire::TASK_ARTIFACT_TYPE.into(),
+            ],
             vec!["op".into(), op.into()],
         ];
         if op != "delete" {
@@ -158,9 +161,9 @@ async fn project_filter_survives_artifact_query_hook() {
                 .unwrap()
         };
         let now = nostr::Timestamp::now().as_secs();
-        let bound = event(&["buzz-channel", &home], now - 10);
+        let bound = event(&[colmenis_core::wire::CHANNEL_TAG, &home], now - 10);
         // Newer, unbound: `buzz-channel` and the wanted id sit in an unrelated tag.
-        let decoy = event(&["x", "buzz-channel", &home], now);
+        let decoy = event(&["x", colmenis_core::wire::CHANNEL_TAG, &home], now);
         for e in [&bound, &decoy] {
             f.state.db.insert_event(f.community, e, None).await.unwrap();
         }
@@ -177,7 +180,7 @@ async fn project_filter_survives_artifact_query_hook() {
 
 #[tokio::test]
 #[ignore = "requires Postgres"]
-async fn count_honors_buzz_channel_filter() {
+async fn count_honors_colmenis_channel_filter() {
     let f = Fixture::new().await;
     // Two projects bound to `home`, one bound to `private`, all stored in
     // `home` so the explicit `#h` scope alone would count all three.
@@ -185,7 +188,7 @@ async fn count_honors_buzz_channel_filter() {
         let event = EventBuilder::new(Kind::Custom(30621), "")
             .tags([
                 Tag::parse(["d", &Uuid::new_v4().to_string()]).unwrap(),
-                Tag::parse(["buzz-channel", &channel.to_string()]).unwrap(),
+                Tag::parse([colmenis_core::wire::CHANNEL_TAG, &channel.to_string()]).unwrap(),
                 Tag::parse(["t", "proj"]).unwrap(),
             ])
             .sign_with_keys(&f.owner)

@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
-//! `buzz-workflow` — Workflow engine for Buzz.
+//! `colmenis-workflow` — Workflow engine for Colmenis.
 //!
 //! Channel-scoped automations with sequential execution, variable substitution,
 //! conditional logic, and execution traces.
@@ -40,19 +40,19 @@ pub use error::{PartialProgress, WorkflowError};
 pub use executor::ExecutionResult;
 pub use schema::{ActionDef, Step, TriggerDef, WorkflowDef};
 
-/// Tracing target for withheld agent mentions. It sits under `buzz_relay` so
+/// Tracing target for withheld agent mentions. It sits under `colmenis_relay` so
 /// the relay's default log filter shows it without enabling other workflow logs.
-pub const AGENT_MENTIONS_LOG_TARGET: &str = "buzz_relay::workflow_agent_mentions";
+pub const AGENT_MENTIONS_LOG_TARGET: &str = "colmenis_relay::workflow_agent_mentions";
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::OnceLock;
 
-use buzz_core::kind::{event_kind_u32, is_workflow_execution_kind, KIND_REACTION};
-use buzz_core::tenant::CommunityId;
-use buzz_db::workflow::RunStatus;
-use buzz_db::Db;
 use chrono::{DateTime, Utc};
+use colmenis_core::kind::{event_kind_u32, is_workflow_execution_kind, KIND_REACTION};
+use colmenis_core::tenant::CommunityId;
+use colmenis_db::workflow::RunStatus;
+use colmenis_db::Db;
 use dashmap::DashMap;
 use tokio::sync::Semaphore;
 use uuid::Uuid;
@@ -69,7 +69,7 @@ pub struct WorkflowConfig {
 }
 
 /// Which workflow runs' messages carry agent-directing `buzz:workflow-mention`
-/// tags. Set relay-wide by `BUZZ_WORKFLOW_AGENT_MENTIONS`.
+/// tags. Set relay-wide by `COLMENIS_WORKFLOW_AGENT_MENTIONS`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AgentMentions {
@@ -131,9 +131,9 @@ pub struct WorkflowEngine {
     /// The same TTL also bounds the same-pod look-aside race (a stale fill
     /// landing just after an invalidation). Workflow mutations are rare; the
     /// 10s window matches the relay's other moka caches (see `AppState` in
-    /// `buzz-relay`).
+    /// `colmenis-relay`).
     pub(crate) workflow_cache:
-        moka::sync::Cache<(CommunityId, Uuid), Arc<Vec<buzz_db::workflow::WorkflowRecord>>>,
+        moka::sync::Cache<(CommunityId, Uuid), Arc<Vec<colmenis_db::workflow::WorkflowRecord>>>,
     /// Workflows whose ban denial was logged at WARN within the last
     /// [`BAN_DENIAL_WARN_INTERVAL`], keyed `(community_id, workflow_id)`. A
     /// banned owner's workflow is denied on every matching event and every
@@ -327,7 +327,7 @@ impl WorkflowEngine {
                             RunStatus::Failed,
                             step_count,
                             &trace_json,
-                            Some(buzz_db::workflow::WorkflowRunFailure {
+                            Some(colmenis_db::workflow::WorkflowRunFailure {
                                 code: "approval_not_supported",
                                 message: "approval gates not yet implemented — see WF-08",
                             }),
@@ -373,7 +373,7 @@ impl WorkflowEngine {
                         RunStatus::Failed,
                         progress.step_index as i32,
                         &trace_json,
-                        Some(buzz_db::workflow::WorkflowRunFailure {
+                        Some(colmenis_db::workflow::WorkflowRunFailure {
                             code: e.code(),
                             message: &e.to_string(),
                         }),
@@ -405,7 +405,7 @@ impl WorkflowEngine {
     pub async fn on_event(
         self: &Arc<Self>,
         community_id: CommunityId,
-        event: &buzz_core::StoredEvent,
+        event: &colmenis_core::StoredEvent,
     ) -> Result<(), WorkflowError> {
         let Some(channel_id) = event.channel_id else {
             tracing::debug!(
@@ -493,7 +493,7 @@ impl WorkflowEngine {
                     Some(&trigger_ctx_json),
                     // The signer of the triggering event: for a reaction, the
                     // reactor, never the author of the reacted-to message.
-                    &buzz_db::workflow::RunCause::Event(event.event.pubkey.to_bytes().to_vec()),
+                    &colmenis_db::workflow::RunCause::Event(event.event.pubkey.to_bytes().to_vec()),
                 )
                 .await
             {
@@ -758,7 +758,7 @@ impl WorkflowEngine {
                     workflow.id,
                     None, // no trigger event for cron
                     trigger_ctx_json.as_ref(),
-                    &buzz_db::workflow::RunCause::Schedule,
+                    &colmenis_db::workflow::RunCause::Schedule,
                 )
                 .await
             {
@@ -1043,7 +1043,7 @@ async fn should_fire_workflow(
     true
 }
 
-/// Build a [`executor::TriggerContext`] from a [`buzz_core::StoredEvent`].
+/// Build a [`executor::TriggerContext`] from a [`colmenis_core::StoredEvent`].
 ///
 /// - `text` — event content (message body or reaction emoji character)
 /// - `author` — pubkey hex string
@@ -1052,7 +1052,7 @@ async fn should_fire_workflow(
 /// - `emoji` — for `KIND_REACTION` events, the content is the emoji; otherwise empty
 /// - `message_id` — for reactions, the target message's event ID (from `e` tag);
 ///   for all other events, the event's own ID
-pub fn build_trigger_context(event: &buzz_core::StoredEvent) -> executor::TriggerContext {
+pub fn build_trigger_context(event: &colmenis_core::StoredEvent) -> executor::TriggerContext {
     let kind_u32 = event_kind_u32(&event.event);
     let content = event.event.content.clone();
 
@@ -1116,14 +1116,14 @@ pub fn build_trigger_context(event: &buzz_core::StoredEvent) -> executor::Trigge
 }
 
 /// True when an event is a threaded reply — it carries a valid NIP-10 `reply`
-/// marker. Delegates to the shared [`buzz_core::nip10`] parser so this stays in
+/// marker. Delegates to the shared [`colmenis_core::nip10`] parser so this stays in
 /// lockstep with ingest's `resolve_nip10_thread_meta`: a `root` marker alone is
 /// top-level, and a marker with a malformed (non-64-hex) event id is ignored by
 /// ingest, so it must not flip `trigger_is_reply` either — else a
 /// `trigger_is_reply == false` workflow would skip a message ingest stored as a
 /// new top-level post.
 fn event_is_reply(event: &nostr::Event) -> bool {
-    buzz_core::nip10::parse_thread_markers(&event.tags)
+    colmenis_core::nip10::parse_thread_markers(&event.tags)
         .reply
         .is_some()
 }
@@ -1142,7 +1142,7 @@ fn event_is_reply(event: &nostr::Event) -> bool {
 /// - member or bot ⇒ allowed for ordinary definitions;
 /// - elevated definitions ⇒ only `owner` / `admin` roles.
 fn owner_authority_allows(role: Option<&str>, needs_elevated: bool) -> bool {
-    let Some(role) = role.and_then(|r| r.parse::<buzz_core::channel::MemberRole>().ok()) else {
+    let Some(role) = role.and_then(|r| r.parse::<colmenis_core::channel::MemberRole>().ok()) else {
         return false;
     };
     if needs_elevated {
@@ -1154,7 +1154,7 @@ fn owner_authority_allows(role: Option<&str>, needs_elevated: bool) -> bool {
 
 /// Returns `true` if the trigger type matches the given event kind.
 fn trigger_matches_event(trigger: &TriggerDef, kind_u32: u32) -> bool {
-    use buzz_core::kind::{KIND_REACTION, KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_DIFF};
+    use colmenis_core::kind::{KIND_REACTION, KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_DIFF};
     match trigger {
         TriggerDef::MessagePosted { .. } => kind_u32 == KIND_STREAM_MESSAGE,
         TriggerDef::ReactionAdded { .. } => kind_u32 == KIND_REACTION,
@@ -1468,11 +1468,11 @@ steps:
         let trigger = TriggerDef::MessagePosted { filter: None };
         assert!(trigger_matches_event(
             &trigger,
-            buzz_core::kind::KIND_STREAM_MESSAGE
+            colmenis_core::kind::KIND_STREAM_MESSAGE
         ));
         assert!(!trigger_matches_event(
             &trigger,
-            buzz_core::kind::KIND_REACTION
+            colmenis_core::kind::KIND_REACTION
         ));
     }
 
@@ -1484,11 +1484,11 @@ steps:
         };
         assert!(trigger_matches_event(
             &trigger,
-            buzz_core::kind::KIND_REACTION
+            colmenis_core::kind::KIND_REACTION
         ));
         assert!(!trigger_matches_event(
             &trigger,
-            buzz_core::kind::KIND_STREAM_MESSAGE
+            colmenis_core::kind::KIND_STREAM_MESSAGE
         ));
     }
 
@@ -1531,15 +1531,15 @@ steps:
         // Schedule triggers are fired by the cron loop, not by events.
         assert!(!trigger_matches_event(
             &trigger,
-            buzz_core::kind::KIND_STREAM_MESSAGE
+            colmenis_core::kind::KIND_STREAM_MESSAGE
         ));
         assert!(!trigger_matches_event(
             &trigger,
-            buzz_core::kind::KIND_REACTION
+            colmenis_core::kind::KIND_REACTION
         ));
         assert!(!trigger_matches_event(
             &trigger,
-            buzz_core::kind::KIND_WORKFLOW_TRIGGERED
+            colmenis_core::kind::KIND_WORKFLOW_TRIGGERED
         ));
     }
 
@@ -1548,7 +1548,7 @@ steps:
         let trigger = TriggerDef::Webhook;
         assert!(!trigger_matches_event(
             &trigger,
-            buzz_core::kind::KIND_STREAM_MESSAGE
+            colmenis_core::kind::KIND_STREAM_MESSAGE
         ));
         assert!(!trigger_matches_event(&trigger, 0));
     }
@@ -1614,8 +1614,8 @@ steps:
             filter: None,
         };
 
-        for kind in buzz_core::kind::KIND_WORKFLOW_TRIGGERED
-            ..=buzz_core::kind::KIND_WORKFLOW_APPROVAL_DENIED
+        for kind in colmenis_core::kind::KIND_WORKFLOW_TRIGGERED
+            ..=colmenis_core::kind::KIND_WORKFLOW_APPROVAL_DENIED
         {
             assert!(
                 !trigger_matches_event(&msg_trigger, kind),
@@ -1684,7 +1684,7 @@ steps:
         assert_eq!(cfg.agent_mentions, AgentMentions::Owner);
     }
 
-    fn make_message_event() -> buzz_core::StoredEvent {
+    fn make_message_event() -> colmenis_core::StoredEvent {
         use nostr::{EventBuilder, Keys, Kind};
         use uuid::Uuid;
         let keys = Keys::generate();
@@ -1692,11 +1692,11 @@ steps:
             .tags([])
             .sign_with_keys(&keys)
             .expect("sign");
-        buzz_core::StoredEvent::new(event, Some(Uuid::new_v4()))
+        colmenis_core::StoredEvent::new(event, Some(Uuid::new_v4()))
     }
 
     /// Create a reaction event with an `e` tag pointing to a target message.
-    fn make_reaction_event() -> (buzz_core::StoredEvent, String) {
+    fn make_reaction_event() -> (colmenis_core::StoredEvent, String) {
         use nostr::{EventBuilder, Keys, Kind, Tag};
         use uuid::Uuid;
         let keys = Keys::generate();
@@ -1714,7 +1714,7 @@ steps:
             .sign_with_keys(&keys)
             .expect("sign");
         (
-            buzz_core::StoredEvent::new(event, Some(Uuid::new_v4())),
+            colmenis_core::StoredEvent::new(event, Some(Uuid::new_v4())),
             target_id_hex,
         )
     }
@@ -1755,7 +1755,7 @@ steps:
             ])
             .sign_with_keys(&keys)
             .expect("sign");
-        let stored = buzz_core::StoredEvent::new(event, Some(Uuid::new_v4()));
+        let stored = colmenis_core::StoredEvent::new(event, Some(Uuid::new_v4()));
         let ctx = build_trigger_context(&stored);
         assert!(ctx.is_reply, "message with reply/root e-tags is a reply");
     }
@@ -1775,7 +1775,7 @@ steps:
             .tags([Tag::parse(["e", &parent_event.id.to_hex(), "", "reply"]).expect("reply tag")])
             .sign_with_keys(&keys)
             .expect("sign");
-        let stored = buzz_core::StoredEvent::new(event, Some(Uuid::new_v4()));
+        let stored = colmenis_core::StoredEvent::new(event, Some(Uuid::new_v4()));
         let ctx = build_trigger_context(&stored);
         assert!(ctx.is_reply, "a lone `reply` marker is a reply");
     }
@@ -1796,7 +1796,7 @@ steps:
             .tags([Tag::parse(["e", &root_event.id.to_hex(), "", "root"]).expect("root tag")])
             .sign_with_keys(&keys)
             .expect("sign");
-        let stored = buzz_core::StoredEvent::new(event, Some(Uuid::new_v4()));
+        let stored = colmenis_core::StoredEvent::new(event, Some(Uuid::new_v4()));
         let ctx = build_trigger_context(&stored);
         assert!(
             !ctx.is_reply,
@@ -1820,7 +1820,7 @@ steps:
             .tags([Tag::parse(["e", &other_event.id.to_hex()]).expect("bare e tag")])
             .sign_with_keys(&keys)
             .expect("sign");
-        let stored = buzz_core::StoredEvent::new(event, Some(Uuid::new_v4()));
+        let stored = colmenis_core::StoredEvent::new(event, Some(Uuid::new_v4()));
         let ctx = build_trigger_context(&stored);
         assert!(!ctx.is_reply, "unmarked e-tag must not count as a reply");
     }
@@ -1837,7 +1837,7 @@ steps:
             .tags([Tag::parse(["e", "bad", "", "reply"]).expect("reply tag")])
             .sign_with_keys(&keys)
             .expect("sign");
-        let stored = buzz_core::StoredEvent::new(event, Some(Uuid::new_v4()));
+        let stored = colmenis_core::StoredEvent::new(event, Some(Uuid::new_v4()));
         let ctx = build_trigger_context(&stored);
         assert!(
             !ctx.is_reply,
@@ -1864,7 +1864,7 @@ steps:
             ])
             .sign_with_keys(&keys)
             .expect("sign");
-        let stored = buzz_core::StoredEvent::new(event, Some(Uuid::new_v4()));
+        let stored = colmenis_core::StoredEvent::new(event, Some(Uuid::new_v4()));
         let ctx = build_trigger_context(&stored);
         assert!(
             !ctx.is_reply,
@@ -1896,7 +1896,7 @@ steps:
             .sign_with_keys(&keys)
             .expect("sign");
         // channel_id = None (global/DM event)
-        let stored = buzz_core::StoredEvent::new(event, None);
+        let stored = colmenis_core::StoredEvent::new(event, None);
         let ctx = build_trigger_context(&stored);
 
         assert_eq!(ctx.channel_id, "");
@@ -1922,7 +1922,7 @@ steps:
             .tags([Tag::parse(["actor", &impersonated.public_key().to_hex()]).expect("actor tag")])
             .sign_with_keys(&signer)
             .expect("sign");
-        let stored = buzz_core::StoredEvent::new(event, Some(uuid::Uuid::new_v4()));
+        let stored = colmenis_core::StoredEvent::new(event, Some(uuid::Uuid::new_v4()));
 
         let ctx = build_trigger_context(&stored);
 
@@ -1967,7 +1967,7 @@ steps:
             .sign_with_keys(&keys)
             .expect("sign");
 
-        let stored = buzz_core::StoredEvent::new(event, Some(Uuid::new_v4()));
+        let stored = colmenis_core::StoredEvent::new(event, Some(Uuid::new_v4()));
         let ctx = build_trigger_context(&stored);
 
         // Should pick the LAST e tag (direct target), not the first (thread root)
@@ -2068,17 +2068,18 @@ steps:
     // -- SEC-006: event-path regression (requires Postgres) ----------------
 
     fn test_database_url() -> String {
-        std::env::var("BUZZ_TEST_DATABASE_URL")
+        std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             // Local-only test default; this is not a production credential.
             .unwrap_or_else(|_| {
-                let local_test_database = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+                let local_test_database =
+                    "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
                 local_test_database.to_owned()
             })
     }
 
-    async fn setup_db() -> buzz_db::Db {
-        buzz_db::Db::new(&buzz_db::DbConfig {
+    async fn setup_db() -> colmenis_db::Db {
+        colmenis_db::Db::new(&colmenis_db::DbConfig {
             database_url: test_database_url(),
             ..Default::default()
         })
@@ -2088,7 +2089,11 @@ steps:
 
     /// Create a community, a channel owned by `creator`, and add `member` as a
     /// plain member. Returns `(community, channel)`.
-    async fn setup_channel(db: &buzz_db::Db, creator: &[u8], member: &[u8]) -> (CommunityId, Uuid) {
+    async fn setup_channel(
+        db: &colmenis_db::Db,
+        creator: &[u8],
+        member: &[u8],
+    ) -> (CommunityId, Uuid) {
         let host = format!("sec006-{}.example", Uuid::new_v4().simple());
         let community = match db
             .create_community_with_owner(&host, &hex::encode(creator), &nostr::Keys::generate())
@@ -2096,7 +2101,7 @@ steps:
             .map(|write| write.outcome)
             .expect("create community")
         {
-            buzz_db::CreateCommunityWithOwnerResult::Created(rec) => rec.id,
+            colmenis_db::CreateCommunityWithOwnerResult::Created(rec) => rec.id,
             other => panic!("unexpected community create result: {other:?}"),
         };
         db.ensure_user(community, creator)
@@ -2110,8 +2115,8 @@ steps:
             community,
             channel_id,
             &format!("ch-{}", channel_id.simple()),
-            buzz_db::channel::ChannelType::Stream,
-            buzz_db::channel::ChannelVisibility::Open,
+            colmenis_db::channel::ChannelType::Stream,
+            colmenis_db::channel::ChannelVisibility::Open,
             None,
             creator,
             None,
@@ -2122,7 +2127,7 @@ steps:
             community,
             channel_id,
             member,
-            buzz_db::channel::MemberRole::Member,
+            colmenis_db::channel::MemberRole::Member,
             Some(creator),
         )
         .await
@@ -2130,12 +2135,12 @@ steps:
         (community, channel_id)
     }
 
-    fn message_event(channel_id: Uuid) -> buzz_core::StoredEvent {
+    fn message_event(channel_id: Uuid) -> colmenis_core::StoredEvent {
         let keys = nostr::Keys::generate();
         let event = nostr::EventBuilder::new(nostr::Kind::Custom(9), "hello")
             .sign_with_keys(&keys)
             .expect("sign");
-        buzz_core::StoredEvent::new(event, Some(channel_id))
+        colmenis_core::StoredEvent::new(event, Some(channel_id))
     }
 
     /// The event path must stop creating runs the moment the workflow's owner
@@ -2416,7 +2421,7 @@ steps:
             community,
             channel_id,
             &agent,
-            buzz_db::channel::MemberRole::Member,
+            colmenis_db::channel::MemberRole::Member,
             Some(&creator),
         )
         .await
@@ -2547,7 +2552,7 @@ steps:
             .await
             .expect("failing restriction pool");
         let failing_engine = Arc::new(WorkflowEngine::new(
-            buzz_db::Db::from_pool(failing_pool.clone()),
+            colmenis_db::Db::from_pool(failing_pool.clone()),
             WorkflowConfig::default(),
         ));
         let run_count = || async {
@@ -2636,7 +2641,7 @@ steps:
         let event = nostr::EventBuilder::new(nostr::Kind::Custom(9), &marker)
             .sign_with_keys(&nostr::Keys::generate())
             .expect("sign");
-        let event = buzz_core::StoredEvent::new(event, Some(channel_id));
+        let event = colmenis_core::StoredEvent::new(event, Some(channel_id));
 
         let out = Captured::default();
         let writer = out.clone();
@@ -2712,8 +2717,8 @@ steps:
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn runs_record_their_cause() {
-        use buzz_core::kind::{KIND_REACTION, KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_DIFF};
-        use buzz_db::workflow::RunCause;
+        use colmenis_core::kind::{KIND_REACTION, KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_DIFF};
+        use colmenis_db::workflow::RunCause;
 
         let db = setup_db().await;
         let creator = nostr::Keys::generate().public_key().to_bytes().to_vec();
@@ -2768,7 +2773,7 @@ steps:
                 .tags(tags)
                 .sign_with_keys(keys)
                 .expect("sign");
-            buzz_core::StoredEvent::new(event, Some(channel_id))
+            colmenis_core::StoredEvent::new(event, Some(channel_id))
         };
         let latest_cause = |workflow_id| {
             let db = db.clone();

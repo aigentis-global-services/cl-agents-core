@@ -4,7 +4,7 @@
 
 use crate::test_support::ScratchDb;
 use crate::Db;
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use nostr::Keys;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -91,7 +91,7 @@ async fn reads_that_name_no_channel_leave_out_a_type_added_later() {
     .expect("start read account");
 
     let mut legacy = Vec::new();
-    for channel_type in buzz_core::channel::LEGACY_CHANNEL_TYPES {
+    for channel_type in colmenis_core::channel::LEGACY_CHANNEL_TYPES {
         legacy.push(insert_channel(&pool, community, channel_type, "private", Some(&reader)).await);
     }
     let open_legacy = insert_channel(&pool, community, "stream", "open", None).await;

@@ -2,7 +2,7 @@
 //! only test in its binary, so no other thread races tracing's global
 //! callsite-interest cache.
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use buzz_push_gateway::app_attest::AppAttestVerifier;
+use colmenis_push_gateway::app_attest::AppAttestVerifier;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Default)]

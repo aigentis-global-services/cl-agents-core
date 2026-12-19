@@ -2,7 +2,7 @@
 //!
 //! These tests exercise the full pack-resolve pipeline and verify that:
 //! - Goose personas emit GOOSE_PROVIDER, GOOSE_MODEL, GOOSE_TEMPERATURE
-//! - Buzz-agent personas emit BUZZ_AGENT_MODEL, BUZZ_AGENT_PROVIDER
+//! - Colmenis-agent personas emit COLMENIS_AGENT_MODEL, COLMENIS_AGENT_PROVIDER
 //! - The import filter strips derived provider/model keys but preserves knobs
 //! - Multi-runtime packs produce correct per-persona env var prefixes
 //! - Models without a provider prefix emit only the model key (no provider)
@@ -10,13 +10,13 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use buzz_persona::resolve::resolve_pack;
+use colmenis_persona::resolve::resolve_pack;
 
 const DERIVED_PROVIDER_MODEL_ENV_KEYS: &[&str] = &[
     "GOOSE_MODEL",
     "GOOSE_PROVIDER",
-    "BUZZ_AGENT_MODEL",
-    "BUZZ_AGENT_PROVIDER",
+    "COLMENIS_AGENT_MODEL",
+    "COLMENIS_AGENT_PROVIDER",
 ];
 
 fn filter_derived(env_vars: Vec<(String, String)>) -> BTreeMap<String, String> {
@@ -91,7 +91,7 @@ You are a test bot.
 }
 
 #[test]
-fn resolve_pack_buzz_agent_persona_emits_buzz_agent_vars() {
+fn resolve_pack_colmenis_agent_persona_emits_colmenis_agent_vars() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
 
@@ -116,7 +116,7 @@ fn resolve_pack_buzz_agent_persona_emits_buzz_agent_vars() {
 name: "bot"
 display_name: "Bot"
 description: "Test bot"
-runtime: "buzz-agent"
+runtime: "colmenis-agent"
 model: "openai:gpt-4o"
 ---
 You are a test bot.
@@ -134,24 +134,24 @@ You are a test bot.
         .collect();
 
     assert_eq!(
-        env.get("BUZZ_AGENT_MODEL"),
+        env.get("COLMENIS_AGENT_MODEL"),
         Some(&"gpt-4o"),
-        "should emit BUZZ_AGENT_MODEL=gpt-4o"
+        "should emit COLMENIS_AGENT_MODEL=gpt-4o"
     );
     assert_eq!(
-        env.get("BUZZ_AGENT_PROVIDER"),
+        env.get("COLMENIS_AGENT_PROVIDER"),
         Some(&"openai"),
-        "should emit BUZZ_AGENT_PROVIDER=openai"
+        "should emit COLMENIS_AGENT_PROVIDER=openai"
     );
 
     // Must NOT contain GOOSE_* keys
     assert!(
         !env.contains_key("GOOSE_MODEL"),
-        "buzz-agent runtime must not emit GOOSE_MODEL"
+        "colmenis-agent runtime must not emit GOOSE_MODEL"
     );
     assert!(
         !env.contains_key("GOOSE_PROVIDER"),
-        "buzz-agent runtime must not emit GOOSE_PROVIDER"
+        "colmenis-agent runtime must not emit GOOSE_PROVIDER"
     );
 }
 
@@ -229,7 +229,7 @@ fn full_pipeline_two_runtimes_different_env_vars() {
   "version": "1.0.0",
   "personas": [
     "agents/goose-bot.persona.md",
-    "agents/buzz-bot.persona.md"
+    "agents/colmenis-bot.persona.md"
   ],
   "defaults": {}
 }"#,
@@ -250,17 +250,17 @@ You are a goose bot.
     )
     .unwrap();
 
-    // Buzz-agent persona
+    // Colmenis-agent persona
     fs::write(
-        root.join("agents/buzz-bot.persona.md"),
+        root.join("agents/colmenis-bot.persona.md"),
         r#"---
-name: "buzz-bot"
-display_name: "Buzz Bot"
-description: "A buzz-agent runtime bot"
-runtime: "buzz-agent"
+name: "colmenis-bot"
+display_name: "Colmenis Bot"
+description: "A colmenis-agent runtime bot"
+runtime: "colmenis-agent"
 model: "openai:gpt-4o"
 ---
-You are a buzz bot.
+You are a colmenis bot.
 "#,
     )
     .unwrap();
@@ -273,11 +273,11 @@ You are a buzz bot.
         .iter()
         .find(|p| p.name == "goose-bot")
         .expect("goose-bot should exist");
-    let buzz = pack
+    let colmenis = pack
         .personas
         .iter()
-        .find(|p| p.name == "buzz-bot")
-        .expect("buzz-bot should exist");
+        .find(|p| p.name == "colmenis-bot")
+        .expect("colmenis-bot should exist");
 
     // Goose persona gets GOOSE_* env vars
     let goose_env: std::collections::HashMap<_, _> = goose
@@ -291,29 +291,29 @@ You are a buzz bot.
         Some(&"claude-sonnet-4-20250514")
     );
     assert!(
-        !goose_env.contains_key("BUZZ_AGENT_MODEL"),
-        "goose persona must not emit BUZZ_AGENT_MODEL"
+        !goose_env.contains_key("COLMENIS_AGENT_MODEL"),
+        "goose persona must not emit COLMENIS_AGENT_MODEL"
     );
     assert!(
-        !goose_env.contains_key("BUZZ_AGENT_PROVIDER"),
-        "goose persona must not emit BUZZ_AGENT_PROVIDER"
+        !goose_env.contains_key("COLMENIS_AGENT_PROVIDER"),
+        "goose persona must not emit COLMENIS_AGENT_PROVIDER"
     );
 
-    // Buzz-agent persona gets BUZZ_AGENT_* env vars
-    let buzz_env: std::collections::HashMap<_, _> = buzz
+    // Colmenis-agent persona gets COLMENIS_AGENT_* env vars
+    let colmenis_env: std::collections::HashMap<_, _> = colmenis
         .runtime_env_vars
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    assert_eq!(buzz_env.get("BUZZ_AGENT_MODEL"), Some(&"gpt-4o"));
-    assert_eq!(buzz_env.get("BUZZ_AGENT_PROVIDER"), Some(&"openai"));
+    assert_eq!(colmenis_env.get("COLMENIS_AGENT_MODEL"), Some(&"gpt-4o"));
+    assert_eq!(colmenis_env.get("COLMENIS_AGENT_PROVIDER"), Some(&"openai"));
     assert!(
-        !buzz_env.contains_key("GOOSE_MODEL"),
-        "buzz-agent persona must not emit GOOSE_MODEL"
+        !colmenis_env.contains_key("GOOSE_MODEL"),
+        "colmenis-agent persona must not emit GOOSE_MODEL"
     );
     assert!(
-        !buzz_env.contains_key("GOOSE_PROVIDER"),
-        "buzz-agent persona must not emit GOOSE_PROVIDER"
+        !colmenis_env.contains_key("GOOSE_PROVIDER"),
+        "colmenis-agent persona must not emit GOOSE_PROVIDER"
     );
 }
 

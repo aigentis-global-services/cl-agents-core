@@ -19,14 +19,14 @@
 //! and the bucket is only accessible via the relay's IAM role.
 //!
 //! The whole feature is **off by default** and gated behind
-//! `BUZZ_MEDIA_UPLOAD_RECORDS`. IP collection is a second, independent opt-in
-//! (`BUZZ_MEDIA_UPLOAD_IP_HEADER`) and is *fail-empty*: a missing, malformed,
+//! `COLMENIS_MEDIA_UPLOAD_RECORDS`. IP collection is a second, independent opt-in
+//! (`COLMENIS_MEDIA_UPLOAD_IP_HEADER`) and is *fail-empty*: a missing, malformed,
 //! or non-public address records nothing — a wrong IP is worse than no IP,
 //! so absent is always preferable. The IP goes only into this
 //! record — never blob metadata, never the upload response, never the
 //! hash-chained audit log.
 //!
-//! ## Consumer contract (buzz-moderation)
+//! ## Consumer contract (colmenis-moderation)
 //!
 //! The moderation pipeline triggers on `ObjectCreated` events under the
 //! `_uploads/` prefix and parses this record instead of HEADing blobs:
@@ -45,7 +45,7 @@
 
 use std::net::IpAddr;
 
-use buzz_core::tenant::TenantContext;
+use colmenis_core::tenant::TenantContext;
 use serde::{Deserialize, Serialize};
 
 /// Current record schema version. Additive fields do not bump this.
@@ -83,7 +83,7 @@ pub struct UploadRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uploader_name: Option<String>,
     /// Uploader's public IP as reported by the configured edge header.
-    /// Present only when `BUZZ_MEDIA_UPLOAD_IP_HEADER` is set AND the header
+    /// Present only when `COLMENIS_MEDIA_UPLOAD_IP_HEADER` is set AND the header
     /// held a valid public address (fail-empty). Omitted, never `null`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ip: Option<String>,
@@ -258,7 +258,7 @@ fn is_public_ip(ip: &IpAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::tenant::CommunityId;
+    use colmenis_core::tenant::CommunityId;
 
     fn tenant() -> TenantContext {
         TenantContext::resolved(

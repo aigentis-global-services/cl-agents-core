@@ -1,10 +1,10 @@
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::commands::with_git_provenance;
 use crate::error::CliError;
 use crate::validate::{
     read_file_or_stdin, read_or_stdin, sdk_err, validate_hex64, validate_repo_id,
 };
-use buzz_sdk::{GitPrUpdateMeta, GitPullRequestMeta, GitRepoCoord, GitStatusMeta};
+use colmenis_sdk::{GitPrUpdateMeta, GitPullRequestMeta, GitRepoCoord, GitStatusMeta};
 
 fn read_optional_body(body: Option<&str>, body_file: Option<&str>) -> Result<String, CliError> {
     match (body, body_file) {
@@ -19,7 +19,7 @@ fn read_optional_body(body: Option<&str>, body_file: Option<&str>) -> Result<Str
 
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_open_pr(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_owner: &str,
     repo_id: &str,
     subject: &str,
@@ -57,12 +57,12 @@ pub async fn cmd_open_pr(
     };
 
     let builder = with_git_provenance(
-        buzz_sdk::build_git_pull_request(&repo, &content, &meta).map_err(sdk_err)?,
+        colmenis_sdk::build_git_pull_request(&repo, &content, &meta).map_err(sdk_err)?,
     )?;
     let event = client.sign_event(builder).await?;
     let event_id = event.id.to_hex();
     let resp = client.submit_event(event).await?;
-    // `link` renders as a rich preview card in Buzz Desktop when included in
+    // `link` renders as a rich preview card in Colmenis Desktop when included in
     // a chat message — agents announce PRs with it (see base_prompt.md).
     let link = crate::links::pull_request_link(&event_id, repo_owner, repo_id);
     crate::client::print_create_response(&resp, "link", &link);
@@ -71,7 +71,7 @@ pub async fn cmd_open_pr(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_update_pr(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_owner: &str,
     repo_id: &str,
     pr: &str,
@@ -105,7 +105,7 @@ pub async fn cmd_update_pr(
     };
 
     let builder = with_git_provenance(
-        buzz_sdk::build_git_pr_update(&repo, &content, &meta).map_err(sdk_err)?,
+        colmenis_sdk::build_git_pr_update(&repo, &content, &meta).map_err(sdk_err)?,
     )?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
@@ -113,7 +113,7 @@ pub async fn cmd_update_pr(
     Ok(())
 }
 
-pub async fn cmd_get_pr(client: &BuzzClient, event: &str) -> Result<(), CliError> {
+pub async fn cmd_get_pr(client: &ColmenisClient, event: &str) -> Result<(), CliError> {
     validate_hex64(event)?;
     let filter = serde_json::json!({
         "kinds": [1618],
@@ -125,7 +125,7 @@ pub async fn cmd_get_pr(client: &BuzzClient, event: &str) -> Result<(), CliError
 }
 
 pub async fn cmd_list_prs(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_owner: &str,
     repo_id: &str,
     author: Option<&str>,
@@ -159,7 +159,7 @@ pub async fn cmd_list_prs(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_pr_status(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pr: &str,
     status: &str,
     body: Option<&str>,
@@ -215,15 +215,16 @@ pub async fn cmd_pr_status(
         applied_as_commits: vec![],
     };
 
-    let builder =
-        with_git_provenance(buzz_sdk::build_git_status(status, &content, &meta).map_err(sdk_err)?)?;
+    let builder = with_git_provenance(
+        colmenis_sdk::build_git_status(status, &content, &meta).map_err(sdk_err)?,
+    )?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
     println!("{resp}");
     Ok(())
 }
 
-pub async fn dispatch(cmd: crate::PrCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::PrCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::PrCmd;
     match cmd {
         PrCmd::Open {

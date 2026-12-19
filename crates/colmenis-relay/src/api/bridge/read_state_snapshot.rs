@@ -2,7 +2,7 @@
 //! accidentally satisfy this envelope, even on relays that ignore extensions.
 
 use axum::{http::StatusCode, Json};
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use serde_json::{json, Value};
 
 use crate::{api::api_error, state::AppState};
@@ -21,7 +21,7 @@ pub(super) async fn query(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     // Exact raw shape: never silently drop constraints or unknown versions.
     let expected = json!({
-        "kinds": [buzz_core::kind::KIND_READ_STATE],
+        "kinds": [colmenis_core::kind::KIND_READ_STATE],
         "authors": [author.to_hex()],
         "read_state_snapshot": 1,
     });
@@ -36,7 +36,7 @@ pub(super) async fn query(
         .read_state_snapshot(tenant.community(), author)
         .await
         .map_err(|error| match error {
-            buzz_db::DbError::ReadStateSnapshotTooLarge => api_error(
+            colmenis_db::DbError::ReadStateSnapshotTooLarge => api_error(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "read_state_snapshot exceeds event or byte limit; cannot prove complete",
             ),
@@ -100,7 +100,7 @@ mod postgres_tests {
         json!([{"kinds":[30078], "authors":[key.public_key().to_hex()], "read_state_snapshot":1}])
     }
 
-    async fn setup() -> (Arc<AppState>, String, buzz_core::CommunityId, Keys) {
+    async fn setup() -> (Arc<AppState>, String, colmenis_core::CommunityId, Keys) {
         let state = super::super::postgres_tests::bridge_handler_test_state()
             .await
             .expect("isolated Postgres/Redis fixture");
@@ -126,7 +126,7 @@ mod postgres_tests {
         config.require_auth_token = true;
         config.require_relay_membership = true;
         // Restore the production Redis guard; never accept every replay in this test.
-        state.nip98_replay = Arc::new(buzz_pubsub::RedisNip98ReplayGuard::new(
+        state.nip98_replay = Arc::new(colmenis_pubsub::RedisNip98ReplayGuard::new(
             state.redis_pool.clone(),
         ));
         let state = Arc::new(state);
@@ -355,7 +355,7 @@ mod postgres_tests {
         let info = crate::nip11::nip11_document(&state, &host).await.unwrap();
         let descriptor = info.read_state_snapshot.unwrap();
         let budget = descriptor["max_event_array_bytes"].as_u64().unwrap() as usize;
-        assert_eq!(budget, buzz_db::read_state::MAX_SNAPSHOT_BYTES);
+        assert_eq!(budget, colmenis_db::read_state::MAX_SNAPSHOT_BYTES);
         assert!(descriptor.get("max_bytes").is_none());
 
         // ASCII content adds exactly one encoded byte per character; timestamp,

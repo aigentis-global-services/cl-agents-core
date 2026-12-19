@@ -7,17 +7,18 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "All-in-one Buzz ACP harness, agent, and developer MCP"
+description = "All-in-one Colmenis ACP harness, agent, and developer MCP"
 
 [[bin]]
 name = "sprig"
 path = "src/main.rs"
 
 [dependencies]
-buzz-acp = { path = "../buzz-acp" }
+colmenis-env-compat = { workspace = true }
+colmenis-acp = { path = "../colmenis-acp" }
 agent-boundary = { path = "../agent-boundary" }
-buzz-agent = { path = "../buzz-agent" }
-buzz-dev-mcp = { path = "../buzz-dev-mcp" }
+colmenis-agent = { path = "../colmenis-agent" }
+colmenis-dev-mcp = { path = "../colmenis-dev-mcp" }
 
 [target.'cfg(unix)'.dev-dependencies]
 axum = { workspace = true }

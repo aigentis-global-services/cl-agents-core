@@ -1,9 +1,9 @@
 //! Event-reminder delivery query, claim, and release persistence.
 
-use buzz_core::kind::KIND_EVENT_REMINDER;
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_core::kind::KIND_EVENT_REMINDER;
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -260,10 +260,10 @@ mod postgres_tests {
     use crate::event::insert_event;
     use nostr::{EventBuilder, Keys, Kind, Tag};
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1 -- local test-only credentials
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1 -- local test-only credentials
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
 

@@ -241,7 +241,7 @@ async fn removing_a_channel_clears_its_retired_loss() {
 
 struct ReconnectHarness {
     cmd_rx: mpsc::Receiver<RelayCommand>,
-    event_tx: mpsc::Sender<Option<BuzzEvent>>,
+    event_tx: mpsc::Sender<Option<ColmenisEvent>>,
     control_tx: mpsc::Sender<Event>,
     keys: Keys,
 }
@@ -404,7 +404,7 @@ fn tagged_event(channel: Uuid, created_at: u64) -> Event {
 async fn deliver_event(
     client: &mut WsStream,
     state: &mut BgState,
-    tx: &mpsc::Sender<Option<BuzzEvent>>,
+    tx: &mpsc::Sender<Option<ColmenisEvent>>,
     sub_id: &str,
     event: &Event,
 ) {
@@ -778,7 +778,7 @@ impl LossArm {
         self,
         client: &mut WsStream,
         state: &mut BgState,
-        tx: &mpsc::Sender<Option<BuzzEvent>>,
+        tx: &mpsc::Sender<Option<ColmenisEvent>>,
         overflow: [u64; 3],
     ) {
         for ts in overflow {

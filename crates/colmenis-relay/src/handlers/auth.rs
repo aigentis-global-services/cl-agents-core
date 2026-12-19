@@ -71,7 +71,7 @@ fn classify_relay_membership(
 /// Returns the outcome with the row that decided it.
 pub(crate) async fn community_ban_verdict(
     state: &AppState,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     pubkey: nostr::PublicKey,
     auth_tag_json: Option<&str>,
     signed_auth_created_at: Option<u64>,
@@ -120,7 +120,7 @@ pub enum BanSource {
 
 impl BanSource {
     /// Whose row decided a banned restriction snapshot.
-    pub(crate) fn of(restriction: &buzz_db::moderation::RestrictionState) -> Self {
+    pub(crate) fn of(restriction: &colmenis_db::moderation::RestrictionState) -> Self {
         if restriction.own_banned {
             Self::Own
         } else {
@@ -155,7 +155,7 @@ impl BanVerdict {
 /// Ban verdict for one key: its own row and its stored agent owner's.
 async fn principal_ban_outcome(
     state: &AppState,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     key: &nostr::PublicKey,
     cached: bool,
 ) -> BanOutcome {
@@ -166,7 +166,7 @@ async fn principal_ban_outcome(
 
 async fn principal_ban_verdict(
     state: &AppState,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     key: &nostr::PublicKey,
     cached: bool,
 ) -> BanVerdict {
@@ -198,10 +198,10 @@ async fn principal_ban_verdict(
 /// Reads only: nothing is linked or recorded on the socket.
 pub(crate) async fn token_owner_denial(
     state: &AppState,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     agent: nostr::PublicKey,
     owner: nostr::PublicKey,
-) -> Option<(buzz_auth::DenialClass, &'static str)> {
+) -> Option<(colmenis_auth::DenialClass, &'static str)> {
     let ban = principal_ban_outcome(state, community, &owner, false).await;
     if let Some(denial) = ban_admission_denial(ban) {
         let reason = match ban {
@@ -225,7 +225,7 @@ pub(crate) async fn token_owner_denial(
 /// decided by its owner: the owner's ban or the owner link.
 pub(crate) fn owner_refusal(
     denial: &AdmissionDenial,
-    assertion: Option<&buzz_auth::VerifiedAssertion>,
+    assertion: Option<&colmenis_auth::VerifiedAssertion>,
 ) -> Option<crate::nip_fi_shadow::WouldDeny> {
     let assertion = assertion.filter(|a| a.owner().is_some())?;
     let deny = crate::nip_fi_shadow::WouldDeny::new(
@@ -242,7 +242,7 @@ pub(crate) fn owner_refusal(
 pub(crate) fn record_enforce_refusal(
     control: &crate::state::CommunityConnectionControl,
     denial: Option<&AdmissionDenial>,
-    assertion: Option<&buzz_auth::VerifiedAssertion>,
+    assertion: Option<&colmenis_auth::VerifiedAssertion>,
 ) {
     let Some(session) = control.nip_fi_enforce() else {
         return;
@@ -274,7 +274,7 @@ pub(crate) struct AdmissionDenial {
     pub(crate) metric: &'static str,
     pub(crate) reason: &'static str,
     pub(crate) outcome: AuthOutcome,
-    pub(crate) class: buzz_auth::DenialClass,
+    pub(crate) class: colmenis_auth::DenialClass,
     /// Shadow's `owner` reason when an agent's owner decided the refusal.
     pub(crate) owner_reason: Option<&'static str>,
 }
@@ -292,8 +292,8 @@ pub(crate) fn ban_verdict_denial(verdict: BanVerdict) -> Option<AdmissionDenial>
 pub(crate) fn ban_admission_denial(ban: BanOutcome) -> Option<AdmissionDenial> {
     let (metric, reason, outcome) = ban_denial(ban)?;
     let class = match ban {
-        BanOutcome::DbError => buzz_auth::DenialClass::AuthorizationUnavailable,
-        _ => buzz_auth::DenialClass::AuthorizationDenied,
+        BanOutcome::DbError => colmenis_auth::DenialClass::AuthorizationUnavailable,
+        _ => colmenis_auth::DenialClass::AuthorizationDenied,
     };
     Some(AdmissionDenial {
         metric,
@@ -314,7 +314,7 @@ pub(crate) fn ban_admission_denial(ban: BanOutcome) -> Option<AdmissionDenial> {
 /// socket whose cancellation token fired. Both reads fail closed.
 pub(crate) async fn final_admission_denial(
     state: &AppState,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     pubkey: nostr::PublicKey,
     auth_tag_json: Option<&str>,
     signed_auth_created_at: Option<u64>,
@@ -347,7 +347,7 @@ pub(crate) async fn final_admission_denial(
             metric: "not_relay_member",
             reason: "restricted: not a relay member",
             outcome: AuthOutcome::NotRelayMember,
-            class: buzz_auth::DenialClass::AuthorizationDenied,
+            class: colmenis_auth::DenialClass::AuthorizationDenied,
             owner_reason: None,
         }),
         Ok(_) => None,
@@ -357,7 +357,7 @@ pub(crate) async fn final_admission_denial(
                 metric: "relay_membership_check_error",
                 reason: "error: internal error checking relay membership",
                 outcome: AuthOutcome::RelayMembershipCheckError,
-                class: buzz_auth::DenialClass::AuthorizationUnavailable,
+                class: colmenis_auth::DenialClass::AuthorizationUnavailable,
                 owner_reason: None,
             })
         }
@@ -370,7 +370,7 @@ pub(crate) async fn final_admission_denial(
 /// database read. A failed read refuses admission.
 pub(crate) async fn admitted_owner(
     state: &AppState,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     pubkey: nostr::PublicKey,
     nip_oa_owner: Option<nostr::PublicKey>,
 ) -> Result<Option<[u8; 32]>, AdmissionDenial> {
@@ -395,7 +395,7 @@ pub(crate) async fn admitted_owner(
                 metric: "agent_owner_link_error",
                 reason: OWNER_LINK_ERROR,
                 outcome: AuthOutcome::RelayMembershipCheckError,
-                class: buzz_auth::DenialClass::AuthorizationUnavailable,
+                class: colmenis_auth::DenialClass::AuthorizationUnavailable,
                 owner_reason: None,
             })
         }
@@ -420,14 +420,14 @@ pub(crate) fn owner_link_denial(
             metric: "agent_owner_mismatch",
             reason: crate::api::relay_members::OWNER_MISMATCH,
             outcome: AuthOutcome::NotRelayMember,
-            class: buzz_auth::DenialClass::AuthorizationDenied,
+            class: colmenis_auth::DenialClass::AuthorizationDenied,
             owner_reason: Some("not_stored_owner"),
         }),
         OwnerLink::Conflict | OwnerLink::Unavailable => Some(AdmissionDenial {
             metric: "agent_owner_link_error",
             reason: OWNER_LINK_ERROR,
             outcome: AuthOutcome::RelayMembershipCheckError,
-            class: buzz_auth::DenialClass::AuthorizationUnavailable,
+            class: colmenis_auth::DenialClass::AuthorizationUnavailable,
             owner_reason: token_owner.then_some("owner_link_unavailable"),
         }),
     }
@@ -436,10 +436,12 @@ pub(crate) fn owner_link_denial(
 /// NIP-FI class for a failed NIP-42 proof: a bad proof is client evidence
 /// (`evidence rejected`); only a relay-internal verifier failure is
 /// `authorization unavailable`.
-pub(crate) fn nip42_denial_class(error: &buzz_auth::AuthError) -> buzz_auth::DenialClass {
+pub(crate) fn nip42_denial_class(error: &colmenis_auth::AuthError) -> colmenis_auth::DenialClass {
     match error {
-        buzz_auth::AuthError::Internal(_) => buzz_auth::DenialClass::AuthorizationUnavailable,
-        _ => buzz_auth::DenialClass::EvidenceRejected,
+        colmenis_auth::AuthError::Internal(_) => {
+            colmenis_auth::DenialClass::AuthorizationUnavailable
+        }
+        _ => colmenis_auth::DenialClass::EvidenceRejected,
     }
 }
 
@@ -449,8 +451,8 @@ pub(crate) fn nip42_denial_class(error: &buzz_auth::AuthError) -> buzz_auth::Den
 /// type, body, and close behaviour. `authorization_denied` goes through the
 /// shared first-writer-wins transition, so it closes with the same 1008 as a
 /// deny-set hit or admin disconnect. [FI-TRACE-DENIAL-ORACLE]
-fn deny_nip_fi_auth(conn: &ConnectionState, class: buzz_auth::DenialClass) {
-    if class == buzz_auth::DenialClass::AuthorizationDenied {
+fn deny_nip_fi_auth(conn: &ConnectionState, class: colmenis_auth::DenialClass) {
+    if class == colmenis_auth::DenialClass::AuthorizationDenied {
         conn.community_control.deny_authorization(
             &conn.terminal_ctrl_tx,
             crate::nip_fi_session::NipFiWsRoute::Root,
@@ -480,7 +482,7 @@ fn deny_admission(
         Some(&denial),
         conn.nip_fi_assertion.as_ref(),
     );
-    metrics::counter!("buzz_auth_failures_total", "reason" => denial.metric).increment(1);
+    metrics::counter!("colmenis_auth_failures_total", "reason" => denial.metric).increment(1);
     if !attempt.reject(conn, denial.outcome) {
         return;
     }
@@ -495,7 +497,7 @@ fn deny_admission(
 }
 
 /// Extract a NIP-OA `auth` tag from a verified AUTH event and serialize it as
-/// the JSON-array string that [`buzz_sdk::nip_oa::verify_auth_tag`] expects.
+/// the JSON-array string that [`colmenis_sdk::nip_oa::verify_auth_tag`] expects.
 ///
 /// Returns `None` if no `auth` tag is present (direct-member auth path) or if
 /// more than one `auth` tag exists (per NIP-OA spec: >1 auth tag ⇒ no valid tag).
@@ -583,14 +585,14 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
         Ok(mut auth_ctx) => {
             let pubkey = auth_ctx.pubkey;
             let attempt = AuthAttempt::nip42(&conn, pubkey, true);
-            // Concurrency cap (`buzz.relay.concurrency.auth`, unbounded unless set).
+            // Concurrency cap (`colmenis.relay.concurrency.auth`, unbounded unless set).
             // The signature is proven, so only real logins queue for the
             // database checks below, and the permit is held through them. A
             // shed login gets a bare close, as an auth timeout does: clients
             // reconnect from that on their jittered backoff, while an `OK
             // false` parks some clients and retries others in lockstep.
             let Some(_concurrency_permit) = state.auth_gate.admit(AUTH_PERMIT_WAIT).await else {
-                metrics::counter!("buzz_auth_failures_total", "reason" => "concurrency_limit")
+                metrics::counter!("colmenis_auth_failures_total", "reason" => "concurrency_limit")
                     .increment(1);
                 if attempt.reject(&conn, AuthOutcome::ConcurrencyLimit) {
                     conn.cancel.cancel();
@@ -666,7 +668,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                         ban_verdict_denial(verdict).as_ref(),
                         conn.nip_fi_assertion.as_ref(),
                     );
-                    metrics::counter!("buzz_auth_failures_total", "reason" => metric_reason)
+                    metrics::counter!("colmenis_auth_failures_total", "reason" => metric_reason)
                         .increment(1);
                     if !attempt.reject(&conn, auth_outcome) {
                         return;
@@ -682,8 +684,10 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                     // lookup is `authorization unavailable`.
                     if conn.nip_fi_assertion.is_some() {
                         let class = match outcome {
-                            BanOutcome::DbError => buzz_auth::DenialClass::AuthorizationUnavailable,
-                            _ => buzz_auth::DenialClass::AuthorizationDenied,
+                            BanOutcome::DbError => {
+                                colmenis_auth::DenialClass::AuthorizationUnavailable
+                            }
+                            _ => colmenis_auth::DenialClass::AuthorizationDenied,
                         };
                         deny_nip_fi_auth(&conn, class);
                         return;
@@ -698,7 +702,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
 
             // Pubkey allowlist gate — only for pubkey-only auth.
             if state.config.pubkey_allowlist_enabled
-                && auth_ctx.auth_method == buzz_auth::AuthMethod::Nip42
+                && auth_ctx.auth_method == colmenis_auth::AuthMethod::Nip42
             {
                 let allowlist = state
                     .db
@@ -711,7 +715,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                 match classify_allowlist(allowlist) {
                     PolicyCheck::Allowed(()) => {}
                     PolicyCheck::Denied => {
-                        metrics::counter!("buzz_auth_failures_total", "reason" => "allowlist_denied")
+                        metrics::counter!("colmenis_auth_failures_total", "reason" => "allowlist_denied")
                             .increment(1);
                         if !attempt.reject(&conn, AuthOutcome::AllowlistDenied) {
                             return;
@@ -722,7 +726,10 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                         // pairing-mismatch denials — allowlist status is not
                         // distinguishable. [FI-TRACE-DENIAL-ORACLE]
                         if conn.nip_fi_assertion.is_some() {
-                            deny_nip_fi_auth(&conn, buzz_auth::DenialClass::AuthorizationDenied);
+                            deny_nip_fi_auth(
+                                &conn,
+                                colmenis_auth::DenialClass::AuthorizationDenied,
+                            );
                         } else {
                             conn.send(RelayMessage::ok(
                                 &event_id_hex,
@@ -733,7 +740,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                         return;
                     }
                     PolicyCheck::DependencyError => {
-                        metrics::counter!("buzz_auth_failures_total", "reason" => "allowlist_check_error")
+                        metrics::counter!("colmenis_auth_failures_total", "reason" => "allowlist_check_error")
                             .increment(1);
                         if !attempt.reject(&conn, AuthOutcome::AllowlistCheckError) {
                             return;
@@ -741,7 +748,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                         if conn.nip_fi_assertion.is_some() {
                             deny_nip_fi_auth(
                                 &conn,
-                                buzz_auth::DenialClass::AuthorizationUnavailable,
+                                colmenis_auth::DenialClass::AuthorizationUnavailable,
                             );
                             return;
                         }
@@ -772,7 +779,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
             let nip_oa_owner = match classify_relay_membership(membership) {
                 PolicyCheck::Allowed(owner) => owner,
                 PolicyCheck::Denied => {
-                    metrics::counter!("buzz_auth_failures_total", "reason" => "not_relay_member")
+                    metrics::counter!("colmenis_auth_failures_total", "reason" => "not_relay_member")
                         .increment(1);
                     if !attempt.reject(&conn, AuthOutcome::NotRelayMember) {
                         return;
@@ -780,7 +787,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                     // With an FI assertion, membership status must not be
                     // distinguishable from a ban or allowlist denial.
                     if conn.nip_fi_assertion.is_some() {
-                        deny_nip_fi_auth(&conn, buzz_auth::DenialClass::AuthorizationDenied);
+                        deny_nip_fi_auth(&conn, colmenis_auth::DenialClass::AuthorizationDenied);
                         return;
                     }
                     conn.send(RelayMessage::ok(
@@ -791,13 +798,16 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                     return;
                 }
                 PolicyCheck::DependencyError => {
-                    metrics::counter!("buzz_auth_failures_total", "reason" => "relay_membership_check_error")
+                    metrics::counter!("colmenis_auth_failures_total", "reason" => "relay_membership_check_error")
                         .increment(1);
                     if !attempt.reject(&conn, AuthOutcome::RelayMembershipCheckError) {
                         return;
                     }
                     if conn.nip_fi_assertion.is_some() {
-                        deny_nip_fi_auth(&conn, buzz_auth::DenialClass::AuthorizationUnavailable);
+                        deny_nip_fi_auth(
+                            &conn,
+                            colmenis_auth::DenialClass::AuthorizationUnavailable,
+                        );
                         return;
                     }
                     conn.send(RelayMessage::ok(
@@ -936,7 +946,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                     metric: "revoked_during_auth",
                     reason: "blocked: access revoked",
                     outcome: AuthOutcome::Banned,
-                    class: buzz_auth::DenialClass::AuthorizationDenied,
+                    class: colmenis_auth::DenialClass::AuthorizationDenied,
                     owner_reason: None,
                 }),
                 denial => denial,
@@ -968,7 +978,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                         chrono::Utc::now(),
                     ) {
                         let (auth_reason, reason) = match refusal.class {
-                            buzz_auth::DenialClass::AuthorizationDenied => (
+                            colmenis_auth::DenialClass::AuthorizationDenied => (
                                 crate::access::AuthReason::DenySet,
                                 "deny_set_post_registration",
                             ),
@@ -978,7 +988,7 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
                             ),
                         };
                         attempt.log(AuthResult::Denied(auth_reason));
-                        metrics::counter!("buzz_nip_fi_admission_denied_total", "reason" => reason)
+                        metrics::counter!("colmenis_nip_fi_admission_denied_total", "reason" => reason)
                             .increment(1);
                         conn.community_control
                             .deny_nip_fi_enforce(refusal.by(Some(pubkey)));
@@ -1050,7 +1060,8 @@ pub async fn handle_auth(event: nostr::Event, conn: Arc<ConnectionState>, state:
             // _auth_permit drops here — expiry's write guard may proceed.
         }
         Err(e) => {
-            metrics::counter!("buzz_auth_failures_total", "reason" => "nip42_invalid").increment(1);
+            metrics::counter!("colmenis_auth_failures_total", "reason" => "nip42_invalid")
+                .increment(1);
             if !conn.reject_auth(AuthOutcome::Invalid) {
                 return;
             }
@@ -1168,7 +1179,7 @@ mod tests {
             .snapshot()
             .into_vec()
             .into_iter()
-            .filter(|(key, ..)| key.key().name() == "buzz_auth_outcomes_total")
+            .filter(|(key, ..)| key.key().name() == "colmenis_auth_outcomes_total")
             .map(|(key, _, _, value)| {
                 let outcome = key
                     .key()
@@ -1177,7 +1188,7 @@ mod tests {
                     .map(|label| label.value().to_owned())
                     .unwrap_or_default();
                 let DebugValue::Counter(count) = value else {
-                    panic!("buzz_auth_outcomes_total must be a counter");
+                    panic!("colmenis_auth_outcomes_total must be a counter");
                 };
                 (outcome, count)
             })
@@ -1283,7 +1294,7 @@ mod tests {
         // Fix 5: use Config::for_test() which holds NIP_FI_ENV_LOCK internally. [FI-TRACE-ENV-RACE]
         let mut config = crate::config::Config::for_test();
         config.require_relay_membership = false;
-        config.database_url = "postgres://buzz:buzz_dev@127.0.0.1:1/buzz".to_string(); // sadscan:disable np.postgres.1
+        config.database_url = "postgres://colmenis:colmenis_dev@127.0.0.1:1/colmenis".to_string(); // sadscan:disable np.postgres.1
         config.redis_url = "redis://127.0.0.1:1".to_string();
         // 100ms acquire timeout: a request that falls through to the stub
         // pool still waits, but for 100ms instead of sqlx's 30s default.
@@ -1291,21 +1302,22 @@ mod tests {
             .acquire_timeout(std::time::Duration::from_millis(100))
             .connect_lazy(&config.database_url)
             .expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -1323,8 +1335,8 @@ mod tests {
 
     #[tokio::test]
     async fn handle_auth_pairing_mismatch_runs_full_root_denial_path() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::collections::HashMap;
         use std::sync::Arc;
         use tokio::sync::mpsc;
@@ -1349,8 +1361,8 @@ mod tests {
         let conn = Arc::new(crate::connection::ConnectionState {
             refusal_budget: Default::default(),
             conn_id: Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 "test.local".to_string(),
             ),
             remote_addr: "127.0.0.1:1234".parse().unwrap(),
@@ -1432,7 +1444,7 @@ mod tests {
         );
         // Assert the full wire text byte-for-byte.
         let expected_notice = crate::protocol::RelayMessage::notice(
-            buzz_auth::DenialClass::AuthorizationDenied.nostr_text(),
+            colmenis_auth::DenialClass::AuthorizationDenied.nostr_text(),
         );
         match ctrl_frame {
             WsMessage::Text(text) => {
@@ -1482,7 +1494,7 @@ mod tests {
         // Use the same key for both assertion and NIP-42 event (no pairing mismatch).
         // The cancel token is pre-cancelled to simulate the B2 window.
         let key = Keys::generate();
-        let assertion = buzz_auth::VerifiedAssertion::for_test(
+        let assertion = colmenis_auth::VerifiedAssertion::for_test(
             Some(key.public_key()),
             vec![Utc::now() + Duration::hours(1)],
         );
@@ -1499,8 +1511,8 @@ mod tests {
         let conn = Arc::new(crate::connection::ConnectionState {
             refusal_budget: Default::default(),
             conn_id: Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 "test.local".to_string(),
             ),
             remote_addr: "127.0.0.1:1234".parse().unwrap(),
@@ -1577,7 +1589,7 @@ mod tests {
             let (terminal_ctrl_tx, terminal_rx) = mpsc::channel(1);
             let cancel = tokio_util::sync::CancellationToken::new();
             let assertion = with_fi_assertion.then(|| {
-                let assertion = buzz_auth::VerifiedAssertion::for_test(
+                let assertion = colmenis_auth::VerifiedAssertion::for_test(
                     Some(key.public_key()),
                     vec![chrono::Utc::now() + chrono::Duration::hours(1)],
                 );
@@ -1589,8 +1601,8 @@ mod tests {
             let conn = std::sync::Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: uuid::Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
-                    buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4()),
+                tenant: colmenis_core::tenant::TenantContext::resolved(
+                    colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4()),
                     "test.local".to_string(),
                 ),
                 remote_addr: "127.0.0.1:1234".parse().unwrap(),
@@ -1641,7 +1653,7 @@ mod tests {
             handle_auth(event, std::sync::Arc::clone(&self.conn), state).await;
         }
 
-        fn assert_fi_terminal(mut self, class: buzz_auth::DenialClass) {
+        fn assert_fi_terminal(mut self, class: colmenis_auth::DenialClass) {
             assert_eq!(
                 self.terminal_rx.try_recv().expect("terminal denial frame"),
                 crate::nip_fi_session::denial_frame(
@@ -1668,7 +1680,7 @@ mod tests {
             assert!(matches!(self.conn.auth_state_snapshot(), AuthState::Failed));
             // `authorization_denied` closes 1008 like a deny-set hit; the
             // other classes keep the bare close.
-            let expected_reason = (class == buzz_auth::DenialClass::AuthorizationDenied)
+            let expected_reason = (class == colmenis_auth::DenialClass::AuthorizationDenied)
                 .then_some(crate::state::CommunityDisconnectReason::AuthorizationDenied);
             assert_eq!(
                 *self.conn.community_control.disconnect_reason().borrow(),
@@ -1708,21 +1720,22 @@ mod tests {
         config.require_relay_membership = false;
         config.redis_url = "redis://127.0.0.1:1".to_string();
         configure(&mut config);
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let db = buzz_db::Db::from_pool(pool);
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool);
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -1743,7 +1756,7 @@ mod tests {
     /// every client-evidence NIP-42 failure is `evidence rejected`.
     #[test]
     fn nip42_denial_class_separates_internal_failure_from_bad_evidence() {
-        use buzz_auth::{AuthError, DenialClass};
+        use colmenis_auth::{AuthError, DenialClass};
         assert_eq!(
             nip42_denial_class(&AuthError::Internal("spawn_blocking panicked".into())),
             DenialClass::AuthorizationUnavailable
@@ -1767,7 +1780,7 @@ mod tests {
             event.content.push('x'); // breaks the id/signature
             harness.run(event, state.clone()).await;
             if with_fi {
-                harness.assert_fi_terminal(buzz_auth::DenialClass::EvidenceRejected);
+                harness.assert_fi_terminal(colmenis_auth::DenialClass::EvidenceRejected);
             } else {
                 harness.assert_off_mode_ok("auth-required: verification failed");
             }
@@ -1782,7 +1795,7 @@ mod tests {
         let state = auth_test_state().await; // unreachable DB: ban lookup errors
         let harness = AuthHarness::new(true);
         harness.run(harness.auth_event(), state).await;
-        harness.assert_fi_terminal(buzz_auth::DenialClass::AuthorizationUnavailable);
+        harness.assert_fi_terminal(colmenis_auth::DenialClass::AuthorizationUnavailable);
     }
 
     /// Root wire frames for an FI session whose NIP-42 key is not the
@@ -1836,7 +1849,7 @@ mod tests {
             state.conn_manager.disconnect_nip_fi(
                 "test-issuer",
                 &pubkey,
-                buzz_auth::DenyScope::WholeKey
+                colmenis_auth::DenyScope::WholeKey
             ),
             1
         );
@@ -1862,7 +1875,7 @@ mod tests {
             [
                 crate::nip_fi_session::denial_frame(
                     crate::nip_fi_session::NipFiWsRoute::Root,
-                    buzz_auth::DenialClass::AuthorizationDenied,
+                    colmenis_auth::DenialClass::AuthorizationDenied,
                 ),
                 crate::state::CommunityDisconnectReason::AuthorizationDenied.close_message(),
             ]
@@ -1884,11 +1897,11 @@ mod tests {
         signer: &Keys,
         lifetime: chrono::Duration,
     ) -> (crate::connection::tests::TestConn, nostr::Event) {
-        let assertion = buzz_auth::VerifiedAssertion::for_test(
+        let assertion = colmenis_auth::VerifiedAssertion::for_test(
             Some(asserted),
             vec![chrono::Utc::now() + lifetime],
         );
-        let nil = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
+        let nil = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
         shadow_root_conn_with(state, nil, assertion, signer, None)
     }
 
@@ -1896,8 +1909,8 @@ mod tests {
     /// event carrying `auth_tag` when given.
     pub(super) fn shadow_root_conn_with(
         state: &crate::state::AppState,
-        community: buzz_core::tenant::CommunityId,
-        assertion: buzz_auth::VerifiedAssertion,
+        community: colmenis_core::tenant::CommunityId,
+        assertion: colmenis_auth::VerifiedAssertion,
         signer: &Keys,
         auth_tag: Option<&str>,
     ) -> (crate::connection::tests::TestConn, nostr::Event) {
@@ -1979,7 +1992,7 @@ mod tests {
                 challenge: challenge.clone(),
                 started_at: Instant::now(),
             };
-            let nil = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
+            let nil = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
             let t = crate::connection::tests::test_conn_in(pending, None, nil);
             t.conn.community_control.attach_nip_fi_line(Some(&line));
             let event = EventBuilder::new(Kind::Authentication, "")
@@ -2008,7 +2021,7 @@ mod tests {
         let records = shadow_records(async {
             let state = std::sync::Arc::new(shadow_state(None).await);
             let agent = Keys::generate();
-            let nil = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
+            let nil = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
             let (t, event) = shadow_root_conn_with(
                 &state,
                 nil,
@@ -2192,7 +2205,7 @@ mod tests {
                             Case::BannedOwnerWithCleanNipOa | Case::NipOaOwnerStored
                         )
                         .then(|| {
-                            buzz_sdk::nip_oa::compute_auth_tag(&nip_oa, &agent.public_key(), "")
+                            colmenis_sdk::nip_oa::compute_auth_tag(&nip_oa, &agent.public_key(), "")
                                 .unwrap()
                         })
                         .as_deref(),
@@ -2242,8 +2255,8 @@ mod tests {
         /// enforce lifecycle attached as the upgrade attaches it, and an AUTH
         /// event `signer` signs for it.
         fn enforce_root_conn(
-            community: buzz_core::tenant::CommunityId,
-            assertion: buzz_auth::VerifiedAssertion,
+            community: colmenis_core::tenant::CommunityId,
+            assertion: colmenis_auth::VerifiedAssertion,
             signer: &Keys,
         ) -> (crate::connection::tests::TestConn, nostr::Event) {
             enforce_root_conn_gated(community, assertion, signer, None)
@@ -2251,8 +2264,8 @@ mod tests {
 
         /// [`enforce_root_conn`] whose effect gate has `deadline`.
         fn enforce_root_conn_gated(
-            community: buzz_core::tenant::CommunityId,
-            assertion: buzz_auth::VerifiedAssertion,
+            community: colmenis_core::tenant::CommunityId,
+            assertion: colmenis_auth::VerifiedAssertion,
             signer: &Keys,
             deadline: Option<chrono::DateTime<chrono::Utc>>,
         ) -> (crate::connection::tests::TestConn, nostr::Event) {
@@ -2473,7 +2486,7 @@ mod tests {
                             .expect("ensure user");
                         let conn = enforce_root_conn_gated(
                             community,
-                            buzz_auth::VerifiedAssertion::for_test(
+                            colmenis_auth::VerifiedAssertion::for_test(
                                 Some(agent.public_key()),
                                 vec![chrono::Utc::now() + chrono::Duration::hours(1)],
                             ),
@@ -2513,7 +2526,7 @@ mod tests {
         /// A community whose row exists, so bans and users can reference it.
         async fn seeded_community(
             state: &crate::state::AppState,
-        ) -> buzz_core::tenant::CommunityId {
+        ) -> colmenis_core::tenant::CommunityId {
             let id = uuid::Uuid::new_v4();
             sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
                 .bind(id)
@@ -2521,14 +2534,14 @@ mod tests {
                 .execute(state.db.pool())
                 .await
                 .expect("insert community");
-            buzz_core::tenant::CommunityId::from_uuid(id)
+            colmenis_core::tenant::CommunityId::from_uuid(id)
         }
 
         /// A pending, non-NIP-FI root socket registered with the connection
         /// manager, the registry a ban's disconnect searches.
         fn registered_pending_conn(
             state: &crate::state::AppState,
-            community: buzz_core::tenant::CommunityId,
+            community: colmenis_core::tenant::CommunityId,
             challenge: &str,
         ) -> (
             std::sync::Arc<crate::connection::ConnectionState>,
@@ -2545,7 +2558,7 @@ mod tests {
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: uuid::Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
+                tenant: colmenis_core::tenant::TenantContext::resolved(
                     community,
                     "test.local".to_string(),
                 ),
@@ -2609,7 +2622,7 @@ mod tests {
             let state = auth_test_state_real_db_expect().await;
             let community = seeded_community(&state).await;
             let (owner, agent) = (Keys::generate(), Keys::generate());
-            let tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+            let tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
                 .expect("sign NIP-OA credential");
             let tag: Vec<String> = serde_json::from_str(&tag).expect("tag JSON");
             let (conn, _ctrl) = registered_pending_conn(&state, community, "late-refusal");
@@ -2801,7 +2814,7 @@ mod tests {
                 (control_community, &bystander),
             ] {
                 for pool in [base.db.pool(), &replica] {
-                    buzz_db::relay_members::add_relay_member(
+                    colmenis_db::relay_members::add_relay_member(
                         pool,
                         community,
                         &keys.public_key().to_hex(),
@@ -2814,7 +2827,7 @@ mod tests {
                     .expect("seed member");
                 }
             }
-            let mut db = buzz_db::Db::from_pools(base.db.pool().clone(), replica.clone());
+            let mut db = colmenis_db::Db::from_pools(base.db.pool().clone(), replica.clone());
             db.fence().force_open_for_tests(chrono::Utc::now());
             db.set_replica_read_max_age_for_tests(Some(std::time::Duration::from_secs(60)));
             let mut config = (*base.config).clone();
@@ -2938,7 +2951,7 @@ mod tests {
                 )
                 .await
                 .expect("seed prior owner"));
-            let auth_tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+            let auth_tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
                 .expect("sign NIP-OA credential");
             let auth_tag: Vec<String> = serde_json::from_str(&auth_tag).expect("tag JSON");
 
@@ -3003,7 +3016,7 @@ mod tests {
                     .expect("add agent");
             }
             let tag = |agent: &nostr::PublicKey, conditions: &str| -> Vec<String> {
-                let json = buzz_sdk::nip_oa::compute_auth_tag(&owner, agent, conditions)
+                let json = colmenis_sdk::nip_oa::compute_auth_tag(&owner, agent, conditions)
                     .expect("sign NIP-OA credential");
                 serde_json::from_str(&json).expect("tag JSON")
             };
@@ -3048,7 +3061,7 @@ mod tests {
             }
 
             // The recorded owner's removal takes the agent with it.
-            buzz_db::relay_members::remove_relay_member(
+            colmenis_db::relay_members::remove_relay_member(
                 state.db.pool(),
                 community,
                 &owner.public_key().to_hex(),
@@ -3110,7 +3123,7 @@ mod tests {
                 )
                 .await
                 .expect("seed stored owner link"));
-            let auth_tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &tagged.public_key(), "")
+            let auth_tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &tagged.public_key(), "")
                 .expect("sign NIP-OA credential");
             let auth_tag: Vec<String> = serde_json::from_str(&auth_tag).expect("tag JSON");
 
@@ -3160,11 +3173,11 @@ mod tests {
         /// Flags `names` as default channels in `community`, oldest first.
         async fn default_channels(
             state: &crate::state::AppState,
-            community: buzz_core::tenant::CommunityId,
+            community: colmenis_core::tenant::CommunityId,
             owner: &Keys,
             names: &[&str],
         ) -> Vec<uuid::Uuid> {
-            use buzz_db::channel::{ChannelType, ChannelUpdate, ChannelVisibility};
+            use colmenis_db::channel::{ChannelType, ChannelUpdate, ChannelVisibility};
             state
                 .db
                 .ensure_user_for_authorization(community, owner.public_key().as_bytes())
@@ -3209,7 +3222,7 @@ mod tests {
         /// Panics if neither arrives. Returns the socket.
         async fn admit_and_settle(
             state: &std::sync::Arc<crate::state::AppState>,
-            community: buzz_core::tenant::CommunityId,
+            community: colmenis_core::tenant::CommunityId,
             keys: &Keys,
             challenge: &str,
             tag: Option<Vec<String>>,
@@ -3267,7 +3280,7 @@ mod tests {
                         .expect("member role")
                 }
             };
-            let auth_tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+            let auth_tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
                 .expect("sign NIP-OA credential");
             let auth_tag: Vec<String> = serde_json::from_str(&auth_tag).expect("tag JSON");
 
@@ -3315,8 +3328,9 @@ mod tests {
                     .await
                     .expect("admit with pending work");
             }
-            let credential = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
-                .expect("credential");
+            let credential =
+                colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+                    .expect("credential");
             let tag: Vec<String> = serde_json::from_str(&credential).expect("tag");
             for (keys, tag, challenge) in [
                 (&person, None, "recover-person"),
@@ -3509,7 +3523,7 @@ mod tests {
             };
             let (ownerless, _c1) = admit(&agent, None, "late-ownerless").await;
             let (watcher, _c2) = admit(&bystander, None, "late-bystander").await;
-            let auth_tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+            let auth_tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
                 .expect("sign NIP-OA credential");
             let tag: Vec<String> = serde_json::from_str(&auth_tag).expect("tag JSON");
             let (linked, _c3) = admit(&agent, Some(tag), "late-linked").await;
@@ -3592,7 +3606,7 @@ mod tests {
 
         async fn insert_test_community(
             state: &crate::state::AppState,
-            community: buzz_core::tenant::CommunityId,
+            community: colmenis_core::tenant::CommunityId,
         ) {
             sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
                 .bind(community.as_uuid())
@@ -3608,28 +3622,29 @@ mod tests {
             // Fail hard on infrastructure errors — the postgres lane guarantees a DB.
             let pool = sqlx::PgPool::connect(&db_url)
                 .await
-                .expect("W1: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL");
+                .expect("W1: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL");
             // Fix 5: use Config::for_test() which holds NIP_FI_ENV_LOCK internally. [FI-TRACE-ENV-RACE]
             let mut config = crate::config::Config::for_test();
             config.require_relay_membership = false;
             config.database_url = db_url.clone();
             config.redis_url = "redis://127.0.0.1:1".to_string();
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool =
+                colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .expect("pubsub manager"),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
             let media_storage =
-                buzz_media::MediaStorage::new(&config.media).expect("media storage");
+                colmenis_media::MediaStorage::new(&config.media).expect("media storage");
             let (state, _audit_shutdown) = crate::state::AppState::new(
                 config,
                 db,
@@ -3694,8 +3709,8 @@ mod tests {
         async fn w_deny_straddle_entry_inserted_between_registration_and_check_is_caught_body(
             owner: Option<Keys>,
         ) {
-            use buzz_auth::{IssuerCapacity, NipFiDenyMap, VerifiedAssertion};
             use chrono::{Duration, Utc};
+            use colmenis_auth::{IssuerCapacity, NipFiDenyMap, VerifiedAssertion};
             use std::collections::HashMap;
             use std::sync::Arc;
             use tokio::sync::mpsc;
@@ -3723,14 +3738,14 @@ mod tests {
 
             // Use a unique community UUID so this test's deny_set_check_hook slot
             // does not collide with other concurrent tests (audio-active uses Uuid::nil()).
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
             let deny_straddle_control =
                 crate::state::CommunityConnectionControl::new(cancel.clone());
 
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
+                tenant: colmenis_core::tenant::TenantContext::resolved(
                     community,
                     "test.local".to_string(),
                 ),
@@ -3820,7 +3835,7 @@ mod tests {
             let merge =
                 deny_map_for_insert.merge_cross_pod_deny("test-issuer", &target, until, Utc::now);
             assert!(
-                matches!(merge, buzz_auth::CrossPodMergeResult::Merged),
+                matches!(merge, colmenis_auth::CrossPodMergeResult::Merged),
                 "W_deny_straddle: deny entry must be inserted during the hook window"
             );
 
@@ -3833,7 +3848,7 @@ mod tests {
             let closed = state.conn_manager.disconnect_nip_fi(
                 "test-issuer",
                 &pubkey_bytes,
-                buzz_auth::DenyScope::WholeKey,
+                colmenis_auth::DenyScope::WholeKey,
             );
             assert_eq!(
                 closed, 1,
@@ -3866,7 +3881,7 @@ mod tests {
                 .expect("W_deny_straddle: terminal channel must contain the denial frame");
             if let WsMessage::Text(t) = &terminal_frame {
                 let expected = crate::protocol::RelayMessage::notice(
-                    buzz_auth::DenialClass::AuthorizationDenied.nostr_text(),
+                    colmenis_auth::DenialClass::AuthorizationDenied.nostr_text(),
                 );
                 assert_eq!(
                 t.as_str(),
@@ -3912,8 +3927,8 @@ mod tests {
         //
         // Runs in PG lane on wrapper DB (ban-check is fail-closed).
         async fn w_deny_other_issuer_straddle_leaves_session_admitted_body() {
-            use buzz_auth::{IssuerCapacity, NipFiDenyMap, VerifiedAssertion};
             use chrono::{Duration, Utc};
+            use colmenis_auth::{IssuerCapacity, NipFiDenyMap, VerifiedAssertion};
             use std::collections::HashMap;
             use std::sync::Arc;
             use tokio::sync::mpsc;
@@ -3934,12 +3949,12 @@ mod tests {
             let (terminal_ctrl_tx, mut terminal_ctrl_rx) = mpsc::channel::<WsMessage>(1);
             let cancel = CancellationToken::new();
             let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
 
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
+                tenant: colmenis_core::tenant::TenantContext::resolved(
                     community,
                     "test.local".to_string(),
                 ),
@@ -4016,17 +4031,17 @@ mod tests {
                     Utc::now() + Duration::seconds(3600),
                     Utc::now,
                 ),
-                buzz_auth::CrossPodMergeResult::Merged
+                colmenis_auth::CrossPodMergeResult::Merged
             ));
             let pubkey_bytes = key.public_key().to_bytes().to_vec();
             let closed = state.conn_manager.disconnect_nip_fi(
                 ISSUER_A,
                 &pubkey_bytes,
-                buzz_auth::DenyScope::WholeKey,
+                colmenis_auth::DenyScope::WholeKey,
             ) + state.community_connections.disconnect_nip_fi(
                 ISSUER_A,
                 &pubkey_bytes,
-                buzz_auth::DenyScope::WholeKey,
+                colmenis_auth::DenyScope::WholeKey,
             );
             assert_eq!(
                 closed, 0,
@@ -4081,10 +4096,10 @@ mod tests {
         }
 
         async fn w_cutoff_straddle_body(fresh: bool) {
-            use buzz_auth::{
+            use chrono::{Duration, Utc};
+            use colmenis_auth::{
                 DenyEntry, DenyScope, IssuerCapacity, NipFiDenyMap, VerifiedAssertion,
             };
-            use chrono::{Duration, Utc};
             use std::collections::HashMap;
             use std::sync::Arc;
             use tokio::sync::mpsc;
@@ -4105,11 +4120,11 @@ mod tests {
             let (terminal_ctrl_tx, mut terminal_ctrl_rx) = mpsc::channel::<WsMessage>(1);
             let cancel = CancellationToken::new();
             let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
+                tenant: colmenis_core::tenant::TenantContext::resolved(
                     community,
                     "test.local".to_string(),
                 ),
@@ -4180,7 +4195,7 @@ mod tests {
             };
             assert!(matches!(
                 deny_map.merge_cross_pod_deny("test-issuer", &key.public_key(), entry, Utc::now),
-                buzz_auth::CrossPodMergeResult::Merged
+                colmenis_auth::CrossPodMergeResult::Merged
             ));
             let pubkey_bytes = key.public_key().to_bytes().to_vec();
             let closed = state
@@ -4267,8 +4282,8 @@ mod tests {
         // Mutation: bypass the `[FI-TRACE-DENY-SET]` check in `handle_auth` →
         // the denied case sends OK(true), stays uncancelled, enqueues no frame.
         async fn w_deny_pre_registration_body(deny_self: bool, owner: Option<Keys>) {
-            use buzz_auth::{IssuerCapacity, NipFiDenyMap, VerifiedAssertion};
             use chrono::{Duration, Utc};
+            use colmenis_auth::{IssuerCapacity, NipFiDenyMap, VerifiedAssertion};
             use std::collections::HashMap;
             use std::sync::Arc;
             use tokio::sync::mpsc;
@@ -4291,12 +4306,12 @@ mod tests {
             let (terminal_ctrl_tx, mut terminal_ctrl_rx) = mpsc::channel::<WsMessage>(1);
             let cancel = CancellationToken::new();
             let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
 
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
+                tenant: colmenis_core::tenant::TenantContext::resolved(
                     community,
                     "test.local".to_string(),
                 ),
@@ -4338,7 +4353,7 @@ mod tests {
                 Utc::now() + Duration::hours(1),
                 Utc::now,
             );
-            assert!(matches!(merge, buzz_auth::CrossPodMergeResult::Merged));
+            assert!(matches!(merge, colmenis_auth::CrossPodMergeResult::Merged));
             state.nip_fi_deny_map = Some(deny_map);
             let state = Arc::new(state);
             // An agent assertion's owner is linked before the deny-set check,
@@ -4364,7 +4379,7 @@ mod tests {
             let closed = state.conn_manager.disconnect_nip_fi(
                 "test-issuer",
                 &key.public_key().to_bytes(),
-                buzz_auth::DenyScope::WholeKey,
+                colmenis_auth::DenyScope::WholeKey,
             );
             assert_eq!(closed, 0, "close scan must miss the unproven connection");
             assert!(!cancel.is_cancelled());
@@ -4450,8 +4465,8 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn w1_auth_barrier_expiry_mid_flight_blocks_auth_commit() {
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::collections::HashMap;
             use std::sync::Arc;
             use tokio::sync::mpsc;
@@ -4472,12 +4487,12 @@ mod tests {
             let cancel = CancellationToken::new();
             let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
 
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
 
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
+                tenant: colmenis_core::tenant::TenantContext::resolved(
                     community,
                     "test.local".to_string(),
                 ),
@@ -4560,8 +4575,8 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn expiry_before_nip_oa_materialize_writes_no_rows_and_commits_no_auth() {
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::collections::HashMap;
             use std::sync::Arc;
             use tokio::sync::mpsc;
@@ -4578,11 +4593,11 @@ mod tests {
                 .execute(&pool)
                 .await
                 .expect("insert community");
-            let community = buzz_core::tenant::CommunityId::from_uuid(community_id);
+            let community = colmenis_core::tenant::CommunityId::from_uuid(community_id);
 
             let agent = Keys::generate();
             let owner = Keys::generate();
-            let auth_tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+            let auth_tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
                 .expect("sign NIP-OA credential");
             let auth_tag: Vec<String> = serde_json::from_str(&auth_tag).expect("tag JSON");
 
@@ -4596,7 +4611,7 @@ mod tests {
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
+                tenant: colmenis_core::tenant::TenantContext::resolved(
                     community,
                     "test.local".to_string(),
                 ),
@@ -4685,8 +4700,8 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn fix_4a_allowlist_denial_with_fi_assertion_emits_canonical_restricted_frame() {
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::collections::HashMap;
             use std::sync::Arc;
             use tokio::sync::mpsc;
@@ -4704,22 +4719,23 @@ mod tests {
             config.pubkey_allowlist_enabled = true;
             config.database_url = db_url.clone();
             config.redis_url = "redis://127.0.0.1:1".to_string();
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool =
+                colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .expect("pubsub manager"),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
             let media_storage =
-                buzz_media::MediaStorage::new(&config.media).expect("media storage");
+                colmenis_media::MediaStorage::new(&config.media).expect("media storage");
             let (state, _audit_shutdown) = crate::state::AppState::new(
                 config,
                 db,
@@ -4750,8 +4766,8 @@ mod tests {
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
-                    buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                tenant: colmenis_core::tenant::TenantContext::resolved(
+                    colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                     "test.local".to_string(),
                 ),
                 remote_addr: "127.0.0.1:1234".parse().unwrap(),
@@ -4786,7 +4802,7 @@ mod tests {
             // The cancel token must be triggered (connection terminates).
             let expected_frame = crate::nip_fi_session::denial_frame(
                 crate::nip_fi_session::NipFiWsRoute::Root,
-                buzz_auth::DenialClass::AuthorizationDenied,
+                colmenis_auth::DenialClass::AuthorizationDenied,
             );
             // Ordinary channel must NOT contain the denial (no OK fallthrough).
             while let Ok(frame) = send_rx.try_recv() {
@@ -4881,7 +4897,7 @@ mod tests {
                     .expect("allowlist key");
                 harness.run(harness.auth_event(), state.clone()).await;
                 if with_fi {
-                    harness.assert_fi_terminal(buzz_auth::DenialClass::AuthorizationDenied);
+                    harness.assert_fi_terminal(colmenis_auth::DenialClass::AuthorizationDenied);
                 } else {
                     harness.assert_off_mode_ok("restricted: not a relay member");
                 }
@@ -5004,7 +5020,7 @@ mod tests {
                         .await
                         .expect("read stored owner"));
                 } else {
-                    harness.assert_fi_terminal(buzz_auth::DenialClass::AuthorizationDenied);
+                    harness.assert_fi_terminal(colmenis_auth::DenialClass::AuthorizationDenied);
                 }
             }
         }
@@ -5019,9 +5035,9 @@ mod tests {
                 .await
                 .expect("PostgreSQL must be available");
             let mut state = (*state_with_pool(pool, |_| {}).await).clone();
-            let deny_map = std::sync::Arc::new(buzz_auth::NipFiDenyMap::new(
+            let deny_map = std::sync::Arc::new(colmenis_auth::NipFiDenyMap::new(
                 16,
-                vec![buzz_auth::IssuerCapacity {
+                vec![colmenis_auth::IssuerCapacity {
                     issuer: "test-issuer".to_owned(),
                     capacity: 16,
                 }],
@@ -5045,7 +5061,7 @@ mod tests {
                     .expect("terminal denial frame"),
                 crate::nip_fi_session::denial_frame(
                     crate::nip_fi_session::NipFiWsRoute::Root,
-                    buzz_auth::DenialClass::AuthorizationUnavailable,
+                    colmenis_auth::DenialClass::AuthorizationUnavailable,
                 ),
             );
             assert!(harness.conn.cancel.is_cancelled());
@@ -5087,7 +5103,7 @@ mod tests {
                 .expect("ban key");
                 harness.run(harness.auth_event(), state.clone()).await;
                 if with_fi {
-                    harness.assert_fi_terminal(buzz_auth::DenialClass::AuthorizationDenied);
+                    harness.assert_fi_terminal(colmenis_auth::DenialClass::AuthorizationDenied);
                     continue;
                 }
                 let frame = match harness.ctrl_rx.try_recv().expect("off-mode OK on ctrl") {
@@ -5123,7 +5139,8 @@ mod tests {
                 let harness = AuthHarness::new(with_fi);
                 harness.run(harness.auth_event(), state.clone()).await;
                 if with_fi {
-                    harness.assert_fi_terminal(buzz_auth::DenialClass::AuthorizationUnavailable);
+                    harness
+                        .assert_fi_terminal(colmenis_auth::DenialClass::AuthorizationUnavailable);
                 } else {
                     harness.assert_off_mode_ok("error: internal error checking allowlist");
                 }
@@ -5140,7 +5157,8 @@ mod tests {
                 let harness = AuthHarness::new(with_fi);
                 harness.run(harness.auth_event(), state.clone()).await;
                 if with_fi {
-                    harness.assert_fi_terminal(buzz_auth::DenialClass::AuthorizationUnavailable);
+                    harness
+                        .assert_fi_terminal(colmenis_auth::DenialClass::AuthorizationUnavailable);
                 } else {
                     harness.assert_off_mode_ok("error: internal error checking relay membership");
                 }
@@ -5259,12 +5277,12 @@ mod tests {
         ));
 
         let snapshot = snapshotter.snapshot().into_vec();
-        let attempts = metric_counter(&snapshot, "buzz_auth_attempts_total", None);
+        let attempts = metric_counter(&snapshot, "colmenis_auth_attempts_total", None);
         assert_eq!(attempts, 1);
         assert_eq!(
             metric_counter(
                 &snapshot,
-                "buzz_auth_outcomes_total",
+                "colmenis_auth_outcomes_total",
                 Some(AuthOutcome::Invalid.as_str()),
             ),
             1
@@ -5273,7 +5291,7 @@ mod tests {
             let count = snapshot
                 .iter()
                 .find_map(|(key, _, _, value)| {
-                    (key.key().name() == "buzz_auth_post_terminal_frames_total"
+                    (key.key().name() == "colmenis_auth_post_terminal_frames_total"
                         && key
                             .key()
                             .labels()
@@ -5297,7 +5315,7 @@ mod tests {
         let snapshotter = recorder.snapshotter();
         let _recorder_guard = metrics::set_default_local_recorder(&recorder);
         let state = crate::state::tests::test_state_with_unreachable_database_url(
-            "postgres://buzz:buzz_dev@127.0.0.1:1/buzz",
+            "postgres://colmenis:colmenis_dev@127.0.0.1:1/colmenis",
         )
         .await;
 
@@ -5320,7 +5338,7 @@ mod tests {
         assert_eq!(
             metric_counter(
                 &snapshot,
-                "buzz_auth_outcomes_total",
+                "colmenis_auth_outcomes_total",
                 Some(AuthOutcome::BanCheckError.as_str()),
             ),
             1
@@ -5328,13 +5346,13 @@ mod tests {
         assert_eq!(
             metric_counter(
                 &snapshot,
-                "buzz_auth_outcomes_total",
+                "colmenis_auth_outcomes_total",
                 Some(AuthOutcome::Banned.as_str()),
             ),
             0
         );
         assert_eq!(
-            metric_counter(&snapshot, "buzz_auth_attempts_total", None),
+            metric_counter(&snapshot, "colmenis_auth_attempts_total", None),
             1
         );
     }

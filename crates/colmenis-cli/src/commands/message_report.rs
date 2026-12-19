@@ -1,18 +1,18 @@
-//! `buzz messages report` — NIP-56 report (kind 1984) to community moderators.
+//! `colmenis messages report` — NIP-56 report (kind 1984) to community moderators.
 //!
 //! The relay queues a report for moderators only: it is never stored as an
 //! ordinary event or fanned out, so the command prints the write envelope and
 //! nothing else. A message report carries the author's `p` tag and an `e` tag
 //! whose third element is the report type, exactly as desktop sends it.
 
-use buzz_sdk::ReportTarget;
+use colmenis_sdk::ReportTarget;
 
 use super::messages::{channel_id_from_event, fetch_event};
-use crate::client::{normalize_write_response, BuzzClient};
+use crate::client::{normalize_write_response, ColmenisClient};
 use crate::error::CliError;
 use crate::validate::validate_hex64;
 
-/// Parsed `buzz messages report` arguments.
+/// Parsed `colmenis messages report` arguments.
 pub struct ReportParams<'a> {
     /// Channel UUID the message must belong to, when given.
     pub channel: Option<&'a str>,
@@ -41,7 +41,7 @@ fn interpret_submit_error(e: CliError) -> CliError {
 
 /// Build, sign, and submit a report; print the write envelope.
 pub async fn cmd_report_message(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     params: ReportParams<'_>,
 ) -> Result<(), CliError> {
     let event = params.event.map(str::to_ascii_lowercase);
@@ -62,7 +62,7 @@ pub async fn cmd_report_message(
                 .get("pubkey")
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| CliError::Other(format!("event {event_id} has no pubkey")))?;
-            buzz_sdk::build_report(
+            colmenis_sdk::build_report(
                 ReportTarget::Event {
                     author_pubkey: author,
                     event_id,
@@ -72,7 +72,7 @@ pub async fn cmd_report_message(
             )
         }
         (None, Some(pubkey)) => {
-            buzz_sdk::build_report(ReportTarget::Pubkey(pubkey), params.reason, params.note)
+            colmenis_sdk::build_report(ReportTarget::Pubkey(pubkey), params.reason, params.note)
         }
         _ => {
             return Err(CliError::Usage(
@@ -176,8 +176,8 @@ mod tests {
         }])
     }
 
-    fn client(url: String) -> BuzzClient {
-        BuzzClient::new(
+    fn client(url: String) -> ColmenisClient {
+        ColmenisClient::new(
             url,
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -185,7 +185,7 @@ mod tests {
     }
 
     fn parse(args: &[&str]) -> Result<Cmd, clap::Error> {
-        let mut argv = vec!["buzz", "messages", "report"];
+        let mut argv = vec!["colmenis", "messages", "report"];
         argv.extend_from_slice(args);
         Cli::try_parse_from(argv).map(|cli| cli.command)
     }
@@ -210,7 +210,7 @@ mod tests {
             parse(&["--channel", CHANNEL, "--pubkey", AUTHOR, "--reason", "spam"]).is_err(),
             "channel needs an event"
         );
-        for reason in buzz_sdk::REPORT_TYPES {
+        for reason in colmenis_sdk::REPORT_TYPES {
             assert!(
                 parse(&["--event", EVENT, "--reason", reason]).is_ok(),
                 "{reason}"
@@ -264,7 +264,7 @@ mod tests {
         let ok = r#"{"event_id":"e1","accepted":true,"message":""}"#;
 
         let (url, captured) = fake_relay(message_by(&me), StatusCode::OK, ok).await;
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             url,
             crate::credentials::Credentials::from_keys(keys.clone()),
         )
@@ -291,7 +291,7 @@ mod tests {
 
         let (url, captured) = fake_relay(serde_json::json!([]), StatusCode::OK, ok).await;
         let client =
-            BuzzClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap();
+            ColmenisClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap();
         cmd_report_message(
             &client,
             ReportParams {

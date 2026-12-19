@@ -13,12 +13,12 @@
 //! Start the relay, then run:
 //!
 //! ```text
-//! RELAY_URL=ws://localhost:3001 cargo test -p buzz-test-client --test e2e_existence_oracle -- --ignored
+//! RELAY_URL=ws://localhost:3001 cargo test -p colmenis-test-client --test e2e_existence_oracle -- --ignored
 //! ```
 
 use std::time::Duration;
 
-use buzz_test_client::BuzzTestClient;
+use colmenis_test_client::ColmenisTestClient;
 use nostr::{EventBuilder, EventId, Keys, Kind, Tag};
 use reqwest::Client;
 use serde_json::Value;
@@ -98,7 +98,7 @@ async fn rejection(client: &Client, sender: &Keys, event: nostr::Event) -> (u16,
         .or_else(|| body["message"].as_str())
         .unwrap_or("")
         .to_string();
-    let mut ws = BuzzTestClient::connect(&relay_url(), sender)
+    let mut ws = ColmenisTestClient::connect(&relay_url(), sender)
         .await
         .expect("connect");
     let ok = ws.send_event(event).await.expect("OK");
@@ -536,7 +536,7 @@ async fn artifact_revision_does_not_reveal_head() {
             &uuid::Uuid::new_v4().to_string(),
             channel,
             "create",
-            "buzz.task",
+            colmenis_core::wire::TASK_ARTIFACT_TYPE,
             None,
         )
     };
@@ -551,7 +551,7 @@ async fn artifact_revision_does_not_reveal_head() {
         &d_tag(&gone),
         &open,
         "delete",
-        "buzz.task",
+        colmenis_core::wire::TASK_ARTIFACT_TYPE,
         Some(&gone.id),
     );
     submit_ok(&client, &author, &gone_delete).await;
@@ -564,7 +564,7 @@ async fn artifact_revision_does_not_reveal_head() {
         &uuid::Uuid::new_v4().to_string(),
         &own,
         "update",
-        "buzz.task",
+        colmenis_core::wire::TASK_ARTIFACT_TYPE,
         Some(&live.id),
     );
     assert_uniform(
@@ -575,35 +575,83 @@ async fn artifact_revision_does_not_reveal_head() {
             ("missing", missing),
             (
                 "other channel, current prev",
-                rev(&live, &own, "update", "buzz.task", &live.id),
+                rev(
+                    &live,
+                    &own,
+                    "update",
+                    colmenis_core::wire::TASK_ARTIFACT_TYPE,
+                    &live.id,
+                ),
             ),
             (
                 "other channel, stale prev",
-                rev(&live, &own, "update", "buzz.task", &hidden.id),
+                rev(
+                    &live,
+                    &own,
+                    "update",
+                    colmenis_core::wire::TASK_ARTIFACT_TYPE,
+                    &hidden.id,
+                ),
             ),
             (
                 "other channel, wrong type",
-                rev(&live, &own, "update", "buzz.note", &live.id),
+                rev(
+                    &live,
+                    &own,
+                    "update",
+                    colmenis_core::wire::NOTE_ARTIFACT_TYPE,
+                    &live.id,
+                ),
             ),
             (
                 "other channel, delete",
-                rev(&live, &own, "delete", "buzz.task", &live.id),
+                rev(
+                    &live,
+                    &own,
+                    "delete",
+                    colmenis_core::wire::TASK_ARTIFACT_TYPE,
+                    &live.id,
+                ),
             ),
             (
                 "private channel, update",
-                rev(&hidden, &own, "update", "buzz.task", &hidden.id),
+                rev(
+                    &hidden,
+                    &own,
+                    "update",
+                    colmenis_core::wire::TASK_ARTIFACT_TYPE,
+                    &hidden.id,
+                ),
             ),
             (
                 "private channel, move",
-                rev(&hidden, &own, "move", "buzz.task", &hidden.id),
+                rev(
+                    &hidden,
+                    &own,
+                    "move",
+                    colmenis_core::wire::TASK_ARTIFACT_TYPE,
+                    &hidden.id,
+                ),
             ),
             (
                 "deleted, restore",
-                rev(&gone, &own, "restore", "buzz.task", &gone_delete.id),
+                rev(
+                    &gone,
+                    &own,
+                    "restore",
+                    colmenis_core::wire::TASK_ARTIFACT_TYPE,
+                    &gone_delete.id,
+                ),
             ),
             (
                 "deleted, update",
-                rev(&gone, &own, "update", "buzz.task", &gone_delete.id),
+                rev(
+                    &gone,
+                    &own,
+                    "update",
+                    colmenis_core::wire::TASK_ARTIFACT_TYPE,
+                    &gone_delete.id,
+                ),
             ),
         ],
     )
@@ -615,14 +663,20 @@ async fn artifact_revision_does_not_reveal_head() {
         &uuid::Uuid::new_v4().to_string(),
         &own,
         "create",
-        "buzz.task",
+        colmenis_core::wire::TASK_ARTIFACT_TYPE,
         None,
     );
     submit_ok(&client, &other, &mine).await;
     submit_ok(
         &client,
         &other,
-        &rev(&mine, &own, "update", "buzz.task", &mine.id),
+        &rev(
+            &mine,
+            &own,
+            "update",
+            colmenis_core::wire::TASK_ARTIFACT_TYPE,
+            &mine.id,
+        ),
     )
     .await;
 }

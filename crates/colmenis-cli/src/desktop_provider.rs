@@ -1,8 +1,8 @@
-//! The desktop link of the credential chain: a running Buzz Desktop acts as
+//! The desktop link of the credential chain: a running Colmenis Desktop acts as
 //! one identity over loopback (`docs/local-credential-provider.md`).
 //!
 //! The caller never holds the private key. It finds a provider through an
-//! inherited `BUZZ_CREDENTIAL_PROVIDER` token or a paired token in the OS
+//! inherited `COLMENIS_CREDENTIAL_PROVIDER` token or a paired token in the OS
 //! keychain, and sends each request on a connection whose server side it has
 //! confirmed belongs to the same OS user, for inherited and paired tokens
 //! alike.
@@ -26,11 +26,14 @@ use ownership::{connect, current_uid};
 #[cfg(test)]
 static SAME_USER_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-pub const PROVIDER_ENV: &str = "BUZZ_CREDENTIAL_PROVIDER";
+pub const PROVIDER_ENV: &str = "COLMENIS_CREDENTIAL_PROVIDER";
 
 /// The protocol version this caller speaks.
 const VERSION: u32 = 1;
-const VERSION_HEADER: &str = "Buzz-Credential-Provider";
+const VERSION_HEADER: &str = "Colmenis-Credential-Provider";
+/// Sent alongside [`VERSION_HEADER`] for desktops released before the rename.
+// TODO(rename-cleanup): stop sending once every desktop reads the new header.
+const LEGACY_VERSION_HEADER: &str = "Buzz-Credential-Provider";
 
 /// Methods the provider may hold open for a person's decision (up to 120s).
 pub(crate) const HELD_TIMEOUT: Duration = Duration::from_secs(150);
@@ -84,14 +87,14 @@ impl ProviderError {
     fn into_cli(self, method: &str) -> CliError {
         match self {
             Self::Revoked => CliError::Auth(
-                "the Buzz desktop revoked this CLI's token; run `buzz auth desktop pair` again"
+                "the Colmenis desktop revoked this CLI's token; run `colmenis auth desktop pair` again"
                     .into(),
             ),
             Self::NoCommonVersion => CliError::Auth(
-                "the Buzz desktop speaks no credential-provider version this CLI supports".into(),
+                "the Colmenis desktop speaks no credential-provider version this CLI supports".into(),
             ),
             Self::UnknownMethod => CliError::Auth(format!(
-                "the Buzz desktop does not implement `{method}`; update Buzz"
+                "the Colmenis desktop does not implement `{method}`; update Colmenis"
             )),
             Self::Code {
                 code,
@@ -101,27 +104,27 @@ impl ProviderError {
                 let detail = message.map(|m| format!(": {m}")).unwrap_or_default();
                 match code {
                     "approval_required" => {
-                        CliError::Auth(format!("approve this request in Buzz, then retry{detail}"))
+                        CliError::Auth(format!("approve this request in Colmenis, then retry{detail}"))
                     }
                     "rate_limited" => CliError::Throttled(format!(
-                        "the Buzz desktop is rate-limiting this CLI; retry in {}s{detail}",
+                        "the Colmenis desktop is rate-limiting this CLI; retry in {}s{detail}",
                         retry_after.unwrap_or(1)
                     )),
                     "unavailable" => {
-                        CliError::Auth(format!("the Buzz desktop cannot act now{detail}"))
+                        CliError::Auth(format!("the Colmenis desktop cannot act now{detail}"))
                     }
                     "invalid_request" => CliError::Other(format!(
-                        "the Buzz desktop rejected `{method}` as malformed{detail}"
+                        "the Colmenis desktop rejected `{method}` as malformed{detail}"
                     )),
-                    _ => CliError::Auth(format!("the Buzz desktop refused `{method}`{detail}")),
+                    _ => CliError::Auth(format!("the Colmenis desktop refused `{method}`{detail}")),
                 }
             }
-            Self::Transport(why) => CliError::Auth(format!("Buzz desktop: {why}")),
+            Self::Transport(why) => CliError::Auth(format!("Colmenis desktop: {why}")),
             Self::Unconfirmed => CliError::Unavailable(
-                "Buzz desktop: the same-user check timed out; nothing was sent".into(),
+                "Colmenis desktop: the same-user check timed out; nothing was sent".into(),
             ),
             Self::OtherUser => CliError::Auth(
-                "Buzz desktop: could not confirm the provider runs as this user; nothing was sent"
+                "Colmenis desktop: could not confirm the provider runs as this user; nothing was sent"
                     .into(),
             ),
         }
@@ -221,7 +224,8 @@ async fn exchange(
         |e: std::io::Error| ProviderError::Transport(format!("connection failed: {}", e.kind()));
     let mut head = format!(
         "POST {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nContent-Type: application/json\r\n\
-         Content-Length: {}\r\n{VERSION_HEADER}: {version}\r\nConnection: close\r\n",
+         Content-Length: {}\r\n{VERSION_HEADER}: {version}\r\n\
+         {LEGACY_VERSION_HEADER}: {version}\r\nConnection: close\r\n",
         endpoint.path,
         endpoint.port,
         body.len()
@@ -501,9 +505,9 @@ impl Provider {
             Err(e) => return Err(e.into_cli("describe")),
         };
         let describe: Describe = serde_json::from_str(&raw)
-            .map_err(|_| CliError::Auth("Buzz desktop: unreadable `describe` answer".into()))?;
+            .map_err(|_| CliError::Auth("Colmenis desktop: unreadable `describe` answer".into()))?;
         let public_key = PublicKey::from_hex(&describe.pubkey)
-            .map_err(|_| CliError::Auth("Buzz desktop: invalid identity public key".into()))?;
+            .map_err(|_| CliError::Auth("Colmenis desktop: invalid identity public key".into()))?;
         let relay = provider_relay_url(relay_url)?;
         if !describe.relays.iter().any(|r| same_relay(&relay, r)) {
             return Ok(Err(Skip::NotApplicable));
@@ -561,7 +565,12 @@ impl Provider {
             };
             (e.into_cli("sign_event"), wait)
         })?;
-        let refused = |why: &str| (CliError::Auth(format!("Buzz desktop returned {why}")), None);
+        let refused = |why: &str| {
+            (
+                CliError::Auth(format!("Colmenis desktop returned {why}")),
+                None,
+            )
+        };
         let event = Event::from_json(&signed).map_err(|_| refused("an unreadable event"))?;
         if event.pubkey != self.public_key || event.verify().is_err() {
             return Err(refused("an invalid signature"));
@@ -666,7 +675,7 @@ impl Provider {
             .await?;
         if tag.len() != 64 || !tag.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(CliError::Auth(
-                "Buzz desktop returned an invalid engram d tag".into(),
+                "Colmenis desktop returned an invalid engram d tag".into(),
             ));
         }
         Ok(tag)
@@ -679,7 +688,7 @@ fn signer_error(e: CliError) -> SignerError {
 
 impl nostr::NostrSigner for Provider {
     fn backend(&self) -> SignerBackend<'_> {
-        SignerBackend::Custom("buzz-desktop".into())
+        SignerBackend::Custom("colmenis-desktop".into())
     }
 
     fn get_public_key(&self) -> nostr::util::BoxedFuture<'_, Result<PublicKey, SignerError>> {
@@ -698,7 +707,7 @@ impl nostr::NostrSigner for Provider {
         _: &'a PublicKey,
         _: &'a str,
     ) -> nostr::util::BoxedFuture<'a, Result<String, SignerError>> {
-        Box::pin(async { Err("the Buzz desktop provider does not offer NIP-04".into()) })
+        Box::pin(async { Err("the Colmenis desktop provider does not offer NIP-04".into()) })
     }
 
     fn nip04_decrypt<'a>(
@@ -706,7 +715,7 @@ impl nostr::NostrSigner for Provider {
         _: &'a PublicKey,
         _: &'a str,
     ) -> nostr::util::BoxedFuture<'a, Result<String, SignerError>> {
-        Box::pin(async { Err("the Buzz desktop provider does not offer NIP-04".into()) })
+        Box::pin(async { Err("the Colmenis desktop provider does not offer NIP-04".into()) })
     }
 
     fn nip44_encrypt<'a>(
@@ -744,7 +753,7 @@ struct Inherited {
     token: String,
 }
 
-/// The inherited token from `BUZZ_CREDENTIAL_PROVIDER`, if set.
+/// The inherited token from `COLMENIS_CREDENTIAL_PROVIDER`, if set.
 pub fn inherited() -> Result<Option<(Endpoint, String)>, CliError> {
     let Some(raw) = std::env::var(PROVIDER_ENV)
         .ok()
@@ -773,9 +782,19 @@ struct Advertisement {
     url: String,
 }
 
+/// Where desktops advertise themselves, current first. The second is where
+/// desktops released before the rename write their advertisements.
+// TODO(rename-cleanup): drop the legacy directory.
+fn advertisement_dirs_under(home: &std::path::Path) -> [std::path::PathBuf; 2] {
+    [
+        home.join(".colmenis-foundation/credential-providers"),
+        home.join(".buzz-foundation/credential-providers"),
+    ]
+}
+
 fn advertisement_dir() -> Option<std::path::PathBuf> {
     std::env::var_os("HOME")
-        .map(|home| std::path::Path::new(&home).join(".buzz-foundation/credential-providers"))
+        .map(|home| advertisement_dirs_under(std::path::Path::new(&home))[0].clone())
 }
 
 /// Every advertisement that passes the ownership and permission checks:
@@ -815,15 +834,35 @@ fn advertisements_in(dir: &std::path::Path) -> Vec<(String, Endpoint)> {
     found
 }
 
+/// Advertisements across `dirs`; an instance found in an earlier directory
+/// hides the same instance in a later one.
+fn advertisements_across(dirs: &[std::path::PathBuf]) -> Vec<(String, Endpoint)> {
+    let mut found: Vec<(String, Endpoint)> = Vec::new();
+    for dir in dirs {
+        for (instance, endpoint) in advertisements_in(dir) {
+            if !found.iter().any(|(seen, _)| *seen == instance) {
+                found.push((instance, endpoint));
+            }
+        }
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+}
+
 fn advertisements() -> Vec<(String, Endpoint)> {
-    advertisement_dir().map_or_else(Vec::new, |d| advertisements_in(&d))
+    std::env::var_os("HOME").map_or_else(Vec::new, |home| {
+        advertisements_across(&advertisement_dirs_under(std::path::Path::new(&home)))
+    })
 }
 
 // ---------------------------------------------------------------------------
 // Paired tokens, in the OS keychain
 // ---------------------------------------------------------------------------
 
-const KEYCHAIN_SERVICE: &str = "buzz-cli";
+const KEYCHAIN_SERVICE: &str = "colmenis-cli";
+/// Keychain service of releases before the rename; read once, then moved.
+// TODO(rename-cleanup): drop the legacy service.
+const LEGACY_KEYCHAIN_SERVICE: &str = "buzz-cli";
 const KEYCHAIN_ACCOUNT: &str = "desktop-pairings";
 
 /// One pairing per instance.
@@ -851,24 +890,80 @@ trait PairingStore: Send + Sync {
     fn lock(&self) -> Result<Box<dyn Held + '_>, CliError>;
 }
 
+/// The OS keychain, under the current service, with pairings saved under the
+/// legacy service moved over on the next write.
 struct Keychain;
+
+/// One keychain service.
+struct KeychainService(&'static str);
+
+/// Reads `current`, else `legacy`; every write goes to `current` and removes
+/// `legacy`, so a pairing is moved exactly once and a removal is final.
+struct MigratingStore<'a> {
+    current: &'a dyn PairingStore,
+    legacy: &'a dyn PairingStore,
+}
+
+impl PairingStore for MigratingStore<'_> {
+    fn read(&self) -> Result<Option<String>, CliError> {
+        match self.current.read()? {
+            Some(json) => Ok(Some(json)),
+            None => self.legacy.read(),
+        }
+    }
+
+    fn write(&self, json: Option<&str>) -> Result<(), CliError> {
+        self.current.write(json)?;
+        self.legacy.write(None)
+    }
+
+    fn lock(&self) -> Result<Box<dyn Held + '_>, CliError> {
+        self.current.lock()
+    }
+}
 
 fn no_keychain(e: keyring::Error) -> CliError {
     CliError::Auth(format!(
         "no OS keychain is reachable ({e}); on Linux start a Secret Service such as \
-         gnome-keyring, or set BUZZ_PRIVATE_KEY instead. Paired tokens are never written to files."
+         gnome-keyring, or set COLMENIS_PRIVATE_KEY instead. Paired tokens are never written to files."
     ))
 }
 
-impl Keychain {
-    fn entry() -> Result<keyring::Entry, CliError> {
-        keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT).map_err(no_keychain)
+impl KeychainService {
+    fn entry(&self) -> Result<keyring::Entry, CliError> {
+        keyring::Entry::new(self.0, KEYCHAIN_ACCOUNT).map_err(no_keychain)
     }
 }
 
 impl PairingStore for Keychain {
     fn read(&self) -> Result<Option<String>, CliError> {
-        match Self::entry()?.get_password() {
+        self.migrating().read()
+    }
+
+    fn write(&self, json: Option<&str>) -> Result<(), CliError> {
+        self.migrating().write(json)
+    }
+
+    fn lock(&self) -> Result<Box<dyn Held + '_>, CliError> {
+        CURRENT_KEYCHAIN.lock()
+    }
+}
+
+static CURRENT_KEYCHAIN: KeychainService = KeychainService(KEYCHAIN_SERVICE);
+static LEGACY_KEYCHAIN: KeychainService = KeychainService(LEGACY_KEYCHAIN_SERVICE);
+
+impl Keychain {
+    fn migrating(&self) -> MigratingStore<'static> {
+        MigratingStore {
+            current: &CURRENT_KEYCHAIN,
+            legacy: &LEGACY_KEYCHAIN,
+        }
+    }
+}
+
+impl PairingStore for KeychainService {
+    fn read(&self) -> Result<Option<String>, CliError> {
+        match self.entry()?.get_password() {
             Ok(json) => Ok(Some(json)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(no_keychain(e)),
@@ -876,7 +971,7 @@ impl PairingStore for Keychain {
     }
 
     fn write(&self, json: Option<&str>) -> Result<(), CliError> {
-        let entry = Self::entry()?;
+        let entry = self.entry()?;
         match json {
             Some(json) => entry.set_password(json).map_err(no_keychain),
             None => match entry.delete_credential() {
@@ -886,7 +981,7 @@ impl PairingStore for Keychain {
         }
     }
 
-    /// `flock` on `~/.buzz-foundation/cli-pairings.lock` (no secret in it).
+    /// `flock` on `~/.colmenis-foundation/cli-pairings.lock` (no secret in it).
     fn lock(&self) -> Result<Box<dyn Held + '_>, CliError> {
         use std::os::fd::AsRawFd;
         use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -924,7 +1019,7 @@ fn parse_pairings(json: Option<String>) -> Result<Pairings, CliError> {
         Some(json) => serde_json::from_str(&json).map_err(|_| {
             CliError::Auth(
                 "the CLI's paired tokens in the OS keychain are unreadable; \
-                 run `buzz auth desktop unpair` to clear them, then pair again"
+                 run `colmenis auth desktop unpair` to clear them, then pair again"
                     .into(),
             )
         }),
@@ -998,8 +1093,8 @@ pub async fn inherited_relay() -> Result<Option<String>, CliError> {
         0 => Ok(None),
         1 => Ok(distinct.pop()),
         _ => Err(CliError::Usage(format!(
-            "this agent's Buzz credential acts on several relays ({}); pass --relay or set \
-             BUZZ_RELAY_URL",
+            "this agent's Colmenis credential acts on several relays ({}); pass --relay or set \
+             COLMENIS_RELAY_URL",
             distinct.join(", ")
         ))),
     }
@@ -1115,7 +1210,7 @@ async fn probe(endpoint: &Endpoint, pairing: &Pairing, retries: u32) -> Probe {
     };
     let Ok(describe) = serde_json::from_str::<Describe>(&raw) else {
         return Probe::Refused(CliError::Auth(
-            "Buzz desktop: unreadable `describe` answer".into(),
+            "Colmenis desktop: unreadable `describe` answer".into(),
         ));
     };
     let mut accepted = Vec::new();
@@ -1232,13 +1327,14 @@ async fn inherited_link(
     match Provider::open(endpoint, token, true, relay_url).await? {
         Ok(provider) => Ok(provider),
         Err(Skip::Revoked) => Err(CliError::Auth(
-            "the Buzz desktop revoked this agent's credential; restart the agent in Buzz".into(),
+            "the Colmenis desktop revoked this agent's credential; restart the agent in Colmenis"
+                .into(),
         )),
         Err(Skip::NotApplicable) => Err(CliError::Auth(format!(
-            "this agent's Buzz credential does not act on {relay_url}"
+            "this agent's Colmenis credential does not act on {relay_url}"
         ))),
         Err(Skip::Unreachable) => Err(CliError::Auth(
-            "the Buzz desktop that launched this agent is not reachable".into(),
+            "the Colmenis desktop that launched this agent is not reachable".into(),
         )),
         Err(Skip::Unconfirmed) => Err(ProviderError::Unconfirmed.into_cli("describe")),
     }
@@ -1272,8 +1368,8 @@ async fn paired_link(
             Ok(Err(Skip::Revoked)) => {
                 revoked.push((instance.clone(), pairing.token.clone()));
                 eprintln!(
-                    "warning: Buzz ({instance}) revoked this CLI's pairing; \
-                     run `buzz auth desktop pair` to pair again"
+                    "warning: Colmenis ({instance}) revoked this CLI's pairing; \
+                     run `colmenis auth desktop pair` to pair again"
                 );
             }
             // A stale or unconfirmed advertisement decides nothing: skip it.
@@ -1343,14 +1439,14 @@ async fn pair_among(
     let (instance, endpoint) = match found.len() {
         0 => {
             return Err(CliError::Auth(
-                "no running Buzz desktop found; open Buzz and try again".into(),
+                "no running Colmenis desktop found; open Colmenis and try again".into(),
             ))
         }
         1 => found.remove(0),
         _ => {
             let names: Vec<_> = found.iter().map(|(i, _)| i.as_str()).collect();
             return Err(CliError::Usage(format!(
-                "several Buzz desktops are running ({}); pass --instance",
+                "several Colmenis desktops are running ({}); pass --instance",
                 names.join(", ")
             )));
         }
@@ -1390,18 +1486,18 @@ async fn pair_with(
                 code: "invalid_request",
                 ..
             } if relay_url.is_none() => {
-                CliError::Usage("this Buzz can't pick a community; pass --relay".into())
+                CliError::Usage("this Colmenis can't pick a community; pass --relay".into())
             }
             e => e.into_cli("pair"),
         })?;
     let paired: Paired = serde_json::from_str(&raw)
-        .map_err(|_| CliError::Auth("Buzz desktop: unreadable `pair` answer".into()))?;
+        .map_err(|_| CliError::Auth("Colmenis desktop: unreadable `pair` answer".into()))?;
     if paired.instance != instance
         || !usable_token(&paired.token)
         || PublicKey::from_hex(&paired.pubkey).is_err()
     {
         return Err(CliError::Auth(
-            "Buzz desktop returned an invalid pairing".into(),
+            "Colmenis desktop returned an invalid pairing".into(),
         ));
     }
     let summary = serde_json::json!({
@@ -1605,7 +1701,7 @@ pub(crate) mod tests {
             let path = ads.join(name);
             std::fs::write(
                 &path,
-                r#"{"instance":"xyz.block.buzz","url":"http://127.0.0.1:4100/rpc"}"#,
+                r#"{"instance":"com.colmenis","url":"http://127.0.0.1:4100/rpc"}"#,
             )
             .unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
@@ -1621,8 +1717,81 @@ pub(crate) mod tests {
         std::fs::set_permissions(&ads, std::fs::Permissions::from_mode(0o700)).unwrap();
         let found = advertisements_in(&ads);
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].0, "xyz.block.buzz");
+        assert_eq!(found[0].0, "com.colmenis");
         assert_eq!(found[0].1.port, 4100);
+    }
+
+    #[test]
+    fn advertisements_are_read_from_the_current_then_the_legacy_directory() {
+        let home = std::path::Path::new("/home/someone");
+        assert_eq!(
+            advertisement_dirs_under(home),
+            [
+                home.join(".colmenis-foundation/credential-providers"),
+                home.join(".buzz-foundation/credential-providers"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_instance_advertised_in_both_directories_keeps_the_current_one() {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        let home = tempfile::tempdir().unwrap();
+        let dirs = advertisement_dirs_under(home.path());
+        for (dir, entries) in dirs.iter().zip([
+            &[("com.colmenis.desktop", 4100)][..],
+            &[("com.colmenis.desktop", 4200), ("legacy.desktop", 4300)][..],
+        ]) {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)
+                .unwrap();
+            for (instance, port) in entries {
+                let path = dir.join(format!("{instance}.json"));
+                std::fs::write(
+                    &path,
+                    format!(r#"{{"instance":"{instance}","url":"http://127.0.0.1:{port}/rpc"}}"#),
+                )
+                .unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+        }
+        let found: Vec<(String, u16)> = advertisements_across(&dirs)
+            .into_iter()
+            .map(|(instance, endpoint)| (instance, endpoint.port))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("com.colmenis.desktop".to_owned(), 4100),
+                ("legacy.desktop".to_owned(), 4300),
+            ]
+        );
+    }
+
+    #[test]
+    fn pairings_saved_before_the_rename_are_read_and_moved_on_the_next_write() {
+        let current = MemoryStore::default();
+        let legacy = MemoryStore::with(&[("com.colmenis.desktop", "tok", &[RELAY])]);
+        let store = MigratingStore {
+            current: &current,
+            legacy: &legacy,
+        };
+        assert_eq!(store.read().unwrap(), legacy.read().unwrap());
+        store.write(Some("{}")).unwrap();
+        assert_eq!(current.read().unwrap().as_deref(), Some("{}"));
+        assert_eq!(
+            legacy.read().unwrap(),
+            None,
+            "the legacy entry is moved, not copied"
+        );
+        store.write(None).unwrap();
+        assert_eq!(
+            store.read().unwrap(),
+            None,
+            "a removed pairing never comes back"
+        );
     }
 
     // -----------------------------------------------------------------------
@@ -1652,6 +1821,8 @@ pub(crate) mod tests {
                             .and_then(|v| v.to_str().ok())
                             .map(str::to_owned)
                     };
+                    // Desktops released before the rename read the legacy header.
+                    assert_eq!(header(LEGACY_VERSION_HEADER), header(VERSION_HEADER));
                     let version = header(VERSION_HEADER).unwrap_or_default();
                     let mut answer = respond(&version, &request);
                     answer["id"] = request["id"].clone();
@@ -1676,7 +1847,7 @@ pub(crate) mod tests {
     fn describe(relays: &[&str]) -> serde_json::Value {
         let pubkey = nostr::Keys::generate().public_key().to_hex();
         serde_json::json!({"result": serde_json::json!({
-            "instance": "xyz.block.buzz", "pubkey": pubkey, "role": "owner",
+            "instance": "com.colmenis", "pubkey": pubkey, "role": "owner",
             "relays": relays, "methods": ["get_public_key", "sign_event"],
         }).to_string()})
     }
@@ -1906,7 +2077,7 @@ pub(crate) mod tests {
             let ok = |result: String| serde_json::json!({ "result": result });
             match request["method"].as_str().unwrap_or_default() {
                 "describe" => ok(serde_json::json!({
-                    "instance": "xyz.block.buzz", "pubkey": keys.public_key().to_hex(),
+                    "instance": "com.colmenis", "pubkey": keys.public_key().to_hex(),
                     "role": "owner", "relays": relays,
                     "methods": ["sign_event", "nip44_decrypt", "federated_identity"],
                 })
@@ -1929,8 +2100,8 @@ pub(crate) mod tests {
                     }
                 }
                 "engram_d_tag" => {
-                    let k_c = buzz_core::engram::conversation_key(keys.secret_key(), &peer());
-                    ok(buzz_core::engram::d_tag(&k_c, &params[1]))
+                    let k_c = colmenis_core::engram::conversation_key(keys.secret_key(), &peer());
+                    ok(colmenis_core::engram::d_tag(&k_c, &params[1]))
                 }
                 "federated_identity" => ok(assertion.clone()),
                 _ => serde_json::json!({"result": "", "error": "unknown_method"}),
@@ -1998,18 +2169,18 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn an_agent_never_falls_back_to_the_owner_pairing() {
         let (owner, owner_seen) = desktop(nostr::Keys::generate(), vec![RELAY.into()]).await;
-        let store = MemoryStore::with(&[("xyz.block.buzz", "owner-token", &[RELAY])]);
+        let store = MemoryStore::with(&[("com.colmenis", "owner-token", &[RELAY])]);
         let (revoked, _) =
             provider(|_, _| serde_json::json!({"result": "", "error": "revoked"})).await;
         let (unbound, _) = provider(|_, _| describe(&["wss://other.example"])).await;
         for agent in [revoked, unbound] {
-            let ads = || vec![("xyz.block.buzz".to_owned(), owner.clone())];
+            let ads = || vec![("com.colmenis".to_owned(), owner.clone())];
             let result = discover_with(Some((agent, "agent".into())), &store, ads, RELAY).await;
             assert!(matches!(result, Err(CliError::Auth(_))), "{result:?}");
         }
         assert!(owner_seen.lock().unwrap().is_empty(), "the owner was asked");
         // Without an inherited token the same pairing is used.
-        let ads = || vec![("xyz.block.buzz".to_owned(), owner.clone())];
+        let ads = || vec![("com.colmenis".to_owned(), owner.clone())];
         assert!(discover_with(None, &store, ads, RELAY)
             .await
             .unwrap()
@@ -2181,7 +2352,7 @@ pub(crate) mod tests {
         let store = MemoryStore::default();
 
         let (endpoint, seen) = desktop(nostr::Keys::generate(), vec![TEAM.into()]).await;
-        let cli = parse(&["buzz", "--relay", TEAM, "users", "get"]);
+        let cli = parse(&["colmenis", "--relay", TEAM, "users", "get"]);
         let (_, client) = crate::connect(
             cli.relay.as_deref(),
             cli.command,
@@ -2212,7 +2383,7 @@ pub(crate) mod tests {
         })
         .await;
         let cli = parse(&[
-            "buzz", "--relay", TEAM, "auth", "desktop", "pair", "--name", "cli",
+            "colmenis", "--relay", TEAM, "auth", "desktop", "pair", "--name", "cli",
         ]);
         let paired = crate::connect(
             cli.relay.as_deref(),
@@ -2239,15 +2410,11 @@ pub(crate) mod tests {
         let (endpoint, seen) = desktop(nostr::Keys::generate(), vec![RELAY.into()]).await;
         let store = MemoryStore::default();
         *store.json.lock().unwrap() = Some("not json".into());
-        assert!(pair_with(
-            &store,
-            "xyz.block.buzz".into(),
-            endpoint,
-            Some(RELAY),
-            "cli"
-        )
-        .await
-        .is_err());
+        assert!(
+            pair_with(&store, "com.colmenis".into(), endpoint, Some(RELAY), "cli")
+                .await
+                .is_err()
+        );
         assert!(seen.lock().unwrap().is_empty(), "approval was requested");
         assert!(unpair_with(&store, Some("a")).is_err());
         assert_eq!(store.json.lock().unwrap().as_deref(), Some("not json"));
@@ -2415,7 +2582,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_command_given_no_relay_reports_desktop_failures() {
         use clap::Parser;
-        let cli = crate::Cli::try_parse_from(["buzz", "users", "get"]).unwrap();
+        let cli = crate::Cli::try_parse_from(["colmenis", "users", "get"]).unwrap();
         assert!(cli.relay.is_none());
         let store = MemoryStore::with(&[("a", "ta", &[RELAY])]);
         let (denied, _) = provider(
@@ -2453,7 +2620,7 @@ pub(crate) mod tests {
     async fn pairing_a_chosen_desktop_ignores_another_desktops_refusal() {
         use clap::Parser;
         let cli =
-            crate::Cli::try_parse_from(["buzz", "auth", "desktop", "pair", "--instance", "b"])
+            crate::Cli::try_parse_from(["colmenis", "auth", "desktop", "pair", "--instance", "b"])
                 .unwrap();
         let store = MemoryStore::with(&[("a", "ta", &[RELAY])]);
         let (refusing, refused) = provider(
@@ -2496,7 +2663,7 @@ pub(crate) mod tests {
         let asked = seen.lock().unwrap();
         let pairs: Vec<_> = asked.iter().filter(|a| a.2["method"] == "pair").collect();
         assert_eq!(pairs.len(), 1);
-        assert_eq!(pairs[0].2["params"], serde_json::json!(["buzz CLI"]));
+        assert_eq!(pairs[0].2["params"], serde_json::json!(["colmenis CLI"]));
         assert_eq!(
             result.into_inner().unwrap(),
             serde_json::json!({"instance": "b", "pubkey": pubkey, "relays": [RELAY]})
@@ -2535,7 +2702,7 @@ pub(crate) mod tests {
         assert!(none
             .unwrap_err()
             .to_string()
-            .contains("no running Buzz desktop"));
+            .contains("no running Colmenis desktop"));
     }
 
     /// A desktop that predates community-less pairing rejects it as malformed;
@@ -2554,7 +2721,7 @@ pub(crate) mod tests {
             .unwrap_err();
         assert_eq!(
             err.to_string(),
-            "this Buzz can't pick a community; pass --relay"
+            "this Colmenis can't pick a community; pass --relay"
         );
         let err = pair_with(&store, "i".into(), endpoint, Some(RELAY), "cli")
             .await
@@ -2693,7 +2860,7 @@ pub(crate) mod tests {
         let credentials = crate::credentials::Credentials::from_desktop(p)
             .await
             .unwrap();
-        let client = crate::client::BuzzClient::new(relay, credentials).unwrap();
+        let client = crate::client::ColmenisClient::new(relay, credentials).unwrap();
         client
             .query(&serde_json::json!({"kinds": [9]}))
             .await

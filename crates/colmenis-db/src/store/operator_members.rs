@@ -1,4 +1,4 @@
-//! Colmenis addition (not part of upstream block/buzz): deployment-operator
+//! Colmenis addition (not part of upstream aigentis-global-services/cl-agents-core): deployment-operator
 //! reads and removals of channel memberships across communities.
 //!
 //! An organization's admin panel lists the channels a key (typically an agent
@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::error::{DbError, Result};
 use crate::Db;
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 
 /// Message kinds counted as a key's messages: stream messages (kinds 9 and
 /// 40002), forum posts and forum comments (the operator-listener mention kinds).

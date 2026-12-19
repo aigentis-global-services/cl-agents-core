@@ -2,7 +2,7 @@
 //!
 //! This crate deliberately carries no library code. It exists so the
 //! mesh-llm SDK and native runtime can be a dev-dependency of the smoke
-//! harnesses in `examples/` without entering `buzz-relay`'s test graph,
+//! harnesses in `examples/` without entering `colmenis-relay`'s test graph,
 //! where it added the whole mesh-llm + skippy + rmcp compile to every relay
 //! unit test build.
 //!

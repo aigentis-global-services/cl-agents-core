@@ -88,7 +88,7 @@ async fn sync_move_cursor_hides_private_and_redacted_revision_ids() {
                 .unwrap()
                 .parse::<Uuid>()
                 .unwrap();
-            assert!(buzz_db::event::soft_delete_event_and_update_thread(
+            assert!(colmenis_db::event::soft_delete_event_and_update_thread(
                 &f.pool,
                 f.community,
                 current[&boundary].id.as_bytes(),
@@ -106,11 +106,11 @@ async fn sync_move_cursor_hides_private_and_redacted_revision_ids() {
 async fn sync_channel_scope_limits_candidates_and_keeps_source_removals() {
     let _guard = SERIAL.lock().await;
     let f = fixture().await;
-    buzz_db::channel::update_channel(
+    colmenis_db::channel::update_channel(
         &f.pool,
         f.community,
         f.home,
-        buzz_db::channel::ChannelUpdate {
+        colmenis_db::channel::ChannelUpdate {
             visibility: Some("private".into()),
             ..Default::default()
         },
@@ -132,7 +132,7 @@ async fn sync_channel_scope_limits_candidates_and_keeps_source_removals() {
     let id = Uuid::new_v4();
     let created = f.revision(id, "create", None);
     accept(&f, &created).await;
-    let scoped_query = json!({"artifact":"current","#type":["buzz.task"],"#h":[f.home]});
+    let scoped_query = json!({"artifact":"current","#type":[colmenis_core::wire::TASK_ARTIFACT_TYPE],"#h":[f.home]});
     let (status, initial) = f
         .request(
             "/query",
@@ -169,7 +169,7 @@ async fn sync_channel_scope_limits_candidates_and_keeps_source_removals() {
             .bind(f.community.as_uuid()).bind(channel).bind(f.peer.public_key().as_bytes().as_slice())
             .execute(&f.pool).await.unwrap();
     }
-    buzz_db::channel_members::remove_member(
+    colmenis_db::channel_members::remove_member(
         &f.pool,
         f.community,
         f.private,
@@ -197,7 +197,7 @@ async fn sync_channel_scope_limits_candidates_and_keeps_source_removals() {
         .unwrap()
         .iter()
         .all(|c| c["type"] != "removeChannel"));
-    buzz_db::channel_members::remove_member(
+    colmenis_db::channel_members::remove_member(
         &f.pool,
         f.community,
         f.home,

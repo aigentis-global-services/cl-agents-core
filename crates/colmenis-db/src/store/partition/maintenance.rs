@@ -797,7 +797,7 @@ async fn configure_maintenance_transaction(connection: &mut PgConnection) -> Res
             "idle_in_transaction_session_timeout",
             MAINTENANCE_IDLE_IN_TRANSACTION_TIMEOUT,
         ),
-        ("application_name", "buzz_partition_maintenance"),
+        ("application_name", "colmenis_partition_maintenance"),
     ] {
         sqlx::query("SELECT pg_catalog.set_config($1, $2, true)")
             .bind(setting)
@@ -1146,7 +1146,7 @@ fn classify_error(error: &DbError) -> PartitionMaintenanceOutcome {
 fn emit_maintenance_metrics(audit: &PartitionTableAudit, result: &TableMaintenance) {
     let table = audit.table;
     metrics::counter!(
-        "buzz_partition_maintenance_runs_total",
+        "colmenis_partition_maintenance_runs_total",
         "table" => table,
         "outcome" => result.outcome.as_str()
     )
@@ -1158,7 +1158,7 @@ fn emit_maintenance_metrics(audit: &PartitionTableAudit, result: &TableMaintenan
         .map(|change| change.create.as_slice())
         .unwrap_or_default();
     // `error` means DDL or collision failure. Lock and deadline outcomes are
-    // transient and only `buzz_partition_maintenance_runs_total` records them.
+    // transient and only `colmenis_partition_maintenance_runs_total` records them.
     let month_outcome = match result.outcome {
         PartitionMaintenanceOutcome::Error | PartitionMaintenanceOutcome::OperatorRequired => {
             Some("error")
@@ -1178,7 +1178,7 @@ fn emit_maintenance_metrics(audit: &PartitionTableAudit, result: &TableMaintenan
             "skipped_covered"
         };
         metrics::counter!(
-            "buzz_partition_create_attempts_total",
+            "colmenis_partition_create_attempts_total",
             "table" => table,
             "outcome" => outcome
         )

@@ -32,7 +32,7 @@ pub enum ClientMessage {
         /// The client-assigned subscription identifier.
         sub_id: String,
         /// The parsed sync filter, or the reason it is invalid.
-        filter: std::result::Result<buzz_core::artifact_sync::ArtifactSyncFilter, &'static str>,
+        filter: std::result::Result<colmenis_core::artifact_sync::ArtifactSyncFilter, &'static str>,
     },
     /// A CLOSE message cancelling an active subscription.
     Close(String),
@@ -50,7 +50,7 @@ pub enum ClientMessage {
 /// Artifact views other than `current` (a sync on `REQ`) are HTTP-only;
 /// reject rather than silently drop their predicates on the generic path.
 fn reject_artifact_query_filters(filters: &[serde_json::Value]) -> Result<()> {
-    use buzz_core::artifact::{route_filter, FilterRoute};
+    use colmenis_core::artifact::{route_filter, FilterRoute};
     for filter in filters {
         match route_filter(filter) {
             FilterRoute::Generic => {}
@@ -120,10 +120,10 @@ impl ClientMessage {
                 let filter_values = &arr[2..];
                 if filter_values
                     .iter()
-                    .any(buzz_core::artifact_sync::is_sync_filter)
+                    .any(colmenis_core::artifact_sync::is_sync_filter)
                 {
                     let filter = match filter_values {
-                        [filter] => buzz_core::artifact_sync::parse_sync(filter),
+                        [filter] => colmenis_core::artifact_sync::parse_sync(filter),
                         _ => Err("sync requires exactly one filter"),
                     };
                     return Ok(ClientMessage::ArtifactSync { sub_id, filter });
@@ -350,7 +350,7 @@ mod tests {
     }
 
     use super::*;
-    use buzz_core::test_helpers::make_event;
+    use colmenis_core::test_helpers::make_event;
     use nostr::{EventBuilder, Keys, Kind};
 
     fn make_auth_event(keys: &Keys, challenge: &str, relay: &str) -> Event {

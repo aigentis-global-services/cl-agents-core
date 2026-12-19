@@ -84,7 +84,7 @@ async fn post(
     (status, serde_json::from_slice(&bytes).unwrap())
 }
 
-async fn setup() -> (Arc<AppState>, String, buzz_core::CommunityId, Keys) {
+async fn setup() -> (Arc<AppState>, String, colmenis_core::CommunityId, Keys) {
     let fixture = super::super::postgres_tests::bridge_handler_test_state()
         .await
         .expect("isolated Postgres/Redis fixture");
@@ -97,7 +97,7 @@ async fn setup() -> (Arc<AppState>, String, buzz_core::CommunityId, Keys) {
         .id;
     let mut state = (*fixture).clone();
     Arc::make_mut(&mut state.config).membership_snapshot_enabled = true;
-    state.nip98_replay = Arc::new(buzz_pubsub::RedisNip98ReplayGuard::new(
+    state.nip98_replay = Arc::new(colmenis_pubsub::RedisNip98ReplayGuard::new(
         state.redis_pool.clone(),
     ));
     (Arc::new(state), host, community, Keys::generate())
@@ -112,8 +112,8 @@ async fn membership_snapshot_router_signature_scope_strict_auth_replay_and_owner
         .create_channel(
             community,
             "private",
-            buzz_db::channel::ChannelType::Stream,
-            buzz_db::channel::ChannelVisibility::Private,
+            colmenis_db::channel::ChannelType::Stream,
+            colmenis_db::channel::ChannelVisibility::Private,
             None,
             &viewer.public_key().to_bytes(),
             None,
@@ -196,7 +196,7 @@ async fn membership_snapshot_router_signature_scope_strict_auth_replay_and_owner
         )
         .await
         .unwrap();
-    let tag = buzz_sdk::nip_oa::compute_auth_tag(&viewer, &agent.public_key(), "").unwrap();
+    let tag = colmenis_sdk::nip_oa::compute_auth_tag(&viewer, &agent.public_key(), "").unwrap();
     let enforced = Arc::new(enforced);
     let (auth, _) = proof(&agent, &host, &body, true);
     assert_eq!(
@@ -241,7 +241,7 @@ async fn membership_snapshot_router_disabled_malformed_and_legacy_roster_compati
     assert_eq!(capability["community_id"], community.as_uuid().to_string());
     assert_eq!(
         capability["max_channels"],
-        buzz_db::membership_snapshot::MAX_CHANNELS
+        colmenis_db::membership_snapshot::MAX_CHANNELS
     );
     assert_eq!(capability["max_response_bytes"], MAX_RESPONSE_BYTES);
     let body = filter(&viewer);
@@ -284,8 +284,8 @@ async fn membership_snapshot_router_disabled_malformed_and_legacy_roster_compati
         .create_channel(
             community,
             "legacy",
-            buzz_db::channel::ChannelType::Stream,
-            buzz_db::channel::ChannelVisibility::Private,
+            colmenis_db::channel::ChannelType::Stream,
+            colmenis_db::channel::ChannelVisibility::Private,
             None,
             &viewer.public_key().to_bytes(),
             None,
@@ -433,8 +433,8 @@ async fn public_memberships_router_bindings_scope_flags_and_strict_filters() {
         .create_channel(
             community,
             "public",
-            buzz_db::channel::ChannelType::Stream,
-            buzz_db::channel::ChannelVisibility::Open,
+            colmenis_db::channel::ChannelType::Stream,
+            colmenis_db::channel::ChannelVisibility::Open,
             None,
             &subject.public_key().to_bytes(),
             None,
@@ -564,7 +564,7 @@ async fn public_memberships_share_requester_quota_across_subjects_and_fail_close
     Arc::make_mut(&mut quota.config).membership_public_enabled = true;
     let mut config = quota.config.auth.clone();
     config.rate_limits.human_api_calls_per_min = 1;
-    quota.auth = Arc::new(buzz_auth::AuthService::new(config));
+    quota.auth = Arc::new(colmenis_auth::AuthService::new(config));
     let state = Arc::new(quota);
     let body = |subject: &Keys| json!([{"kinds":[39009],"#p":[subject.public_key().to_hex()],"#t":["stream"],"membership_public":1}]);
     for (subject, expected) in [
@@ -593,9 +593,9 @@ async fn public_memberships_share_requester_quota_across_subjects_and_fail_close
         StatusCode::OK
     );
     let mut unavailable = (*state).clone();
-    let dead = buzz_pubsub::redis_connection("redis://127.0.0.1:1").unwrap();
+    let dead = colmenis_pubsub::redis_connection("redis://127.0.0.1:1").unwrap();
     unavailable.admission_rate_limiter =
-        Arc::new(buzz_pubsub::rate_limiter::RedisRateLimiter::new(dead));
+        Arc::new(colmenis_pubsub::rate_limiter::RedisRateLimiter::new(dead));
     let (auth, _) = proof(&Keys::generate(), &host, &body, true);
     let (status, error) = post(Arc::new(unavailable), &host, body, Some(auth), None).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);

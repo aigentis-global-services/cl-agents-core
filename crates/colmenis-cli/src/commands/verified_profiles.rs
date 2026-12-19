@@ -10,12 +10,12 @@ use std::collections::HashMap;
 use nostr::Event;
 use serde_json::{json, Value};
 
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::commands::agents::normalize_relay_self_hex;
 use crate::error::CliError;
 
 /// Event kind of the relay-signed verified profile projection.
-const KIND: u16 = buzz_core::kind::KIND_VERIFIED_PROFILE as u16;
+const KIND: u16 = colmenis_core::kind::KIND_VERIFIED_PROFILE as u16;
 
 /// Subjects per query, keeping each REQ inside relay filter limits.
 const SUBJECTS_PER_QUERY: usize = 128;
@@ -32,7 +32,7 @@ pub(crate) struct VerifiedProfile {
 }
 
 impl VerifiedProfile {
-    /// The `verified` object `buzz users get` prints.
+    /// The `verified` object `colmenis users get` prints.
     pub(crate) fn to_json(&self) -> Value {
         let mut value = json!({
             "username": self.username,
@@ -87,7 +87,9 @@ pub(crate) fn parse_discovery(info: &Value) -> Result<Option<Authority>, CliErro
 }
 
 /// The key that signs this community's verified profiles, if it advertises any.
-pub(crate) async fn discover_authority(client: &BuzzClient) -> Result<Option<Authority>, CliError> {
+pub(crate) async fn discover_authority(
+    client: &ColmenisClient,
+) -> Result<Option<Authority>, CliError> {
     let raw = client
         .get_public("/")
         .await
@@ -100,7 +102,7 @@ pub(crate) async fn discover_authority(client: &BuzzClient) -> Result<Option<Aut
 /// Verified profiles for `pubkeys`, keyed by lowercase pubkey. Pubkeys without
 /// a valid, active, relay-signed profile are absent.
 pub(crate) async fn fetch_verified_profiles(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     authority: &str,
     pubkeys: &[String],
 ) -> Result<HashMap<String, VerifiedProfile>, CliError> {

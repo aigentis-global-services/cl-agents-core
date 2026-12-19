@@ -28,19 +28,19 @@
 /// before the query is issued so the SQL `LIMIT` clause always reflects this cap.
 pub const FEED_MAX_LIMIT: i64 = 100;
 
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::postgres::PgRow;
 use sqlx::{PgPool, QueryBuilder};
 use uuid::Uuid;
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     KIND_FORUM_COMMENT, KIND_FORUM_POST, KIND_GIT_ISSUE, KIND_GIT_PR_UPDATE, KIND_GIT_PULL_REQUEST,
     KIND_GIT_STATUS_CLOSED, KIND_GIT_STATUS_DRAFT, KIND_GIT_STATUS_MERGED, KIND_GIT_STATUS_OPEN,
     KIND_JOB_PROGRESS, KIND_JOB_REQUEST, KIND_JOB_RESULT, KIND_STREAM_MESSAGE,
     KIND_STREAM_MESSAGE_V2, KIND_STREAM_REMINDER, KIND_TEXT_NOTE, KIND_WORKFLOW_APPROVAL_REQUESTED,
 };
-use buzz_core::{CommunityId, StoredEvent};
+use colmenis_core::{CommunityId, StoredEvent};
 
 use crate::event::row_to_stored_event;
 use crate::{error::Result, Db, RouteDecision, RoutePredicate};
@@ -603,10 +603,10 @@ mod postgres_tests {
     use nostr::{EventBuilder, Keys, Kind, Tag};
     use uuid::Uuid;
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1 -- local test-only credentials
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1 -- local test-only credentials
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
 
@@ -910,7 +910,7 @@ mod postgres_tests {
 
     #[test]
     fn mentions_query_includes_stream_message_kind() {
-        use buzz_core::kind::{
+        use colmenis_core::kind::{
             KIND_FORUM_COMMENT, KIND_FORUM_POST, KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_V2,
         };
         let mention_kinds: &[u32] = &[
@@ -940,7 +940,7 @@ mod postgres_tests {
 
     #[test]
     fn needs_action_query_includes_approval_and_reminder_kinds() {
-        use buzz_core::kind::{KIND_STREAM_REMINDER, KIND_WORKFLOW_APPROVAL_REQUESTED};
+        use colmenis_core::kind::{KIND_STREAM_REMINDER, KIND_WORKFLOW_APPROVAL_REQUESTED};
         let needs_action_kinds: &[u32] = &[KIND_WORKFLOW_APPROVAL_REQUESTED, KIND_STREAM_REMINDER];
 
         assert!(
@@ -955,7 +955,7 @@ mod postgres_tests {
 
     #[test]
     fn activity_query_includes_agent_job_kinds() {
-        use buzz_core::kind::{
+        use colmenis_core::kind::{
             KIND_FORUM_POST, KIND_JOB_PROGRESS, KIND_JOB_REQUEST, KIND_JOB_RESULT,
             KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_V2,
         };
@@ -992,7 +992,7 @@ mod postgres_tests {
 
     #[test]
     fn activity_query_excludes_workflow_execution_kinds() {
-        use buzz_core::kind::{
+        use colmenis_core::kind::{
             KIND_FORUM_POST, KIND_JOB_PROGRESS, KIND_JOB_REQUEST, KIND_JOB_RESULT,
             KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_V2,
         };
@@ -1005,7 +1005,7 @@ mod postgres_tests {
             KIND_JOB_RESULT,
         ];
 
-        use buzz_core::kind::{KIND_WORKFLOW_APPROVAL_DENIED, KIND_WORKFLOW_TRIGGERED};
+        use colmenis_core::kind::{KIND_WORKFLOW_APPROVAL_DENIED, KIND_WORKFLOW_TRIGGERED};
         for kind in KIND_WORKFLOW_TRIGGERED..=KIND_WORKFLOW_APPROVAL_DENIED {
             assert!(
                 !activity_kinds.contains(&kind),
@@ -1016,7 +1016,7 @@ mod postgres_tests {
 
     #[test]
     fn needs_action_kinds_do_not_overlap_with_activity_kinds() {
-        use buzz_core::kind::{
+        use colmenis_core::kind::{
             KIND_FORUM_POST, KIND_JOB_PROGRESS, KIND_JOB_REQUEST, KIND_JOB_RESULT,
             KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_V2, KIND_STREAM_REMINDER,
             KIND_WORKFLOW_APPROVAL_REQUESTED,
@@ -1071,7 +1071,7 @@ mod postgres_tests {
 
     #[test]
     fn empty_channel_list_means_global_only() {
-        let community = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
         let mut qb = build_activity_query(community, &[], None, 10);
         let query = qb.build();
         let sql_str = sqlx::Execute::sql(query);
@@ -1093,7 +1093,7 @@ mod postgres_tests {
 
     #[test]
     fn non_empty_channel_list_includes_global_and_accessible_channels() {
-        let community = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
         let channel_id = Uuid::new_v4();
         let mut qb = build_activity_query(community, &[channel_id], None, 10);
         let query = qb.build();
@@ -1108,7 +1108,7 @@ mod postgres_tests {
 
     #[test]
     fn mentions_query_is_tenant_scoped_and_joins_mentions_by_composite_key() {
-        let community = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
         let pubkey = vec![0x42; 32];
         let channel_id = Uuid::new_v4();
         let mut qb = build_mentions_query(community, &pubkey, &[channel_id], None, 10);
@@ -1136,13 +1136,13 @@ mod postgres_tests {
             sql.contains(&KIND_GIT_PULL_REQUEST.to_string())
                 && sql.contains(&KIND_GIT_ISSUE.to_string())
                 && sql.contains(&KIND_TEXT_NOTE.to_string()),
-            "mentions feed must include Buzz Git roots and comments: {sql}"
+            "mentions feed must include Colmenis Git roots and comments: {sql}"
         );
     }
 
     #[test]
     fn needs_action_query_is_tenant_scoped_and_joins_mentions_by_composite_key() {
-        let community = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
         let pubkey = vec![0x42; 32];
         let channel_id = Uuid::new_v4();
         let mut qb = build_needs_action_query(community, &pubkey, &[channel_id], None, 10);

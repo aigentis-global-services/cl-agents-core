@@ -20,7 +20,7 @@
 //! ## Routing (pinned — Wren contract review, 2026-07-07)
 //! 9040–9044 are **community-global direct commands**, exactly like the
 //! relay-admin 9030-series: route via
-//! [`buzz_core::kind::is_moderation_command_kind`], list them in
+//! [`colmenis_core::kind::is_moderation_command_kind`], list them in
 //! `is_global_only_kind` so a stray `h` tag can never channel-scope them
 //! (no channel membership/archive gates apply), require a fresh timestamp,
 //! never store them, and reject channel-scoped API tokens.
@@ -51,19 +51,19 @@
 //!   `dismiss` audits as `dismiss_report` and `escalate` as `escalate` (both
 //!   unprefixed — escalate must stay queryable for the platform-safety lane).
 //!
-//! Lane ownership: L6 (Quinn) — plus `buzz-cli` `moderation` command group.
+//! Lane ownership: L6 (Quinn) — plus `colmenis-cli` `moderation` command group.
 //! The `ingest.rs` routing entries (scope map + `is_global_only_kind` +
 //! direct-processing dispatch) for 9040–9044 belong to L3 (Perci):
 //! coordinate, don't edit ingest.rs.
 
 use std::sync::Arc;
 
-use buzz_core::kind::{
+use chrono::{DateTime, TimeZone, Utc};
+use colmenis_core::kind::{
     KIND_MODERATION_BAN, KIND_MODERATION_RESOLVE_REPORT, KIND_MODERATION_TIMEOUT,
     KIND_MODERATION_UNBAN, KIND_MODERATION_UNTIMEOUT,
 };
-use buzz_core::tenant::TenantContext;
-use chrono::{DateTime, TimeZone, Utc};
+use colmenis_core::tenant::TenantContext;
 use nostr::Event;
 use tracing::info;
 use uuid::Uuid;
@@ -74,7 +74,7 @@ use crate::handlers::moderation_authz::{
 use crate::handlers::moderation_notices::{send_moderation_notice, ModerationNotice};
 use crate::handlers::report_resolution::{enforcement_audit_action, resolve_report_decision_only};
 use crate::state::AppState;
-use buzz_db::moderation::NewAction;
+use colmenis_db::moderation::NewAction;
 
 /// Max clock skew for a freshly-signed command (mirrors `relay_admin.rs` and
 /// the NIP-42 auth freshness window). Commands are never stored, so replay of a
@@ -158,7 +158,7 @@ async fn execute_moderation_command(
 }
 
 fn ensure_actor_not_banned(
-    restriction: &buzz_db::moderation::RestrictionState,
+    restriction: &colmenis_db::moderation::RestrictionState,
 ) -> Result<(), String> {
     if restriction.banned {
         return Err("blocked: you are banned from this community".to_string());
@@ -463,9 +463,9 @@ pub(crate) async fn handle_resolve(
     // Carry the report's own target into the audit row so `delete`/`kick`/`ban`
     // resolutions record what they acted on.
     let (target_pubkey, target_event_id) = match &report.target {
-        buzz_db::moderation::ReportTarget::Pubkey(p) => (Some(p.as_slice()), None),
-        buzz_db::moderation::ReportTarget::Event(e) => (None, Some(e.as_slice())),
-        buzz_db::moderation::ReportTarget::Blob(_) => (None, None),
+        colmenis_db::moderation::ReportTarget::Pubkey(p) => (Some(p.as_slice()), None),
+        colmenis_db::moderation::ReportTarget::Event(e) => (None, Some(e.as_slice())),
+        colmenis_db::moderation::ReportTarget::Blob(_) => (None, None),
     };
 
     // Route through the shared atomic orchestration:
@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn banned_admin_cannot_reach_an_unban_command() {
-        let banned = buzz_db::moderation::RestrictionState {
+        let banned = colmenis_db::moderation::RestrictionState {
             banned: true,
             own_banned: true,
             muted_until: None,
@@ -645,7 +645,7 @@ mod tests {
 
         // A timeout remains a write restriction rather than an authentication
         // ban, so an authorized moderator can still lift it.
-        let timed_out = buzz_db::moderation::RestrictionState {
+        let timed_out = colmenis_db::moderation::RestrictionState {
             banned: false,
             own_banned: false,
             muted_until: Some(Utc::now() + Duration::minutes(5)),
@@ -679,7 +679,7 @@ mod tests {
         for action in ["dismiss", "escalate", "delete", "kick", "ban", "timeout"] {
             let audit_action = resolution_audit_action(action);
             assert!(
-                buzz_db::moderation::MODERATION_ACTION_CHECK_VOCAB.contains(&audit_action),
+                colmenis_db::moderation::MODERATION_ACTION_CHECK_VOCAB.contains(&audit_action),
                 "9044 action={action} maps to {audit_action}, which must be accepted by migrations/0006_moderation.sql moderation_actions.action CHECK"
             );
         }

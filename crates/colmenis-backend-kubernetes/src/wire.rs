@@ -238,9 +238,9 @@ mod tests {
     /// enum must serialize flat with no variant tag.
     #[test]
     fn responses_serialize_flat() {
-        let v = serde_json::to_value(Response::deployed("buzz-agent-abc")).unwrap();
+        let v = serde_json::to_value(Response::deployed("colmenis-agent-abc")).unwrap();
         assert_eq!(v["ok"], true);
-        assert_eq!(v["agent_id"], "buzz-agent-abc");
+        assert_eq!(v["agent_id"], "colmenis-agent-abc");
         assert!(v.get("Deploy").is_none());
 
         let v = serde_json::to_value(Response::error("boom")).unwrap();

@@ -1,8 +1,8 @@
 //! Keep the executable workflow and its client-visible definition in sync.
 
-use buzz_core::{kind::KIND_WORKFLOW_DEF, CommunityId, StoredEvent};
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_core::{kind::KIND_WORKFLOW_DEF, CommunityId, StoredEvent};
+use colmenis_datastore_tracing::datastore_span;
 use nostr::Event;
 use uuid::Uuid;
 

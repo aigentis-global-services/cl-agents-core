@@ -22,12 +22,12 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 
 use crate::error::{DbError, Result};
 use crate::store::reference_check;
 use crate::Db;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_datastore_tracing::datastore_span;
 
 // -- Token hashing ------------------------------------------------------------
 
@@ -39,7 +39,7 @@ pub const LIST_MAX_LIMIT: i64 = 1000;
 /// SHA-256 hash of a raw approval token. Returns the 32-byte digest.
 ///
 /// Approval tokens are stored hashed so that a DB read does not expose
-/// the raw token (same pattern as API tokens in buzz-auth).
+/// the raw token (same pattern as API tokens in colmenis-auth).
 fn hash_approval_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
@@ -911,7 +911,7 @@ pub async fn disable_workflows_for_owner_in_channel(
 /// Connection-local variant: run the same workflow-disable UPDATE on the
 /// provided connection rather than acquiring a new one from the pool.
 ///
-/// Used by [`buzz_db::channel_members::MembershipRemovalFence::commit_disabling_workflows`]
+/// Used by [`colmenis_db::channel_members::MembershipRemovalFence::commit_disabling_workflows`]
 /// so the disable executes on the fence's own connection, avoiding a second
 /// pool acquisition while the fence holds one connection.
 pub async fn disable_workflows_for_owner_in_channel_on_conn(
@@ -2400,10 +2400,10 @@ mod postgres_tests {
 
     use crate::user::ensure_user;
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1 -- local test-only credentials
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1 -- local test-only credentials
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
 

@@ -7,7 +7,7 @@
 //! flight; the next one supersedes the oldest, whose request then fails with
 //! [`Superseded`] (409, never 429: clients read 429 as relay-wide
 //! back-pressure and hold all their relay traffic). Dropping the superseded search cancels its statement on
-//! the server (see `buzz_search::cancel`).
+//! the server (see `colmenis_search::cancel`).
 //!
 //! Newest wins rather than rejecting the newcomer: the newest keystroke is
 //! the one the user is waiting for. The cap is above one so that sessions
@@ -21,7 +21,7 @@ use std::sync::Mutex;
 
 use axum::http::StatusCode;
 use axum::Json;
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::api_error;

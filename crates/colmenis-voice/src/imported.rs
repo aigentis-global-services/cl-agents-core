@@ -68,7 +68,7 @@ impl PocketVoiceLibrary {
             .map_err(|error| format!("imported voice registry is invalid: {error}"))?;
         if registry.version > REGISTRY_VERSION {
             return Err(format!(
-                "imported voice registry version {} is newer than this Buzz build supports",
+                "imported voice registry version {} is newer than this Colmenis build supports",
                 registry.version
             ));
         }
@@ -647,10 +647,11 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires BUZZ_VOICE_IMPORT_TEST_DIR with common-format fixtures"]
+    #[ignore = "requires COLMENIS_VOICE_IMPORT_TEST_DIR with common-format fixtures"]
     fn imports_common_audio_format_fixtures() {
-        let fixtures =
-            PathBuf::from(std::env::var("BUZZ_VOICE_IMPORT_TEST_DIR").expect("fixture directory"));
+        let fixtures = PathBuf::from(
+            std::env::var("COLMENIS_VOICE_IMPORT_TEST_DIR").expect("fixture directory"),
+        );
         let temp = tempfile::tempdir().expect("temp voice workspace");
         let library = PocketVoiceLibrary::new(temp.path().join("library"));
 

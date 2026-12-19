@@ -1,15 +1,15 @@
 import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import {
-  BUZZ_ANDROID_PLAY_STORE_URL,
-  BUZZ_IOS_APP_STORE_URL,
-  BUZZ_RELEASES_URL,
-} from "../../src/shared/lib/buzz-download";
+  COLMENIS_ANDROID_PLAY_STORE_URL,
+  COLMENIS_IOS_APP_STORE_URL,
+  COLMENIS_RELEASES_URL,
+} from "../../src/shared/lib/colmenis-download";
 
-test("home page loads with Buzz branding", async ({ page }) => {
+test("home page loads with Colmenis branding", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("main").getByRole("img", { name: "Buzz" }),
+    page.getByRole("main").getByRole("img", { name: "Colmenis" }),
   ).toBeVisible();
 });
 
@@ -18,7 +18,7 @@ test("home page shows repositories section", async ({ page }) => {
   await expect(page.getByText("Repositories")).toBeVisible();
 });
 
-test("invite requires age and legal consent before opening Buzz", async ({
+test("invite requires age and legal consent before opening Colmenis", async ({
   page,
 }) => {
   await page.route("**/api/join-policy", async (route) => {
@@ -47,19 +47,19 @@ test("invite requires age and legal consent before opening Buzz", async ({
           prerelease: true,
           assets: [
             {
-              name: "Buzz_0.4.9_aarch64.dmg",
+              name: "Colmenis_0.4.9_aarch64.dmg",
               browser_download_url:
-                "https://github.com/block/buzz-app/releases/download/v0.4.9/Buzz_0.4.9_aarch64.dmg",
+                "https://github.com/aigentis-global-services/cl-agents-desktop/releases/download/v0.4.9/Colmenis_0.4.9_aarch64.dmg",
             },
             {
-              name: "Buzz_0.4.9_x86_64.AppImage",
+              name: "Colmenis_0.4.9_x86_64.AppImage",
               browser_download_url:
-                "https://github.com/block/buzz-app/releases/download/v0.4.9/Buzz_0.4.9_x86_64.AppImage",
+                "https://github.com/aigentis-global-services/cl-agents-desktop/releases/download/v0.4.9/Colmenis_0.4.9_x86_64.AppImage",
             },
             {
-              name: "Buzz_0.4.9_x64_unsigned.exe",
+              name: "Colmenis_0.4.9_x64_unsigned.exe",
               browser_download_url:
-                "https://github.com/block/buzz-app/releases/download/v0.4.9/Buzz_0.4.9_x64_unsigned.exe",
+                "https://github.com/aigentis-global-services/cl-agents-desktop/releases/download/v0.4.9/Colmenis_0.4.9_x64_unsigned.exe",
             },
           ],
         },
@@ -69,10 +69,10 @@ test("invite requires age and legal consent before opening Buzz", async ({
   await page.goto("/invite/demo-code");
 
   await expect(
-    page.getByRole("link", { name: "Download Buzz" }),
+    page.getByRole("link", { name: "Download Colmenis" }),
   ).toHaveAttribute(
     "href",
-    "https://github.com/block/buzz-app/releases/download/v0.4.9/Buzz_0.4.9_x64_unsigned.exe",
+    "https://github.com/aigentis-global-services/cl-agents-desktop/releases/download/v0.4.9/Colmenis_0.4.9_x64_unsigned.exe",
   );
   await expect(page.getByRole("link", { name: "Browse releases" })).toHaveCount(
     0,
@@ -80,10 +80,10 @@ test("invite requires age and legal consent before opening Buzz", async ({
 
   const ageConfirmation = page.getByLabel("I am 18 years of age or older.");
   const agreementConfirmation = page.getByLabel(
-    "I agree to the Buzz Terms of Service and Privacy Policy.",
+    "I agree to the Colmenis Terms of Service and Privacy Policy.",
   );
   const acceptInvite = page.getByRole("button", {
-    name: "Accept invite in Buzz",
+    name: "Accept invite in Colmenis",
   });
 
   await expect(ageConfirmation).toBeVisible();
@@ -109,7 +109,7 @@ test("invite requires age and legal consent before opening Buzz", async ({
   await page
     .locator("label")
     .filter({
-      hasText: "I agree to the Buzz Terms of Service and Privacy Policy.",
+      hasText: "I agree to the Colmenis Terms of Service and Privacy Policy.",
     })
     .click({ position: { x: 8, y: 8 } });
   await expect(agreementConfirmation).toBeChecked();
@@ -292,7 +292,7 @@ for (const architecture of ["unknown", "x64"]) {
       });
     }, architecture);
     await context.route(
-      "https://github.com/block/buzz-app/releases/download/**",
+      "https://github.com/aigentis-global-services/cl-agents-desktop/releases/download/**",
       (route) =>
         route.fulfill({
           contentType: "text/html",
@@ -315,9 +315,9 @@ for (const architecture of ["unknown", "x64"]) {
             prerelease: true,
             assets: [
               {
-                name: "Buzz_0.4.9_aarch64.dmg",
+                name: "Colmenis_0.4.9_aarch64.dmg",
                 browser_download_url:
-                  "https://github.com/block/buzz-app/releases/download/v0.4.9/Buzz_0.4.9_aarch64.dmg",
+                  "https://github.com/aigentis-global-services/cl-agents-desktop/releases/download/v0.4.9/Colmenis_0.4.9_aarch64.dmg",
               },
             ],
           },
@@ -326,7 +326,7 @@ for (const architecture of ["unknown", "x64"]) {
     });
 
     await page.goto("/invite/demo-code");
-    const download = page.getByRole("link", { name: "Download Buzz" });
+    const download = page.getByRole("link", { name: "Download Colmenis" });
     await expect(download).toHaveAttribute("aria-haspopup", "dialog");
     await download.click();
 
@@ -342,7 +342,7 @@ for (const architecture of ["unknown", "x64"]) {
     );
     await expect(
       chooser.getByText(
-        "Buzz for Mac requires Apple Silicon. Intel Macs are not supported.",
+        "Colmenis for Mac requires Apple Silicon. Intel Macs are not supported.",
       ),
     ).toBeVisible();
     await expect(chooser.getByText("About This Mac")).toBeVisible();
@@ -352,7 +352,7 @@ for (const architecture of ["unknown", "x64"]) {
     const openedPage = await openedPagePromise;
     await expect(chooser).toBeHidden();
     await expect(openedPage).toHaveURL(
-      "https://github.com/block/buzz-app/releases/download/v0.4.9/Buzz_0.4.9_aarch64.dmg",
+      "https://github.com/aigentis-global-services/cl-agents-desktop/releases/download/v0.4.9/Colmenis_0.4.9_aarch64.dmg",
     );
     await expect(page).toHaveURL(/\/invite\/demo-code$/);
     await openedPage.close();
@@ -372,7 +372,7 @@ test("invite download links to the appropriate platform destination", async ({
   const devices = [
     {
       name: "iPhone Safari",
-      expectedUrl: BUZZ_IOS_APP_STORE_URL,
+      expectedUrl: COLMENIS_IOS_APP_STORE_URL,
       platform: "iPhone",
       userAgent:
         "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15",
@@ -380,7 +380,7 @@ test("invite download links to the appropriate platform destination", async ({
     },
     {
       name: "iPadOS desktop mode",
-      expectedUrl: BUZZ_IOS_APP_STORE_URL,
+      expectedUrl: COLMENIS_IOS_APP_STORE_URL,
       platform: "MacIntel",
       userAgent:
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15",
@@ -388,7 +388,7 @@ test("invite download links to the appropriate platform destination", async ({
     },
     {
       name: "Android phone",
-      expectedUrl: BUZZ_ANDROID_PLAY_STORE_URL,
+      expectedUrl: COLMENIS_ANDROID_PLAY_STORE_URL,
       platform: "Linux armv8l",
       userAgent:
         "Mozilla/5.0 (Linux; Android 15; Pixel 9 Pro) AppleWebKit/537.36 Mobile",
@@ -396,7 +396,7 @@ test("invite download links to the appropriate platform destination", async ({
     },
     {
       name: "Fire tablet",
-      expectedUrl: BUZZ_RELEASES_URL,
+      expectedUrl: COLMENIS_RELEASES_URL,
       platform: "Linux armv8l",
       userAgent:
         "Mozilla/5.0 (Linux; Android 9; KFMAWI) AppleWebKit/537.36 Silk/126.0 like Chrome/126.0.0.0 Safari/537.36",
@@ -404,7 +404,7 @@ test("invite download links to the appropriate platform destination", async ({
     },
     {
       name: "ChromeOS",
-      expectedUrl: BUZZ_RELEASES_URL,
+      expectedUrl: COLMENIS_RELEASES_URL,
       platform: "Linux x86_64",
       userAgent: "Mozilla/5.0 (X11; CrOS x86_64 16093.68.0) AppleWebKit/537.36",
       maxTouchPoints: 0,
@@ -447,9 +447,9 @@ test("invite download links to the appropriate platform destination", async ({
             prerelease: true,
             assets: [
               {
-                name: "Buzz_0.4.9_x86_64.AppImage",
+                name: "Colmenis_0.4.9_x86_64.AppImage",
                 browser_download_url:
-                  "https://github.com/block/buzz-app/releases/download/v0.4.9/Buzz_0.4.9_x86_64.AppImage",
+                  "https://github.com/aigentis-global-services/cl-agents-desktop/releases/download/v0.4.9/Colmenis_0.4.9_x86_64.AppImage",
               },
             ],
           },
@@ -459,7 +459,7 @@ test("invite download links to the appropriate platform destination", async ({
 
     await page.goto("/invite/demo-code");
     await expect(
-      page.getByRole("link", { name: "Download Buzz" }),
+      page.getByRole("link", { name: "Download Colmenis" }),
       device.name,
     ).toHaveAttribute("href", device.expectedUrl);
     await expect(
@@ -469,7 +469,7 @@ test("invite download links to the appropriate platform destination", async ({
       route.fulfill({ contentType: "text/html", body: "Store destination" }),
     );
     const destination = context.waitForEvent("page");
-    await page.getByRole("link", { name: "Download Buzz" }).click();
+    await page.getByRole("link", { name: "Download Colmenis" }).click();
     await expect(await destination).toHaveURL(device.expectedUrl);
     await context.close();
   }
@@ -505,10 +505,10 @@ test("invite shows community artwork and name with a text-only fallback", async 
     );
     await expect(page.locator(".invite-community-icon")).toBeVisible();
     await expect(
-      page.getByRole("link", { name: "Accept invite in Buzz" }),
+      page.getByRole("link", { name: "Accept invite in Colmenis" }),
     ).toHaveAttribute(
       "href",
-      "buzz://join?relay=ws%3A%2F%2F127.0.0.1%3A4173&code=visual-preview",
+      "colmenis://join?relay=ws%3A%2F%2F127.0.0.1%3A4173&code=visual-preview",
     );
     const widths = await page.evaluate(() => ({
       button: document
@@ -527,7 +527,7 @@ test("invite shows community artwork and name with a text-only fallback", async 
     "Honeycomb Studios",
   );
   await expect(page.locator(".invite-community-icon")).toBeHidden();
-  metadata = { name: "Buzz Relay" };
+  metadata = { name: "Colmenis Relay" };
   await page.goto("/invite/visual-preview");
   await expect(page.locator(".invite-community")).toHaveText("127.0.0.1:4173");
   await expect(page.locator(".invite-community-icon")).toHaveCount(0);

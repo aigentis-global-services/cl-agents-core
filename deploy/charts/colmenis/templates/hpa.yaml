@@ -1,16 +1,16 @@
-{{- include "buzz.validate" . -}}
+{{- include "colmenis.validate" . -}}
 {{- if .Values.autoscaling.enabled }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: {{ include "buzz.fullname" . }}
+  name: {{ include "colmenis.fullname" . }}
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: {{ include "buzz.fullname" . }}
+    name: {{ include "colmenis.fullname" . }}
   minReplicas: {{ .Values.autoscaling.minReplicas }}
   maxReplicas: {{ .Values.autoscaling.maxReplicas }}
   behavior:

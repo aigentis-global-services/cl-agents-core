@@ -1,14 +1,14 @@
 [package]
-name = "buzz-sdk"
+name = "colmenis-sdk"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Typed Nostr event builders for Buzz operations"
+description = "Typed Nostr event builders for Colmenis operations"
 
 [dependencies]
-buzz-core = { workspace = true }
+colmenis-core = { workspace = true }
 nostr = { workspace = true }
 uuid = { workspace = true }
 serde = { workspace = true }

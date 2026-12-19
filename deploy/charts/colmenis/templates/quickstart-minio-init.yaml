@@ -23,9 +23,9 @@ Quickstart-only.
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "buzz.minioFullname" . }}-init-{{ .Release.Revision }}
+  name: {{ include "colmenis.minioFullname" . }}-init-{{ .Release.Revision }}
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
     app.kubernetes.io/component: minio-init
 spec:
   backoffLimit: 10
@@ -33,7 +33,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "buzz.selectorLabels" . | nindent 8 }}
+        {{- include "colmenis.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: minio-init
     spec:
       restartPolicy: OnFailure
@@ -44,18 +44,18 @@ spec:
             - name: S3_ACCESS_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "buzz.chartSecretName" . }}
-                  key: BUZZ_S3_ACCESS_KEY
+                  name: {{ include "colmenis.chartSecretName" . }}
+                  key: COLMENIS_S3_ACCESS_KEY
             - name: S3_SECRET_KEY
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "buzz.chartSecretName" . }}
-                  key: BUZZ_S3_SECRET_KEY
+                  name: {{ include "colmenis.chartSecretName" . }}
+                  key: COLMENIS_S3_SECRET_KEY
           command: ["/bin/sh", "-c"]
           args:
             - |
               set -e
-              until mc alias set local {{ include "buzz.minioEndpoint" . }} "$S3_ACCESS_KEY" "$S3_SECRET_KEY"; do
+              until mc alias set local {{ include "colmenis.minioEndpoint" . }} "$S3_ACCESS_KEY" "$S3_SECRET_KEY"; do
                 echo "waiting for MinIO..."; sleep 3
               done
               mc mb --ignore-existing local/{{ .Values.s3.bucket }}

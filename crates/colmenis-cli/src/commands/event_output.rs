@@ -1,10 +1,10 @@
-use buzz_core::nip10::ThreadMarkers;
+use colmenis_core::nip10::ThreadMarkers;
 use serde_json::Value;
 
 use crate::OutputFormat;
 
 /// Parse NIP-10 `root`/`reply` markers from a JSON tag array via
-/// [`buzz_core::nip10`], the rule shared with relay ingest and ACP.
+/// [`colmenis_core::nip10`], the rule shared with relay ingest and ACP.
 pub(crate) fn thread_markers(tags: &Value) -> ThreadMarkers {
     let parts: Vec<Vec<&str>> = tags
         .as_array()
@@ -15,7 +15,7 @@ pub(crate) fn thread_markers(tags: &Value) -> ThreadMarkers {
                 .map(|a| a.iter().map(|v| v.as_str().unwrap_or("")).collect())
         })
         .collect();
-    buzz_core::nip10::parse_thread_markers_from_parts(parts.iter().map(Vec::as_slice))
+    colmenis_core::nip10::parse_thread_markers_from_parts(parts.iter().map(Vec::as_slice))
 }
 
 /// Render normalized event JSON (from `normalize_events`) in the requested format.
@@ -48,7 +48,7 @@ fn compact_event(event: &Value) -> Value {
 /// tag (channel, mentions, edit targets, diff provenance, ...) is kept verbatim.
 ///
 /// Other agent read surfaces trim the same fields, so change them together,
-/// including buzz-app's MCP (block/buzz-app `src/buzz-mcp/tools.ts`,
+/// including colmenis-app's MCP (aigentis-global-services/cl-agents-desktop `src/colmenis-mcp/tools.ts`,
 /// `Tools.messages`).
 fn agent_event(event: &Value) -> Value {
     let raw_tags = event.get("tags").unwrap_or(&Value::Null);

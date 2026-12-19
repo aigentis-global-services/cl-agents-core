@@ -10,13 +10,13 @@ use uuid::Uuid;
 
 use crate::error::{DbError, Result};
 use crate::Db;
-use buzz_core::{CommunityId, StoredEvent};
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::{CommunityId, StoredEvent};
+use colmenis_datastore_tracing::datastore_span;
 
-// Re-export the canonical enum definitions from buzz-core.
+// Re-export the canonical enum definitions from colmenis-core.
 // These live in core (zero I/O deps) so the SDK can share them
 // without pulling in sqlx/tokio.
-pub use buzz_core::channel::{
+pub use colmenis_core::channel::{
     decide_member_put, ChannelJoinRole, ChannelType, ChannelVisibility, MemberPut, MemberPutDenial,
     MemberRole,
 };
@@ -82,7 +82,7 @@ pub struct ChannelRecord {
     /// Labels published as `["t", <label>]` after the channel type tag.
     pub labels: Vec<String>,
     /// The role a new person gets (`"member"` or `"guest"`). Parse with
-    /// [`buzz_core::channel::ChannelJoinRole::parse_fail_closed`].
+    /// [`colmenis_core::channel::ChannelJoinRole::parse_fail_closed`].
     pub join_role: String,
     /// Whether the channel is left out of channel listings for non-members.
     /// It matters only while the channel is open: anyone can still read and
@@ -127,7 +127,7 @@ pub async fn create_channel(
         )));
     }
 
-    let name = buzz_core::channel::canonical_channel_name(name);
+    let name = colmenis_core::channel::canonical_channel_name(name);
     if name.trim().is_empty() {
         return Err(DbError::InvalidData("channel name is required".into()));
     }
@@ -279,7 +279,7 @@ pub struct NewChannel<'a> {
     pub created_by: &'a [u8],
     /// Ephemeral channel lifetime.
     pub ttl_seconds: Option<i32>,
-    /// Labels validated by `buzz_core::channel::parse_channel_labels`.
+    /// Labels validated by `colmenis_core::channel::parse_channel_labels`.
     pub labels: &'a [String],
     /// Leave the channel out of listings for non-members from the start.
     pub unlisted: bool,
@@ -381,7 +381,7 @@ async fn insert_channel_rows(
         ));
     }
 
-    let name = buzz_core::channel::canonical_channel_name(name);
+    let name = colmenis_core::channel::canonical_channel_name(name);
     if name.trim().is_empty() {
         return Err(DbError::InvalidData("channel name is required".into()));
     }
@@ -489,12 +489,12 @@ fn listed_name_taken(error: sqlx::Error, name: Option<&str>) -> DbError {
 }
 
 /// SQL that is true when `column` holds a legacy channel type
-/// ([`buzz_core::channel::LEGACY_CHANNEL_TYPES`]): `<column> IN ('stream', …)`.
+/// ([`colmenis_core::channel::LEGACY_CHANNEL_TYPES`]): `<column> IN ('stream', …)`.
 ///
 /// A query that a client did not ask to widen uses this, not
 /// `<> 'system'`, so a channel type added later stays hidden (NIP-CL).
 pub(crate) fn legacy_channel_type_sql(column: &str) -> String {
-    let types = buzz_core::channel::LEGACY_CHANNEL_TYPES
+    let types = colmenis_core::channel::LEGACY_CHANNEL_TYPES
         .iter()
         .map(|channel_type| format!("'{channel_type}'"))
         .collect::<Vec<_>>()
@@ -897,7 +897,7 @@ fn group_list_identity_tags(
 ) -> std::result::Result<Vec<nostr::Tag>, nostr::event::tag::Error> {
     let mut tags = vec![nostr::Tag::identifier(group_id)];
     if let Some(identity) = identity {
-        tags.extend(buzz_core::channel::group_state_identity_tags(
+        tags.extend(colmenis_core::channel::group_state_identity_tags(
             &identity.channel_type,
             &identity.labels,
             &identity.created_by,
@@ -909,19 +909,19 @@ fn group_list_identity_tags(
 /// The tags of a channel's relay-signed NIP-29 kind:39000 metadata event.
 ///
 /// This is the single builder for kind:39000: the relay's discovery emitter
-/// and the `buzz-admin` backfill both call it, so the published flags cannot
+/// and the `colmenis-admin` backfill both call it, so the published flags cannot
 /// drift apart. `members` is read only when [`group_metadata_uses_members`]
 /// holds, for DM participant `p` tags.
 ///
 /// The NIP-29 access flags follow the channel's settings:
-/// - `private` (members-only read), or Buzz's explicit `public`;
+/// - `private` (members-only read), or Colmenis's explicit `public`;
 /// - `restricted` (only a writing role may write) for private channels and
 ///   for open channels with `join_role = guest`; an unknown `join_role` fails
 ///   closed to `guest`;
 /// - `closed` (join requests ignored) only when kind:9021 cannot self-join,
 ///   which is every non-open channel.
 ///
-/// Buzz also publishes the explicit `["join_role", ...]` value, so clients
+/// Colmenis also publishes the explicit `["join_role", ...]` value, so clients
 /// can tell what joining gives (show Join or Follow) without inferring it
 /// from the flags, a bare `["unlisted"]` flag when the channel is
 /// unlisted, and a bare `auto_join` tag while the relay joins new
@@ -974,7 +974,7 @@ pub fn group_metadata_tags(channel: &ChannelRecord, members: &[MemberRecord]) ->
     }
     // Channel type tag so clients can distinguish stream/forum/dm without
     // inference, then one `t` per label, then the creator. The same tags lead
-    // 39001 and 39002 (see `buzz_core::channel::group_state_identity_tags`).
+    // 39001 and 39002 (see `colmenis_core::channel::group_state_identity_tags`).
     tags.push(tag(&["t", &channel.channel_type]));
     for label in &channel.labels {
         tags.push(tag(&["t", label]));
@@ -983,7 +983,7 @@ pub fn group_metadata_tags(channel: &ChannelRecord, members: &[MemberRecord]) ->
     // Creation time, so readers can pick the oldest of two channels. The
     // event's own created_at changes on every edit.
     tags.push(tag(&[
-        buzz_core::channel::CHANNEL_CREATED_AT_TAG,
+        colmenis_core::channel::CHANNEL_CREATED_AT_TAG,
         &channel.created_at.timestamp().to_string(),
     ]));
     tags.push(tag(&["join_role", join_role.as_str()]));
@@ -1053,7 +1053,7 @@ impl LockedGroupStateSnapshot {
             ..
         } = self;
         let channel_id = channel.id;
-        if buzz_core::kind::event_kind_i32(event) != kind
+        if colmenis_core::kind::event_kind_i32(event) != kind
             || event.pubkey.to_bytes().as_slice() != relay_pubkey.as_slice()
             || crate::event::extract_d_tag(event) != Some(channel_id.to_string())
         {
@@ -1159,7 +1159,7 @@ pub struct ChannelUpdate {
     /// On any change the `ttl_deadline` is reset to `NOW() + ttl_seconds`.
     pub ttl_seconds: Option<Option<i32>>,
     /// Replacement label set (empty clears it), or `None` to leave unchanged.
-    /// Callers validate with `buzz_core::channel::parse_channel_labels`.
+    /// Callers validate with `colmenis_core::channel::parse_channel_labels`.
     pub labels: Option<Vec<String>>,
     /// New join role (`"member"`/`"guest"`), or `None` to leave unchanged.
     pub join_role: Option<String>,
@@ -1423,7 +1423,7 @@ async fn update_channel_on(
     let tx = &mut *w.tx;
     let community_id = tx.community();
     if let Some(name) = updates.name.as_mut() {
-        *name = buzz_core::channel::canonical_channel_name(name).to_owned();
+        *name = colmenis_core::channel::canonical_channel_name(name).to_owned();
         if name.is_empty() {
             return Err(DbError::InvalidData("channel name is required".into()));
         }
@@ -2636,7 +2636,7 @@ mod group_metadata_tag_tests {
     }
 
     /// Labels follow the type `t` tag and come before the creator `P`, the
-    /// same order as `buzz_core::channel::group_state_identity_tags`.
+    /// same order as `colmenis_core::channel::group_state_identity_tags`.
     #[test]
     fn publishes_labels_between_the_type_and_the_creator() {
         let mut channel = channel("open", "member");
@@ -2644,7 +2644,7 @@ mod group_metadata_tag_tests {
         let tags = group_metadata_tags(&channel, &[]);
         let identity: Vec<&Vec<String>> =
             tags.iter().filter(|t| t[0] == "t" || t[0] == "P").collect();
-        let expected = buzz_core::channel::group_state_identity_tags(
+        let expected = colmenis_core::channel::group_state_identity_tags(
             &channel.channel_type,
             &channel.labels,
             &channel.created_by,
@@ -3809,7 +3809,7 @@ mod postgres_tests {
                 .into_vec()
                 .into_iter()
                 .filter(|(key, _, _, _)| {
-                    key.key().name() == "buzz_db_advisory_lock_acquisitions_total"
+                    key.key().name() == "colmenis_db_advisory_lock_acquisitions_total"
                         && key.key().labels().any(|label| {
                             label.key() == "lock_type"
                                 && label.value()

@@ -1,10 +1,10 @@
 //! Push each new per-community storage snapshot to an operator endpoint.
 //!
-//! `buzz-admin storage-snapshot` replaces one durable snapshot row per run.
-//! When `BUZZ_STORAGE_USAGE_URL` is set, one relay pod (a session advisory
+//! `colmenis-admin storage-snapshot` replaces one durable snapshot row per run.
+//! When `COLMENIS_STORAGE_USAGE_URL` is set, one relay pod (a session advisory
 //! lock) checks that row every few minutes and, when its `completed_at` is
 //! new, POSTs the per-community totals in batches, in the request shape of
-//! kgoose's `POST /v1/buzz/storage-usage/record`. Each batch is NIP-98 signed
+//! kgoose's `POST /v1/colmenis/storage-usage/record`. Each batch is NIP-98 signed
 //! with the relay key, as operator-listener mention notifications are.
 //!
 //! The snapshot row is the retry record: it stays until the next worker run
@@ -21,8 +21,8 @@ use serde::Serialize;
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
-use buzz_db::storage_accounting::{StorageUsageCommunity, StoredStorageSnapshot};
-use buzz_media::BucketSnapshot;
+use colmenis_db::storage_accounting::{StorageUsageCommunity, StoredStorageSnapshot};
+use colmenis_media::BucketSnapshot;
 
 use crate::{nip98::nip98_header, state::AppState};
 
@@ -34,11 +34,11 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// each request body, not how many communities a snapshot reports.
 const BATCH_SIZE: usize = 50;
 
-/// Parse `BUZZ_STORAGE_USAGE_URL`: an HTTP(S) URL without credentials, query,
+/// Parse `COLMENIS_STORAGE_USAGE_URL`: an HTTP(S) URL without credentials, query,
 /// or fragment, the same shape operator-listener endpoints must have.
 pub fn parse_delivery_url(raw: &str) -> Result<url::Url, String> {
     let url = url::Url::parse(raw.trim())
-        .map_err(|e| format!("BUZZ_STORAGE_USAGE_URL is not a valid URL: {e}"))?;
+        .map_err(|e| format!("COLMENIS_STORAGE_USAGE_URL is not a valid URL: {e}"))?;
     if !matches!(url.scheme(), "http" | "https")
         || url.host().is_none()
         || !url.username().is_empty()
@@ -47,14 +47,14 @@ pub fn parse_delivery_url(raw: &str) -> Result<url::Url, String> {
         || url.fragment().is_some()
     {
         return Err(
-            "BUZZ_STORAGE_USAGE_URL must be an HTTP(S) URL without credentials, query, or fragment"
+            "COLMENIS_STORAGE_USAGE_URL must be an HTTP(S) URL without credentials, query, or fragment"
                 .to_string(),
         );
     }
     Ok(url)
 }
 
-/// One POST body: kgoose's `RecordBuzzStorageUsageRequest`. Batches are
+/// One POST body: kgoose's `RecordColmenisStorageUsageRequest`. Batches are
 /// independent requests sharing `measured_at`, the snapshot's RFC 3339
 /// completion time.
 #[derive(Debug, Serialize)]
@@ -130,7 +130,7 @@ trait UsageSource: Sync {
 }
 
 struct DbUsageSource<'a> {
-    db: &'a buzz_db::Db,
+    db: &'a colmenis_db::Db,
 }
 
 #[async_trait::async_trait]
@@ -247,10 +247,11 @@ async fn check_once<S: UsageSource, T: DeliveryTransport>(
 ) -> CheckOutcome {
     let outcome = deliver_new_snapshot(source, transport, url, relay_keypair, progress).await;
     if let Some(label) = outcome.metric_label() {
-        metrics::counter!("buzz_storage_usage_deliveries_total", "outcome" => label).increment(1);
+        metrics::counter!("colmenis_storage_usage_deliveries_total", "outcome" => label)
+            .increment(1);
     }
     if let Some(delivered) = progress.delivered {
-        metrics::gauge!("buzz_storage_usage_delivered_snapshot_timestamp_seconds")
+        metrics::gauge!("colmenis_storage_usage_delivered_snapshot_timestamp_seconds")
             .set(delivered.timestamp() as f64);
     }
     outcome
@@ -364,7 +365,7 @@ pub async fn run_delivery_worker(state: Arc<AppState>, url: url::Url) {
         }
     };
     let source = DbUsageSource { db: &state.db };
-    let mut leader: Option<buzz_db::SessionLeader> = None;
+    let mut leader: Option<colmenis_db::SessionLeader> = None;
     let mut progress = DeliveryProgress::default();
     let mut interval = tokio::time::interval(CHECK_INTERVAL);
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

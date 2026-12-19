@@ -72,7 +72,7 @@ async fn proxied_state(f: &Fixture) -> (Arc<AppState>, Arc<PausingProxy>) {
     url.set_host(Some("127.0.0.1")).unwrap();
     url.set_port(Some(proxy.port)).unwrap();
     let mut state = (*f.state).clone();
-    state.db = production_db_at(url.into(), buzz_db::DbConfig::default()).await;
+    state.db = production_db_at(url.into(), colmenis_db::DbConfig::default()).await;
     (Arc::new(state), proxy)
 }
 
@@ -101,7 +101,7 @@ async fn thread_window_bridge_restarts_both_aux_hops_after_replica_failure() {
         )
         .await
         .unwrap();
-    let db = buzz_db::Db::from_pools(f.pool.clone(), reader.clone());
+    let db = colmenis_db::Db::from_pools(f.pool.clone(), reader.clone());
     db.fence()
         .force_open_for_tests(chrono::Utc::now() + chrono::Duration::seconds(10));
     Arc::make_mut(&mut f.state).db = db;
@@ -147,7 +147,7 @@ async fn thread_window_bridge_restarts_both_aux_hops_after_replica_failure() {
 async fn thread_window_http_deadline_covers_authorization_wait() {
     let mut f = Fixture::new().await;
     // The shared HTTP deadline still applies when the optional DB lock budget is disabled.
-    Arc::make_mut(&mut f.state).db = production_db(buzz_db::DbConfig {
+    Arc::make_mut(&mut f.state).db = production_db(colmenis_db::DbConfig {
         lock_timeout_ms: 0,
         ..Default::default()
     })
@@ -173,16 +173,16 @@ async fn thread_window_bounds_rejected_by_ws_event_handler() {
         None,
         Timestamp::now().as_secs(),
     );
-    let auth = crate::connection::AuthState::Authenticated(buzz_auth::AuthContext {
+    let auth = crate::connection::AuthState::Authenticated(colmenis_auth::AuthContext {
         pubkey: f.keys.public_key(),
         scopes: vec![],
         channel_ids: None,
-        auth_method: buzz_auth::AuthMethod::Nip42,
+        auth_method: colmenis_auth::AuthMethod::Nip42,
         agent_owner_pubkey: None,
     });
     let (mut conn, mut send_rx) = crate::connection::tests::test_conn_with_auth(auth);
     Arc::get_mut(&mut conn).unwrap().tenant =
-        buzz_core::TenantContext::resolved(f.community, f.host.clone());
+        colmenis_core::TenantContext::resolved(f.community, f.host.clone());
     crate::handlers::event::handle_event(forged.clone(), conn, f.state.clone()).await;
     let axum::extract::ws::Message::Text(text) = send_rx.try_recv().unwrap() else {
         panic!("expected ACK")
@@ -273,7 +273,7 @@ async fn thread_window_production_authorization_lock_timeout_is_retryable() {
     assert_authorization_timeout(
         &f,
         "thread database timeout; retry window",
-        Duration::from_millis(buzz_db::DbConfig::default().lock_timeout_ms),
+        Duration::from_millis(colmenis_db::DbConfig::default().lock_timeout_ms),
         DEADLINE,
     )
     .await;
@@ -329,7 +329,10 @@ async fn thread_window_database_timeout_classification_uses_sqlstate() {
         let (status, body) = database_error("test", error.into());
         assert_eq!(status, expected, "{body:?}");
     }
-    let (status, body) = database_error("pool", buzz_db::DbError::Sqlx(sqlx::Error::PoolTimedOut));
+    let (status, body) = database_error(
+        "pool",
+        colmenis_db::DbError::Sqlx(sqlx::Error::PoolTimedOut),
+    );
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
         body.0,

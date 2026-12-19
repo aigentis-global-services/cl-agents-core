@@ -1,11 +1,12 @@
-//! Send an @mention event to a Buzz channel targeting a specific pubkey.
+//! Send an @mention event to a Colmenis channel targeting a specific pubkey.
 //! Usage: mention <channel_uuid> <target_pubkey_hex> <message>
 
-use buzz_test_client::BuzzTestClient;
+use colmenis_test_client::ColmenisTestClient;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     // rustls needs a CryptoProvider even for plain ws:// connections.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let args: Vec<String> = std::env::args().collect();
@@ -17,11 +18,11 @@ async fn main() -> anyhow::Result<()> {
     let target_pubkey = &args[2];
     let message = args[3..].join(" ");
 
-    let url = std::env::var("BUZZ_RELAY_URL").unwrap_or_else(|_| "ws://localhost:3000".into());
+    let url = std::env::var("COLMENIS_RELAY_URL").unwrap_or_else(|_| "ws://localhost:3000".into());
     let keys = Keys::generate();
     println!("Sender pubkey: {}", keys.public_key().to_hex());
 
-    let mut client = BuzzTestClient::connect(&url, &keys).await?;
+    let mut client = ColmenisTestClient::connect(&url, &keys).await?;
 
     let h_tag = Tag::parse(["h", channel_id])?;
     let p_tag = Tag::parse(["p", target_pubkey])?;

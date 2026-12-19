@@ -19,7 +19,7 @@ use chrono::Utc;
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
-use buzz_db::relay_admin_actions::StrandedActionClaim;
+use colmenis_db::relay_admin_actions::StrandedActionClaim;
 
 use crate::state::AppState;
 
@@ -74,9 +74,9 @@ pub(crate) async fn recover_one(state: &Arc<AppState>, claim: StrandedActionClai
     let action_id = rec.id;
 
     // Resolve the community tenant for this action.
-    let community_id = buzz_core::CommunityId::from_uuid(rec.report_community_id);
+    let community_id = colmenis_core::CommunityId::from_uuid(rec.report_community_id);
     let tenant = match state.db.lookup_community_host(community_id).await {
-        Ok(Some(host)) => buzz_core::tenant::TenantContext::resolved(community_id, host),
+        Ok(Some(host)) => colmenis_core::tenant::TenantContext::resolved(community_id, host),
         Ok(None) => {
             warn!(
                 action_id = %action_id,

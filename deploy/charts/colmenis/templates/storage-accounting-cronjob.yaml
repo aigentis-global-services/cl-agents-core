@@ -2,9 +2,9 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "buzz.cronJobName" (dict "root" . "suffix" "storage-accounting") }}
+  name: {{ include "colmenis.cronJobName" (dict "root" . "suffix" "storage-accounting") }}
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
     app.kubernetes.io/component: storage-accounting
 spec:
   schedule: {{ .Values.storageAccounting.schedule | quote }}
@@ -18,14 +18,14 @@ spec:
       template:
         metadata:
           labels:
-            {{- include "buzz.selectorLabels" . | nindent 12 }}
+            {{- include "colmenis.selectorLabels" . | nindent 12 }}
             app.kubernetes.io/component: storage-accounting
-            {{- include "buzz.podLabelsWithVersion" (dict "root" . "labels" .Values.storageAccounting.podLabels) | nindent 12 }}
+            {{- include "colmenis.podLabelsWithVersion" (dict "root" . "labels" .Values.storageAccounting.podLabels) | nindent 12 }}
           annotations:
             {{- toYaml .Values.storageAccounting.podAnnotations | nindent 12 }}
         spec:
           restartPolicy: Never
-          serviceAccountName: {{ default (include "buzz.serviceAccountName" .) .Values.storageAccounting.serviceAccountName }}
+          serviceAccountName: {{ default (include "colmenis.serviceAccountName" .) .Values.storageAccounting.serviceAccountName }}
           securityContext:
             {{- toYaml .Values.relay.securityContext | nindent 12 }}
           {{- with .Values.image.pullSecrets }}
@@ -34,38 +34,38 @@ spec:
           {{- end }}
           containers:
             - name: storage-accounting
-              image: {{ include "buzz.image" . }}
+              image: {{ include "colmenis.image" . }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               securityContext:
                 {{- omit .Values.relay.containerSecurityContext "readOnlyRootFilesystem" | toYaml | nindent 16 }}
                 readOnlyRootFilesystem: true
-              command: ["/usr/local/bin/buzz-admin"]
+              command: ["/usr/local/bin/colmenis-admin"]
               args: ["storage-snapshot", "--max-objects", {{ .Values.storageAccounting.maxObjects | int64 | quote }}]
               env:
-                {{- $s3Endpoint := include "buzz.s3Endpoint" . }}
+                {{- $s3Endpoint := include "colmenis.s3Endpoint" . }}
                 {{- if $s3Endpoint }}
-                - { name: BUZZ_S3_ENDPOINT, value: {{ $s3Endpoint | quote }} }
+                - { name: COLMENIS_S3_ENDPOINT, value: {{ $s3Endpoint | quote }} }
                 {{- end }}
-                - { name: BUZZ_S3_BUCKET, value: {{ .Values.s3.bucket | quote }} }
-                - { name: BUZZ_S3_REGION, value: {{ .Values.s3.region | quote }} }
-                - { name: BUZZ_S3_ADDRESSING_STYLE, value: {{ .Values.s3.addressingStyle | quote }} }
-                - { name: BUZZ_STORAGE_SNAPSHOT_CODE_SHA, value: {{ include "buzz.imageRevision" . | quote }} }
+                - { name: COLMENIS_S3_BUCKET, value: {{ .Values.s3.bucket | quote }} }
+                - { name: COLMENIS_S3_REGION, value: {{ .Values.s3.region | quote }} }
+                - { name: COLMENIS_S3_ADDRESSING_STYLE, value: {{ .Values.s3.addressingStyle | quote }} }
+                - { name: COLMENIS_STORAGE_SNAPSHOT_CODE_SHA, value: {{ include "colmenis.imageRevision" . | quote }} }
                 - name: DATABASE_URL
                   valueFrom:
                     secretKeyRef:
-                      name: {{ include "buzz.envSecretName" . }}
+                      name: {{ include "colmenis.envSecretName" . }}
                       key: DATABASE_URL
-                - name: BUZZ_S3_ACCESS_KEY
+                - name: COLMENIS_S3_ACCESS_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: {{ include "buzz.envSecretName" . }}
-                      key: BUZZ_S3_ACCESS_KEY
+                      name: {{ include "colmenis.envSecretName" . }}
+                      key: COLMENIS_S3_ACCESS_KEY
                       optional: true
-                - name: BUZZ_S3_SECRET_KEY
+                - name: COLMENIS_S3_SECRET_KEY
                   valueFrom:
                     secretKeyRef:
-                      name: {{ include "buzz.envSecretName" . }}
-                      key: BUZZ_S3_SECRET_KEY
+                      name: {{ include "colmenis.envSecretName" . }}
+                      key: COLMENIS_S3_SECRET_KEY
                       optional: true
               resources:
                 {{- toYaml .Values.storageAccounting.resources | nindent 16 }}

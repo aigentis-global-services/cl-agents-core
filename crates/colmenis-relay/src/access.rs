@@ -19,7 +19,7 @@
 //! DEBUG: polling clients make most of them. WebSocket `req` lines stay at
 //! INFO, because an empty subscription can still deliver live events.
 //!
-//! With `BUZZ_CLIENT_IP_HEADER` set, `http`, `auth` and `close` lines also
+//! With `COLMENIS_CLIENT_IP_HEADER` set, `http`, `auth` and `close` lines also
 //! carry `client_ip`: the rightmost entry of that request header, only when it
 //! parses as an IP address. It never replaces `peer_addr`.
 
@@ -27,13 +27,13 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use nostr::{Alphabet, Filter, PublicKey, SingleLetterTag};
 use tracing::Level;
 use uuid::Uuid;
 
 /// The tracing target for every access line.
-pub(crate) const TARGET: &str = "buzz_relay::access";
+pub(crate) const TARGET: &str = "colmenis_relay::access";
 
 /// Most identifiers listed per field; a longer list adds its `*_count`.
 const LIST_CAP: usize = 10;
@@ -351,7 +351,7 @@ impl ReadLog {
     pub(crate) fn refused_sync(
         conn: &crate::connection::ConnectionState,
         sub_id: &str,
-        filter: Option<&buzz_core::artifact_sync::ArtifactSyncFilter>,
+        filter: Option<&colmenis_core::artifact_sync::ArtifactSyncFilter>,
         reason: &'static str,
     ) {
         let filters: Vec<Filter> = filter
@@ -402,7 +402,7 @@ impl ReadLog {
     }
 
     /// Ended by a failed database read.
-    pub(crate) fn db_failed(&mut self, e: &buzz_db::DbError) {
+    pub(crate) fn db_failed(&mut self, e: &colmenis_db::DbError) {
         self.error(if e.is_statement_cancelled() {
             "query_timed_out"
         } else {
@@ -537,7 +537,7 @@ impl WriteLog {
             conn_id: conn.conn_id,
             community: conn.tenant.community(),
             pubkey,
-            kind: buzz_core::kind::event_kind_u32(event),
+            kind: colmenis_core::kind::event_kind_u32(event),
             event_id: event.id.to_hex(),
             answer: None,
             budget: Arc::clone(&conn.refusal_budget),
@@ -618,7 +618,7 @@ pub(crate) enum AuthMethod {
     Blossom,
     /// Dev-mode `X-Pubkey` header: a claimed key that nothing signed.
     XPubkey,
-    /// Admitted by network position alone (`BUZZ_ADMIN_AUTH=disabled`):
+    /// Admitted by network position alone (`COLMENIS_ADMIN_AUTH=disabled`):
     /// no proof and no key.
     NetworkTrusted,
 }
@@ -820,8 +820,8 @@ pub(crate) fn client_ip(
 
 /// A fixed code for a rejected proof. `Nip98Invalid` and `Internal` carry
 /// free text that can echo request data, so they collapse to one code each.
-pub(crate) fn auth_error_code(e: &buzz_auth::AuthError) -> &'static str {
-    use buzz_auth::AuthError as E;
+pub(crate) fn auth_error_code(e: &colmenis_auth::AuthError) -> &'static str {
+    use colmenis_auth::AuthError as E;
     match e {
         E::InvalidSignature => "invalid_signature",
         E::ChallengeMismatch => "challenge_mismatch",
@@ -1534,7 +1534,7 @@ pub(crate) mod tests {
     }
 
     /// Like [`capture_scoped`], with only the access target on, at `level`:
-    /// the HTTP span (target `buzz_relay`) is filtered out.
+    /// the HTTP span (target `colmenis_relay`) is filtered out.
     pub(crate) fn capture_access_only(
         level: Level,
     ) -> (tracing::subscriber::DefaultGuard, Captured) {
@@ -1551,14 +1551,18 @@ pub(crate) mod tests {
         pub(crate) arrived: tokio::sync::Notify,
     }
 
-    impl buzz_auth::Nip98ReplayGuard for StallingReplayGuard {
+    impl colmenis_auth::Nip98ReplayGuard for StallingReplayGuard {
         fn try_mark_in_scope<'a>(
             &'a self,
             _scope: &'a str,
             _event_id: &'a nostr::EventId,
             _ttl_secs: u64,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>> + Send + 'a>,
+            Box<
+                dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
+                    + Send
+                    + 'a,
+            >,
         > {
             self.arrived.notify_one();
             Box::pin(std::future::pending())
@@ -1757,7 +1761,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// Under `buzz_relay::access=warn` an `error` read still carries its
+    /// Under `colmenis_relay::access=warn` an `error` read still carries its
     /// filter summary, and never the search text.
     #[test]
     fn warn_only_error_lines_keep_the_filter_summary() {
@@ -2101,10 +2105,10 @@ pub(crate) mod tests {
             .snapshot()
             .into_vec()
             .into_iter()
-            .filter(|(key, ..)| key.key().name() == "buzz_ws_read_seconds")
+            .filter(|(key, ..)| key.key().name() == "colmenis_ws_read_seconds")
             .map(|(key, _, _, value)| {
                 let metrics_util::debugging::DebugValue::Histogram(samples) = value else {
-                    panic!("buzz_ws_read_seconds must be a histogram");
+                    panic!("colmenis_ws_read_seconds must be a histogram");
                 };
                 let label = |name: &str| {
                     key.key()

@@ -13,7 +13,7 @@
 //! while the relay runs switches it without a restart.
 //!
 //! A search that names a kind outside
-//! [`buzz_db::search_outbox::SEARCHABLE_KINDS`], or names no kinds, stays on
+//! [`colmenis_db::search_outbox::SEARCHABLE_KINDS`], or names no kinds, stays on
 //! Postgres at every setting: the index would silently drop those results.
 //! So does a full-text search using syntax the index does not parse (a
 //! `"phrase"`, a `-word` exclusion or `or`). That is a routing rule known
@@ -26,17 +26,17 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use buzz_feature_flags::{EvaluationContext, FlagEvaluator, IntegerFlag};
+use colmenis_feature_flags::{EvaluationContext, FlagEvaluator, IntegerFlag};
 use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
 use tracing::info;
 
-use buzz_db::search_outbox::SEARCHABLE_KINDS;
+use colmenis_db::search_outbox::SEARCHABLE_KINDS;
 
 use crate::opensearch::SearchIndex;
 use crate::{SearchError, SearchMode, SearchQuery, SearchResult};
 
 /// Integer flag choosing the search backend for the relay; see the module
-/// docs. Environment form: `BUZZ_FEATURE_FLAG_SEARCH_BACKEND`.
+/// docs. Environment form: `COLMENIS_FEATURE_FLAG_SEARCH_BACKEND`.
 pub const SEARCH_BACKEND_FLAG: IntegerFlag = IntegerFlag::new("search.backend", 0);
 
 /// Longest a shadow OpenSearch query may run before it is abandoned and
@@ -69,7 +69,7 @@ impl BackendSetting {
             1 => Self::Shadow,
             2 => Self::OpenSearch,
             _ => {
-                metrics::counter!("buzz_search_backend_flag_invalid_total").increment(1);
+                metrics::counter!("colmenis_search_backend_flag_invalid_total").increment(1);
                 Self::Postgres
             }
         }
@@ -284,7 +284,7 @@ async fn shadow(
         _ => None,
     };
     if let Some(overlap) = overlap {
-        metrics::histogram!("buzz_search_shadow_overlap_ratio").record(overlap);
+        metrics::histogram!("colmenis_search_shadow_overlap_ratio").record(overlap);
     }
     info!(
         community = %query.community,
@@ -330,13 +330,13 @@ fn hits_outcome(query: &SearchQuery, result: &SearchResult) -> &'static str {
 
 fn record(engine: Engine, role: &'static str, elapsed: Duration, outcome: &'static str) {
     metrics::histogram!(
-        "buzz_search_duration_seconds",
+        "colmenis_search_duration_seconds",
         "backend" => engine.label(),
         "role" => role,
     )
     .record(elapsed.as_secs_f64());
     metrics::counter!(
-        "buzz_search_requests_total",
+        "colmenis_search_requests_total",
         "backend" => engine.label(),
         "role" => role,
         "outcome" => outcome,
@@ -346,7 +346,7 @@ fn record(engine: Engine, role: &'static str, elapsed: Duration, outcome: &'stat
 
 fn skipped(setting: BackendSetting, reason: &'static str) {
     metrics::counter!(
-        "buzz_search_opensearch_skipped_total",
+        "colmenis_search_opensearch_skipped_total",
         "setting" => setting.label(),
         "reason" => reason,
     )
@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn only_searches_of_indexed_kinds_reach_the_index() {
         let query = |kinds: Option<Vec<i32>>| SearchQuery {
-            community: buzz_core::CommunityId::from_uuid(uuid::Uuid::nil()),
+            community: colmenis_core::CommunityId::from_uuid(uuid::Uuid::nil()),
             q: "word".into(),
             channel_scope: crate::ChannelScope::Any,
             kinds,

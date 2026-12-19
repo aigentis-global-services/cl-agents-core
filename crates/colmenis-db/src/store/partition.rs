@@ -3,8 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Datelike, NaiveDate, TimeZone, Timelike, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool, Row};
 
@@ -24,7 +24,7 @@ const PARTITIONED_TABLES: &[&str] = &["events"];
 /// Maximum future-month horizon accepted by catalog audits and creation.
 ///
 /// The relay uses [`PARTITION_MANAGER_MONTHS_AHEAD`]. Keeping the public API bounded prevents an
-/// operator-supplied `buzz-admin partition-audit --months-ahead` value from
+/// operator-supplied `colmenis-admin partition-audit --months-ahead` value from
 /// allocating or iterating an effectively unbounded report.
 pub const MAX_PARTITION_MONTHS_AHEAD: u32 = 120;
 
@@ -456,14 +456,14 @@ async fn audit_partition_catalog_report_at_with_timeout(
             }
             Ok(Err(error)) => {
                 metrics::counter!(
-                    "buzz_partition_audit_runs_total",
+                    "colmenis_partition_audit_runs_total",
                     "table" => table,
                     "outcome" => "error"
                 )
                 .increment(1);
                 refresh_last_success_recency(table);
                 metrics::histogram!(
-                    "buzz_partition_audit_duration_seconds",
+                    "colmenis_partition_audit_duration_seconds",
                     "table" => table
                 )
                 .record(started.elapsed().as_secs_f64());
@@ -474,14 +474,14 @@ async fn audit_partition_catalog_report_at_with_timeout(
             }
             Err(_) => {
                 metrics::counter!(
-                    "buzz_partition_audit_runs_total",
+                    "colmenis_partition_audit_runs_total",
                     "table" => table,
                     "outcome" => "error"
                 )
                 .increment(1);
                 refresh_last_success_recency(table);
                 metrics::histogram!(
-                    "buzz_partition_audit_duration_seconds",
+                    "colmenis_partition_audit_duration_seconds",
                     "table" => table
                 )
                 .record(started.elapsed().as_secs_f64());
@@ -1039,7 +1039,7 @@ fn qualified_relation_name(schema: &str, relation: &str) -> String {
     )
 }
 
-/// Export every `buzz_partition_audit_runs_total` series at zero.
+/// Export every `colmenis_partition_audit_runs_total` series at zero.
 ///
 /// Prometheus `increase()` ignores the first sample of a new series, so an
 /// outcome first seen mid-run would otherwise be invisible to rate-based
@@ -1048,7 +1048,7 @@ pub fn initialize_audit_metric_series() {
     for &table in PARTITIONED_TABLES {
         for outcome in ["ok", "degraded", "error"] {
             metrics::counter!(
-                "buzz_partition_audit_runs_total",
+                "colmenis_partition_audit_runs_total",
                 "table" => table,
                 "outcome" => outcome
             )
@@ -1062,7 +1062,7 @@ pub fn initialize_audit_metric_series() {
 /// table that never succeeded exports 0, which reads as maximally stale.
 fn refresh_last_success_recency(table: &'static str) {
     metrics::gauge!(
-        "buzz_partition_audit_last_success_timestamp_seconds",
+        "colmenis_partition_audit_last_success_timestamp_seconds",
         "table" => table
     )
     .increment(0.0);
@@ -1087,48 +1087,48 @@ fn emit_audit_metrics(audit: &PartitionTableAudit, duration_seconds: f64, now: D
         .count();
 
     metrics::counter!(
-        "buzz_partition_audit_runs_total",
+        "colmenis_partition_audit_runs_total",
         "table" => audit.table,
         "outcome" => outcome
     )
     .increment(1);
-    metrics::gauge!("buzz_partition_serving_safe", "table" => audit.table)
+    metrics::gauge!("colmenis_partition_serving_safe", "table" => audit.table)
         .set(if audit.serving_safe { 1.0 } else { 0.0 });
-    metrics::gauge!("buzz_partition_uncovered_months", "table" => audit.table)
+    metrics::gauge!("colmenis_partition_uncovered_months", "table" => audit.table)
         .set(uncovered as f64);
     metrics::gauge!(
-        "buzz_partition_catch_all_covered_months",
+        "colmenis_partition_catch_all_covered_months",
         "table" => audit.table
     )
     .set(catch_all as f64);
     metrics::gauge!(
-        "buzz_partition_default_covered_months",
+        "colmenis_partition_default_covered_months",
         "table" => audit.table
     )
     .set(default as f64);
-    metrics::gauge!("buzz_partition_anomalous_children", "table" => audit.table)
+    metrics::gauge!("colmenis_partition_anomalous_children", "table" => audit.table)
         .set(audit.anomalous_children() as f64);
-    metrics::gauge!("buzz_partition_catch_all_nonempty", "table" => audit.table)
+    metrics::gauge!("colmenis_partition_catch_all_nonempty", "table" => audit.table)
         .set(audit.nonempty_catch_all_count() as f64);
-    metrics::gauge!("buzz_partition_default_nonempty", "table" => audit.table)
+    metrics::gauge!("colmenis_partition_default_nonempty", "table" => audit.table)
         .set(audit.nonempty_default_count() as f64);
     metrics::gauge!(
-        "buzz_partition_trigger_parity_missing",
+        "colmenis_partition_trigger_parity_missing",
         "table" => audit.table
     )
     .set(audit.missing_trigger_count() as f64);
     metrics::gauge!(
-        "buzz_partition_trigger_parity_extra",
+        "colmenis_partition_trigger_parity_extra",
         "table" => audit.table
     )
     .set(audit.extra_trigger_count() as f64);
     metrics::histogram!(
-        "buzz_partition_audit_duration_seconds",
+        "colmenis_partition_audit_duration_seconds",
         "table" => audit.table
     )
     .record(duration_seconds);
     metrics::gauge!(
-        "buzz_partition_audit_last_success_timestamp_seconds",
+        "colmenis_partition_audit_last_success_timestamp_seconds",
         "table" => audit.table
     )
     .set(now.timestamp() as f64);
@@ -1621,7 +1621,7 @@ mod tests {
             MAX_PARTITION_MONTHS_AHEAD as i32
         );
         let pool = sqlx::postgres::PgPoolOptions::new()
-            .connect_lazy("postgres://127.0.0.1:1/buzz")
+            .connect_lazy("postgres://127.0.0.1:1/colmenis")
             .expect("lazy test pool");
 
         let report = audit_partition_catalog_report_at(
@@ -1859,7 +1859,7 @@ mod tests {
             .into_vec()
             .into_iter()
             .find_map(|(key, _, _, value)| {
-                (key.key().name() == "buzz_partition_trigger_parity_extra").then(|| {
+                (key.key().name() == "colmenis_partition_trigger_parity_extra").then(|| {
                     let metrics_util::debugging::DebugValue::Gauge(value) = value else {
                         panic!("extra-trigger metric must be a gauge");
                     };
@@ -2026,7 +2026,7 @@ mod tests {
                 .into_vec()
                 .into_iter()
                 .find_map(|(key, _, _, _)| {
-                    (key.key().name() == "buzz_partition_audit_runs_total").then(|| {
+                    (key.key().name() == "colmenis_partition_audit_runs_total").then(|| {
                         key.key()
                             .labels()
                             .find(|label| label.key() == "outcome")
@@ -3180,7 +3180,7 @@ mod tests {
                     .into_vec()
                     .into_iter()
                     .find_map(|(key, _, _, value)| {
-                        (key.key().name() == "buzz_partition_default_nonempty").then(|| {
+                        (key.key().name() == "colmenis_partition_default_nonempty").then(|| {
                             let metrics_util::debugging::DebugValue::Gauge(value) = value else {
                                 panic!("default occupancy metric must be a gauge");
                             };

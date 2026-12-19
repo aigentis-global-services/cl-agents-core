@@ -7,11 +7,11 @@ tests:
     templates:
       - templates/quickstart-minio.yaml
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       postgresql.enabled: true
       minio.enabled: true
-      secrets.existingSecret: "buzz-secrets"
+      secrets.existingSecret: "colmenis-secrets"
     asserts:
       - failedTemplate:
           errorPattern: "incompatible with secrets.existingSecret"

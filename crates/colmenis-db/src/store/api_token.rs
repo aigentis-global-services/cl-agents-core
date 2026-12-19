@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use crate::error::{DbError, Result};
 use crate::Db;
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 
 /// Create a new API token record. The caller is responsible for generating
 /// the raw token and computing its SHA-256 hash.
@@ -751,8 +751,8 @@ mod postgres_tests {
         let id_b = raw_insert_token(&db.pool, community_b, &shared_hash, &owner_b, "token-B").await;
         assert_ne!(id_a, id_b, "ids must differ");
 
-        let cid_a = buzz_core::CommunityId::from_uuid(community_a);
-        let cid_b = buzz_core::CommunityId::from_uuid(community_b);
+        let cid_a = colmenis_core::CommunityId::from_uuid(community_a);
+        let cid_b = colmenis_core::CommunityId::from_uuid(community_b);
 
         // Lookup scoped to A returns A's row, never B's.
         let from_a: ApiTokenRecord = db
@@ -780,7 +780,7 @@ mod postgres_tests {
 
         // Lookup with the hash but a third (unrelated) community returns None.
         let community_c = make_community(&db.pool).await;
-        let cid_c = buzz_core::CommunityId::from_uuid(community_c);
+        let cid_c = colmenis_core::CommunityId::from_uuid(community_c);
         let from_c = db
             .get_api_token_by_hash_including_revoked(cid_c, &shared_hash)
             .await
@@ -813,8 +813,8 @@ mod postgres_tests {
         let id_b =
             raw_insert_token(&db.pool, community_b, &shared_hash, &owner_b, "active-B").await;
 
-        let cid_a = buzz_core::CommunityId::from_uuid(community_a);
-        let cid_b = buzz_core::CommunityId::from_uuid(community_b);
+        let cid_a = colmenis_core::CommunityId::from_uuid(community_a);
+        let cid_b = colmenis_core::CommunityId::from_uuid(community_b);
 
         let from_a = db
             .get_api_token_by_hash(cid_a, &shared_hash)

@@ -5,20 +5,20 @@ use std::{collections::HashMap, sync::Arc};
 use axum::body::Bytes;
 use tracing::{debug, error, info, warn};
 
-use buzz_core::event::StoredEvent;
-use buzz_core::kind::{
+use colmenis_core::event::StoredEvent;
+use colmenis_core::kind::{
     event_kind_u32, is_ephemeral, is_unshared_gated_event, KIND_AGENT_OBSERVER_FRAME,
     KIND_AGENT_PRESENCE, KIND_GIFT_WRAP, KIND_PRESENCE_UPDATE, KIND_SOLO_MEMBER_ROLE,
     KIND_TYPING_INDICATOR,
 };
-use buzz_core::observer::{
+use colmenis_core::observer::{
     content_looks_like_nip44, OBSERVER_AGENT_TAG, OBSERVER_FRAME_CONTROL, OBSERVER_FRAME_TAG,
     OBSERVER_FRAME_TELEMETRY,
 };
-use buzz_core::tenant::TenantContext;
-use buzz_core::verification::verify_event;
-use buzz_core::CommunityId;
-use buzz_pubsub::EventTopic;
+use colmenis_core::tenant::TenantContext;
+use colmenis_core::verification::verify_event;
+use colmenis_core::CommunityId;
+use colmenis_pubsub::EventTopic;
 use nostr::{Event, PublicKey};
 
 use crate::connection::{AuthState, ConnectionState};
@@ -58,7 +58,7 @@ pub(crate) fn bounded_kind_label(kind: u32) -> String {
 /// class (`invalid`, `auth`, `error`). Failures are timed too, so a slow
 /// failing store shows in the latency instead of hiding from it.
 fn record_event_processing(start: std::time::Instant, outcome: &'static str) {
-    metrics::histogram!("buzz_event_processing_seconds", "outcome" => outcome)
+    metrics::histogram!("colmenis_event_processing_seconds", "outcome" => outcome)
         .record(start.elapsed().as_secs_f64());
 }
 
@@ -173,7 +173,7 @@ async fn check_fanout_access(
     // only paths that route author-only kinds — so no such delivery can bypass
     // it. It runs before (and independent of) the channel-membership filter
     // below because author-only kinds are stored globally (channel_id = None).
-    let matches = if buzz_core::kind::is_author_only_event_kind(&stored_event.event) {
+    let matches = if colmenis_core::kind::is_author_only_event_kind(&stored_event.event) {
         let author = stored_event.event.pubkey.to_bytes();
         matches
             .into_iter()
@@ -191,7 +191,8 @@ async fn check_fanout_access(
     // Shared-read gate (fan-out): SHARED_GATED_KINDS events fan out to all
     // connections only when carrying ["shared","true"]. Unshared ones are
     // delivered only to the author's own connections, matching REQ semantics.
-    let matches = if buzz_core::kind::is_shared_gated_kind(event_kind_u32(&stored_event.event)) {
+    let matches = if colmenis_core::kind::is_shared_gated_kind(event_kind_u32(&stored_event.event))
+    {
         let author = stored_event.event.pubkey.to_bytes();
         matches
             .into_iter()
@@ -217,7 +218,7 @@ async fn check_fanout_access(
     // delivery share it — a kindless `ids:[…]` subscription can otherwise
     // match these events.
     let kind = event_kind_u32(&stored_event.event);
-    let matches = if buzz_core::kind::RESULT_GATED_KINDS.contains(&kind) {
+    let matches = if colmenis_core::kind::RESULT_GATED_KINDS.contains(&kind) {
         matches
             .into_iter()
             .filter(|(conn_id, _)| {
@@ -225,7 +226,7 @@ async fn check_fanout_access(
                     .conn_manager
                     .pubkey_for_conn(*conn_id)
                     .is_some_and(|pk| {
-                        buzz_core::filter::reader_authorized_for_event(
+                        colmenis_core::filter::reader_authorized_for_event(
                             &stored_event.event,
                             &hex::encode(pk),
                         )
@@ -258,7 +259,7 @@ async fn check_fanout_access(
         Ok(_) => {}
         // A deleted channel grants no one access. That is an answer, not a
         // failed check, so its recipients are not unverified.
-        Err(buzz_db::DbError::ChannelNotFound(_)) => return verified(Vec::new()),
+        Err(colmenis_db::DbError::ChannelNotFound(_)) => return verified(Vec::new()),
         Err(e) => {
             // Fail closed: if we cannot determine visibility, do not leak a
             // possibly-private channel's events.
@@ -347,7 +348,7 @@ pub(crate) async fn fan_out_event_to_local_subscribers(
 ) {
     let matches = state.sub_registry.fan_out_scoped(community_id, stored);
     let matches = route_fanout_matches(state, community_id, stored, matches, None).await;
-    metrics::histogram!("buzz_fanout_recipients").record(matches.len() as f64);
+    metrics::histogram!("colmenis_fanout_recipients").record(matches.len() as f64);
     if matches.is_empty() {
         return;
     }
@@ -381,7 +382,10 @@ pub(crate) async fn fan_out_event_to_local_subscribers(
 
 /// Fan out one event received from Redis pub/sub to this relay's local subscribers.
 #[tracing::instrument(skip_all)]
-pub async fn fan_out_pubsub_event(state: &Arc<AppState>, channel_event: buzz_pubsub::ChannelEvent) {
+pub async fn fan_out_pubsub_event(
+    state: &Arc<AppState>,
+    channel_event: colmenis_pubsub::ChannelEvent,
+) {
     if take_local_echo(state, &channel_event) {
         return;
     }
@@ -396,7 +400,10 @@ pub async fn fan_out_pubsub_event(state: &Arc<AppState>, channel_event: buzz_pub
 /// *different* community is a distinct delivery and must not be suppressed.
 /// The cache has TTL-based eviction (60s) so entries are bounded regardless of
 /// subscriber health.
-pub(crate) fn take_local_echo(state: &AppState, channel_event: &buzz_pubsub::ChannelEvent) -> bool {
+pub(crate) fn take_local_echo(
+    state: &AppState,
+    channel_event: &colmenis_pubsub::ChannelEvent,
+) -> bool {
     let echo_key = (
         channel_event.community_id,
         channel_event.event.id.to_bytes(),
@@ -414,10 +421,10 @@ pub(crate) fn take_local_echo(state: &AppState, channel_event: &buzz_pubsub::Cha
 /// `Channel(id)` for a per-channel event, `Global` for a channel-less one.
 /// Convert back to the `Option<Uuid>` channel id `fan_out()` indexes on —
 /// `Global` selects the global subscriber index.
-pub(crate) fn pubsub_stored_event(channel_event: buzz_pubsub::ChannelEvent) -> StoredEvent {
+pub(crate) fn pubsub_stored_event(channel_event: colmenis_pubsub::ChannelEvent) -> StoredEvent {
     let channel_id = match channel_event.topic {
-        buzz_pubsub::EventTopic::Channel(id) => Some(id),
-        buzz_pubsub::EventTopic::Global => None,
+        colmenis_pubsub::EventTopic::Channel(id) => Some(id),
+        colmenis_pubsub::EventTopic::Global => None,
     };
     StoredEvent::new(channel_event.event, channel_id)
 }
@@ -431,7 +438,7 @@ pub(crate) async fn deliver_pubsub_event(
 ) {
     let matches = state.sub_registry.fan_out_scoped(community_id, stored);
     let matches = route_fanout_matches(state, community_id, stored, matches, None).await;
-    metrics::counter!("buzz_multinode_fanout_total").increment(1);
+    metrics::counter!("colmenis_multinode_fanout_total").increment(1);
     if matches.is_empty() {
         return;
     }
@@ -495,7 +502,7 @@ pub(crate) async fn dispatch_persistent_event(
     let stored_event = stored_event.clone();
     let actor_pubkey_hex = actor_pubkey_hex.to_owned();
 
-    metrics::counter!("buzz_post_commit_dispatch_scheduled_total").increment(1);
+    metrics::counter!("colmenis_post_commit_dispatch_scheduled_total").increment(1);
     tokio::spawn(async move {
         let recipients = dispatch_persistent_event_inner(
             &tenant,
@@ -529,7 +536,7 @@ async fn dispatch_persistent_event_inner(
 ) -> usize {
     // No `crate::conformance` emit here — the spec doesn't have a
     // separate fan-out action. Acceptance was already recorded at the
-    // ingest seam (`crates/buzz-relay/src/handlers/ingest.rs`'s
+    // ingest seam (`crates/colmenis-relay/src/handlers/ingest.rs`'s
     // WriteInsert/WriteInsertGlobal/WriteDuplicate emit). The fan-out
     // surfaces as `ReadMessageRows` observations on the subscriber side
     // (read seam in req.rs, emitted by the held-back read-seam diff).
@@ -552,7 +559,7 @@ async fn dispatch_persistent_event_inner(
         threaded_visibility.as_ref(),
     )
     .await;
-    metrics::histogram!("buzz_fanout_recipients").record(matches.len() as f64);
+    metrics::histogram!("colmenis_fanout_recipients").record(matches.len() as f64);
     debug!(
         event_id = %event_id_hex,
         channel_id = ?stored_event.channel_id,
@@ -564,7 +571,7 @@ async fn dispatch_persistent_event_inner(
         Ok(json) => json,
         Err(e) => {
             error!(event_id = %event_id_hex, "Failed to serialize event for fan-out: {e}");
-            metrics::counter!("buzz_post_commit_dispatch_errors_total", "stage" => "serialize")
+            metrics::counter!("colmenis_post_commit_dispatch_errors_total", "stage" => "serialize")
                 .increment(1);
             return 0;
         }
@@ -603,14 +610,12 @@ async fn dispatch_persistent_event_inner(
 
     // Skip workflow triggering for workflow-execution kinds and relay-signed workflow messages.
     let is_relay_workflow_msg = stored_event.event.pubkey == state.relay_keypair.public_key()
-        && stored_event
-            .event
-            .tags
-            .iter()
-            .any(|t| t.as_slice().first().map(|s| s.as_str()) == Some("buzz:workflow"));
+        && stored_event.event.tags.iter().any(|t| {
+            t.as_slice().first().map(|s| s.as_str()) == Some(colmenis_core::wire::WORKFLOW_TAG)
+        });
 
-    if !buzz_core::kind::is_workflow_execution_kind(kind_u32)
-        && !buzz_core::kind::is_command_kind(kind_u32)
+    if !colmenis_core::kind::is_workflow_execution_kind(kind_u32)
+        && !colmenis_core::kind::is_command_kind(kind_u32)
         && !is_relay_workflow_msg
         && kind_u32 != KIND_GIFT_WRAP
     {
@@ -632,7 +637,7 @@ async fn dispatch_persistent_event_inner(
                 tracing::error!(event_id = ?workflow_event.event.id, "Workflow trigger failed: {e}");
             } else {
                 metrics::counter!(
-                    "buzz_workflow_runs_total",
+                    "colmenis_workflow_runs_total",
                     "trigger" => trigger_kind,
                     "community" => workflow_community_host
                 )
@@ -662,9 +667,9 @@ async fn enqueue_event_created_audit(
     // DB is genuinely overloaded and the relay should slow down rather than
     // accumulate unbounded in-memory state. DB write failures in the worker are
     // logged but not retried (same as the previous per-event tokio::spawn).
-    let audit_entry = buzz_audit::NewAuditEntry {
+    let audit_entry = colmenis_audit::NewAuditEntry {
         community_id: tenant.community(),
-        action: buzz_audit::AuditAction::EventCreated,
+        action: colmenis_audit::AuditAction::EventCreated,
         // Record the *actor* the caller resolved (authenticated principal for
         // ingest, triggering user for workflow posts), not `stored_event.event
         // .pubkey`. For relay-signed events (workflow sink, side-effect emits)
@@ -680,7 +685,7 @@ async fn enqueue_event_created_audit(
     };
     if let Err(e) = audit_tx.send(audit_entry).await {
         error!(event_id = %event_id_hex, "Audit channel closed — entry lost: {e}");
-        metrics::counter!("buzz_audit_send_errors_total").increment(1);
+        metrics::counter!("colmenis_audit_send_errors_total").increment(1);
     }
 }
 
@@ -706,12 +711,12 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
     // Rationale: bounded_kind_label passes through all 10k values in
     // 20000..=29999 (client-controlled ephemeral range). Crossing kind ×
     // community would produce up to millions of series. Keep kind fleet-wide.
-    metrics::counter!("buzz_events_received_total", "kind" => kind_str).increment(1);
+    metrics::counter!("colmenis_events_received_total", "kind" => kind_str).increment(1);
     // Per-community volume counter: community-only, no kind tag.
     // Use this for per-community throughput graphs; the fleet counter above
     // for per-kind breakdowns.
     metrics::counter!(
-        "buzz_community_events_received_total",
+        "colmenis_community_events_received_total",
         "community" => conn.tenant.host().to_owned()
     )
     .increment(1);
@@ -753,7 +758,7 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
         return;
     }
 
-    if kind_u32 == buzz_core::kind::KIND_AUTH {
+    if kind_u32 == colmenis_core::kind::KIND_AUTH {
         reject("invalid");
         write.ok(
             &conn,
@@ -769,7 +774,7 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
     // in ingest, and so does NIP-43 leave (28936), which is ephemeral-range but
     // ingested.
     if kind_u32 == KIND_AGENT_OBSERVER_FRAME
-        || (is_ephemeral(kind_u32) && kind_u32 != buzz_core::kind::KIND_NIP43_LEAVE_REQUEST)
+        || (is_ephemeral(kind_u32) && kind_u32 != colmenis_core::kind::KIND_NIP43_LEAVE_REQUEST)
     {
         if let Err(e) =
             super::ingest::enforce_write_restriction(&state, &conn.tenant, kind_u32, &auth_pubkey)
@@ -792,7 +797,7 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
     }
 
     if kind_u32 == KIND_AGENT_OBSERVER_FRAME {
-        if !scopes.is_empty() && !scopes.contains(&buzz_auth::Scope::MessagesWrite) {
+        if !scopes.is_empty() && !scopes.contains(&colmenis_auth::Scope::MessagesWrite) {
             reject("scope");
             write.ok(
                 &conn,
@@ -840,8 +845,8 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
     // NIP-43 leave (28936) sits in the ephemeral range but is a membership
     // command: it must reach ingest, which removes membership and revokes
     // live access.
-    if is_ephemeral(kind_u32) && kind_u32 != buzz_core::kind::KIND_NIP43_LEAVE_REQUEST {
-        if !scopes.is_empty() && !scopes.contains(&buzz_auth::Scope::MessagesWrite) {
+    if is_ephemeral(kind_u32) && kind_u32 != colmenis_core::kind::KIND_NIP43_LEAVE_REQUEST {
+        if !scopes.is_empty() && !scopes.contains(&colmenis_auth::Scope::MessagesWrite) {
             reject("scope");
             write.ok(
                 &conn,
@@ -964,7 +969,7 @@ pub async fn handle_event(event: Event, conn: Arc<ConnectionState>, state: Arc<A
     match super::ingest::ingest_event(&state, &conn.tenant, event, ingest_auth).await {
         Ok(result) => {
             if result.accepted {
-                // buzz_events_stored_total is emitted inside ingest_event()
+                // colmenis_events_stored_total is emitted inside ingest_event()
                 // (shared WS/HTTP seam), not here.
                 info!(
                     event_id = %result.event_id,
@@ -1566,11 +1571,11 @@ mod tests {
     use std::sync::atomic::AtomicU8;
     use std::sync::Arc;
 
-    use buzz_core::kind::{
+    use colmenis_core::kind::{
         KIND_AGENT_OBSERVER_FRAME, KIND_CANVAS, KIND_FORUM_COMMENT, KIND_FORUM_POST,
         KIND_FORUM_VOTE, KIND_PRESENCE_UPDATE, KIND_STREAM_MESSAGE, KIND_STREAM_MESSAGE_DIFF,
     };
-    use buzz_core::observer::{
+    use colmenis_core::observer::{
         encrypt_observer_payload, OBSERVER_AGENT_TAG, OBSERVER_FRAME_CONTROL, OBSERVER_FRAME_TAG,
         OBSERVER_FRAME_TELEMETRY,
     };
@@ -1764,8 +1769,10 @@ mod tests {
     async fn observer_frame_rate_limiter_is_scoped_by_community() {
         let state = fanout_access::test_state().await;
         let agent_key = Keys::generate().public_key().to_bytes();
-        let community_a = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::from_u128(0xAAAA));
-        let community_b = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::from_u128(0xBBBB));
+        let community_a =
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::from_u128(0xAAAA));
+        let community_b =
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::from_u128(0xBBBB));
 
         for _ in 0..100 {
             assert!(!super::observer_frame_rate_limited(
@@ -1792,8 +1799,8 @@ mod tests {
         let owner = Keys::generate();
         let agent_bytes = agent.public_key().to_bytes().to_vec();
         let owner_bytes = owner.public_key().to_bytes().to_vec();
-        let community_a = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
-        let community_b = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
+        let community_a = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
+        let community_b = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
 
         state.observer_owner_cache.insert(
             (community_a, agent_bytes.clone(), owner_bytes.clone()),
@@ -1834,14 +1841,14 @@ mod tests {
         let conn = Arc::new(crate::connection::ConnectionState {
             refusal_budget: Default::default(),
             conn_id: Uuid::new_v4(),
-            tenant: buzz_core::TenantContext::resolved(community_b, "b.example"),
+            tenant: colmenis_core::TenantContext::resolved(community_b, "b.example"),
             remote_addr: "127.0.0.1:1234".parse().expect("socket addr"),
             auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                buzz_auth::AuthContext {
+                colmenis_auth::AuthContext {
                     pubkey: agent.public_key(),
                     scopes: vec![],
                     channel_ids: None,
-                    auth_method: buzz_auth::AuthMethod::Nip42,
+                    auth_method: colmenis_auth::AuthMethod::Nip42,
                     agent_owner_pubkey: None,
                 },
             )),
@@ -1890,7 +1897,7 @@ mod tests {
     // PostgreSQL/Redis tests are discovered by the isolated postgres-ci lane.
     mod presence_storage_postgres_tests {
         use super::*;
-        use buzz_core::{CommunityId, TenantContext};
+        use colmenis_core::{CommunityId, TenantContext};
         use nostr::Filter;
 
         async fn exercise(storage_available: bool, statuses: &[&str]) {
@@ -1927,11 +1934,11 @@ mod tests {
                 tenant: tenant.clone(),
                 remote_addr: "127.0.0.1:1234".parse().unwrap(),
                 auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                    buzz_auth::AuthContext {
+                    colmenis_auth::AuthContext {
                         pubkey: keys.public_key(),
                         scopes: vec![],
                         channel_ids: None,
-                        auth_method: buzz_auth::AuthMethod::Nip42,
+                        auth_method: colmenis_auth::AuthMethod::Nip42,
                         agent_owner_pubkey: None,
                     },
                 )),
@@ -2089,11 +2096,11 @@ mod tests {
                 tenant: tenant.clone(),
                 remote_addr: "127.0.0.1:1234".parse().unwrap(),
                 auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                    buzz_auth::AuthContext {
+                    colmenis_auth::AuthContext {
                         pubkey: owner.public_key(),
                         scopes: vec![],
                         channel_ids: None,
-                        auth_method: buzz_auth::AuthMethod::Nip42,
+                        auth_method: colmenis_auth::AuthMethod::Nip42,
                         agent_owner_pubkey: None,
                     },
                 )),
@@ -2179,7 +2186,7 @@ mod tests {
         /// whose closure cannot host an await) keeps the thread-local
         /// recorder installed across the `.await` points of this
         /// single-threaded test runtime — the same convention as the
-        /// buzz-db route-decision counter tests. The isolated postgres-ci
+        /// colmenis-db route-decision counter tests. The isolated postgres-ci
         /// lane runs each test in its own nextest process, so no parallel
         /// test can race this counter snapshot.
         #[tokio::test]
@@ -2212,11 +2219,11 @@ mod tests {
                 tenant: tenant.clone(),
                 remote_addr: "127.0.0.1:1234".parse().unwrap(),
                 auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                    buzz_auth::AuthContext {
+                    colmenis_auth::AuthContext {
                         pubkey: keys.public_key(),
                         scopes: vec![],
                         channel_ids: None,
-                        auth_method: buzz_auth::AuthMethod::Nip42,
+                        auth_method: colmenis_auth::AuthMethod::Nip42,
                         agent_owner_pubkey: None,
                     },
                 )),
@@ -2324,10 +2331,10 @@ mod tests {
                 .snapshot()
                 .into_vec()
                 .into_iter()
-                .filter(|(key, ..)| key.key().name() == "buzz_events_rejected_total")
+                .filter(|(key, ..)| key.key().name() == "colmenis_events_rejected_total")
                 .map(|(key, _, _, value)| {
                     let metrics_util::debugging::DebugValue::Counter(count) = value else {
-                        panic!("buzz_events_rejected_total must be a counter");
+                        panic!("colmenis_events_rejected_total must be a counter");
                     };
                     let labels: Vec<_> = key.key().labels().collect();
                     let label = |name: &str| {
@@ -2365,8 +2372,8 @@ mod tests {
         use std::sync::Arc;
 
         use axum::extract::ws::Message;
-        use buzz_core::kind::{KIND_MEMBER_ADDED_NOTIFICATION, KIND_PRESENCE_UPDATE};
-        use buzz_pubsub::{ChannelEvent, EventTopic};
+        use colmenis_core::kind::{KIND_MEMBER_ADDED_NOTIFICATION, KIND_PRESENCE_UPDATE};
+        use colmenis_pubsub::{ChannelEvent, EventTopic};
         use nostr::{EventBuilder, Filter, Keys, Kind};
         use tokio::sync::{mpsc, Mutex};
         use tokio_util::sync::CancellationToken;
@@ -2395,7 +2402,7 @@ mod tests {
                 tokio::sync::mpsc::channel(1).0,
                 None,
                 CancellationToken::new(),
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 Arc::new(AtomicU8::new(0)),
                 Arc::new(Mutex::new(HashMap::new())),
                 3,
@@ -2470,8 +2477,8 @@ mod tests {
         #[tokio::test]
         async fn pubsub_owner_only_kinds_reach_only_the_owner() {
             for kind in [
-                buzz_core::kind::KIND_DM_VISIBILITY,
-                buzz_core::kind::KIND_AGENT_TURN_METRIC,
+                colmenis_core::kind::KIND_DM_VISIBILITY,
+                colmenis_core::kind::KIND_AGENT_TURN_METRIC,
             ] {
                 let state = test_state().await;
                 let owner = Keys::generate();
@@ -2499,7 +2506,7 @@ mod tests {
                     fan_out_pubsub_event(
                         &state,
                         ChannelEvent {
-                            community_id: buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                            community_id: colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                             topic: EventTopic::Global,
                             event,
                         },
@@ -2527,12 +2534,12 @@ mod tests {
         #[tokio::test]
         async fn dispatch_owner_only_kinds_reach_only_the_owner() {
             for kind in [
-                buzz_core::kind::KIND_DM_VISIBILITY,
-                buzz_core::kind::KIND_AGENT_TURN_METRIC,
+                colmenis_core::kind::KIND_DM_VISIBILITY,
+                colmenis_core::kind::KIND_AGENT_TURN_METRIC,
             ] {
                 let state = test_state().await;
-                let tenant = buzz_core::tenant::TenantContext::resolved(
-                    buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                let tenant = colmenis_core::tenant::TenantContext::resolved(
+                    colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                     "dispatch.test",
                 );
                 let owner = Keys::generate();
@@ -2561,7 +2568,7 @@ mod tests {
                     super::super::dispatch_persistent_event_inner(
                         &tenant,
                         &state,
-                        &buzz_core::StoredEvent::new(event, None),
+                        &colmenis_core::StoredEvent::new(event, None),
                         kind,
                         &author,
                         false,
@@ -2594,7 +2601,7 @@ mod tests {
             fan_out_pubsub_event(
                 &state,
                 ChannelEvent {
-                    community_id: buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                    community_id: colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                     topic: EventTopic::Global,
                     event,
                 },
@@ -2612,7 +2619,7 @@ mod tests {
             let (_conn_id, mut rx) = register_presence_sub(&state, "presence");
             let event = presence_event("online");
 
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
             state.mark_local_event(community, &event.id);
             fan_out_pubsub_event(
                 &state,
@@ -2645,8 +2652,8 @@ mod tests {
             // `register_global_sub`), so B — the community whose delivery must
             // survive — is nil. A is a *foreign* community: a local mark there
             // must be irrelevant to B's fan-out.
-            let community_a = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
-            let community_b = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community_a = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community_b = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
 
             // Same Nostr event id, delivered for community B.
             let event = presence_event("online");
@@ -2688,7 +2695,7 @@ mod tests {
             fan_out_pubsub_event(
                 &state,
                 ChannelEvent {
-                    community_id: buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                    community_id: colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                     topic: EventTopic::Global,
                     event,
                 },
@@ -2710,7 +2717,7 @@ mod tests {
         async fn redis_url_if_available() -> Option<String> {
             let redis_url =
                 std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
-            let pool = buzz_pubsub::redis_connection(&redis_url).ok()?;
+            let pool = colmenis_pubsub::redis_connection(&redis_url).ok()?;
             let mut conn = pool.clone();
             redis::cmd("PING")
                 .query_async::<String>(&mut conn)
@@ -2753,8 +2760,8 @@ mod tests {
             // retain Global before publishing — origin too, so the echo-
             // suppression assertion still exercises `mark_local_event` against a
             // relay that *is* subscribed (the case that matters).
-            let tenant = buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            let tenant = colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 "test",
             );
             origin
@@ -2766,7 +2773,7 @@ mod tests {
                 .retain_topic(&tenant, EventTopic::Global)
                 .await;
 
-            // Match buzz-pubsub's own Redis round-trip test: give PSUBSCRIBE a
+            // Match colmenis-pubsub's own Redis round-trip test: give PSUBSCRIBE a
             // bounded moment to attach before publishing the single test event.
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
 
@@ -2815,8 +2822,8 @@ mod tests {
         /// is the actor, not the signer.
         #[tokio::test]
         async fn audit_records_caller_actor_not_relay_signer_for_relay_signed_event() {
-            use buzz_core::event::StoredEvent;
-            use buzz_core::tenant::{CommunityId, TenantContext};
+            use colmenis_core::event::StoredEvent;
+            use colmenis_core::tenant::{CommunityId, TenantContext};
 
             let Some((state, audit_shutdown, pool)) = super::fanout_access::audit_state().await
             else {
@@ -2846,7 +2853,10 @@ mod tests {
                 "test precondition: relay signer must differ from actor"
             );
             let event = EventBuilder::new(Kind::from(KIND_PRESENCE_UPDATE as u16), "online")
-                .tags([nostr::Tag::parse(["buzz:workflow", "true"]).expect("workflow tag")])
+                .tags([
+                    nostr::Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"])
+                        .expect("workflow tag"),
+                ])
                 .sign_with_keys(signer)
                 .expect("sign relay event");
             let event_id_hex = event.id.to_hex();
@@ -2895,16 +2905,16 @@ mod tests {
         /// chain and nothing else. This is the conformance `audit_log` row's
         /// "one chain per community" obligation proven through the *relay* path
         /// (`dispatch_persistent_event`), not just the direct `AuditService::log`
-        /// call that `buzz_audit::service::tests::chains_are_independent_per_community`
+        /// call that `colmenis_audit::service::tests::chains_are_independent_per_community`
         /// covers — it pins that the host→`TenantContext`→chain wiring keeps
         /// tenants isolated end-to-end. No WS-AUTH in the loop, so it is not
         /// blocked on the NIP-42 work: it drives the dispatch fn directly with
         /// two explicit tenants.
         #[tokio::test]
         async fn audit_chain_is_isolated_per_tenant_through_relay_ingest() {
-            use buzz_audit::AuditService;
-            use buzz_core::event::StoredEvent;
-            use buzz_core::tenant::{CommunityId, TenantContext};
+            use colmenis_audit::AuditService;
+            use colmenis_core::event::StoredEvent;
+            use colmenis_core::tenant::{CommunityId, TenantContext};
 
             let Some((state, audit_shutdown, pool)) = super::fanout_access::audit_state().await
             else {
@@ -3041,7 +3051,7 @@ mod tests {
         use std::sync::atomic::AtomicU8;
         use std::sync::Arc;
 
-        use buzz_core::StoredEvent;
+        use colmenis_core::StoredEvent;
         use nostr::{EventBuilder, Keys, Kind};
         use tokio::sync::{mpsc, Mutex};
         use tokio_util::sync::CancellationToken;
@@ -3061,22 +3071,23 @@ mod tests {
             let mut config = test_config();
             config.redis_url = redis_url.to_string();
             let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool =
+                colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .expect("pubsub manager"),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
             let media_storage =
-                buzz_media::MediaStorage::new(&config.media).expect("media storage");
+                colmenis_media::MediaStorage::new(&config.media).expect("media storage");
             let (state, _audit_shutdown) = AppState::new(
                 config,
                 db,
@@ -3108,25 +3119,25 @@ mod tests {
             config.redis_url = "redis://127.0.0.1:6379".to_string();
             let pool = sqlx::PgPool::connect(&config.database_url).await.ok()?;
             // Require a real Redis so dispatch's publish_event doesn't error-log.
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
+            let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).ok()?;
             redis::cmd("PING")
                 .query_async::<String>(&mut redis_pool.clone())
                 .await
                 .ok()?;
-            let db = buzz_db::Db::from_pool(pool.clone());
+            let db = colmenis_db::Db::from_pool(pool.clone());
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .ok()?,
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
-            let media_storage = buzz_media::MediaStorage::new(&config.media).ok()?;
+            let media_storage = colmenis_media::MediaStorage::new(&config.media).ok()?;
             let (state, audit_shutdown) = AppState::new(
                 config,
                 db,
@@ -3153,7 +3164,7 @@ mod tests {
                 tokio::sync::mpsc::channel(1).0,
                 None,
                 CancellationToken::new(),
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 Arc::new(AtomicU8::new(0)),
                 Arc::new(Mutex::new(HashMap::new())),
                 3,
@@ -3181,7 +3192,7 @@ mod tests {
             let matches = vec![(conn, "s".to_string())];
             let out = filter_fanout_by_access(
                 &state,
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 &channel_event(None),
                 matches.clone(),
                 None,
@@ -3195,7 +3206,7 @@ mod tests {
         #[tokio::test]
         async fn owner_only_kinds_keep_only_the_owner() {
             let state = test_state().await;
-            let community_id = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community_id = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
             let owner = Keys::generate();
             let owner_conn = register_conn(&state, Some(owner.public_key().to_bytes().to_vec()));
             let stranger_conn = register_conn(&state, Some(vec![9u8; 32]));
@@ -3206,8 +3217,8 @@ mod tests {
                 (anon_conn, "s".to_string()),
             ];
             for kind in [
-                buzz_core::kind::KIND_DM_VISIBILITY,
-                buzz_core::kind::KIND_AGENT_TURN_METRIC,
+                colmenis_core::kind::KIND_DM_VISIBILITY,
+                colmenis_core::kind::KIND_AGENT_TURN_METRIC,
             ] {
                 let event = EventBuilder::new(Kind::Custom(kind as u16), "{}")
                     .tags([nostr::Tag::parse(["p", &owner.public_key().to_hex()]).expect("p")])
@@ -3229,7 +3240,7 @@ mod tests {
         async fn open_channel_event_passes_through_unfiltered() {
             let state = test_state().await;
             let channel_id = Uuid::new_v4();
-            let community_id = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community_id = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
             state
                 .channel_visibility_cache
                 .insert((community_id, channel_id), "open".to_string());
@@ -3252,7 +3263,7 @@ mod tests {
         async fn private_channel_keeps_member_drops_non_member_and_unknown() {
             let state = test_state().await;
             let channel_id = Uuid::new_v4();
-            let community_id = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community_id = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
             state
                 .channel_visibility_cache
                 .insert((community_id, channel_id), "private".to_string());
@@ -3298,7 +3309,7 @@ mod tests {
             // globally (channel_id = None), so the gate must apply independent
             // of any channel-membership check.
             let reminder = EventBuilder::new(
-                Kind::Custom(buzz_core::kind::KIND_EVENT_REMINDER as u16),
+                Kind::Custom(colmenis_core::kind::KIND_EVENT_REMINDER as u16),
                 "{}",
             )
             .sign_with_keys(&author_keys)
@@ -3316,7 +3327,7 @@ mod tests {
             ];
             let out = filter_fanout_by_access(
                 &state,
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 &stored,
                 matches,
                 None,
@@ -3337,7 +3348,7 @@ mod tests {
         async fn threaded_visibility_mismatch_falls_back_to_fresh_lookup() {
             let state = test_state().await;
             let channel_id = Uuid::new_v4();
-            let community_id = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community_id = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
             // Fresh lookup path resolves private via the fail-safe cache.
             state
                 .channel_visibility_cache
@@ -3374,7 +3385,7 @@ mod tests {
         async fn threaded_visibility_private_filters_members_only() {
             let state = test_state().await;
             let channel_id = Uuid::new_v4();
-            let community_id = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community_id = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
 
             let member_pk = vec![1u8; 32];
             let non_member_pk = vec![2u8; 32];
@@ -3413,7 +3424,7 @@ mod tests {
         async fn threaded_visibility_open_passes_through() {
             let state = test_state().await;
             let channel_id = Uuid::new_v4();
-            let community_id = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community_id = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
 
             let threaded = crate::state::ThreadedChannelVisibility {
                 community_id,
@@ -3443,7 +3454,7 @@ mod tests {
             let state = test_state().await;
             // Every database lookup now fails at once.
             state.db.pool().close().await;
-            let community_id = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+            let community_id = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
             let pk = vec![1u8; 32];
             let artifact = |channel_id| {
                 let event = EventBuilder::new(Kind::Custom(45010), "{}")
@@ -3508,9 +3519,9 @@ mod tests {
             let conn = sync_on(channel_id);
             super::super::fan_out_pubsub_event(
                 &state,
-                buzz_pubsub::ChannelEvent {
+                colmenis_pubsub::ChannelEvent {
                     community_id,
-                    topic: buzz_pubsub::EventTopic::Channel(channel_id),
+                    topic: colmenis_pubsub::EventTopic::Channel(channel_id),
                     event: artifact(channel_id).event,
                 },
             )
@@ -3571,10 +3582,10 @@ mod tests {
     //
     // What this module proves about the code at `fb0d6a4ea`:
     //
-    //  * `ConnEntry` (`crates/buzz-relay/src/state.rs:30-44`) records
+    //  * `ConnEntry` (`crates/colmenis-relay/src/state.rs:30-44`) records
     //    `authenticated_pubkey` but NO community/tenant binding. The fan-out
     //    path has no way to ask "what community is this socket bound to."
-    //  * `SubscriptionRegistry` (`crates/buzz-relay/src/subscription.rs:57+`)
+    //  * `SubscriptionRegistry` (`crates/colmenis-relay/src/subscription.rs:57+`)
     //    indexes subscriptions by `(channel_id, kind)` / `(kind, #p)` / `kind`
     //    / wildcard — never by community.
     //  * `filter_fanout_by_access` (this file, line 62) accepts the *event*'s
@@ -3609,8 +3620,8 @@ mod tests {
         use std::sync::atomic::AtomicU8;
         use std::sync::Arc;
 
-        use buzz_core::kind::KIND_PRESENCE_UPDATE;
-        use buzz_core::StoredEvent;
+        use colmenis_core::kind::KIND_PRESENCE_UPDATE;
+        use colmenis_core::StoredEvent;
         use nostr::{EventBuilder, Keys, Kind};
         use tokio::sync::{mpsc, Mutex};
         use tokio_util::sync::CancellationToken;
@@ -3625,7 +3636,7 @@ mod tests {
 
         fn register_conn(
             state: &AppState,
-            community_id: buzz_core::tenant::CommunityId,
+            community_id: colmenis_core::tenant::CommunityId,
             pubkey: Option<Vec<u8>>,
         ) -> Uuid {
             let conn_id = Uuid::new_v4();
@@ -3678,8 +3689,10 @@ mod tests {
             // Same pubkey on two different community-bound sockets — the
             // multi-tenant pod case the rewrite must serve safely.
             let shared_pk = vec![7u8; 32];
-            let community_a = buzz_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
-            let community_b = buzz_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
+            let community_a =
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
+            let community_b =
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
             let a_socket = register_conn(&state, community_a, Some(shared_pk.clone()));
 
             let presence = EventBuilder::new(Kind::Custom(KIND_PRESENCE_UPDATE as u16), "online")
@@ -3736,8 +3749,8 @@ mod tests {
         /// the receiver its OK frames land on.
         fn authed_conn(
             keys: &nostr::Keys,
-            tenant: buzz_core::tenant::TenantContext,
-            scopes: Vec<buzz_auth::Scope>,
+            tenant: colmenis_core::tenant::TenantContext,
+            scopes: Vec<colmenis_auth::Scope>,
         ) -> (
             std::sync::Arc<crate::connection::ConnectionState>,
             tokio::sync::mpsc::Receiver<axum::extract::ws::Message>,
@@ -3755,11 +3768,11 @@ mod tests {
                 tenant,
                 remote_addr: "127.0.0.1:1234".parse().unwrap(),
                 auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                    buzz_auth::AuthContext {
+                    colmenis_auth::AuthContext {
                         pubkey: keys.public_key(),
                         scopes,
                         channel_ids: None,
-                        auth_method: buzz_auth::AuthMethod::Nip42,
+                        auth_method: colmenis_auth::AuthMethod::Nip42,
                         agent_owner_pubkey: None,
                     },
                 )),
@@ -3783,7 +3796,7 @@ mod tests {
         /// Send `event` on a fresh connection for `keys` and return its OK frame.
         async fn ok_frame(
             state: &std::sync::Arc<crate::state::AppState>,
-            tenant: &buzz_core::tenant::TenantContext,
+            tenant: &colmenis_core::tenant::TenantContext,
             keys: &nostr::Keys,
             event: nostr::Event,
         ) -> String {
@@ -3794,10 +3807,10 @@ mod tests {
         /// ingest's scope check to the restriction and fence checks.
         async fn ok_frame_scoped(
             state: &std::sync::Arc<crate::state::AppState>,
-            tenant: &buzz_core::tenant::TenantContext,
+            tenant: &colmenis_core::tenant::TenantContext,
             keys: &nostr::Keys,
             event: nostr::Event,
-            scopes: Vec<buzz_auth::Scope>,
+            scopes: Vec<colmenis_auth::Scope>,
         ) -> String {
             let (conn, mut rx) = authed_conn(keys, tenant.clone(), scopes);
             super::super::handle_event(event, conn, std::sync::Arc::clone(state)).await;
@@ -3813,7 +3826,7 @@ mod tests {
         /// Fresh community with an agent owned by a banned owner.
         async fn banned_owner_fixture() -> (
             std::sync::Arc<crate::state::AppState>,
-            buzz_core::tenant::TenantContext,
+            colmenis_core::tenant::TenantContext,
             nostr::Keys,
             nostr::Keys,
         ) {
@@ -3825,7 +3838,7 @@ mod tests {
                 .await
                 .expect("ensure community")
                 .id;
-            let tenant = buzz_core::tenant::TenantContext::resolved(community, host);
+            let tenant = colmenis_core::tenant::TenantContext::resolved(community, host);
             let (owner, agent) = (nostr::Keys::generate(), nostr::Keys::generate());
             for keys in [&owner, &agent] {
                 state
@@ -3884,7 +3897,7 @@ mod tests {
             )
             .expect("encrypt observer payload");
             let observer = nostr::EventBuilder::new(
-                nostr::Kind::Custom(buzz_core::kind::KIND_AGENT_OBSERVER_FRAME as u16),
+                nostr::Kind::Custom(colmenis_core::kind::KIND_AGENT_OBSERVER_FRAME as u16),
                 encrypted,
             )
             .tags([
@@ -3906,7 +3919,7 @@ mod tests {
         /// Fresh community with one unrestricted user.
         async fn unrestricted_fixture() -> (
             std::sync::Arc<crate::state::AppState>,
-            buzz_core::tenant::TenantContext,
+            colmenis_core::tenant::TenantContext,
             nostr::Keys,
         ) {
             let state = crate::state::tests::test_state().await;
@@ -3917,7 +3930,7 @@ mod tests {
                 .await
                 .expect("ensure community")
                 .id;
-            let tenant = buzz_core::tenant::TenantContext::resolved(community, host);
+            let tenant = colmenis_core::tenant::TenantContext::resolved(community, host);
             let user = nostr::Keys::generate();
             state
                 .db
@@ -3945,7 +3958,7 @@ mod tests {
 
             state.seed_restriction(
                 key.clone(),
-                buzz_db::moderation::RestrictionState {
+                colmenis_db::moderation::RestrictionState {
                     banned: true,
                     own_banned: true,
                     muted_until: None,
@@ -3959,7 +3972,7 @@ mod tests {
 
             state.seed_restriction(
                 key,
-                buzz_db::moderation::RestrictionState {
+                colmenis_db::moderation::RestrictionState {
                     banned: false,
                     own_banned: false,
                     muted_until: Some(chrono::Utc::now() - chrono::Duration::seconds(1)),
@@ -4004,7 +4017,7 @@ mod tests {
                     .restriction_cache
                     .entry(&(tenant.community(), user.public_key().to_bytes().to_vec()))
                     .map(|(state, _)| state),
-                Some(buzz_db::moderation::RestrictionState::default())
+                Some(colmenis_db::moderation::RestrictionState::default())
             );
         }
 
@@ -4029,12 +4042,12 @@ mod tests {
         async fn stored_writes_honor_cached_ban_until_it_ages_out() {
             let (state, tenant, user) = unrestricted_fixture().await;
             let key = (tenant.community(), user.public_key().to_bytes().to_vec());
-            let banned = buzz_db::moderation::RestrictionState {
+            let banned = colmenis_db::moderation::RestrictionState {
                 banned: true,
                 own_banned: true,
                 muted_until: None,
             };
-            let scopes = buzz_auth::Scope::all_non_admin();
+            let scopes = colmenis_auth::Scope::all_non_admin();
 
             state.seed_restriction(key.clone(), banned.clone());
             let frame =
@@ -4074,7 +4087,7 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn event_processing_is_timed_for_accepted_and_refused_ingest() {
             let (state, tenant, user) = unrestricted_fixture().await;
-            let scopes = buzz_auth::Scope::all_non_admin();
+            let scopes = colmenis_auth::Scope::all_non_admin();
             let recorder = metrics_util::debugging::DebuggingRecorder::new();
             let snapshotter = recorder.snapshotter();
             {
@@ -4084,7 +4097,7 @@ mod tests {
                 assert!(frame.contains(",true,"), "{frame}");
                 state.seed_restriction(
                     (tenant.community(), user.public_key().to_bytes().to_vec()),
-                    buzz_db::moderation::RestrictionState {
+                    colmenis_db::moderation::RestrictionState {
                         banned: true,
                         own_banned: true,
                         muted_until: None,
@@ -4097,10 +4110,10 @@ mod tests {
                 .snapshot()
                 .into_vec()
                 .into_iter()
-                .filter(|(key, ..)| key.key().name() == "buzz_event_processing_seconds")
+                .filter(|(key, ..)| key.key().name() == "colmenis_event_processing_seconds")
                 .map(|(key, _, _, value)| {
                     let metrics_util::debugging::DebugValue::Histogram(samples) = value else {
-                        panic!("buzz_event_processing_seconds must be a histogram");
+                        panic!("colmenis_event_processing_seconds must be a histogram");
                     };
                     let outcome = key
                         .key()
@@ -4128,7 +4141,7 @@ mod tests {
                 &tenant,
                 &user,
                 text_note(&user),
-                buzz_auth::Scope::all_non_admin(),
+                colmenis_auth::Scope::all_non_admin(),
             )
             .await;
             assert!(
@@ -4166,7 +4179,7 @@ mod tests {
             let cancel = CancellationToken::new();
             let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
 
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
 
             let (send_tx, mut send_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
             let (ctrl_tx, _ctrl_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
@@ -4176,17 +4189,17 @@ mod tests {
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
+                tenant: colmenis_core::tenant::TenantContext::resolved(
                     community,
                     "test.local".to_string(),
                 ),
                 remote_addr: "127.0.0.1:1234".parse().unwrap(),
                 auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                    buzz_auth::AuthContext {
+                    colmenis_auth::AuthContext {
                         pubkey: key.public_key(),
                         scopes: vec![],
                         channel_ids: None,
-                        auth_method: buzz_auth::AuthMethod::Nip42,
+                        auth_method: colmenis_auth::AuthMethod::Nip42,
                         agent_owner_pubkey: None,
                     },
                 )),
@@ -4338,8 +4351,8 @@ mod tests {
         #[ignore = "requires Postgres: the observer write gate reads restriction state"]
         async fn p1b_agent_observer_event_barrier_expiry_blocks_fanout_and_ack() {
             use crate::handlers::event::handle_event;
-            use buzz_core::kind::KIND_AGENT_OBSERVER_FRAME;
-            use buzz_core::observer::{
+            use colmenis_core::kind::KIND_AGENT_OBSERVER_FRAME;
+            use colmenis_core::observer::{
                 encrypt_observer_payload, OBSERVER_AGENT_TAG, OBSERVER_FRAME_TAG,
                 OBSERVER_FRAME_TELEMETRY,
             };
@@ -4359,8 +4372,9 @@ mod tests {
             let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
 
             // Distinct community to avoid hook interference with other tests.
-            let community =
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0x0000_0001_1B00_0000));
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::from_u128(
+                0x0000_0001_1B00_0000,
+            ));
 
             let (send_tx, mut send_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
             let (ctrl_tx, _ctrl_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
@@ -4370,17 +4384,17 @@ mod tests {
             let conn = Arc::new(crate::connection::ConnectionState {
                 refusal_budget: Default::default(),
                 conn_id: Uuid::new_v4(),
-                tenant: buzz_core::tenant::TenantContext::resolved(
+                tenant: colmenis_core::tenant::TenantContext::resolved(
                     community,
                     "test.local".to_string(),
                 ),
                 remote_addr: "127.0.0.1:1234".parse().unwrap(),
                 auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                    buzz_auth::AuthContext {
+                    colmenis_auth::AuthContext {
                         pubkey: agent_keys.public_key(),
                         scopes: vec![],
                         channel_ids: None,
-                        auth_method: buzz_auth::AuthMethod::Nip42,
+                        auth_method: colmenis_auth::AuthMethod::Nip42,
                         // Fast path: session owner matches the event's target owner,
                         // so `handle_agent_observer_event` skips the DB ownership lookup.
                         agent_owner_pubkey: Some(owner_keys.public_key()),

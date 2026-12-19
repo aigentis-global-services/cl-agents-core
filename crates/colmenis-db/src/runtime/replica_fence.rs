@@ -71,7 +71,7 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgConnection, PgPool, Postgres, Row};
 use uuid::Uuid;
 
-use buzz_datastore_tracing::datastore_span;
+use colmenis_datastore_tracing::datastore_span;
 
 /// Seconds of `created_at` history the application floor check tolerates.
 ///
@@ -130,7 +130,7 @@ pub const REPLICA_FLOOR_LOCK_KEY: i64 = 0x62757a7a666c6f72;
 pub const FENCE_CLOCK_MARGIN_SECS: i64 = 5;
 
 /// Default interval at which the probe samples the writer and commits a
-/// heartbeat token (env `BUZZ_REPLICA_FENCE_PROBE_INTERVAL_MS`).
+/// heartbeat token (env `COLMENIS_REPLICA_FENCE_PROBE_INTERVAL_MS`).
 ///
 /// Every beat takes the deployment-wide exclusive floor lock, and channel
 /// writes queue behind it while it is held, so beating faster costs more
@@ -162,7 +162,7 @@ pub fn probe_interval_from_ms(ms: u64) -> Duration {
 /// top of one lock-timed-out beat.
 const READ_BUDGET_LATENCY_MARGIN: Duration = Duration::from_millis(200);
 
-/// Smallest bounded-read budget (`BUZZ_REPLICA_READ_MAX_AGE_MS`) that
+/// Smallest bounded-read budget (`COLMENIS_REPLICA_READ_MAX_AGE_MS`) that
 /// survives one beat failing on [`PROBE_LOCK_TIMEOUT`] at `probe_interval`:
 /// the newest entry is one interval old when that beat starts, ages by the
 /// lock wait, and the next beat (fired at once, since missed ticks are
@@ -188,7 +188,7 @@ pub const FENCE_STALENESS: Duration = Duration::from_secs(30);
 
 /// `application_name` of the probe's dedicated connection, so it is
 /// identifiable in `pg_stat_activity` and database-side wait reports.
-pub const PROBE_APPLICATION_NAME: &str = "buzz-replica-fence-probe";
+pub const PROBE_APPLICATION_NAME: &str = "colmenis-replica-fence-probe";
 
 /// Bound on waiting for the probe's connection. The probe loop is the
 /// pool's only, strictly sequential user, so this only ever covers a
@@ -609,7 +609,7 @@ async fn timed<T>(slot: &mut Duration, phase: impl std::future::Future<Output = 
 }
 
 /// Check out the probe connection. Its own span (and the
-/// `buzz_db_operation_duration_seconds` series the span macro records)
+/// `colmenis_db_operation_duration_seconds` series the span macro records)
 /// makes the probe's connection wait directly visible.
 #[datastore_span(name = "replica_fence_probe_acquire", system = "postgresql")]
 async fn acquire_probe_connection(pool: &PgPool) -> Result<PoolConnection<Postgres>, sqlx::Error> {

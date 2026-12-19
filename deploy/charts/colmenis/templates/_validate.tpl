@@ -3,7 +3,7 @@ Hard fail guards. Included from every rendered template so misconfigs
 surface at template time regardless of which manifest helm renders first.
 */}}
 
-{{- define "buzz.validate" -}}
+{{- define "colmenis.validate" -}}
 
 {{/* relayUrl is required */}}
 {{- if not .Values.relayUrl -}}
@@ -11,10 +11,10 @@ surface at template time regardless of which manifest helm renders first.
 {{- end -}}
 
 {{/* Multiple replicas require Redis, whether fixed or autoscaled. */}}
-{{- $minimumReplicas := include "buzz.minimumReplicas" . | int -}}
+{{- $minimumReplicas := include "colmenis.minimumReplicas" . | int -}}
 {{- if gt $minimumReplicas 1 -}}
   {{- if and (not .Values.redis.enabled) (not .Values.externalRedis.url) (not .Values.secrets.existingSecret) -}}
-    {{- fail (printf "minimum replica count %d requires Redis for buzz-pubsub. Enable redis.enabled=true, set externalRedis.url, or provide secrets.existingSecret with key REDIS_URL." $minimumReplicas) -}}
+    {{- fail (printf "minimum replica count %d requires Redis for colmenis-pubsub. Enable redis.enabled=true, set externalRedis.url, or provide secrets.existingSecret with key REDIS_URL." $minimumReplicas) -}}
   {{- end -}}
 {{- end -}}
 
@@ -67,7 +67,7 @@ surface at template time regardless of which manifest helm renders first.
      The prior hard-fail requiring persistence.git.accessMode=ReadWriteMany was
      removed here: its stated reason ("git on-disk state must be shared across
      replicas") is no longer true. Redis (validated above) remains the real
-     multi-pod requirement for buzz-pubsub. */}}
+     multi-pod requirement for colmenis-pubsub. */}}
 
 {{/* Autoscaling bounds must be coherent. */}}
 {{- if .Values.autoscaling.enabled -}}
@@ -112,11 +112,11 @@ surface at template time regardless of which manifest helm renders first.
 {{- end -}}
 
 {{/* S3 / object-storage source must exist somewhere. With the default
-     BUZZ_GIT_CONFORMANCE_PROBE behavior, an unreachable bucket is detected
+     COLMENIS_GIT_CONFORMANCE_PROBE behavior, an unreachable bucket is detected
      before the relay opens its listener; operators can explicitly disable that
      startup gate. */}}
 {{- if not (or .Values.minio.enabled .Values.s3.endpoint .Values.secrets.existingSecret) -}}
-  {{- fail "S3/object-storage source missing: enable minio.enabled=true (quickstart in-cluster), set s3.endpoint + s3.bucket + credentials, or provide secrets.existingSecret with keys BUZZ_S3_ACCESS_KEY + BUZZ_S3_SECRET_KEY. By default the relay runs a startup S3 conformance probe and exits if storage is unreachable; disabling BUZZ_GIT_CONFORMANCE_PROBE also removes that startup storage check." -}}
+  {{- fail "S3/object-storage source missing: enable minio.enabled=true (quickstart in-cluster), set s3.endpoint + s3.bucket + credentials, or provide secrets.existingSecret with keys COLMENIS_S3_ACCESS_KEY + COLMENIS_S3_SECRET_KEY. By default the relay runs a startup S3 conformance probe and exits if storage is unreachable; disabling COLMENIS_GIT_CONFORMANCE_PROBE also removes that startup storage check." -}}
 {{- end -}}
 
 {{- end -}}

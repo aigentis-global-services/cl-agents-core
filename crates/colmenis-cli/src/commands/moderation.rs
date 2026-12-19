@@ -1,4 +1,4 @@
-//! `buzz moderation` — community moderation queue, enforcement, and audit.
+//! `colmenis moderation` — community moderation queue, enforcement, and audit.
 //!
 //! Mutations (`ban`/`unban`/`timeout`/`untimeout`/`resolve`) are signed
 //! command events (kinds 9040–9044) submitted via `POST /events`, mirroring
@@ -16,7 +16,7 @@
 
 use nostr::Timestamp;
 
-use crate::client::{normalize_write_response, BuzzClient};
+use crate::client::{normalize_write_response, ColmenisClient};
 use crate::error::CliError;
 use crate::validate::validate_hex64;
 use crate::{ModerationCmd, OutputFormat};
@@ -32,7 +32,7 @@ fn resolve_expiry(expires_in: Option<u64>, expires_at: Option<u64>) -> Option<u6
 }
 
 async fn cmd_ban(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkey: &str,
     expires_in: Option<u64>,
     expires_at: Option<u64>,
@@ -40,7 +40,7 @@ async fn cmd_ban(
 ) -> Result<(), CliError> {
     validate_hex64(pubkey)?;
     let expiry = resolve_expiry(expires_in, expires_at);
-    let builder = buzz_sdk::build_moderation_ban(pubkey, expiry, reason)
+    let builder = colmenis_sdk::build_moderation_ban(pubkey, expiry, reason)
         .map_err(|e| CliError::Usage(format!("invalid ban: {e}")))?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
@@ -48,9 +48,9 @@ async fn cmd_ban(
     Ok(())
 }
 
-async fn cmd_unban(client: &BuzzClient, pubkey: &str) -> Result<(), CliError> {
+async fn cmd_unban(client: &ColmenisClient, pubkey: &str) -> Result<(), CliError> {
     validate_hex64(pubkey)?;
-    let builder = buzz_sdk::build_moderation_unban(pubkey)
+    let builder = colmenis_sdk::build_moderation_unban(pubkey)
         .map_err(|e| CliError::Usage(format!("invalid unban: {e}")))?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
@@ -59,7 +59,7 @@ async fn cmd_unban(client: &BuzzClient, pubkey: &str) -> Result<(), CliError> {
 }
 
 async fn cmd_timeout(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkey: &str,
     expires_in: Option<u64>,
     expires_at: Option<u64>,
@@ -68,7 +68,7 @@ async fn cmd_timeout(
     validate_hex64(pubkey)?;
     let expiry = resolve_expiry(expires_in, expires_at)
         .ok_or_else(|| CliError::Usage("timeout requires --expires-in or --expires-at".into()))?;
-    let builder = buzz_sdk::build_moderation_timeout(pubkey, expiry, reason)
+    let builder = colmenis_sdk::build_moderation_timeout(pubkey, expiry, reason)
         .map_err(|e| CliError::Usage(format!("invalid timeout: {e}")))?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
@@ -76,9 +76,9 @@ async fn cmd_timeout(
     Ok(())
 }
 
-async fn cmd_untimeout(client: &BuzzClient, pubkey: &str) -> Result<(), CliError> {
+async fn cmd_untimeout(client: &ColmenisClient, pubkey: &str) -> Result<(), CliError> {
     validate_hex64(pubkey)?;
-    let builder = buzz_sdk::build_moderation_untimeout(pubkey)
+    let builder = colmenis_sdk::build_moderation_untimeout(pubkey)
         .map_err(|e| CliError::Usage(format!("invalid untimeout: {e}")))?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
@@ -87,14 +87,14 @@ async fn cmd_untimeout(client: &BuzzClient, pubkey: &str) -> Result<(), CliError
 }
 
 async fn cmd_resolve(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     report: &str,
     status: &str,
     action: &str,
     reason: Option<&str>,
 ) -> Result<(), CliError> {
     validate_hex64(report)?;
-    let builder = buzz_sdk::build_moderation_resolve_report(report, status, action, reason)
+    let builder = colmenis_sdk::build_moderation_resolve_report(report, status, action, reason)
         .map_err(|e| CliError::Usage(format!("invalid resolution: {e}")))?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
@@ -103,7 +103,7 @@ async fn cmd_resolve(
 }
 
 async fn cmd_reports(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     status: Option<&str>,
     limit: i64,
 ) -> Result<(), CliError> {
@@ -116,13 +116,13 @@ async fn cmd_reports(
     Ok(())
 }
 
-async fn cmd_restricted(client: &BuzzClient) -> Result<(), CliError> {
+async fn cmd_restricted(client: &ColmenisClient) -> Result<(), CliError> {
     let resp = client.get_authed("/moderation/restricted").await?;
     println!("{resp}");
     Ok(())
 }
 
-async fn cmd_audit(client: &BuzzClient, limit: i64) -> Result<(), CliError> {
+async fn cmd_audit(client: &ColmenisClient, limit: i64) -> Result<(), CliError> {
     let resp = client
         .get_authed(&format!("/moderation/audit?limit={limit}"))
         .await?;
@@ -132,7 +132,7 @@ async fn cmd_audit(client: &BuzzClient, limit: i64) -> Result<(), CliError> {
 
 pub async fn dispatch(
     cmd: ModerationCmd,
-    client: &BuzzClient,
+    client: &ColmenisClient,
     _format: &OutputFormat,
 ) -> Result<(), CliError> {
     match cmd {

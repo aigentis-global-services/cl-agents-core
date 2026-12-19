@@ -374,8 +374,8 @@ async fn history_budget_evicts_old_turns() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_HISTORY_BYTES", &BUDGET.to_string()),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "0"), // exercise truncation, not handoff
+            ("COLMENIS_AGENT_MAX_HISTORY_BYTES", &BUDGET.to_string()),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "0"), // exercise truncation, not handoff
         ],
     )
     .await;
@@ -608,7 +608,7 @@ async fn hook_stop_blocks_premature_end() {
         &llm.url,
         &[
             ("MCP_HOOK_SERVERS", "fake"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "10"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "10"),
         ],
     )
     .await;
@@ -689,7 +689,7 @@ async fn hook_stop_budget_exhausted() {
         &llm.url,
         &[
             ("MCP_HOOK_SERVERS", "fake"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "1"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "1"),
         ],
     )
     .await;
@@ -742,7 +742,7 @@ async fn hook_stop_consecutive_end_turn_uses_rejection_budget() {
         &llm.url,
         &[
             ("MCP_HOOK_SERVERS", "fake"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "2"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "2"),
         ],
     )
     .await;
@@ -796,7 +796,7 @@ async fn hook_stop_budget_resets_per_prompt() {
         &llm.url,
         &[
             ("MCP_HOOK_SERVERS", "fake"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "1"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "1"),
         ],
     )
     .await;
@@ -936,9 +936,12 @@ async fn hook_post_compact_injects_after_handoff() {
         &llm.url,
         &[
             ("MCP_HOOK_SERVERS", "fake"),
-            ("BUZZ_AGENT_MAX_HISTORY_BYTES", &(1024 * 1024).to_string()),
+            (
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
+                &(1024 * 1024).to_string(),
+            ),
             // Allow at least one handoff.
-            ("BUZZ_AGENT_MAX_HANDOFFS", "3"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "3"),
         ],
     )
     .await;
@@ -1036,11 +1039,11 @@ async fn handoff_summary_prompt_includes_full_history_within_context_budget() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "10000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "1000"),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "3"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "10000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "1000"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "3"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
         ],
@@ -1104,11 +1107,11 @@ async fn handoff_summary_prompt_keeps_latest_item_when_one_item_exceeds_budget()
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "10000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "1000"),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "3"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "10000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "1000"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "3"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
         ],
@@ -1173,13 +1176,13 @@ async fn token_usage_over_budget_triggers_handoff() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "1000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "100"),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "3"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "1000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "100"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "3"),
             // Huge byte budget so the byte path can NOT be what fires — only
             // the token gate can explain a handoff on these tiny prompts.
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
         ],
@@ -1263,13 +1266,13 @@ async fn stale_usage_plus_history_growth_triggers_handoff() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "10000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "1000"),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "3"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "10000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "1000"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "3"),
             // Huge byte budget so the None-path byte fallback can't be what
             // fires — only the token-mode growth estimate can explain it.
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
         ],
@@ -1302,7 +1305,7 @@ async fn stale_usage_plus_history_growth_triggers_handoff() {
     h.shutdown().await;
 }
 
-/// `_Stop` hook that takes longer than `BUZZ_AGENT_HOOK_TIMEOUT_MS`
+/// `_Stop` hook that takes longer than `COLMENIS_AGENT_HOOK_TIMEOUT_MS`
 /// must be treated as no-objection (fail-open). Agent stops normally.
 ///
 /// Note on server-kill-on-timeout: `call_hooks` calls `kill_server` on a
@@ -1323,7 +1326,7 @@ async fn hook_stop_timeout_failopen() {
         &[
             ("MCP_HOOK_SERVERS", "fake"),
             // Hook delay (3s) >> hook timeout (200ms) → fail-open.
-            ("BUZZ_AGENT_HOOK_TIMEOUT_MS", "200"),
+            ("COLMENIS_AGENT_HOOK_TIMEOUT_MS", "200"),
         ],
     )
     .await;
@@ -1369,17 +1372,17 @@ async fn hook_stop_timeout_failopen() {
 }
 
 /// When a session is cancelled while a tool call is in-flight, the agent
-/// sends `notifications/cancelled` to the MCP server. With buzz-dev-mcp,
+/// sends `notifications/cancelled` to the MCP server. With colmenis-dev-mcp,
 /// this cancels the CancellationToken and kills the running shell process
 /// group. We verify:
 ///   1. The prompt completes in under 5s (not 60s).
 ///   2. The `sleep 60` process is actually dead after cancel.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancel_kills_inflight_tool_via_mcp_notification() {
-    // buzz-dev-mcp is a separate crate; locate its binary relative to
-    // the buzz-agent test binary (they share the same target dir).
-    let self_bin = std::path::PathBuf::from(env!("CARGO_BIN_EXE_buzz-agent"));
-    let dev_mcp_bin = self_bin.parent().unwrap().join("buzz-dev-mcp");
+    // colmenis-dev-mcp is a separate crate; locate its binary relative to
+    // the colmenis-agent test binary (they share the same target dir).
+    let self_bin = std::path::PathBuf::from(env!("CARGO_BIN_EXE_colmenis-agent"));
+    let dev_mcp_bin = self_bin.parent().unwrap().join("colmenis-dev-mcp");
     let dev_mcp_is_executable = std::fs::metadata(&dev_mcp_bin)
         .map(|metadata| {
             if !metadata.is_file() || metadata.len() == 0 {
@@ -1398,7 +1401,7 @@ async fn cancel_kills_inflight_tool_via_mcp_notification() {
         .unwrap_or(false);
     if !dev_mcp_is_executable {
         eprintln!(
-            "SKIP: buzz-dev-mcp not built at {}; run `cargo build -p buzz-dev-mcp` first",
+            "SKIP: colmenis-dev-mcp not built at {}; run `cargo build -p colmenis-dev-mcp` first",
             dev_mcp_bin.display()
         );
         return;
@@ -1407,7 +1410,7 @@ async fn cancel_kills_inflight_tool_via_mcp_notification() {
 
     // Use a unique marker (PID + timestamp) to avoid stale-file collisions.
     let marker = format!(
-        "buzz_cancel_test_{}_{:x}",
+        "colmenis_cancel_test_{}_{:x}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1425,10 +1428,10 @@ async fn cancel_kills_inflight_tool_via_mcp_notification() {
     ])
     .await;
 
-    // The agent stops buzz-dev-mcp with SIGKILL, so the server never deletes
+    // The agent stops colmenis-dev-mcp with SIGKILL, so the server never deletes
     // its own temp dirs. Point its TMPDIR at a dir this test owns and removes.
     // Declared before `h` so it drops after the harness.
-    let dev_mcp_tmp = tempfile::TempDir::new().expect("create buzz-dev-mcp TMPDIR");
+    let dev_mcp_tmp = tempfile::TempDir::new().expect("create colmenis-dev-mcp TMPDIR");
     let mut h = Harness::spawn(&llm.url).await;
     let sid = init_session(
         &mut h,
@@ -1512,14 +1515,14 @@ async fn cancel_kills_inflight_tool_via_mcp_notification() {
 }
 
 /// Protocol-level test: verify that `notifications/cancelled` is sent to
-/// any MCP server (not just buzz-dev-mcp) when a session is cancelled
+/// any MCP server (not just colmenis-dev-mcp) when a session is cancelled
 /// during an in-flight tool call. Uses fake_mcp with FAKE_MCP_CANCEL_LOG
 /// to capture the raw notification on stdin.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancel_sends_notifications_cancelled_to_any_mcp_server() {
     let cancel_log = std::env::temp_dir()
         .join(format!(
-            "buzz_cancel_proto_{}_{:x}.log",
+            "colmenis_cancel_proto_{}_{:x}.log",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -1630,10 +1633,10 @@ async fn cancel_sends_notifications_cancelled_to_any_mcp_server() {
 }
 
 // ---------------------------------------------------------------------------
-// Reply guard (`BUZZ_AGENT_REQUIRE_REPLY`)
+// Reply guard (`COLMENIS_AGENT_REQUIRE_REPLY`)
 //
 // The guard reminds the model to publish when a turn is about to end without
-// any recognized attempt to post to Buzz. It rides the existing `_Stop` gate
+// any recognized attempt to post to Colmenis. It rides the existing `_Stop` gate
 // and shares its rejection budget, so most of these tests count LLM calls:
 // each reminder costs exactly one extra round.
 // ---------------------------------------------------------------------------
@@ -1641,7 +1644,7 @@ async fn cancel_sends_notifications_cancelled_to_any_mcp_server() {
 /// Number of reply-guard reminders present in one captured LLM request.
 ///
 /// A reminder is a tool-role message whose JSON body is attributed to the
-/// in-process guard (`server: "buzz-agent"`) at the `_Stop` hook point — the
+/// in-process guard (`server: "colmenis-agent"`) at the `_Stop` hook point — the
 /// same lower-trust shape as real hook output.
 fn reply_nag_count(request: &Value) -> usize {
     request["messages"]
@@ -1651,7 +1654,7 @@ fn reply_nag_count(request: &Value) -> usize {
                 .filter(|m| {
                     m["role"] == "tool"
                         && serde_json::from_str::<Value>(m["content"].as_str().unwrap_or(""))
-                            .map(|p| p["hook"] == "_Stop" && p["server"] == "buzz-agent")
+                            .map(|p| p["hook"] == "_Stop" && p["server"] == "colmenis-agent")
                             .unwrap_or(false)
                 })
                 .count()
@@ -1664,7 +1667,7 @@ fn openai_shell_send(id: &str) -> Value {
     openai_tool_call(
         id,
         "fake__shell",
-        json!({ "command": "buzz messages send --channel c --content hi" }),
+        json!({ "command": "colmenis messages send --channel c --content hi" }),
     )
 }
 
@@ -1711,12 +1714,12 @@ async fn reply_guard_off_by_default() {
     h.shutdown().await;
 }
 
-/// `BUZZ_AGENT_REQUIRE_REPLY=0` is off too — the toggle is numeric, so a
+/// `COLMENIS_AGENT_REQUIRE_REPLY=0` is off too — the toggle is numeric, so a
 /// literal `0` must not read as "set, therefore on".
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reply_guard_explicit_zero_is_off() {
     let llm = spawn_capturing_llm(vec![openai_text("done"), openai_text("unexpected")]).await;
-    let mut h = Harness::spawn_with_env(&llm.url, &[("BUZZ_AGENT_REQUIRE_REPLY", "0")]).await;
+    let mut h = Harness::spawn_with_env(&llm.url, &[("COLMENIS_AGENT_REQUIRE_REPLY", "0")]).await;
     let sid = init_session(&mut h, json!([])).await;
 
     let r = prompt_to_completion(&mut h, &sid).await;
@@ -1745,7 +1748,7 @@ async fn reply_guard_nags_twice_then_lets_the_turn_end() {
         openai_text("must-not-be-requested"),
     ])
     .await;
-    let mut h = Harness::spawn_with_env(&llm.url, &[("BUZZ_AGENT_REQUIRE_REPLY", "1")]).await;
+    let mut h = Harness::spawn_with_env(&llm.url, &[("COLMENIS_AGENT_REQUIRE_REPLY", "1")]).await;
     let sid = init_session(&mut h, json!([])).await;
 
     let r = prompt_to_completion(&mut h, &sid).await;
@@ -1772,11 +1775,11 @@ async fn reply_guard_nags_twice_then_lets_the_turn_end() {
     let nag = msgs
         .iter()
         .filter_map(|m| serde_json::from_str::<Value>(m["content"].as_str().unwrap_or("")).ok())
-        .find(|p| p["server"] == "buzz-agent")
+        .find(|p| p["server"] == "colmenis-agent")
         .expect("reminder body");
     let text = nag["text"].as_str().unwrap_or("");
     assert!(
-        text.contains("buzz messages send"),
+        text.contains("colmenis messages send"),
         "reminder should name the command: {text}"
     );
     assert!(
@@ -1796,7 +1799,7 @@ async fn reply_guard_satisfied_by_registered_shell_send() {
         openai_text("must-not-be-requested"),
     ])
     .await;
-    let mut h = Harness::spawn_with_env(&llm.url, &[("BUZZ_AGENT_REQUIRE_REPLY", "1")]).await;
+    let mut h = Harness::spawn_with_env(&llm.url, &[("COLMENIS_AGENT_REQUIRE_REPLY", "1")]).await;
     let sid = init_session_with_fake_mcp(
         &mut h,
         &[("FAKE_MCP_TOOL_COUNT", "1"), ("FAKE_MCP_SHELL_TOOL", "1")],
@@ -1832,8 +1835,8 @@ async fn reply_guard_ignores_unregistered_shell_tool() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_REQUIRE_REPLY", "1"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "1"),
+            ("COLMENIS_AGENT_REQUIRE_REPLY", "1"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "1"),
         ],
     )
     .await;
@@ -1882,7 +1885,7 @@ async fn reply_guard_ignores_calls_lost_to_the_turn_cap() {
         "type": "function",
         "function": {
             "name": "fake__shell",
-            "arguments": json!({ "command": "buzz messages send --channel c --content hi" })
+            "arguments": json!({ "command": "colmenis messages send --channel c --content hi" })
                 .to_string(),
         },
     }));
@@ -1903,8 +1906,8 @@ async fn reply_guard_ignores_calls_lost_to_the_turn_cap() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_REQUIRE_REPLY", "1"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "1"),
+            ("COLMENIS_AGENT_REQUIRE_REPLY", "1"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "1"),
         ],
     )
     .await;
@@ -1941,8 +1944,8 @@ async fn reply_guard_bounded_by_stop_rejection_budget() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_REQUIRE_REPLY", "1"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "1"),
+            ("COLMENIS_AGENT_REQUIRE_REPLY", "1"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "1"),
         ],
     )
     .await;
@@ -1969,8 +1972,8 @@ async fn reply_guard_off_when_stop_budget_is_zero() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_REQUIRE_REPLY", "1"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "0"),
+            ("COLMENIS_AGENT_REQUIRE_REPLY", "1"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "0"),
         ],
     )
     .await;
@@ -2007,9 +2010,9 @@ async fn reply_guard_combines_with_stop_hook_objection() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_REQUIRE_REPLY", "1"),
+            ("COLMENIS_AGENT_REQUIRE_REPLY", "1"),
             ("MCP_HOOK_SERVERS", "fake"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "10"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "10"),
         ],
     )
     .await;
@@ -2065,14 +2068,14 @@ async fn reply_guard_combines_with_stop_hook_objection() {
 /// field would have rejected the documented `1`.
 #[test]
 fn reply_guard_rejects_unparseable_toggle() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_buzz-agent"))
-        .env("BUZZ_AGENT_PROVIDER", "openai")
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_colmenis-agent"))
+        .env("COLMENIS_AGENT_PROVIDER", "openai")
         .env("OPENAI_COMPAT_API_KEY", "test")
         .env("OPENAI_COMPAT_MODEL", "fake-model")
-        .env("BUZZ_AGENT_REQUIRE_REPLY", "true")
+        .env("COLMENIS_AGENT_REQUIRE_REPLY", "true")
         .stdin(Stdio::null())
         .output()
-        .expect("run buzz-agent");
+        .expect("run colmenis-agent");
     assert!(
         !out.status.success(),
         "expected a config error exit, got {:?}",
@@ -2080,28 +2083,28 @@ fn reply_guard_rejects_unparseable_toggle() {
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("BUZZ_AGENT_REQUIRE_REPLY"),
+        stderr.contains("COLMENIS_AGENT_REQUIRE_REPLY"),
         "expected the offending key in the error, got: {stderr}"
     );
 }
 
 #[test]
 fn max_token_recoveries_rejects_unparseable_value() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_buzz-agent"))
-        .env("BUZZ_AGENT_PROVIDER", "openai")
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_colmenis-agent"))
+        .env("COLMENIS_AGENT_PROVIDER", "openai")
         .env("OPENAI_COMPAT_API_KEY", "test")
         .env("OPENAI_COMPAT_MODEL", "fake-model")
-        .env("BUZZ_AGENT_MAX_TOKEN_RECOVERIES", "unbounded")
+        .env("COLMENIS_AGENT_MAX_TOKEN_RECOVERIES", "unbounded")
         .stdin(Stdio::null())
         .output()
-        .expect("run buzz-agent");
+        .expect("run colmenis-agent");
     assert!(
         !out.status.success(),
         "invalid recovery budget was accepted"
     );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("BUZZ_AGENT_MAX_TOKEN_RECOVERIES"),
+        stderr.contains("COLMENIS_AGENT_MAX_TOKEN_RECOVERIES"),
         "expected offending key in config error: {stderr}"
     );
 }
@@ -2186,15 +2189,15 @@ async fn context_window_400_recovers_instead_of_sticking() {
             // Large window + large byte budget: neither proactive gate can be
             // what produces the handoff, so a handoff here is attributable to
             // the reactive path alone.
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "8192"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "8192"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
             // Cap of 0: proves the forced path bypasses `max_handoffs`. Any
             // gated handoff is impossible under this setting.
-            ("BUZZ_AGENT_MAX_HANDOFFS", "0"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "0"),
         ],
     )
     .await;
@@ -2310,7 +2313,7 @@ async fn max_tokens_recovery_respects_finite_round_cap() {
         openai_text("must not be requested"),
     ])
     .await;
-    let mut h = Harness::spawn_with_env(&llm.url, &[("BUZZ_AGENT_MAX_ROUNDS", "1")]).await;
+    let mut h = Harness::spawn_with_env(&llm.url, &[("COLMENIS_AGENT_MAX_ROUNDS", "1")]).await;
     let sid = init_session(&mut h, json!([])).await;
     let prompt_id = h
         .send(
@@ -2339,8 +2342,8 @@ async fn repeated_max_tokens_is_bounded() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_ROUNDS", "0"),
-            ("BUZZ_AGENT_MAX_TOKEN_RECOVERIES", "2"),
+            ("COLMENIS_AGENT_MAX_ROUNDS", "0"),
+            ("COLMENIS_AGENT_MAX_TOKEN_RECOVERIES", "2"),
         ],
     )
     .await;
@@ -2400,7 +2403,7 @@ async fn zero_max_token_recoveries_disables_retry() {
     ])
     .await;
     let mut h =
-        Harness::spawn_with_env(&llm.url, &[("BUZZ_AGENT_MAX_TOKEN_RECOVERIES", "0")]).await;
+        Harness::spawn_with_env(&llm.url, &[("COLMENIS_AGENT_MAX_TOKEN_RECOVERIES", "0")]).await;
     let sid = init_session(&mut h, json!([])).await;
     let prompt_id = h
         .send(
@@ -2455,7 +2458,7 @@ async fn max_tokens_recovery_can_proceed_to_tool_call() {
 /// `max_rounds` is finite. `round` is incremented BEFORE the completion that
 /// gets rejected, so a naive `continue` after recovery re-enters the loop with
 /// the rejected attempt already charged against the cap: with
-/// `BUZZ_AGENT_MAX_ROUNDS=1` the turn would return `max_turn_requests` after
+/// `COLMENIS_AGENT_MAX_ROUNDS=1` the turn would return `max_turn_requests` after
 /// destructively resetting history, having never sent the retry. That silently
 /// converts "recovered" into "history destroyed, question unanswered" — worse
 /// than the error it replaced, because the user gets a stop reason rather than a
@@ -2481,15 +2484,15 @@ async fn recovery_retry_is_sent_under_a_finite_round_cap() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "8192"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "8192"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "0"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "0"),
             // The whole point: a finite cap, at its tightest.
-            ("BUZZ_AGENT_MAX_ROUNDS", "1"),
+            ("COLMENIS_AGENT_MAX_ROUNDS", "1"),
         ],
     )
     .await;
@@ -2551,8 +2554,8 @@ async fn finite_round_cap_still_binds_without_a_context_overflow() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
-            ("BUZZ_AGENT_MAX_ROUNDS", "1"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_ROUNDS", "1"),
         ],
     )
     .await;
@@ -2601,12 +2604,12 @@ async fn forced_handoff_retains_live_prompt_exactly_once() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "0"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "0"),
         ],
     )
     .await;
@@ -2666,8 +2669,8 @@ async fn ordinary_400_stays_terminal_and_triggers_no_recovery() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "3"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "3"),
         ],
     )
     .await;
@@ -2744,12 +2747,12 @@ async fn assert_context_recovery_budget_exhaustion(delay_stderr: bool) {
     let mut h = Harness::spawn_with_stderr_gate(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "0"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "0"),
         ],
         delay_stderr.then_some(stderr_gate),
     )
@@ -2847,12 +2850,12 @@ async fn small_history_context_400_refuses_rescue_at_the_prompt_floor() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "0"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "0"),
         ],
     )
     .await;
@@ -2917,12 +2920,12 @@ async fn recovery_shrinks_the_summarize_prompt_below_the_rejected_size() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "0"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "0"),
         ],
     )
     .await;
@@ -3001,12 +3004,12 @@ async fn recovery_shrinks_further_on_each_rung() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "0"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "0"),
         ],
     )
     .await;
@@ -3127,15 +3130,15 @@ async fn reactive_reset_clears_usage_baseline_so_the_gate_is_not_blind() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "200000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "8192"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "200000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "8192"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
             // Must permit a GATED handoff — turn 3 observes the proactive gate,
             // which a cap of 0 would forbid.
-            ("BUZZ_AGENT_MAX_HANDOFFS", "5"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "5"),
         ],
     )
     .await;
@@ -3248,13 +3251,13 @@ async fn handoff_cap_resets_per_turn_not_per_session() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "1000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "100"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "1000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "100"),
             // Cap of 1 per turn. Before the fix this permanently disables the
             // gate once session handoff_count reaches 1.
-            ("BUZZ_AGENT_MAX_HANDOFFS", "1"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "1"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
         ],
@@ -3370,11 +3373,11 @@ async fn handoff_cap_binds_within_a_single_turn() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "1000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "100"),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "1"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "1000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "100"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "1"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
         ],
@@ -3544,11 +3547,11 @@ async fn failed_summarize_burns_handoff_attempt_budget() {
     let mut h = Harness::spawn_with_env(
         &llm.url,
         &[
-            ("BUZZ_AGENT_MAX_CONTEXT_TOKENS", "1000"),
-            ("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "100"),
-            ("BUZZ_AGENT_MAX_HANDOFFS", "1"),
+            ("COLMENIS_AGENT_MAX_CONTEXT_TOKENS", "1000"),
+            ("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "100"),
+            ("COLMENIS_AGENT_MAX_HANDOFFS", "1"),
             (
-                "BUZZ_AGENT_MAX_HISTORY_BYTES",
+                "COLMENIS_AGENT_MAX_HISTORY_BYTES",
                 &(16 * 1024 * 1024).to_string(),
             ),
         ],

@@ -8,19 +8,19 @@ scrapes the named `metrics` port.
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ include "buzz.fullname" . }}
+  name: {{ include "colmenis.fullname" . }}
   {{- with .Values.serviceMonitor.namespace }}
   namespace: {{ . | quote }}
   {{- end }}
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
     {{- with .Values.serviceMonitor.labels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
   selector:
     matchLabels:
-      {{- include "buzz.selectorLabels" . | nindent 6 }}
+      {{- include "colmenis.selectorLabels" . | nindent 6 }}
   endpoints:
     - port: metrics
       interval: {{ .Values.serviceMonitor.interval | quote }}

@@ -22,7 +22,7 @@
 //! ```text
 //! RELAY_URL_A=http://a.localhost:3000 \
 //! RELAY_URL_B=http://b.localhost:3000 \
-//! cargo test -p buzz-test-client --test conformance_multitenant -- --ignored
+//! cargo test -p colmenis-test-client --test conformance_multitenant -- --ignored
 //! ```
 //!
 //! Both URLs MUST address the same relay process (same pod, same Postgres, same
@@ -205,10 +205,10 @@ mod row_zero_host_binding {
     ///
     /// This is the **override-attempt** scenario, deliberately partitioned from
     /// two siblings that share the same scope branch but assert different
-    /// properties of it (see channel: `buzz-relay-rewrite`, 2026-06-27):
+    /// properties of it (see channel: `colmenis-relay-rewrite`, 2026-06-27):
     ///
     ///   * [`super::channels_membership::same_channel_uuid_in_two_communities_is_isolated`]
-    ///     (Mari, `buzz-db`) asserts **coexistence**: a channel UUID that exists
+    ///     (Mari, `colmenis-db`) asserts **coexistence**: a channel UUID that exists
     ///     in *both* A and B; a post in A's instance never touches B's. Two
     ///     legitimate channels, non-interference.
     ///   * [`super::api_tokens_nip98_replay`] / Sami's
@@ -449,7 +449,7 @@ mod nip11_relay_info {
     /// host-scoped inputs (the static-input lint backs this at compile/CI time).
     ///
     /// This is the *black-box* complement to that compile-time fence
-    /// (`crates/buzz-relay/src/nip11.rs::_RELAY_INFO_BUILD_STATIC_INPUT_FENCE`):
+    /// (`crates/colmenis-relay/src/nip11.rs::_RELAY_INFO_BUILD_STATIC_INPUT_FENCE`):
     /// the fence proves `RelayInfo::build` *cannot* take an unscoped DB/search
     /// input; this test proves the *observable wire behavior* — that the served
     /// document carries nothing that distinguishes one community from another.
@@ -552,7 +552,7 @@ mod nip11_relay_info {
 }
 
 // ---------------------------------------------------------------------------
-// API tokens and NIP-98 replay (Sami — buzz-auth)
+// API tokens and NIP-98 replay (Sami — colmenis-auth)
 // ---------------------------------------------------------------------------
 mod api_tokens_nip98_replay {
     use super::*;
@@ -570,24 +570,24 @@ mod api_tokens_nip98_replay {
     /// client addresses the relay over HTTP/WS and observes that the response
     /// denies a cross-community oracle. This row's obligation cannot be tested
     /// that way because **the api_token mint surface does not exist on the wire
-    /// in `buzz-relay`** — there is no route by which a client can bind a token
+    /// in `colmenis-relay`** — there is no route by which a client can bind a token
     /// to a community over HTTP, so the "mint in A, present to B" precondition
     /// has no entry point.
     ///
     /// Verified on PR head:
-    ///   * `crates/buzz-relay/src/router.rs:52-79` — full route list is `/`,
+    ///   * `crates/colmenis-relay/src/router.rs:52-79` — full route list is `/`,
     ///     `/info`, `/.well-known/nostr.json`, `/health`, `/_liveness`,
     ///     `/_readiness`, `/events`, `/query`, `/count`, `/hooks/{id}`, plus
     ///     the media, git, and git-policy sub-routers. **No `/tokens` route.**
-    ///   * `crates/buzz-relay/src/api/` directory is `{bridge, events, media,
+    ///   * `crates/colmenis-relay/src/api/` directory is `{bridge, events, media,
     ///     nip05, git/, mod}` — no `tokens` module. The 792-line
     ///     `crates/sprout-relay/src/api/tokens.rs` self-service-minting
     ///     endpoint that existed pre-rewrite (PR #37, commit `f84da74d3`) was
     ///     deliberately not ported. Porting it to enable this row would be a
     ///     product + security-surface decision, not a test-enablement task.
     ///   * Api_tokens are consumed (not minted) by the Blossom upload path at
-    ///     `crates/buzz-relay/src/api/media.rs:638`, which extracts the
-    ///     `X-Auth-Token: buzz_*` header and looks up
+    ///     `crates/colmenis-relay/src/api/media.rs:638`, which extracts the
+    ///     `X-Auth-Token: colmenis_*` header and looks up
     ///     `state.db.get_api_token_by_hash_including_revoked(tenant.community(),
     ///     &hash)`. The comment immediately above that call names the row-44
     ///     fence explicitly: *"A token minted in community A presented to a
@@ -599,13 +599,13 @@ mod api_tokens_nip98_replay {
     /// exist). Both are strictly stronger than a wire-denied assertion, and
     /// the honest way to state it is to cite the facts, not to invent an
     /// out-of-band mint path that would break the conformance file's black-box
-    /// contract (its deps are `buzz-ws-client`/`reqwest`/`tokio-tungstenite`/
-    /// `s3` — no `sqlx`, no `buzz-db`).
+    /// contract (its deps are `colmenis-ws-client`/`reqwest`/`tokio-tungstenite`/
+    /// `s3` — no `sqlx`, no `colmenis-db`).
     ///
     /// The `(community_id, token_hash)` fence itself is proven directly at the
     /// storage layer, where direct Postgres access is in-convention:
     ///
-    ///   1. `crates/buzz-db/src/api_token.rs:425
+    ///   1. `crates/colmenis-db/src/api_token.rs:425
     ///      lookup_by_hash_is_scoped_to_community` — inserts two rows with
     ///      **identical 32-byte hash** in communities A and B (legal under
     ///      `UNIQUE(community_id, token_hash)`), then asserts A-scoped lookup
@@ -615,7 +615,7 @@ mod api_tokens_nip98_replay {
     ///      from `get_api_token_by_hash_including_revoked` and the lookup
     ///      becomes hash-only, returning whichever row Postgres picks
     ///      first — the cross-tenancy assertion fails. Sharp row-44 shape.
-    ///   2. `crates/buzz-db/src/api_token.rs:488
+    ///   2. `crates/colmenis-db/src/api_token.rs:488
     ///      active_lookup_by_hash_is_scoped_to_community` — mirror for the
     ///      `revoked_at IS NULL` variant `Db::get_api_token_by_hash`. Same
     ///      shape: same hash, distinct communities, scoped lookup returns the
@@ -637,7 +637,7 @@ mod api_tokens_nip98_replay {
         // Compile-time anchor: this row is doc-only by design. The proof lives
         // in the cited storage-layer unit tests; the wire surface for minting
         // does not exist (see module doc-comment for the verified route list).
-        // If anyone adds a `/tokens` route to `buzz-relay`, this row's shape
+        // If anyone adds a `/tokens` route to `colmenis-relay`, this row's shape
         // should be revisited and a wire-driven body added.
     }
 
@@ -654,7 +654,7 @@ mod api_tokens_nip98_replay {
     /// pod would happily re-honor a spent NIP-98 event.
     ///
     /// Mutate-bite for this assertion: turn `check_nip98_replay` into a no-op
-    /// in `crates/buzz-relay/src/api/bridge.rs:79` (return `Ok(())` before
+    /// in `crates/colmenis-relay/src/api/bridge.rs:79` (return `Ok(())` before
     /// consulting the guard). Under the mutation, the second POST goes 200
     /// instead of 401 → the within-community replay assertion fails RED. The
     /// bite fires on the replay check itself, not on a sibling fence.
@@ -666,7 +666,7 @@ mod api_tokens_nip98_replay {
     /// control** rather than a mutate-bite. Reasoning:
     ///
     /// The replay key shape is `buzz:{community}:nip98:{event_id_hex}` (see
-    /// `crates/buzz-auth/src/nip98_replay.rs:103 nip98_replay_key`). The
+    /// `crates/colmenis-auth/src/nip98_replay.rs:103 nip98_replay_key`). The
     /// community prefix is what makes the key per-community; the
     /// `event_id_hex` is what makes it per-event. **On natural wire traffic
     /// the event_id is already community-distinct**, because the NIP-98 `u`
@@ -686,7 +686,7 @@ mod api_tokens_nip98_replay {
     /// names the property as exactly that: "**Belt-and-suspenders**: even if a
     /// same-id event surfaces in two communities (which content-addressing
     /// makes implausible), the seen-set MUST consult two distinct rows."
-    /// (`crates/buzz-auth/src/nip98_replay.rs:163
+    /// (`crates/colmenis-auth/src/nip98_replay.rs:163
     /// key_isolates_communities_for_same_event_id`.)
     ///
     /// Why u-host can't be bypassed to manufacture a wire collision: the
@@ -723,7 +723,7 @@ mod api_tokens_nip98_replay {
     /// wrong-content-stored, not silent-absent). The wire surface is `POST
     /// /events` with `Authorization: Nostr <base64-NIP-98-event>`. Bodies are
     /// minimal valid kind:1 nostr events authored by the same NIP-98 signer
-    /// (relay-membership is open under `BUZZ_REQUIRE_AUTH_TOKEN=false`).
+    /// (relay-membership is open under `COLMENIS_REQUIRE_AUTH_TOKEN=false`).
     #[tokio::test]
     #[ignore]
     async fn nip98_replay_seenset_is_shared_and_community_scoped() {
@@ -843,7 +843,7 @@ mod api_tokens_nip98_replay {
              {}). Tripwire: if this fails, the seen-set namespace has been \
              globalized and the per-community scope is broken. The artificial \
              same-event_id-different-community case is proven separately at \
-             `crates/buzz-auth/src/nip98_replay.rs:163 \
+             `crates/colmenis-auth/src/nip98_replay.rs:163 \
              key_isolates_communities_for_same_event_id`.",
             first_b.status(),
             first_b.text().await.unwrap_or_default(),
@@ -852,7 +852,7 @@ mod api_tokens_nip98_replay {
 
     /// Build a `Authorization: Nostr <base64>` header value for NIP-98 HTTP
     /// auth (kind 27235 `HttpAuth` with `u`/`method`/`payload` tags). Mirrors
-    /// the pattern in `crates/buzz-auth/src/nip98.rs`; kept local to this
+    /// the pattern in `crates/colmenis-auth/src/nip98.rs`; kept local to this
     /// row so the conformance file's rows stay self-contained.
     fn build_nip98_header(keys: &Keys, url: &str, method: &str, body: &[u8]) -> String {
         let payload_hash = hex::encode(Sha256::digest(body));
@@ -894,7 +894,7 @@ mod api_tokens_nip98_replay {
 }
 
 // ---------------------------------------------------------------------------
-// Membership / allowlist / archived identities (Sami — buzz-auth)
+// Membership / allowlist / archived identities (Sami — colmenis-auth)
 // ---------------------------------------------------------------------------
 mod membership_allowlist {
     use super::*;
@@ -905,7 +905,7 @@ mod membership_allowlist {
     #[ignore]
     async fn archive_in_a_does_not_affect_b() {
         pending_lane(
-            "buzz-auth",
+            "colmenis-auth",
             "archived_identities (community_id, pubkey) — A's archive invisible to B",
         );
     }
@@ -917,7 +917,7 @@ mod membership_allowlist {
 mod users_profiles_nip05 {
     use super::*;
 
-    use buzz_test_client::BuzzTestClient;
+    use colmenis_test_client::ColmenisTestClient;
     use nostr::{EventBuilder, Keys, Kind};
 
     /// Convert any base form to `ws(s)://` for WS connect.
@@ -947,10 +947,14 @@ mod users_profiles_nip05 {
     /// Publish a kind:0 (Metadata) event via WS for `keys`, with the supplied
     /// JSON content. Returns the event id hex. Latest kind:0 per
     /// `(community_id, pubkey)` wins under NIP-01 replaceable semantics; the
-    /// relay's ingest side-effect at `crates/buzz-relay/src/handlers/side_effects.rs::handle_kind0_profile`
+    /// relay's ingest side-effect at `crates/colmenis-relay/src/handlers/side_effects.rs::handle_kind0_profile`
     /// also syncs the parsed fields into `users` via
     /// `update_user_profile(tenant.community(), pubkey, ...)`.
-    async fn publish_kind0(client: &mut BuzzTestClient, keys: &Keys, content_json: &str) -> String {
+    async fn publish_kind0(
+        client: &mut ColmenisTestClient,
+        keys: &Keys,
+        content_json: &str,
+    ) -> String {
         let event = EventBuilder::new(Kind::Metadata, content_json)
             .sign_with_keys(keys)
             .unwrap();
@@ -961,7 +965,7 @@ mod users_profiles_nip05 {
     }
 
     /// Query latest kind:0 for `pubkey_hex` via REST `POST /query` (relay's
-    /// bridge endpoint; with `BUZZ_REQUIRE_AUTH_TOKEN=false` the dev-mode
+    /// bridge endpoint; with `COLMENIS_REQUIRE_AUTH_TOKEN=false` the dev-mode
     /// `X-Pubkey` header is sufficient — no NIP-98 mint needed). Returns the
     /// list of event JSON values (typically 0 or 1 since kind:0 is
     /// NIP-01-replaceable).
@@ -989,7 +993,7 @@ mod users_profiles_nip05 {
     }
 
     /// Extract the NIP-11 / extract_domain form of a host. Mirrors
-    /// `crates/buzz-relay/src/api/nip05.rs::extract_domain` — strips the
+    /// `crates/colmenis-relay/src/api/nip05.rs::extract_domain` — strips the
     /// scheme prefix and any port, returning the bare hostname. The relay's
     /// `canonicalize_nip05` requires a kind:0 `nip05` value to end in
     /// `@<this domain>`. In multi-tenant mode the expected domain is the bound
@@ -1017,9 +1021,9 @@ mod users_profiles_nip05 {
     ///
     /// Sibling-not-replacement framing: this row asserts the *per-community*
     /// view of the profile (the obligation text). The underlying SQL fence at
-    /// `crates/buzz-db/src/user.rs:140` (`UPDATE users SET ... WHERE
+    /// `crates/colmenis-db/src/user.rs:140` (`UPDATE users SET ... WHERE
     /// community_id = $N AND pubkey = $M`) AND the event-storage fence at
-    /// `crates/buzz-db/src/event.rs::get_events_by_ids` (or the equivalent
+    /// `crates/colmenis-db/src/event.rs::get_events_by_ids` (or the equivalent
     /// REQ-path filter) both contribute — same defense-in-depth shape Quinn
     /// caught in `search_fts` (see that row's doc-comment). The mutate-bite
     /// here drops the read-side community fence on kind:0 retrieval (the
@@ -1054,12 +1058,12 @@ mod users_profiles_nip05 {
         let content_b = serde_json::json!({"display_name": "B profile"}).to_string();
 
         // Connect each side, publish each side's kind:0.
-        let mut client_a = BuzzTestClient::connect(&ws_a, &keys)
+        let mut client_a = ColmenisTestClient::connect(&ws_a, &keys)
             .await
             .expect("connect A");
         let _id_a = publish_kind0(&mut client_a, &keys, &content_a).await;
 
-        let mut client_b = BuzzTestClient::connect(&ws_b, &keys)
+        let mut client_b = ColmenisTestClient::connect(&ws_b, &keys)
             .await
             .expect("connect B");
         let _id_b = publish_kind0(&mut client_b, &keys, &content_b).await;
@@ -1128,8 +1132,8 @@ mod users_profiles_nip05 {
     ///
     /// Registration mechanism: kind:0 (Metadata) publish over WS with
     /// `{"nip05":"alice@<domain>"}`. The relay's side-effect handler at
-    /// `crates/buzz-relay/src/handlers/side_effects.rs::handle_kind0_profile`
-    /// validates the handle via `crates/buzz-relay/src/api/nip05.rs::canonicalize_nip05`
+    /// `crates/colmenis-relay/src/handlers/side_effects.rs::handle_kind0_profile`
+    /// validates the handle via `crates/colmenis-relay/src/api/nip05.rs::canonicalize_nip05`
     /// against `extract_domain(state.config.relay_url)` (the relay's configured
     /// host) and then calls `update_user_profile(tenant.community(), pubkey, ...,
     /// Some(handle))`. The domain piece is config-pinned (e.g. `"localhost"`
@@ -1137,7 +1141,7 @@ mod users_profiles_nip05 {
     /// isolates, and that's what this row exercises.
     ///
     /// Mutate-bite (would-it-fail-without-the-fix): drop `community_id = $1`
-    /// from `crates/buzz-db/src/user.rs::get_user_by_nip05` (line 185 form
+    /// from `crates/colmenis-db/src/user.rs::get_user_by_nip05` (line 185 form
     /// `WHERE community_id = $1 AND LOWER(nip05_handle) = LOWER($2)`). With
     /// the community fence dropped, `LOWER(handle) = LOWER('alice@localhost')`
     /// matches BOTH communities' rows; the LIMIT 1 picks one
@@ -1183,12 +1187,12 @@ mod users_profiles_nip05 {
         let content_b = serde_json::json!({"display_name": local, "nip05": handle_b}).to_string();
 
         // Register each pubkey under the same local-part in its own community.
-        let mut client_a = BuzzTestClient::connect(&ws_a, &keys_a)
+        let mut client_a = ColmenisTestClient::connect(&ws_a, &keys_a)
             .await
             .expect("connect A");
         let _ = publish_kind0(&mut client_a, &keys_a, &content_a).await;
 
-        let mut client_b = BuzzTestClient::connect(&ws_b, &keys_b)
+        let mut client_b = ColmenisTestClient::connect(&ws_b, &keys_b)
             .await
             .expect("connect B");
         let _ = publish_kind0(&mut client_b, &keys_b, &content_b).await;
@@ -1290,7 +1294,7 @@ mod channelless_global_events_dms {
     #[ignore]
     async fn same_event_id_and_dtag_coexist_across_communities() {
         pending_lane(
-            "buzz-db",
+            "colmenis-db",
             "same id/d-tag in A and B both retrievable, each scoped; no cross-fetch",
         );
     }
@@ -1300,14 +1304,14 @@ mod channelless_global_events_dms {
     #[ignore]
     async fn dm_does_not_cross_deliver_between_communities() {
         pending_lane(
-            "buzz-pubsub",
+            "colmenis-pubsub",
             "DM addressed in A never fans out to the same pubkey's B subscription",
         );
     }
 }
 
 // ---------------------------------------------------------------------------
-// Feed read-side isolation (Perci — buzz-db/relay bridge)
+// Feed read-side isolation (Perci — colmenis-db/relay bridge)
 // ---------------------------------------------------------------------------
 mod feed_read_side_isolation {
     use super::*;
@@ -1319,7 +1323,7 @@ mod feed_read_side_isolation {
     /// channels".
     ///
     /// DB-level adversarial regressions for this exact leak shape landed in
-    /// `crates/buzz-db/src/feed.rs`; this row is the wire-level conformance
+    /// `crates/colmenis-db/src/feed.rs`; this row is the wire-level conformance
     /// lane left pending until the two-host feed client harness is wired.
     #[tokio::test]
     #[ignore]
@@ -1336,12 +1340,12 @@ mod feed_read_side_isolation {
 }
 
 // ---------------------------------------------------------------------------
-// Channels and channel membership (Mari — buzz-db)
+// Channels and channel membership (Mari — colmenis-db)
 // ---------------------------------------------------------------------------
 mod channels_membership {
     use super::*;
 
-    use buzz_test_client::BuzzTestClient;
+    use colmenis_test_client::ColmenisTestClient;
     use nostr::{EventBuilder, Keys, Kind, Tag};
 
     /// Convert any base form to `ws(s)://` for WS connect.
@@ -1379,7 +1383,7 @@ mod channels_membership {
     /// channels PK `(community_id, id)` permits. The relay accepts the UUID
     /// because it is paired with the community-from-host, not with a
     /// client-supplied tenant — verify by reading the create-channel path in
-    /// `crates/buzz-relay/src/handlers/side_effects.rs::handle_create_group`.
+    /// `crates/colmenis-relay/src/handlers/side_effects.rs::handle_create_group`.
     async fn create_channel(http_base: &str, keys: &Keys, channel_uuid: uuid::Uuid) -> String {
         let client = reqwest::Client::new();
         let pubkey_hex = keys.public_key().to_hex();
@@ -1420,7 +1424,7 @@ mod channels_membership {
     /// community), so a post to A's channel via A's connection resolves to
     /// A's channel row, never B's.
     async fn post_kind9(
-        client: &mut BuzzTestClient,
+        client: &mut ColmenisTestClient,
         keys: &Keys,
         channel_id: &str,
         content: &str,
@@ -1438,7 +1442,7 @@ mod channels_membership {
 
     /// Query kind:9 events on a given channel via REST `POST /query`
     /// (dev-mode `X-Pubkey` auth — no NIP-98 mint needed under the
-    /// `BUZZ_REQUIRE_AUTH_TOKEN=false` recipe). Returns the events as their
+    /// `COLMENIS_REQUIRE_AUTH_TOKEN=false` recipe). Returns the events as their
     /// raw JSON values (typically 0 or more depending on what the
     /// host-derived community has stored against that channel id).
     async fn query_kind9_in_channel(
@@ -1526,7 +1530,7 @@ mod channels_membership {
     /// # Mutate-bite (would-it-fail-without-the-fix)
     ///
     /// Drop `WHERE community_id = $1` from
-    /// `crates/buzz-db/src/event.rs::query_events` (the non-p-tag branch,
+    /// `crates/colmenis-db/src/event.rs::query_events` (the non-p-tag branch,
     /// currently lines 266-270 form
     /// `FROM events WHERE community_id = $1` → `FROM events WHERE TRUE`).
     /// With distinct content per community + the shared `#h: U` filter, A's
@@ -1579,12 +1583,12 @@ mod channels_membership {
         let content_b = "B message in shared-UUID channel".to_string();
 
         // Connect each side, post each side's kind:9.
-        let mut client_a = BuzzTestClient::connect(&ws_a, &keys)
+        let mut client_a = ColmenisTestClient::connect(&ws_a, &keys)
             .await
             .expect("connect A");
         let _id_a = post_kind9(&mut client_a, &keys, &chan_a, &content_a).await;
 
-        let mut client_b = BuzzTestClient::connect(&ws_b, &keys)
+        let mut client_b = ColmenisTestClient::connect(&ws_b, &keys)
             .await
             .expect("connect B");
         let _id_b = post_kind9(&mut client_b, &keys, &chan_b, &content_b).await;
@@ -1687,7 +1691,7 @@ mod workflows {
     }
 
     /// Submit a signed event to the community bound to `http_base`'s host via
-    /// the REST bridge (`POST /events`). In dev mode (`BUZZ_REQUIRE_AUTH_TOKEN
+    /// the REST bridge (`POST /events`). In dev mode (`COLMENIS_REQUIRE_AUTH_TOKEN
     /// =false`) the `X-Pubkey` header authenticates. Returns the parsed JSON
     /// `{accepted, message, ...}` body. The community is derived from the host,
     /// never from anything in the event — that's row zero.
@@ -1850,7 +1854,7 @@ mod workflows {
     ///
     /// Mutate-bite (would-it-fail-without-the-fix): drop the community fence on
     /// the trigger lookup at
-    /// `crates/buzz-relay/src/handlers/command_executor.rs:703`
+    /// `crates/colmenis-relay/src/handlers/command_executor.rs:703`
     /// (`get_workflow(community_id, workflow_id)` → bare-id lookup, e.g.
     /// `get_workflow_any(workflow_id)`). Then B's trigger in step 3 loads A's
     /// workflow row, passes the membership check against B's colliding channel
@@ -1863,7 +1867,7 @@ mod workflows {
     /// handler (`get_approval_by_stored_hash(community, hash)`) is already
     /// community-scoped, but nothing *mints* a pending approval over the wire:
     /// the executor's approval gate is an explicit TODO
-    /// (`crates/buzz-workflow/src/lib.rs` — "approval gates not yet implemented,
+    /// (`crates/colmenis-workflow/src/lib.rs` — "approval gates not yet implemented,
     /// see WF-08") and `create_approval` is only reached from unit tests. A
     /// green end-to-end approval-isolation test therefore cannot be exercised
     /// today; writing one would violate this file's contract (a green run can
@@ -1934,7 +1938,7 @@ mod workflows {
     /// `create_approval` is reached only from unit tests. Left as a precise
     /// `pending_lane` so the WF-08 owner fills in *their* row; a green run can
     /// never be faked by a DB-only/empty body. Depends on WF-08 (approval
-    /// minting), **not** buzz-db — the scoping fence it will exercise is
+    /// minting), **not** colmenis-db — the scoping fence it will exercise is
     /// already landed.
     #[tokio::test]
     #[ignore]
@@ -1949,12 +1953,12 @@ mod workflows {
 }
 
 // ---------------------------------------------------------------------------
-// Search / FTS (Quinn — buzz-search)
+// Search / FTS (Quinn — colmenis-search)
 // ---------------------------------------------------------------------------
 mod search_fts {
     use super::*;
 
-    use buzz_test_client::{BuzzTestClient, RelayMessage};
+    use colmenis_test_client::{ColmenisTestClient, RelayMessage};
     use nostr::{Alphabet, EventBuilder, Filter, Keys, Kind, SingleLetterTag, Tag};
 
     /// Convert an `http(s)://host[:port]` base into the `ws(s)://` form the
@@ -2028,7 +2032,7 @@ mod search_fts {
     /// Post a kind:9 with `content` to `channel_id` over the WS connection
     /// `client`. Returns the event id hex (so we can target it with NIP-09).
     async fn post_kind9(
-        client: &mut BuzzTestClient,
+        client: &mut ColmenisTestClient,
         keys: &Keys,
         channel_id: &str,
         content: &str,
@@ -2047,7 +2051,7 @@ mod search_fts {
     /// Run a one-shot NIP-50 search for `token` scoped to `channel_id` and
     /// return the events received before EOSE.
     async fn search_for(
-        client: &mut BuzzTestClient,
+        client: &mut ColmenisTestClient,
         channel_id: &str,
         token: &str,
     ) -> Vec<nostr::Event> {
@@ -2107,9 +2111,9 @@ mod search_fts {
     ///
     /// Mutate-bite to confirm load-bearing: drop the community fences at
     /// BOTH layers of the search read path simultaneously:
-    ///   - `crates/buzz-search/src/query.rs::search` lines 160-161 (the FTS
+    ///   - `crates/colmenis-search/src/query.rs::search` lines 160-161 (the FTS
     ///     `WHERE community_id = $ctx` predicate); and
-    ///   - `crates/buzz-db/src/event.rs::get_events_by_ids` lines 870-872
+    ///   - `crates/colmenis-db/src/event.rs::get_events_by_ids` lines 870-872
     ///     (the read-side `WHERE community_id = $1` predicate).
     /// Replace each with `WHERE TRUE` to keep SQL syntax valid; the second
     /// fence is reached via `state.db.get_events_by_ids(tenant.community(),
@@ -2166,7 +2170,7 @@ mod search_fts {
         let content_b = format!("B community probe {token}");
 
         // Connect to A, post in A.
-        let mut client_a = BuzzTestClient::connect(&ws_a, &keys)
+        let mut client_a = ColmenisTestClient::connect(&ws_a, &keys)
             .await
             .expect("connect A");
         let id_a = post_kind9(&mut client_a, &keys, &chan_a, &content_a).await;
@@ -2174,7 +2178,7 @@ mod search_fts {
         // Connect to B, post in B (same key, same channel UUID, same token —
         // only the community label in the content + the community itself
         // differ).
-        let mut client_b = BuzzTestClient::connect(&ws_b, &keys)
+        let mut client_b = ColmenisTestClient::connect(&ws_b, &keys)
             .await
             .expect("connect B");
         let _id_b = post_kind9(&mut client_b, &keys, &chan_b, &content_b).await;
@@ -2285,12 +2289,12 @@ mod search_fts {
 }
 
 // ---------------------------------------------------------------------------
-// Redis pub/sub, presence, typing, cache invalidation (Max — buzz-pubsub)
+// Redis pub/sub, presence, typing, cache invalidation (Max — colmenis-pubsub)
 // ---------------------------------------------------------------------------
 mod pubsub_presence_typing {
     use super::*;
 
-    use buzz_test_client::{BuzzTestClient, RelayMessage};
+    use colmenis_test_client::{ColmenisTestClient, RelayMessage};
     use nostr::{Alphabet, EventBuilder, Filter, Keys, Kind, SingleLetterTag, Tag};
 
     const KIND_PRESENCE_UPDATE: u16 = 20001;
@@ -2358,7 +2362,7 @@ mod pubsub_presence_typing {
         channel_uuid.to_string()
     }
 
-    async fn publish_presence(client: &mut BuzzTestClient, keys: &Keys, status: &str) {
+    async fn publish_presence(client: &mut ColmenisTestClient, keys: &Keys, status: &str) {
         let event = EventBuilder::new(Kind::Custom(KIND_PRESENCE_UPDATE), status)
             .sign_with_keys(keys)
             .unwrap();
@@ -2393,7 +2397,7 @@ mod pubsub_presence_typing {
         resp.json().await.expect("parse /query JSON")
     }
 
-    async fn subscribe_typing(client: &mut BuzzTestClient, sub_id: &str, channel_id: &str) {
+    async fn subscribe_typing(client: &mut ColmenisTestClient, sub_id: &str, channel_id: &str) {
         let filter = Filter::new()
             .kind(Kind::Custom(KIND_TYPING_INDICATOR))
             .custom_tags(SingleLetterTag::lowercase(Alphabet::H), [channel_id]);
@@ -2413,7 +2417,7 @@ mod pubsub_presence_typing {
     }
 
     async fn publish_typing(
-        client: &mut BuzzTestClient,
+        client: &mut ColmenisTestClient,
         keys: &Keys,
         channel_id: &str,
         content: &str,
@@ -2433,7 +2437,7 @@ mod pubsub_presence_typing {
     /// after the expected local event so a cross-community leak has a window to
     /// surface as a second/wrong-content live delivery.
     async fn drain_live_events(
-        client: &mut BuzzTestClient,
+        client: &mut ColmenisTestClient,
         sub_id: &str,
         quiet_for: Duration,
     ) -> Vec<nostr::Event> {
@@ -2481,9 +2485,9 @@ mod pubsub_presence_typing {
     /// 1. **Presence / Redis key fence.** The same keypair publishes kind:20001
     ///    presence with distinct statuses in A and B. Presence is ephemeral, so
     ///    `/query` is synthesized from Redis (`api/bridge.rs::synthesize_presence`
-    ///    → `buzz_pubsub::get_presence_bulk`). A's query must return only A's
+    ///    → `colmenis_pubsub::get_presence_bulk`). A's query must return only A's
     ///    status and B's only B's. This bites the Redis key format in
-    ///    `crates/buzz-pubsub/src/presence.rs::presence_key`, which must include
+    ///    `crates/colmenis-pubsub/src/presence.rs::presence_key`, which must include
     ///    `ctx.community()` (`buzz:{community}:presence:{pubkey}`). Same pubkey
     ///    is required: it proves the isolation coordinate is community, not key.
     ///
@@ -2498,7 +2502,7 @@ mod pubsub_presence_typing {
     ///
     /// Mutate-bites:
     ///   - Presence: drop/neutralize `ctx.community()` in
-    ///     `buzz-pubsub/src/presence.rs::presence_key` (shared Redis key). The B
+    ///     `colmenis-pubsub/src/presence.rs::presence_key` (shared Redis key). The B
     ///     publish overwrites A's status for the same pubkey, so A's `/query`
     ///     returns `status_b` and the presence assertion reds.
     ///   - Typing: drop both live-delivery tenant fences at once: ignore
@@ -2524,10 +2528,10 @@ mod pubsub_presence_typing {
         let keys = Keys::generate();
         let pubkey_hex = keys.public_key().to_hex();
 
-        let mut client_a = BuzzTestClient::connect(&ws_a, &keys)
+        let mut client_a = ColmenisTestClient::connect(&ws_a, &keys)
             .await
             .expect("connect A");
-        let mut client_b = BuzzTestClient::connect(&ws_b, &keys)
+        let mut client_b = ColmenisTestClient::connect(&ws_b, &keys)
             .await
             .expect("connect B");
 
@@ -2607,7 +2611,7 @@ mod pubsub_presence_typing {
 }
 
 // ---------------------------------------------------------------------------
-// Media / Blossom / S3 (Perci — buzz-media)
+// Media / Blossom / S3 (Perci — colmenis-media)
 // ---------------------------------------------------------------------------
 mod media_blossom {
     use super::*;
@@ -2629,7 +2633,7 @@ mod media_blossom {
     #[ignore]
     async fn media_metadata_boundary_holds_while_blob_bytes_shared() {
         pending_lane(
-            "buzz-media",
+            "colmenis-media",
             "reads require host/hash-scoped Blossom auth and bind to the header tenant; \
              bare reads 401 before storage; shared SHA bytes OK; A cannot read B's upload \
              metadata/quota/audit; errors generic",
@@ -2638,7 +2642,7 @@ mod media_blossom {
 }
 
 // ---------------------------------------------------------------------------
-// Git hosting / NIP-34 / object storage (Perci — buzz-media/git)
+// Git hosting / NIP-34 / object storage (Perci — colmenis-media/git)
 // ---------------------------------------------------------------------------
 mod git_hosting {
     use super::*;
@@ -2649,7 +2653,7 @@ mod git_hosting {
     #[ignore]
     async fn same_owner_repo_isolated_push_does_not_cross() {
         pending_lane(
-            "buzz-media",
+            "colmenis-media",
             "repos/{community}/{owner}/{repo}/pointer; push in A leaves B pointer unchanged",
         );
     }
@@ -2674,7 +2678,7 @@ mod mesh_agents_cli {
 }
 
 // ---------------------------------------------------------------------------
-// Audit log and observability (Dawn — buzz-audit)
+// Audit log and observability (Dawn — colmenis-audit)
 // ---------------------------------------------------------------------------
 mod audit_log {
     //! Obligation: audit reads verify exactly one community chain
@@ -2687,13 +2691,13 @@ mod audit_log {
     //! response, and the test asserts that response denies a cross-community
     //! oracle. The audit log has no such response to assert against — it has **no
     //! client-reachable wire surface at all**. There is no `/audit` route in
-    //! `crates/buzz-relay/src/router.rs` (the route list is `/`, `/info`,
+    //! `crates/colmenis-relay/src/router.rs` (the route list is `/`, `/info`,
     //! `/.well-known/nostr.json`, the health probes, `/events`, `/query`,
     //! `/count`, `/hooks`, the media and git sub-routers, and the audio WS — no
     //! audit endpoint). Audit is written as an ingest side-effect
     //! (`handlers/event.rs`, `dispatch_persistent_event`) and read only via
-    //! `buzz_audit::AuditService::{verify_chain, get_entries}`, which are
-    //! operator-internal (consumed by `buzz-admin`). `crates/buzz-audit/src/
+    //! `colmenis_audit::AuditService::{verify_chain, get_entries}`, which are
+    //! operator-internal (consumed by `colmenis-admin`). `crates/colmenis-audit/src/
     //! error.rs` states it directly: `AuditError` is "never relayed to a client
     //! on the wire," and "no variant embeds a `community_id`."
     //!
@@ -2702,31 +2706,31 @@ mod audit_log {
     //! and the honest way to state it is to cite the facts, not to invent a wire
     //! observation that the architecture does not offer. Reaching behind the
     //! wire into Postgres here would also break this file's black-box contract
-    //! (its deps are `buzz-ws-client`/`reqwest`/`tokio-tungstenite`/`s3` — no
-    //! `sqlx`, no `buzz-audit`), and a DB-direct read can never catch a
+    //! (its deps are `colmenis-ws-client`/`reqwest`/`tokio-tungstenite`/`s3` — no
+    //! `sqlx`, no `colmenis-audit`), and a DB-direct read can never catch a
     //! wire-layer bug because it never traverses the wire read path.
     //!
     //! The two halves of the obligation are proven in their proper homes, where
     //! direct Postgres access is in-convention:
     //!
     //!   1. **One chain per community** —
-    //!      `buzz_audit::service::tests::chains_are_independent_per_community`
+    //!      `colmenis_audit::service::tests::chains_are_independent_per_community`
     //!      (direct `AuditService::log`) proves interleaved A/B writes keep
     //!      independent `(community_id, seq)` chains, each starting at seq 1 with
     //!      its own `prev_hash`, and that `verify_chain`/`get_entries` scoped to
     //!      one community never traverse another. The *integrated* path — that a
     //!      community resolved from the request's `TenantContext` at relay ingest
     //!      lands in the correct chain and stays isolated — is proven by
-    //!      `buzz_relay::handlers::event::tests::
+    //!      `colmenis_relay::handlers::event::tests::
     //!      audit_chain_is_isolated_per_tenant_through_relay_ingest`, driving
     //!      `dispatch_persistent_event` under two tenants against a shared
     //!      Postgres (no WS-AUTH dependency).
     //!   2. **Errors don't leak** —
-    //!      `buzz_audit::error::tests::audit_error_text_carries_no_community_id_or_constraint`
+    //!      `colmenis_audit::error::tests::audit_error_text_carries_no_community_id_or_constraint`
     //!      asserts no `AuditError` variant's rendered text embeds a
     //!      `community_id`, constraint name, or cross-community object id.
     //!
-    //! Substrate on PR head: `crates/buzz-audit/src/entry.rs` keys `AuditEntry`
+    //! Substrate on PR head: `crates/colmenis-audit/src/entry.rs` keys `AuditEntry`
     //! `(community_id, seq)` with per-community `prev_hash`; `NewAuditEntry.
     //! community_id` is typed `CommunityId` (server-resolved, never client
     //! input).

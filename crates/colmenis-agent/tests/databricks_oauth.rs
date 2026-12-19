@@ -2,11 +2,11 @@
 //!
 //! No browser dance — we cover the silent-refresh and cache-hit paths
 //! against a stubbed OIDC server (axum). The interactive browser flow is
-//! exercised manually via the `buzz-agent auth databricks` subcommand
+//! exercised manually via the `colmenis-agent auth databricks` subcommand
 //! (see `lib.rs::auth_subcommand`).
 //!
 //! The second test module (further down) is an ACP-level envelope
-//! regression: it spawns the real `buzz-agent` binary with
+//! regression: it spawns the real `colmenis-agent` binary with
 //! `DATABRICKS_TOKEN` set and a stub HTTP server, then asserts the wire
 //! shape we send to Databricks.
 
@@ -17,7 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::extract::Form;
 use axum::{routing::get, routing::post, Json, Router};
-use buzz_agent::auth::{PkceOAuthConfig, PkceOAuthTokenSource, TokenSource};
+use colmenis_agent::auth::{PkceOAuthConfig, PkceOAuthTokenSource, TokenSource};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -348,7 +348,7 @@ async fn refresh_now_without_refresh_token_is_terminal() {
 
 // ACP-level envelope regression test.
 //
-// Boots the real buzz-agent binary with `DATABRICKS_TOKEN` set (so the
+// Boots the real colmenis-agent binary with `DATABRICKS_TOKEN` set (so the
 // OAuth dance is skipped) pointed at a stub HTTP server that captures every
 // inbound request. Asserts the wire-level shape Databricks model serving
 // requires: path is `/serving-endpoints/<model>/invocations`, Authorization
@@ -512,20 +512,20 @@ impl AgentHarness {
         max_sessions: usize,
         token: Option<&str>,
     ) -> Self {
-        let bin = env!("CARGO_BIN_EXE_buzz-agent");
+        let bin = env!("CARGO_BIN_EXE_colmenis-agent");
         let home = token
             .is_none()
             .then(|| TempDir::new().expect("create isolated OAuth home"));
         let mut cmd = tokio::process::Command::new(bin);
-        cmd.env("BUZZ_AGENT_PROVIDER", provider)
+        cmd.env("COLMENIS_AGENT_PROVIDER", provider)
             .env("DATABRICKS_HOST", base_url)
             .env("DATABRICKS_MODEL", model)
             .env_remove("DATABRICKS_TOKEN")
-            .env("BUZZ_AGENT_LLM_TIMEOUT_SECS", "5")
-            .env("BUZZ_AGENT_TOOL_TIMEOUT_SECS", "5")
-            .env("BUZZ_AGENT_MAX_ROUNDS", "2")
-            .env("BUZZ_AGENT_MAX_SESSIONS", max_sessions.to_string())
-            .env("BUZZ_AGENT_MCP_INIT_TIMEOUT_SECS", "2")
+            .env("COLMENIS_AGENT_LLM_TIMEOUT_SECS", "5")
+            .env("COLMENIS_AGENT_TOOL_TIMEOUT_SECS", "5")
+            .env("COLMENIS_AGENT_MAX_ROUNDS", "2")
+            .env("COLMENIS_AGENT_MAX_SESSIONS", max_sessions.to_string())
+            .env("COLMENIS_AGENT_MCP_INIT_TIMEOUT_SECS", "2")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -536,7 +536,7 @@ impl AgentHarness {
         if let Some(home) = &home {
             cmd.env("HOME", home.path());
         }
-        let mut child = cmd.spawn().expect("spawn buzz-agent");
+        let mut child = cmd.spawn().expect("spawn colmenis-agent");
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         Self {
@@ -1035,8 +1035,8 @@ async fn session_set_model_empty_model_id_returns_error() {
 #[tokio::test]
 async fn model_discovery_surfaces_rejected_static_token_as_auth_failure() {
     use axum::http::StatusCode;
-    use buzz_agent::config::{Config, Provider};
-    use buzz_agent::discover_databricks_models;
+    use colmenis_agent::config::{Config, Provider};
+    use colmenis_agent::discover_databricks_models;
 
     let requests = Arc::new(AtomicU64::new(0));
     let requests_for_route = requests.clone();
@@ -1092,7 +1092,7 @@ fn databricks_oauth_cache_path(home: &std::path::Path, host: &str) -> std::path:
     hasher.update(b"all-apis,offline_access");
     let hash = hex::encode(hasher.finalize());
     home.join(".config")
-        .join("buzz-agent")
+        .join("colmenis-agent")
         .join("oauth")
         .join("databricks")
         .join(format!("{hash}.json"))

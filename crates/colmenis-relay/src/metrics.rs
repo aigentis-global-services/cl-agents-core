@@ -11,7 +11,7 @@
 //! ```
 //!
 //! Framework metrics (`http_requests_total`, `http_request_latency_ms`) are
-//! recorded by [`track_metrics`] middleware on the app router. Buzz-specific
+//! recorded by [`track_metrics`] middleware on the app router. Colmenis-specific
 //! metrics are recorded inline at their call sites.
 
 use std::time::{Duration, Instant};
@@ -43,7 +43,7 @@ pub(crate) enum AuthOutcome {
     NotRelayMember,
     /// NIP-FI key pairing mismatch: the NIP-42 key differs from the asserted key.
     PairingMismatch,
-    /// Shed by the AUTH concurrency cap (`buzz.relay.concurrency.auth`).
+    /// Shed by the AUTH concurrency cap (`colmenis.relay.concurrency.auth`).
     ConcurrencyLimit,
     Timeout,
     Disconnect,
@@ -184,104 +184,104 @@ fn configured_prometheus_builder(gauge_idle_timeout_secs: u64) -> PrometheusBuil
         )
         .expect("valid ms bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_search_duration_seconds".to_owned()),
+            Matcher::Full("colmenis_search_duration_seconds".to_owned()),
             &SEARCH_DURATION_BUCKETS_S,
         )
         .expect("valid search duration bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_search_shadow_overlap_ratio".to_owned()),
+            Matcher::Full("colmenis_search_shadow_overlap_ratio".to_owned()),
             &SEARCH_OVERLAP_BUCKETS,
         )
         .expect("valid search overlap bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_hydrate_seconds".to_owned()),
+            Matcher::Full("colmenis_git_hydrate_seconds".to_owned()),
             &GIT_DURATION_BUCKETS_S,
         )
         .expect("valid git hydration duration bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_upload_pack_stream_seconds".to_owned()),
+            Matcher::Full("colmenis_git_upload_pack_stream_seconds".to_owned()),
             &GIT_DURATION_BUCKETS_S,
         )
         .expect("valid git stream duration bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_pack_cache_populate_seconds".to_owned()),
+            Matcher::Full("colmenis_git_pack_cache_populate_seconds".to_owned()),
             &GIT_DURATION_BUCKETS_S,
         )
         .expect("valid git cache population duration bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_pack_cache_population_wait_seconds".to_owned()),
+            Matcher::Full("colmenis_git_pack_cache_population_wait_seconds".to_owned()),
             &GIT_DURATION_BUCKETS_S,
         )
         .expect("valid git cache population wait bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_pack_compaction_seconds".to_owned()),
+            Matcher::Full("colmenis_git_pack_compaction_seconds".to_owned()),
             &GIT_DURATION_BUCKETS_S,
         )
         .expect("valid git compaction duration bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_readiness_check_duration_seconds".to_owned()),
+            Matcher::Full("colmenis_readiness_check_duration_seconds".to_owned()),
             &READINESS_DURATION_BUCKETS_S,
         )
         .expect("valid readiness duration bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_redis_ping_seconds".to_owned()),
+            Matcher::Full("colmenis_redis_ping_seconds".to_owned()),
             &READINESS_DURATION_BUCKETS_S,
         )
         .expect("valid Redis PING duration bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_db_pool_acquire_duration_seconds".to_owned()),
+            Matcher::Full("colmenis_db_pool_acquire_duration_seconds".to_owned()),
             &DB_POOL_ACQUIRE_DURATION_BUCKETS_S,
         )
         .expect("valid DB pool acquisition duration bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_db_connection_step_duration_seconds".to_owned()),
+            Matcher::Full("colmenis_db_connection_step_duration_seconds".to_owned()),
             &DB_CONNECTION_STEP_DURATION_BUCKETS_S,
         )
         .expect("valid DB connection-step duration bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_hydrate_bytes".to_owned()),
+            Matcher::Full("colmenis_git_hydrate_bytes".to_owned()),
             &GIT_BYTES_BUCKETS,
         )
         .expect("valid git hydration byte bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_upload_pack_stream_bytes".to_owned()),
+            Matcher::Full("colmenis_git_upload_pack_stream_bytes".to_owned()),
             &GIT_BYTES_BUCKETS,
         )
         .expect("valid git stream byte bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_pack_compaction_bytes".to_owned()),
+            Matcher::Full("colmenis_git_pack_compaction_bytes".to_owned()),
             &GIT_BYTES_BUCKETS,
         )
         .expect("valid git compaction byte bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_hydrate_packs".to_owned()),
+            Matcher::Full("colmenis_git_hydrate_packs".to_owned()),
             &GIT_PACK_BUCKETS,
         )
         .expect("valid git pack-count bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_pack_compaction_packs_before".to_owned()),
+            Matcher::Full("colmenis_git_pack_compaction_packs_before".to_owned()),
             &GIT_PACK_BUCKETS,
         )
         .expect("valid git compaction input pack-count bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_git_pack_compaction_packs_after".to_owned()),
+            Matcher::Full("colmenis_git_pack_compaction_packs_after".to_owned()),
             &GIT_PACK_BUCKETS,
         )
         .expect("valid git compaction output pack-count bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full(buzz_relay_mesh::telemetry::DIAL_DURATION_SECONDS.to_owned()),
+            Matcher::Full(colmenis_relay_mesh::telemetry::DIAL_DURATION_SECONDS.to_owned()),
             &MESH_DURATION_BUCKETS_S,
         )
         .expect("valid mesh dial bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full(buzz_relay_mesh::telemetry::RECONCILE_PASS_SECONDS.to_owned()),
+            Matcher::Full(colmenis_relay_mesh::telemetry::RECONCILE_PASS_SECONDS.to_owned()),
             &MESH_DURATION_BUCKETS_S,
         )
         .expect("valid mesh reconcile pass bucket boundaries")
         .set_buckets_for_metric(Matcher::Suffix("_seconds".to_owned()), &DURATION_BUCKETS_S)
         .expect("valid seconds bucket boundaries")
         .set_buckets_for_metric(
-            Matcher::Full("buzz_fanout_recipients".to_owned()),
+            Matcher::Full("colmenis_fanout_recipients".to_owned()),
             &FANOUT_BUCKETS,
         )
         .expect("valid fanout bucket boundaries")
@@ -344,7 +344,7 @@ pub fn try_install(port: u16, gauge_idle_timeout_secs: u64) -> Result<(), Metric
     describe_auth_metrics();
     describe_ws_read_metrics();
     crate::startup_steps::describe_metrics();
-    buzz_relay_mesh::telemetry::describe_metrics();
+    colmenis_relay_mesh::telemetry::describe_metrics();
     initialize_auth_metric_series();
     initialize_ws_read_metric_series();
     initialize_partition_audit_metric_series();
@@ -363,31 +363,31 @@ pub fn install(port: u16, gauge_idle_timeout_secs: u64) {
 
 /// Register the frozen readiness and dependency-diagnostic metric descriptions.
 ///
-/// The two `buzz_readiness_*` probe families describe local process lifecycle.
+/// The two `colmenis_readiness_*` probe families describe local process lifecycle.
 /// The dependency families keep their names for dashboard continuity but are
 /// published by the per-pod dependency sampler, not by the Kubernetes probe or
 /// by an `/_status` request — a shared-dependency failure no longer deroutes
 /// the pod, and nobody has to read the endpoint for the metrics to move.
 pub(crate) fn describe_readiness_metrics() {
     metrics::describe_counter!(
-        "buzz_readiness_checks_total",
+        "colmenis_readiness_checks_total",
         "Kubernetes health-listener readiness probes by lifecycle reason (ready, shutting_down)"
     );
     metrics::describe_counter!(
-        "buzz_readiness_dependency_checks_total",
+        "colmenis_readiness_dependency_checks_total",
         "Completed dependency-sampler attempts by dependency and bounded outcome"
     );
     metrics::describe_histogram!(
-        "buzz_readiness_check_duration_seconds",
+        "colmenis_readiness_check_duration_seconds",
         metrics::Unit::Seconds,
         "Completed dependency-sampler check duration without outcome label multiplication"
     );
     metrics::describe_gauge!(
-        "buzz_readiness_state",
+        "colmenis_readiness_state",
         "Latest private readiness-probe observation, where 1 is ready and 0 is shutting down"
     );
     metrics::describe_gauge!(
-        "buzz_readiness_dependency_sample_completed_timestamp_seconds",
+        "colmenis_readiness_dependency_sample_completed_timestamp_seconds",
         "Unix time the cached /_status dependency report completed, absent until the first sample completes; sampler completion advances it and the publisher re-emits it"
     );
 }
@@ -395,7 +395,7 @@ pub(crate) fn describe_readiness_metrics() {
 /// Register the bounded community-admission contract.
 pub(crate) fn describe_community_admission_metrics() {
     metrics::describe_counter!(
-        "buzz_community_admission_checks_total",
+        "colmenis_community_admission_checks_total",
         "Durable community-active checks at socket admission by bounded outcome"
     );
 }
@@ -403,12 +403,12 @@ pub(crate) fn describe_community_admission_metrics() {
 /// Register the shared Redis command-connection probe.
 pub(crate) fn describe_redis_metrics() {
     metrics::describe_histogram!(
-        "buzz_redis_ping_seconds",
+        "colmenis_redis_ping_seconds",
         metrics::Unit::Seconds,
         "Round trip of a periodic PING on the shared Redis command connection, including time queued behind other commands"
     );
     metrics::describe_counter!(
-        "buzz_redis_ping_failures_total",
+        "colmenis_redis_ping_failures_total",
         "Periodic PINGs on the shared Redis command connection that failed or timed out"
     );
 }
@@ -418,7 +418,7 @@ pub(crate) fn describe_redis_metrics() {
 /// Every Redis command shares that connection, so the round trip is the
 /// delay an ordinary command sees right now. Bounded by the connection's
 /// connect and response timeouts.
-pub async fn probe_redis_command_connection(connection: &buzz_pubsub::RedisConnection) {
+pub async fn probe_redis_command_connection(connection: &colmenis_pubsub::RedisConnection) {
     let started = std::time::Instant::now();
     let ping = redis::cmd("PING")
         .query_async::<String>(&mut connection.clone())
@@ -436,54 +436,54 @@ pub async fn probe_redis_command_connection(connection: &buzz_pubsub::RedisConne
 fn record_redis_ping(round_trip: Option<Duration>) {
     match round_trip {
         Some(elapsed) => {
-            metrics::histogram!("buzz_redis_ping_seconds").record(elapsed.as_secs_f64())
+            metrics::histogram!("colmenis_redis_ping_seconds").record(elapsed.as_secs_f64())
         }
-        None => metrics::counter!("buzz_redis_ping_failures_total").increment(1),
+        None => metrics::counter!("colmenis_redis_ping_failures_total").increment(1),
     }
 }
 
 /// Register the frozen operation-aware pool-acquisition contract.
 pub(crate) fn describe_db_pool_metrics() {
     metrics::describe_counter!(
-        "buzz_db_pool_acquire_started_total",
+        "colmenis_db_pool_acquire_started_total",
         "Database pool checkout starts by valid pool role and operation"
     );
     metrics::describe_histogram!(
-        "buzz_db_pool_acquire_duration_seconds",
+        "colmenis_db_pool_acquire_duration_seconds",
         DB_POOL_ACQUIRE_DURATION_UNIT,
         "Database pool checkout duration by valid pool role and operation"
     );
     metrics::describe_counter!(
-        "buzz_db_pool_acquire_attempts_total",
+        "colmenis_db_pool_acquire_attempts_total",
         "Database pool checkout terminals by valid pool role, operation, and outcome"
     );
     metrics::describe_gauge!(
-        "buzz_db_pool_waiters",
+        "colmenis_db_pool_waiters",
         "Current tracked-operation database pool checkout attempts in progress by valid pool role and operation"
     );
     metrics::describe_counter!(
-        "buzz_db_connection_step_started_total",
+        "colmenis_db_connection_step_started_total",
         "Writer connection setup phase starts by fixed pool role and step"
     );
     metrics::describe_counter!(
-        "buzz_db_connection_step_attempts_total",
+        "colmenis_db_connection_step_attempts_total",
         "Writer connection setup terminals by fixed pool role, step, and outcome"
     );
     metrics::describe_histogram!(
-        "buzz_db_connection_step_duration_seconds",
+        "colmenis_db_connection_step_duration_seconds",
         metrics::Unit::Seconds,
         "Writer connection setup phase duration by fixed pool role and step"
     );
     metrics::describe_gauge!(
-        "buzz_db_pool_connections",
+        "colmenis_db_pool_connections",
         "Current Postgres pool connections by physical pool role and bounded utilization state"
     );
     metrics::describe_gauge!(
-        "buzz_db_pool_max_connections",
+        "colmenis_db_pool_max_connections",
         "Maximum Postgres pool connections by physical pool role"
     );
     metrics::describe_gauge!(
-        "buzz_db_pool_configured",
+        "colmenis_db_pool_configured",
         "Whether a physical Postgres pool role is configured, where 1 is configured and 0 is not configured"
     );
 }
@@ -491,13 +491,13 @@ pub(crate) fn describe_db_pool_metrics() {
 /// Named utilization snapshots for every physical Postgres pool role.
 pub struct DbPoolMetricsInput {
     /// Primary writer pool utilization.
-    pub writer: buzz_db::DbPoolStats,
+    pub writer: colmenis_db::DbPoolStats,
     /// Optional read-replica pool utilization.
-    pub reader: Option<buzz_db::DbPoolStats>,
+    pub reader: Option<colmenis_db::DbPoolStats>,
     /// Optional audit pool utilization.
-    pub audit: Option<buzz_db::DbPoolStats>,
+    pub audit: Option<colmenis_db::DbPoolStats>,
     /// Search pool utilization.
-    pub search: buzz_db::DbPoolStats,
+    pub search: colmenis_db::DbPoolStats,
 }
 
 /// Record fixed-cardinality utilization for every physical Postgres pool role.
@@ -514,64 +514,65 @@ pub fn record_db_pool_metrics(input: DbPoolMetricsInput) {
         search,
     } = input;
     let pools = [Some(writer), reader, audit, Some(search)];
-    for (role, stats) in buzz_db::DbPoolRole::ALL.into_iter().zip(pools) {
+    for (role, stats) in colmenis_db::DbPoolRole::ALL.into_iter().zip(pools) {
         let role = role.as_str();
         let configured = stats.is_some();
-        let stats = stats.unwrap_or(buzz_db::DbPoolStats {
+        let stats = stats.unwrap_or(colmenis_db::DbPoolStats {
             size: 0,
             idle: 0,
             max: 0,
         });
-        metrics::gauge!("buzz_db_pool_configured", "pool_role" => role).set(if configured {
+        metrics::gauge!("colmenis_db_pool_configured", "pool_role" => role).set(if configured {
             1.0
         } else {
             0.0
         });
         for (state, value) in [("idle", stats.idle), ("active", stats.active())] {
             metrics::gauge!(
-                "buzz_db_pool_connections",
+                "colmenis_db_pool_connections",
                 "pool_role" => role,
                 "state" => state,
             )
             .set(value as f64);
         }
-        metrics::gauge!("buzz_db_pool_max_connections", "pool_role" => role).set(stats.max as f64);
+        metrics::gauge!("colmenis_db_pool_max_connections", "pool_role" => role)
+            .set(stats.max as f64);
     }
 
-    metrics::gauge!("buzz_db_pool_size").set(writer.size as f64);
-    metrics::gauge!("buzz_db_pool_idle").set(writer.idle as f64);
-    metrics::gauge!("buzz_db_pool_active").set(writer.active() as f64);
-    metrics::gauge!("buzz_db_pool_max").set(writer.max as f64);
+    metrics::gauge!("colmenis_db_pool_size").set(writer.size as f64);
+    metrics::gauge!("colmenis_db_pool_idle").set(writer.idle as f64);
+    metrics::gauge!("colmenis_db_pool_active").set(writer.active() as f64);
+    metrics::gauge!("colmenis_db_pool_max").set(writer.max as f64);
 
     if let Some(reader) = reader {
-        metrics::gauge!("buzz_db_read_pool_size").set(reader.size as f64);
-        metrics::gauge!("buzz_db_read_pool_idle").set(reader.idle as f64);
-        metrics::gauge!("buzz_db_read_pool_active").set(reader.active() as f64);
-        metrics::gauge!("buzz_db_read_pool_max").set(reader.max as f64);
+        metrics::gauge!("colmenis_db_read_pool_size").set(reader.size as f64);
+        metrics::gauge!("colmenis_db_read_pool_idle").set(reader.idle as f64);
+        metrics::gauge!("colmenis_db_read_pool_active").set(reader.active() as f64);
+        metrics::gauge!("colmenis_db_read_pool_max").set(reader.max as f64);
     }
 }
 
 /// Register the bounded WebSocket authentication metric contract.
 pub(crate) fn describe_auth_metrics() {
     metrics::describe_counter!(
-        "buzz_auth_attempts_total",
+        "colmenis_auth_attempts_total",
         "NIP-42 challenge lifecycles issued to WebSocket clients by bounded method"
     );
     metrics::describe_counter!(
-        "buzz_auth_outcomes_total",
+        "colmenis_auth_outcomes_total",
         "WebSocket authentication attempts by bounded method and terminal outcome"
     );
     metrics::describe_histogram!(
-        "buzz_auth_duration_seconds",
+        "colmenis_auth_duration_seconds",
         metrics::Unit::Seconds,
         "WebSocket authentication attempt duration by bounded method and terminal outcome"
     );
     metrics::describe_gauge!(
-        "buzz_ws_authenticated_connections_active",
+        "colmenis_ws_authenticated_connections_active",
         "Current WebSocket connections that completed authentication on this pod"
     );
     metrics::describe_counter!(
-        "buzz_auth_post_terminal_frames_total",
+        "colmenis_auth_post_terminal_frames_total",
         "AUTH frames received after the issued challenge reached a terminal, by bounded state"
     );
 }
@@ -584,13 +585,13 @@ pub(crate) fn describe_auth_metrics() {
 /// scrape target without racing its increments and decrements.
 pub(crate) fn initialize_auth_metric_series() {
     metrics::counter!(
-        "buzz_auth_attempts_total",
+        "colmenis_auth_attempts_total",
         "method" => AUTH_METHOD_NIP42
     )
     .increment(0);
     for outcome in AuthOutcome::ALL {
         metrics::counter!(
-            "buzz_auth_outcomes_total",
+            "colmenis_auth_outcomes_total",
             "method" => AUTH_METHOD_NIP42,
             "outcome" => outcome.as_str()
         )
@@ -598,19 +599,19 @@ pub(crate) fn initialize_auth_metric_series() {
         // Register the fixed-label histogram without recording a fake sample.
         // Prometheus then exports zero buckets, `_sum`, and `_count` at boot.
         let _ = metrics::histogram!(
-            "buzz_auth_duration_seconds",
+            "colmenis_auth_duration_seconds",
             "method" => AUTH_METHOD_NIP42,
             "outcome" => outcome.as_str()
         );
     }
     for state in AuthPostTerminalState::ALL {
         metrics::counter!(
-            "buzz_auth_post_terminal_frames_total",
+            "colmenis_auth_post_terminal_frames_total",
             "state" => state.as_str()
         )
         .increment(0);
     }
-    metrics::gauge!("buzz_ws_authenticated_connections_active").set(0.0);
+    metrics::gauge!("colmenis_ws_authenticated_connections_active").set(0.0);
 }
 
 /// The `type` label of each WebSocket read counted by [`record_ws_read`].
@@ -619,11 +620,11 @@ const WS_READ_TYPES: [&str; 3] = ["req", "count", "sync"];
 /// Register the WebSocket read counter.
 fn describe_ws_read_metrics() {
     metrics::describe_counter!(
-        "buzz_ws_reads_total",
+        "colmenis_ws_reads_total",
         "WebSocket REQ (including NIP-AR sync) and COUNT frames received, by type, whatever the log level"
     );
     metrics::describe_histogram!(
-        "buzz_ws_read_seconds",
+        "colmenis_ws_read_seconds",
         metrics::Unit::Seconds,
         "WebSocket REQ, sync and COUNT reads from handler start to their end (REQ: EOSE queued; sync: initial set; COUNT: total sent), by type, outcome and reason, whatever the log level"
     );
@@ -632,13 +633,13 @@ fn describe_ws_read_metrics() {
 /// Export every WebSocket read series at zero.
 fn initialize_ws_read_metric_series() {
     for kind in WS_READ_TYPES {
-        metrics::counter!("buzz_ws_reads_total", "type" => kind).increment(0);
+        metrics::counter!("colmenis_ws_reads_total", "type" => kind).increment(0);
     }
 }
 
 /// Count one parsed WebSocket REQ, sync or COUNT frame, before admission.
 pub(crate) fn record_ws_read(kind: &'static str) {
-    metrics::counter!("buzz_ws_reads_total", "type" => kind).increment(1);
+    metrics::counter!("colmenis_ws_reads_total", "type" => kind).increment(1);
 }
 
 /// Record how one WebSocket read ended and how long it took. `outcome` is
@@ -651,7 +652,7 @@ pub(crate) fn record_ws_read_finished(
     seconds: f64,
 ) {
     metrics::histogram!(
-        "buzz_ws_read_seconds",
+        "colmenis_ws_read_seconds",
         "type" => kind,
         "outcome" => outcome,
         "reason" => reason.unwrap_or("none"),
@@ -662,18 +663,18 @@ pub(crate) fn record_ws_read_finished(
 /// Export the partition audit counters at zero before the first audit, so
 /// `increase()`-based alerts count the first failure and every new outcome.
 pub(crate) fn initialize_partition_audit_metric_series() {
-    buzz_db::partition::initialize_audit_metric_series();
-    metrics::counter!("buzz_partition_audit_failures_total").increment(0);
+    colmenis_db::partition::initialize_audit_metric_series();
+    metrics::counter!("colmenis_partition_audit_failures_total").increment(0);
 }
 
 /// Record one issued NIP-42 challenge after it enters the connection writer.
 ///
-/// Before this lifecycle contract, `buzz_auth_attempts_total` incremented only
+/// Before this lifecycle contract, `colmenis_auth_attempts_total` incremented only
 /// when an AUTH frame reached the pending handler. It now uses one consistent,
 /// recovery-oriented unit: challenges successfully queued to the connection.
 pub(crate) fn record_auth_attempt_started() {
     metrics::counter!(
-        "buzz_auth_attempts_total",
+        "colmenis_auth_attempts_total",
         "method" => AUTH_METHOD_NIP42
     )
     .increment(1);
@@ -682,13 +683,13 @@ pub(crate) fn record_auth_attempt_started() {
 /// Record exactly one bounded terminal for an authentication attempt.
 pub(crate) fn record_auth_outcome(outcome: AuthOutcome, duration: Duration) {
     metrics::counter!(
-        "buzz_auth_outcomes_total",
+        "colmenis_auth_outcomes_total",
         "method" => AUTH_METHOD_NIP42,
         "outcome" => outcome.as_str()
     )
     .increment(1);
     metrics::histogram!(
-        "buzz_auth_duration_seconds",
+        "colmenis_auth_duration_seconds",
         "method" => AUTH_METHOD_NIP42,
         "outcome" => outcome.as_str()
     )
@@ -698,7 +699,7 @@ pub(crate) fn record_auth_outcome(outcome: AuthOutcome, duration: Duration) {
 /// Record protocol noise after the issued challenge already terminalized.
 pub(crate) fn record_post_terminal_auth_frame(state: AuthPostTerminalState) {
     metrics::counter!(
-        "buzz_auth_post_terminal_frames_total",
+        "colmenis_auth_post_terminal_frames_total",
         "state" => state.as_str()
     )
     .increment(1);
@@ -741,7 +742,7 @@ impl EventMetricType {
     }
 
     fn label(&self) -> String {
-        use buzz_core::kind::*;
+        use colmenis_core::kind::*;
 
         let kind = match self.0.load(std::sync::atomic::Ordering::Relaxed) {
             0 => return "unknown".to_owned(),
@@ -873,7 +874,7 @@ mod contract_tests {
             classification.parsed(kind);
             assert_eq!(classification.label(), expected);
         }
-        for &kind in buzz_core::kind::ALL_KINDS {
+        for &kind in colmenis_core::kind::ALL_KINDS {
             classification.parsed(kind);
             assert_ne!(classification.label(), "other", "registered kind {kind}");
         }
@@ -894,9 +895,9 @@ mod contract_tests {
                         |Extension(classification): Extension<super::EventMetricType>,
                          body: String| async move {
                             if body == "archive" {
-                                classification.parsed(buzz_core::kind::KIND_IA_ARCHIVE_REQUEST);
+                                classification.parsed(colmenis_core::kind::KIND_IA_ARCHIVE_REQUEST);
                             } else if body == "registered" {
-                                classification.parsed(buzz_core::kind::KIND_PROJECT);
+                                classification.parsed(colmenis_core::kind::KIND_PROJECT);
                             } else if body == "unregistered" {
                                 classification.parsed(30999);
                             } else {
@@ -1006,15 +1007,15 @@ mod contract_tests {
         });
         let scrape = handle.render();
         assert!(
-            scrape.contains("buzz_redis_ping_seconds_bucket{le=\"0.005\"} 1"),
+            scrape.contains("colmenis_redis_ping_seconds_bucket{le=\"0.005\"} 1"),
             "{scrape}"
         );
         assert!(
-            scrape.contains("buzz_redis_ping_seconds_count 1"),
+            scrape.contains("colmenis_redis_ping_seconds_count 1"),
             "{scrape}"
         );
         assert!(
-            scrape.contains("buzz_redis_ping_failures_total 1"),
+            scrape.contains("colmenis_redis_ping_failures_total 1"),
             "{scrape}"
         );
     }
@@ -1023,16 +1024,16 @@ mod contract_tests {
     async fn redis_ping_probe_counts_an_unreachable_connection_as_a_failure() {
         let (recorder, handle) = super::readiness_test_recorder();
         let connection =
-            buzz_pubsub::redis_connection("redis://127.0.0.1:1").expect("lazy connection");
+            colmenis_pubsub::redis_connection("redis://127.0.0.1:1").expect("lazy connection");
         let _guard = metrics::set_default_local_recorder(&recorder);
         super::probe_redis_command_connection(&connection).await;
         let scrape = handle.render();
         assert!(
-            scrape.contains("buzz_redis_ping_failures_total 1"),
+            scrape.contains("colmenis_redis_ping_failures_total 1"),
             "{scrape}"
         );
         assert!(
-            !scrape.contains("buzz_redis_ping_seconds_count"),
+            !scrape.contains("colmenis_redis_ping_seconds_count"),
             "{scrape}"
         );
     }
@@ -1068,14 +1069,14 @@ mod contract_tests {
         metrics::with_local_recorder(&recorder, || {
             super::describe_db_pool_metrics();
             super::record_db_pool_metrics(super::DbPoolMetricsInput {
-                writer: buzz_db::DbPoolStats {
+                writer: colmenis_db::DbPoolStats {
                     size: 12,
                     idle: 5,
                     max: 20,
                 },
                 reader: None,
                 audit: None,
-                search: buzz_db::DbPoolStats {
+                search: colmenis_db::DbPoolStats {
                     size: 4,
                     idle: 1,
                     max: 10,
@@ -1086,15 +1087,15 @@ mod contract_tests {
         let scrape = handle.render();
         let connections = scrape
             .lines()
-            .filter(|line| line.starts_with("buzz_db_pool_connections{"))
+            .filter(|line| line.starts_with("colmenis_db_pool_connections{"))
             .collect::<Vec<_>>();
         let max_connections = scrape
             .lines()
-            .filter(|line| line.starts_with("buzz_db_pool_max_connections{"))
+            .filter(|line| line.starts_with("colmenis_db_pool_max_connections{"))
             .collect::<Vec<_>>();
         let configured = scrape
             .lines()
-            .filter(|line| line.starts_with("buzz_db_pool_configured{"))
+            .filter(|line| line.starts_with("colmenis_db_pool_configured{"))
             .collect::<Vec<_>>();
         assert_eq!(connections.len(), 8, "unexpected scrape:\n{scrape}");
         assert_eq!(max_connections.len(), 4, "unexpected scrape:\n{scrape}");
@@ -1133,7 +1134,7 @@ mod contract_tests {
         assert_eq!(
             sample_value(
                 &scrape,
-                "buzz_db_pool_connections{",
+                "colmenis_db_pool_connections{",
                 &[("pool_role", "writer"), ("state", "active")]
             ),
             "7"
@@ -1142,7 +1143,7 @@ mod contract_tests {
             assert_eq!(
                 sample_value(
                     &scrape,
-                    "buzz_db_pool_connections{",
+                    "colmenis_db_pool_connections{",
                     &[("pool_role", "reader"), ("state", state)]
                 ),
                 "0"
@@ -1151,7 +1152,7 @@ mod contract_tests {
         assert_eq!(
             sample_value(
                 &scrape,
-                "buzz_db_pool_max_connections{",
+                "colmenis_db_pool_max_connections{",
                 &[("pool_role", "writer")]
             ),
             "20"
@@ -1159,7 +1160,7 @@ mod contract_tests {
         assert_eq!(
             sample_value(
                 &scrape,
-                "buzz_db_pool_max_connections{",
+                "colmenis_db_pool_max_connections{",
                 &[("pool_role", "reader")]
             ),
             "0"
@@ -1167,16 +1168,16 @@ mod contract_tests {
         assert_eq!(
             sample_value(
                 &scrape,
-                "buzz_db_pool_configured{",
+                "colmenis_db_pool_configured{",
                 &[("pool_role", "reader")]
             ),
             "0"
         );
-        assert_eq!(sample_value(&scrape, "buzz_db_pool_size ", &[]), "12");
-        assert_eq!(sample_value(&scrape, "buzz_db_pool_idle ", &[]), "5");
-        assert_eq!(sample_value(&scrape, "buzz_db_pool_active ", &[]), "7");
-        assert_eq!(sample_value(&scrape, "buzz_db_pool_max ", &[]), "20");
-        assert!(!scrape.contains("buzz_db_read_pool_size"));
+        assert_eq!(sample_value(&scrape, "colmenis_db_pool_size ", &[]), "12");
+        assert_eq!(sample_value(&scrape, "colmenis_db_pool_idle ", &[]), "5");
+        assert_eq!(sample_value(&scrape, "colmenis_db_pool_active ", &[]), "7");
+        assert_eq!(sample_value(&scrape, "colmenis_db_pool_max ", &[]), "20");
+        assert!(!scrape.contains("colmenis_db_read_pool_size"));
     }
 
     #[test]
@@ -1184,18 +1185,18 @@ mod contract_tests {
         let (recorder, handle) = super::readiness_test_recorder();
         metrics::with_local_recorder(&recorder, || {
             super::record_db_pool_metrics(super::DbPoolMetricsInput {
-                writer: buzz_db::DbPoolStats {
+                writer: colmenis_db::DbPoolStats {
                     size: 1,
                     idle: 1,
                     max: 50,
                 },
-                reader: Some(buzz_db::DbPoolStats {
+                reader: Some(colmenis_db::DbPoolStats {
                     size: 9,
                     idle: 2,
                     max: 15,
                 }),
                 audit: None,
-                search: buzz_db::DbPoolStats {
+                search: colmenis_db::DbPoolStats {
                     size: 1,
                     idle: 1,
                     max: 10,
@@ -1207,39 +1208,51 @@ mod contract_tests {
         assert_eq!(
             sample_value(
                 &scrape,
-                "buzz_db_pool_configured{",
+                "colmenis_db_pool_configured{",
                 &[("pool_role", "reader")]
             ),
             "1"
         );
-        assert_eq!(sample_value(&scrape, "buzz_db_read_pool_size ", &[]), "9");
-        assert_eq!(sample_value(&scrape, "buzz_db_read_pool_idle ", &[]), "2");
-        assert_eq!(sample_value(&scrape, "buzz_db_read_pool_active ", &[]), "7");
-        assert_eq!(sample_value(&scrape, "buzz_db_read_pool_max ", &[]), "15");
+        assert_eq!(
+            sample_value(&scrape, "colmenis_db_read_pool_size ", &[]),
+            "9"
+        );
+        assert_eq!(
+            sample_value(&scrape, "colmenis_db_read_pool_idle ", &[]),
+            "2"
+        );
+        assert_eq!(
+            sample_value(&scrape, "colmenis_db_read_pool_active ", &[]),
+            "7"
+        );
+        assert_eq!(
+            sample_value(&scrape, "colmenis_db_read_pool_max ", &[]),
+            "15"
+        );
     }
 
     #[tokio::test]
     async fn production_pool_sampler_preserves_audit_and_search_pool_provenance() {
         let audit_pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(5)
-            .connect_lazy("postgres://localhost/buzz")
+            .connect_lazy("postgres://localhost/colmenis")
             .expect("construct lazy audit pool");
         let search_pool = sqlx::postgres::PgPoolOptions::new()
             .max_connections(10)
-            .connect_lazy("postgres://localhost/buzz")
+            .connect_lazy("postgres://localhost/colmenis")
             .expect("construct lazy search pool");
         let (recorder, handle) = super::readiness_test_recorder();
 
         metrics::with_local_recorder(&recorder, || {
             super::record_db_pool_metrics(super::DbPoolMetricsInput {
-                writer: buzz_db::DbPoolStats {
+                writer: colmenis_db::DbPoolStats {
                     size: 1,
                     idle: 1,
                     max: 50,
                 },
                 reader: None,
-                audit: Some(buzz_db::DbPoolStats::from_pool(&audit_pool)),
-                search: buzz_db::DbPoolStats::from_pool(&search_pool),
+                audit: Some(colmenis_db::DbPoolStats::from_pool(&audit_pool)),
+                search: colmenis_db::DbPoolStats::from_pool(&search_pool),
             });
         });
 
@@ -1247,7 +1260,7 @@ mod contract_tests {
         assert_eq!(
             sample_value(
                 &scrape,
-                "buzz_db_pool_max_connections{",
+                "colmenis_db_pool_max_connections{",
                 &[("pool_role", "audit")]
             ),
             "5"
@@ -1255,7 +1268,7 @@ mod contract_tests {
         assert_eq!(
             sample_value(
                 &scrape,
-                "buzz_db_pool_max_connections{",
+                "colmenis_db_pool_max_connections{",
                 &[("pool_role", "search")]
             ),
             "10"
@@ -1267,28 +1280,28 @@ mod contract_tests {
         let (recorder, handle) = super::readiness_test_recorder();
         metrics::with_local_recorder(&recorder, || {
             super::describe_db_pool_metrics();
-            for (pool_role, operation) in buzz_db::DB_POOL_ACQUIRE_VALID_PAIRS {
+            for (pool_role, operation) in colmenis_db::DB_POOL_ACQUIRE_VALID_PAIRS {
                 metrics::counter!(
-                    "buzz_db_pool_acquire_started_total",
+                    "colmenis_db_pool_acquire_started_total",
                     "pool_role" => pool_role,
                     "operation" => operation,
                 )
                 .increment(1);
                 metrics::histogram!(
-                    "buzz_db_pool_acquire_duration_seconds",
+                    "colmenis_db_pool_acquire_duration_seconds",
                     "pool_role" => pool_role,
                     "operation" => operation,
                 )
                 .record(0.02);
                 metrics::gauge!(
-                    "buzz_db_pool_waiters",
+                    "colmenis_db_pool_waiters",
                     "pool_role" => pool_role,
                     "operation" => operation,
                 )
                 .set(0.0);
                 for outcome in OUTCOMES {
                     metrics::counter!(
-                        "buzz_db_pool_acquire_attempts_total",
+                        "colmenis_db_pool_acquire_attempts_total",
                         "pool_role" => pool_role,
                         "operation" => operation,
                         "outcome" => outcome,
@@ -1296,25 +1309,25 @@ mod contract_tests {
                     .increment(1);
                 }
             }
-            for (pool_role, step) in buzz_db::DB_CONNECTION_STARTED_STEPS {
+            for (pool_role, step) in colmenis_db::DB_CONNECTION_STARTED_STEPS {
                 metrics::counter!(
-                    "buzz_db_connection_step_started_total",
+                    "colmenis_db_connection_step_started_total",
                     "pool_role" => pool_role.as_str(),
                     "step" => step.as_str(),
                 )
                 .increment(1);
             }
-            for (pool_role, step) in buzz_db::DB_CONNECTION_DURATION_STEPS {
+            for (pool_role, step) in colmenis_db::DB_CONNECTION_DURATION_STEPS {
                 metrics::histogram!(
-                    "buzz_db_connection_step_duration_seconds",
+                    "colmenis_db_connection_step_duration_seconds",
                     "pool_role" => pool_role.as_str(),
                     "step" => step.as_str(),
                 )
                 .record(0.02);
             }
-            for (pool_role, step, outcome) in buzz_db::DB_CONNECTION_TERMINALS {
+            for (pool_role, step, outcome) in colmenis_db::DB_CONNECTION_TERMINALS {
                 metrics::counter!(
-                    "buzz_db_connection_step_attempts_total",
+                    "colmenis_db_connection_step_attempts_total",
                     "pool_role" => pool_role.as_str(),
                     "step" => step.as_str(),
                     "outcome" => outcome.as_str(),
@@ -1324,21 +1337,21 @@ mod contract_tests {
         });
 
         let scrape = handle.render();
-        assert!(scrape.contains("# TYPE buzz_db_pool_acquire_started_total counter"));
-        assert!(scrape.contains("# TYPE buzz_db_pool_acquire_duration_seconds histogram"));
-        assert!(scrape.contains("# TYPE buzz_db_pool_acquire_attempts_total counter"));
-        assert!(scrape.contains("# TYPE buzz_db_pool_waiters gauge"));
-        assert!(scrape.contains("# HELP buzz_db_pool_acquire_duration_seconds Database pool checkout duration by valid pool role and operation"));
-        assert!(scrape.contains("# HELP buzz_db_pool_acquire_attempts_total Database pool checkout terminals by valid pool role, operation, and outcome"));
-        assert!(scrape.contains("# HELP buzz_db_pool_waiters Current tracked-operation database pool checkout attempts in progress by valid pool role and operation"));
-        assert!(scrape.contains("# TYPE buzz_db_connection_step_started_total counter"));
-        assert!(scrape.contains("# TYPE buzz_db_connection_step_attempts_total counter"));
-        assert!(scrape.contains("# TYPE buzz_db_connection_step_duration_seconds histogram"));
+        assert!(scrape.contains("# TYPE colmenis_db_pool_acquire_started_total counter"));
+        assert!(scrape.contains("# TYPE colmenis_db_pool_acquire_duration_seconds histogram"));
+        assert!(scrape.contains("# TYPE colmenis_db_pool_acquire_attempts_total counter"));
+        assert!(scrape.contains("# TYPE colmenis_db_pool_waiters gauge"));
+        assert!(scrape.contains("# HELP colmenis_db_pool_acquire_duration_seconds Database pool checkout duration by valid pool role and operation"));
+        assert!(scrape.contains("# HELP colmenis_db_pool_acquire_attempts_total Database pool checkout terminals by valid pool role, operation, and outcome"));
+        assert!(scrape.contains("# HELP colmenis_db_pool_waiters Current tracked-operation database pool checkout attempts in progress by valid pool role and operation"));
+        assert!(scrape.contains("# TYPE colmenis_db_connection_step_started_total counter"));
+        assert!(scrape.contains("# TYPE colmenis_db_connection_step_attempts_total counter"));
+        assert!(scrape.contains("# TYPE colmenis_db_connection_step_duration_seconds histogram"));
         assert_eq!(super::DB_POOL_ACQUIRE_DURATION_UNIT, metrics::Unit::Seconds);
         let readiness_buckets = scrape
             .lines()
             .filter(|line| {
-                line.starts_with("buzz_db_pool_acquire_duration_seconds_bucket{")
+                line.starts_with("colmenis_db_pool_acquire_duration_seconds_bucket{")
                     && line.contains("pool_role=\"writer\"")
                     && line.contains("operation=\"readiness\"")
             })
@@ -1358,27 +1371,27 @@ mod contract_tests {
         let raw_series = scrape
             .lines()
             .filter(|line| {
-                line.starts_with("buzz_db_pool_acquire_started_total")
-                    || line.starts_with("buzz_db_pool_acquire_duration_seconds")
-                    || line.starts_with("buzz_db_pool_acquire_attempts_total")
-                    || line.starts_with("buzz_db_pool_waiters{")
+                line.starts_with("colmenis_db_pool_acquire_started_total")
+                    || line.starts_with("colmenis_db_pool_acquire_duration_seconds")
+                    || line.starts_with("colmenis_db_pool_acquire_attempts_total")
+                    || line.starts_with("colmenis_db_pool_waiters{")
             })
             .collect::<Vec<_>>();
         assert_eq!(
             raw_series.len(),
-            buzz_db::DB_POOL_ACQUIRE_RAW_SERIES_PER_POD,
+            colmenis_db::DB_POOL_ACQUIRE_RAW_SERIES_PER_POD,
             "unexpected raw scrape:\n{scrape}"
         );
 
         for line in raw_series {
             let keys = label_keys(line);
-            if line.starts_with("buzz_db_pool_acquire_duration_seconds_bucket") {
+            if line.starts_with("colmenis_db_pool_acquire_duration_seconds_bucket") {
                 assert_eq!(keys, BTreeSet::from(["le", "operation", "pool_role"]));
-            } else if line.starts_with("buzz_db_pool_acquire_duration_seconds")
-                || line.starts_with("buzz_db_pool_acquire_started_total")
+            } else if line.starts_with("colmenis_db_pool_acquire_duration_seconds")
+                || line.starts_with("colmenis_db_pool_acquire_started_total")
             {
                 assert_eq!(keys, BTreeSet::from(["operation", "pool_role"]));
-            } else if line.starts_with("buzz_db_pool_acquire_attempts_total") {
+            } else if line.starts_with("colmenis_db_pool_acquire_attempts_total") {
                 assert_eq!(keys, BTreeSet::from(["operation", "outcome", "pool_role"]));
             } else {
                 assert_eq!(keys, BTreeSet::from(["operation", "pool_role"]));
@@ -1390,21 +1403,21 @@ mod contract_tests {
         let connection_series = scrape
             .lines()
             .filter(|line| {
-                line.starts_with("buzz_db_connection_step_started_total")
-                    || line.starts_with("buzz_db_connection_step_attempts_total")
-                    || line.starts_with("buzz_db_connection_step_duration_seconds")
+                line.starts_with("colmenis_db_connection_step_started_total")
+                    || line.starts_with("colmenis_db_connection_step_attempts_total")
+                    || line.starts_with("colmenis_db_connection_step_duration_seconds")
             })
             .collect::<Vec<_>>();
         assert_eq!(
             connection_series.len(),
-            buzz_db::DB_CONNECTION_RAW_SERIES_PER_POD,
+            colmenis_db::DB_CONNECTION_RAW_SERIES_PER_POD,
             "unexpected DB connection scrape:\n{scrape}"
         );
         for line in connection_series {
             let keys = label_keys(line);
-            if line.starts_with("buzz_db_connection_step_duration_seconds_bucket") {
+            if line.starts_with("colmenis_db_connection_step_duration_seconds_bucket") {
                 assert_eq!(keys, BTreeSet::from(["le", "pool_role", "step"]));
-            } else if line.starts_with("buzz_db_connection_step_attempts_total") {
+            } else if line.starts_with("colmenis_db_connection_step_attempts_total") {
                 assert_eq!(keys, BTreeSet::from(["outcome", "pool_role", "step"]));
             } else {
                 assert_eq!(keys, BTreeSet::from(["pool_role", "step"]));
@@ -1422,18 +1435,18 @@ mod contract_tests {
             super::initialize_ws_read_metric_series();
             assert!(handle
                 .render()
-                .contains("buzz_ws_reads_total{type=\"count\"} 0"));
+                .contains("colmenis_ws_reads_total{type=\"count\"} 0"));
             super::record_ws_read("req");
             super::record_ws_read("req");
             super::record_ws_read("count");
         });
         let scrape = handle.render();
         assert!(
-            scrape.contains("buzz_ws_reads_total{type=\"req\"} 2"),
+            scrape.contains("colmenis_ws_reads_total{type=\"req\"} 2"),
             "{scrape}"
         );
         assert!(
-            scrape.contains("buzz_ws_reads_total{type=\"count\"} 1"),
+            scrape.contains("colmenis_ws_reads_total{type=\"count\"} 1"),
             "{scrape}"
         );
     }
@@ -1447,11 +1460,13 @@ mod contract_tests {
         });
 
         let stable_zero_scrape = handle.render();
-        assert!(stable_zero_scrape.contains("buzz_auth_attempts_total{method=\"nip42\"} 0"));
-        assert!(stable_zero_scrape.contains("buzz_ws_authenticated_connections_active 0"));
+        assert!(stable_zero_scrape.contains("colmenis_auth_attempts_total{method=\"nip42\"} 0"));
+        assert!(stable_zero_scrape.contains("colmenis_ws_authenticated_connections_active 0"));
         let zero_outcomes = stable_zero_scrape
             .lines()
-            .filter(|line| line.starts_with("buzz_auth_outcomes_total{") && line.ends_with(" 0"))
+            .filter(|line| {
+                line.starts_with("colmenis_auth_outcomes_total{") && line.ends_with(" 0")
+            })
             .collect::<Vec<_>>();
         assert_eq!(
             zero_outcomes.len(),
@@ -1461,19 +1476,19 @@ mod contract_tests {
         let zero_duration_counts = stable_zero_scrape
             .lines()
             .filter(|line| {
-                line.starts_with("buzz_auth_duration_seconds_count{") && line.ends_with(" 0")
+                line.starts_with("colmenis_auth_duration_seconds_count{") && line.ends_with(" 0")
             })
             .count();
         let zero_duration_sums = stable_zero_scrape
             .lines()
             .filter(|line| {
-                line.starts_with("buzz_auth_duration_seconds_sum{") && line.ends_with(" 0")
+                line.starts_with("colmenis_auth_duration_seconds_sum{") && line.ends_with(" 0")
             })
             .count();
         let zero_duration_buckets = stable_zero_scrape
             .lines()
             .filter(|line| {
-                line.starts_with("buzz_auth_duration_seconds_bucket{") && line.ends_with(" 0")
+                line.starts_with("colmenis_auth_duration_seconds_bucket{") && line.ends_with(" 0")
             })
             .count();
         assert_eq!(zero_duration_counts, super::AuthOutcome::ALL.len());
@@ -1492,25 +1507,25 @@ mod contract_tests {
             for state in super::AuthPostTerminalState::ALL {
                 super::record_post_terminal_auth_frame(state);
             }
-            let active = metrics::gauge!("buzz_ws_authenticated_connections_active");
+            let active = metrics::gauge!("colmenis_ws_authenticated_connections_active");
             active.increment(1.0);
             active.decrement(1.0);
         });
 
         let scrape = handle.render();
-        assert!(scrape.contains("# TYPE buzz_auth_attempts_total counter"));
-        assert!(scrape.contains("# TYPE buzz_auth_outcomes_total counter"));
-        assert!(scrape.contains("# TYPE buzz_auth_duration_seconds histogram"));
-        assert!(scrape.contains("# TYPE buzz_ws_authenticated_connections_active gauge"));
+        assert!(scrape.contains("# TYPE colmenis_auth_attempts_total counter"));
+        assert!(scrape.contains("# TYPE colmenis_auth_outcomes_total counter"));
+        assert!(scrape.contains("# TYPE colmenis_auth_duration_seconds histogram"));
+        assert!(scrape.contains("# TYPE colmenis_ws_authenticated_connections_active gauge"));
 
         let raw_series = scrape
             .lines()
             .filter(|line| {
-                line.starts_with("buzz_auth_attempts_total{")
-                    || line.starts_with("buzz_auth_outcomes_total{")
-                    || line.starts_with("buzz_auth_duration_seconds")
-                    || line.starts_with("buzz_auth_post_terminal_frames_total{")
-                    || line.starts_with("buzz_ws_authenticated_connections_active ")
+                line.starts_with("colmenis_auth_attempts_total{")
+                    || line.starts_with("colmenis_auth_outcomes_total{")
+                    || line.starts_with("colmenis_auth_duration_seconds")
+                    || line.starts_with("colmenis_auth_post_terminal_frames_total{")
+                    || line.starts_with("colmenis_ws_authenticated_connections_active ")
             })
             .collect::<Vec<_>>();
         // 1 challenge + one series per outcome + 2 post-terminal states + 1 active gauge +, for
@@ -1524,15 +1539,15 @@ mod contract_tests {
 
         for line in raw_series {
             let keys = label_keys(line);
-            if line.starts_with("buzz_auth_attempts_total{") {
+            if line.starts_with("colmenis_auth_attempts_total{") {
                 assert_eq!(keys, BTreeSet::from(["method"]));
-            } else if line.starts_with("buzz_auth_outcomes_total{") {
+            } else if line.starts_with("colmenis_auth_outcomes_total{") {
                 assert_eq!(keys, BTreeSet::from(["method", "outcome"]));
-            } else if line.starts_with("buzz_auth_post_terminal_frames_total{") {
+            } else if line.starts_with("colmenis_auth_post_terminal_frames_total{") {
                 assert_eq!(keys, BTreeSet::from(["state"]));
-            } else if line.starts_with("buzz_auth_duration_seconds_bucket{") {
+            } else if line.starts_with("colmenis_auth_duration_seconds_bucket{") {
                 assert_eq!(keys, BTreeSet::from(["le", "method", "outcome"]));
-            } else if line.starts_with("buzz_auth_duration_seconds") {
+            } else if line.starts_with("colmenis_auth_duration_seconds") {
                 assert_eq!(keys, BTreeSet::from(["method", "outcome"]));
             } else {
                 assert!(keys.is_empty(), "active gauge must not add labels: {line}");
@@ -1561,7 +1576,7 @@ mod tests {
 
     #[tokio::test]
     async fn recorder_conflict_is_typed_in_an_isolated_process() {
-        const CHILD_ENV: &str = "BUZZ_TEST_METRICS_RECORDER_CONFLICT";
+        const CHILD_ENV: &str = "COLMENIS_TEST_METRICS_RECORDER_CONFLICT";
         if std::env::var_os(CHILD_ENV).is_some() {
             let recorder = configured_prometheus_builder(300).build_recorder();
             metrics::set_global_recorder(recorder).expect("install first recorder");
@@ -1585,8 +1600,8 @@ mod partition_alert_tests {
     use std::collections::BTreeMap;
     use std::time::Duration;
 
-    const RUNS: &str = "buzz_partition_audit_runs_total";
-    const LAST_SUCCESS: &str = "buzz_partition_audit_last_success_timestamp_seconds";
+    const RUNS: &str = "colmenis_partition_audit_runs_total";
+    const LAST_SUCCESS: &str = "colmenis_partition_audit_last_success_timestamp_seconds";
     const MANAGED_TABLES: [&str; 1] = ["events"];
 
     /// Sample value by `table` label for every sample of `metric` in a scrape.
@@ -1615,12 +1630,12 @@ mod partition_alert_tests {
             .collect()
     }
 
-    fn unreachable_db() -> buzz_db::Db {
+    fn unreachable_db() -> colmenis_db::Db {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .acquire_timeout(Duration::from_millis(200))
-            .connect_lazy("postgres://127.0.0.1:1/buzz")
+            .connect_lazy("postgres://127.0.0.1:1/colmenis")
             .expect("lazy test pool");
-        buzz_db::Db::from_pool(pool)
+        colmenis_db::Db::from_pool(pool)
     }
 
     fn current_thread_runtime() -> tokio::runtime::Runtime {
@@ -1662,7 +1677,7 @@ mod partition_alert_tests {
         assert!(
             scrape
                 .lines()
-                .any(|line| line == "buzz_partition_audit_failures_total 0"),
+                .any(|line| line == "colmenis_partition_audit_failures_total 0"),
             "{scrape}"
         );
 
@@ -1703,7 +1718,7 @@ mod partition_alert_tests {
                     let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
                         .await
                         .expect("connect test database");
-                    let working = buzz_db::Db::from_pool(pool);
+                    let working = colmenis_db::Db::from_pool(pool);
                     working.audit_partitions(3).await.expect("successful audit");
                     (working, unreachable_db())
                 })
@@ -1713,7 +1728,7 @@ mod partition_alert_tests {
             let first = samples(&scrape, LAST_SUCCESS);
             assert_eq!(first.keys().cloned().collect::<Vec<_>>(), managed_tables());
 
-            let audit = |db: &buzz_db::Db| {
+            let audit = |db: &colmenis_db::Db| {
                 metrics::with_local_recorder(&recorder, || {
                     runtime.block_on(async { db.audit_partitions(3).await.is_ok() })
                 })

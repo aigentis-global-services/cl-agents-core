@@ -1,7 +1,7 @@
 //! Issuer bindings written when a community is created.
 //!
 //! A deployment that provisions communities under one host suffix (for
-//! example `<name>.communities.buzz.xyz`) binds each new community to a fixed
+//! example `<name>.communities.colmenis.example`) binds each new community to a fixed
 //! issuer allowlist at creation time. Runtime authorization reads the stored
 //! per-community rows, filtered by the same [`ProvisionBindingPolicy::is_bindable`]
 //! rule, so a row outside the suffix or on a reserved host never authorizes.
@@ -13,14 +13,14 @@
 
 use std::collections::BTreeSet;
 
-use buzz_core::tenant::normalize_host;
+use colmenis_core::tenant::normalize_host;
 
 /// Environment variable carrying the provisioning binding JSON.
-pub const PROVISION_BINDING_ENV: &str = "BUZZ_NIP_FI_PROVISION_BINDING";
+pub const PROVISION_BINDING_ENV: &str = "COLMENIS_NIP_FI_PROVISION_BINDING";
 /// Environment variable carrying the relay's issuer configs.
-pub const ISSUERS_ENV: &str = "BUZZ_NIP_FI_ISSUERS";
+pub const ISSUERS_ENV: &str = "COLMENIS_NIP_FI_ISSUERS";
 /// Environment variable carrying the static enterprise community map.
-pub const COMMUNITIES_ENV: &str = "BUZZ_NIP_FI_COMMUNITIES";
+pub const COMMUNITIES_ENV: &str = "COLMENIS_NIP_FI_COMMUNITIES";
 /// Longest issuer accepted, matching the binding table's `CHECK`.
 const MAX_ISSUER_BYTES: usize = 2_048;
 
@@ -37,7 +37,7 @@ struct BindingJson {
     authorized_issuers: Vec<String>,
 }
 
-/// The fields of one `BUZZ_NIP_FI_ISSUERS` entry this module needs.
+/// The fields of one `COLMENIS_NIP_FI_ISSUERS` entry this module needs.
 #[derive(serde::Deserialize)]
 struct IssuerJson {
     issuer: String,
@@ -45,7 +45,7 @@ struct IssuerJson {
     command_audiences: Vec<String>,
 }
 
-/// The field of one `BUZZ_NIP_FI_COMMUNITIES` entry this module needs.
+/// The field of one `COLMENIS_NIP_FI_COMMUNITIES` entry this module needs.
 #[derive(serde::Deserialize)]
 struct CommunityJson {
     canonical_uri: String,
@@ -60,8 +60,8 @@ pub enum BindRefusal {
     /// The host is not exactly one label under the provisioning suffix.
     #[error("host is not one label under the NIP-FI provisioning host suffix")]
     OutsideSuffix,
-    /// The issuer is not configured in `BUZZ_NIP_FI_ISSUERS`.
-    #[error("issuer is not configured in BUZZ_NIP_FI_ISSUERS")]
+    /// The issuer is not configured in `COLMENIS_NIP_FI_ISSUERS`.
+    #[error("issuer is not configured in COLMENIS_NIP_FI_ISSUERS")]
     UnknownIssuer,
 }
 
@@ -96,9 +96,9 @@ pub struct ProvisionBindingPolicy {
 
 impl ProvisionBindingPolicy {
     /// Read the policy from the environment. `Ok(None)` when
-    /// `BUZZ_NIP_FI_PROVISION_BINDING` is unset or empty: no community gets a
+    /// `COLMENIS_NIP_FI_PROVISION_BINDING` is unset or empty: no community gets a
     /// binding at creation. Whatever the NIP-FI mode, the suffix must not
-    /// cover a `BUZZ_NIP_FI_COMMUNITIES` host.
+    /// cover a `COLMENIS_NIP_FI_COMMUNITIES` host.
     pub fn from_env() -> Result<Option<Self>, ProvisionBindingError> {
         let binding = std::env::var(PROVISION_BINDING_ENV).unwrap_or_default();
         if binding.trim().is_empty() {
@@ -110,7 +110,7 @@ impl ProvisionBindingPolicy {
         Ok(Some(policy))
     }
 
-    /// Refuse a suffix that covers any host in the `BUZZ_NIP_FI_COMMUNITIES`
+    /// Refuse a suffix that covers any host in the `COLMENIS_NIP_FI_COMMUNITIES`
     /// JSON, so the static enterprise map and database-bound communities
     /// never overlap. Only each entry's `canonical_uri` is read; an unreadable
     /// declaration fails closed because the check could not be trusted.
@@ -247,7 +247,7 @@ impl ProvisionBindingPolicy {
     }
 
     /// The stored `issuers` of `host` that may authorize: none unless the host
-    /// is bindable, and only issuers configured in `BUZZ_NIP_FI_ISSUERS`.
+    /// is bindable, and only issuers configured in `COLMENIS_NIP_FI_ISSUERS`.
     pub fn effective_issuers(&self, host: &str, mut issuers: Vec<String>) -> Vec<String> {
         if !self.is_bindable(host) {
             return Vec::new();
@@ -280,7 +280,7 @@ mod tests {
 
     fn issuers() -> String {
         serde_json::json!([
-            {"issuer": ISS, "command_audiences": ["https://communities.buzz.xyz"], "token_class": "nip-fi+jwt"},
+            {"issuer": ISS, "command_audiences": ["https://communities.colmenis.example"], "token_class": "nip-fi+jwt"},
             {"issuer": OTHER, "command_audiences": ["https://relay.other.example"]}
         ])
         .to_string()
@@ -288,7 +288,7 @@ mod tests {
 
     fn policy() -> ProvisionBindingPolicy {
         ProvisionBindingPolicy::parse(
-            &serde_json::json!({"host_suffix": "communities.buzz.xyz", "authorized_issuers": [ISS]})
+            &serde_json::json!({"host_suffix": "communities.colmenis.example", "authorized_issuers": [ISS]})
                 .to_string(),
             &issuers(),
         )
@@ -299,15 +299,15 @@ mod tests {
     fn provision_binding_binds_only_one_label_suffix_hosts() {
         let policy = policy();
         assert_eq!(
-            policy.issuers_for_new_host("acme.communities.buzz.xyz"),
+            policy.issuers_for_new_host("acme.communities.colmenis.example"),
             [ISS]
         );
         for host in [
-            "communities.buzz.xyz",
-            "a.b.communities.buzz.xyz",
-            "acme.communities.buzz.xyz:8443",
-            "acmecommunities.buzz.xyz",
-            ".communities.buzz.xyz",
+            "communities.colmenis.example",
+            "a.b.communities.colmenis.example",
+            "acme.communities.colmenis.example:8443",
+            "acmecommunities.colmenis.example",
+            ".communities.colmenis.example",
             "acme.example",
         ] {
             assert!(policy.issuers_for_new_host(host).is_empty(), "{host}");
@@ -317,26 +317,29 @@ mod tests {
     #[test]
     fn provision_binding_reserves_command_audience_hosts() {
         let policy = policy();
-        assert!(policy.is_reserved("communities.buzz.xyz"));
+        assert!(policy.is_reserved("communities.colmenis.example"));
         assert!(policy.is_reserved("relay.other.example"));
-        assert!(!policy.is_reserved("acme.communities.buzz.xyz"));
+        assert!(!policy.is_reserved("acme.communities.colmenis.example"));
         assert_eq!(
             policy.reserved_hosts(),
-            ["communities.buzz.xyz", "relay.other.example"]
+            ["communities.colmenis.example", "relay.other.example"]
         );
         assert_eq!(
-            policy.check_bind("communities.buzz.xyz", ISS),
+            policy.check_bind("communities.colmenis.example", ISS),
             Err(BindRefusal::ReservedHost)
         );
         assert_eq!(
-            policy.check_bind("acme.communities.buzz.xyz", "https://unknown.example"),
+            policy.check_bind(
+                "acme.communities.colmenis.example",
+                "https://unknown.example"
+            ),
             Err(BindRefusal::UnknownIssuer)
         );
         assert_eq!(
-            policy.check_bind("acme.communities.buzz.xyz", OTHER),
+            policy.check_bind("acme.communities.colmenis.example", OTHER),
             Ok(())
         );
-        for host in ["a.b.communities.buzz.xyz", "acme.example"] {
+        for host in ["a.b.communities.colmenis.example", "acme.example"] {
             assert_eq!(
                 policy.check_bind(host, ISS),
                 Err(BindRefusal::OutsideSuffix),
@@ -350,12 +353,12 @@ mod tests {
         let policy = policy();
         let stored = vec![ISS.to_string(), "https://unconfigured.example".to_string()];
         assert_eq!(
-            policy.effective_issuers("acme.communities.buzz.xyz", stored.clone()),
+            policy.effective_issuers("acme.communities.colmenis.example", stored.clone()),
             [ISS]
         );
         for host in [
-            "communities.buzz.xyz",
-            "a.b.communities.buzz.xyz",
+            "communities.colmenis.example",
+            "a.b.communities.colmenis.example",
             "acme.example",
         ] {
             assert!(
@@ -376,8 +379,8 @@ mod tests {
             .reject_overlap(&communities("https://acme.example"))
             .is_ok());
         for json in [
-            communities("https://communities.buzz.xyz"),
-            communities("https://a.b.communities.buzz.xyz"),
+            communities("https://communities.colmenis.example"),
+            communities("https://a.b.communities.colmenis.example"),
             communities("https://Acme.example"),
             "not json".to_string(),
         ] {
@@ -391,19 +394,25 @@ mod tests {
             serde_json::json!({"host_suffix": suffix, "authorized_issuers": issuers}).to_string()
         };
         for (binding, issuers) in [
-            (binding("communities.buzz.xyz", &[]), issuers()),
+            (binding("communities.colmenis.example", &[]), issuers()),
             (
-                binding("communities.buzz.xyz", &["https://unknown.example"]),
+                binding("communities.colmenis.example", &["https://unknown.example"]),
                 issuers(),
             ),
-            (binding("Communities.buzz.xyz", &[ISS]), issuers()),
-            (binding("communities.buzz.xyz:443", &[ISS]), issuers()),
+            (binding("Communities.colmenis.example", &[ISS]), issuers()),
+            (
+                binding("communities.colmenis.example:443", &[ISS]),
+                issuers(),
+            ),
             (binding("communities..xyz", &[ISS]), issuers()),
             (binding("", &[ISS]), issuers()),
-            (binding("communities.buzz.xyz", &[ISS]), String::new()),
-            (binding("communities.buzz.xyz", &[""]), issuers()),
             (
-                binding("communities.buzz.xyz", &[ISS]),
+                binding("communities.colmenis.example", &[ISS]),
+                String::new(),
+            ),
+            (binding("communities.colmenis.example", &[""]), issuers()),
+            (
+                binding("communities.colmenis.example", &[ISS]),
                 serde_json::json!([{"issuer": ISS}, {"issuer": "x".repeat(2049)}]).to_string(),
             ),
             ("{\"host_suffix\": \"x\"}".to_string(), issuers()),

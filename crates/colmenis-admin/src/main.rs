@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 
-//! Buzz instance administration CLI.
+//! Colmenis instance administration CLI.
 //!
 //! # Member management (NIP-43)
 //!
@@ -14,7 +14,7 @@
 //!
 //! ## Where the list is written
 //!
-//! `buzz-db` writes the kind:13534 list in the same transaction as the
+//! `colmenis-db` writes the kind:13534 list in the same transaction as the
 //! membership change, under the per-community list lock, with a `created_at`
 //! past every earlier list's. Concurrent CLI processes therefore serialize in
 //! the database; the CLI only pushes the committed list to Redis.
@@ -31,21 +31,21 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Result;
-use buzz_core::tenant::{relay_url_authority, TenantContext};
-use buzz_db::{
+use clap::{Parser, Subcommand};
+use colmenis_core::tenant::{relay_url_authority, TenantContext};
+use colmenis_db::{
     partition::{PartitionAuditOutcome, PartitionAuditReport},
     Db, DbConfig,
 };
-use buzz_media::{BucketSnapshot, MediaConfig, MediaStorage, S3AddressingStyle, SweepError};
-use buzz_pubsub::{EventTopic, PubSubManager};
-use clap::{Parser, Subcommand};
+use colmenis_media::{BucketSnapshot, MediaConfig, MediaStorage, S3AddressingStyle, SweepError};
+use colmenis_pubsub::{EventTopic, PubSubManager};
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use serde::Serialize;
 use sqlx::Row;
 use tracing::warn;
 
 #[derive(Parser)]
-#[command(name = "buzz-admin", about = "Buzz instance administration")]
+#[command(name = "colmenis-admin", about = "Colmenis instance administration")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -107,10 +107,10 @@ enum Command {
     /// Run the partition catalog audit using a read-only database session.
     PartitionAudit {
         /// Future months to include in the coverage check.
-        #[arg(long, default_value_t = buzz_db::partition::PARTITION_MANAGER_MONTHS_AHEAD)]
+        #[arg(long, default_value_t = colmenis_db::partition::PARTITION_MANAGER_MONTHS_AHEAD)]
         months_ahead: u32,
     },
-    /// Inspect deployment-wide Buzz product feedback.
+    /// Inspect deployment-wide Colmenis product feedback.
     ProductFeedback {
         #[command(subcommand)]
         command: ProductFeedbackCommand,
@@ -149,7 +149,7 @@ enum Command {
         channel: Option<String>,
 
         /// Relay private key (hex) for signing events. Falls back to
-        /// BUZZ_RELAY_PRIVATE_KEY env var. If neither is set, generates
+        /// COLMENIS_RELAY_PRIVATE_KEY env var. If neither is set, generates
         /// an ephemeral key (events will be unverifiable after restart).
         #[arg(long)]
         relay_key: Option<String>,
@@ -168,10 +168,11 @@ enum ProductFeedbackCommand {
 
 #[tokio::main]
 async fn main() {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     // Install the ring CryptoProvider for rustls. The workspace redis TLS
     // feature compiles both aws-lc-rs and ring in transitively, so rustls can't
     // auto-select a provider and would panic on the first rediss:// (ElastiCache)
-    // Redis TLS connection without this. Mirrors buzz-relay's main().
+    // Redis TLS connection without this. Mirrors colmenis-relay's main().
     rustls::crypto::ring::default_provider()
         .install_default()
         .expect("failed to install rustls crypto provider");
@@ -194,7 +195,7 @@ async fn run(cli: Cli) -> Result<i32> {
             let keys = Keys::generate();
             println!("Public key:  {}", keys.public_key().to_hex());
             println!("Secret key:  {}", keys.secret_key().display_secret());
-            println!("\nSet BUZZ_PRIVATE_KEY to the secret key to use this identity.");
+            println!("\nSet COLMENIS_PRIVATE_KEY to the secret key to use this identity.");
             Ok(0)
         }
         Command::Migrate => {
@@ -253,11 +254,11 @@ async fn cmd_storage_snapshot(max_objects: u64) -> Result<i32> {
         anyhow::anyhow!("another storage-snapshot worker already holds the lease")
     })?;
     let storage = Arc::new(MediaStorage::new(&storage_config_from_env()?)?);
-    let code_sha =
-        std::env::var("BUZZ_STORAGE_SNAPSHOT_CODE_SHA").unwrap_or_else(|_| "unknown".to_string());
+    let code_sha = std::env::var("COLMENIS_STORAGE_SNAPSHOT_CODE_SHA")
+        .unwrap_or_else(|_| "unknown".to_string());
     if code_sha.is_empty() || code_sha.len() > 128 {
         return Err(anyhow::anyhow!(
-            "BUZZ_STORAGE_SNAPSHOT_CODE_SHA must contain 1 to 128 bytes"
+            "COLMENIS_STORAGE_SNAPSHOT_CODE_SHA must contain 1 to 128 bytes"
         ));
     }
 
@@ -271,7 +272,7 @@ async fn cmd_storage_snapshot(max_objects: u64) -> Result<i32> {
     );
     let run_started = Instant::now();
     let listed_objects = Arc::new(AtomicU64::new(0));
-    let fold = buzz_media::fold_bucket_listing(max_objects, move |token| {
+    let fold = colmenis_media::fold_bucket_listing(max_objects, move |token| {
         let storage = Arc::clone(&storage);
         let listed_objects = Arc::clone(&listed_objects);
         async move {
@@ -353,16 +354,16 @@ fn storage_config_from_env() -> Result<MediaConfig> {
     let required = |name: &str| {
         std::env::var(name).map_err(|_| anyhow::anyhow!("{name} must be set for storage-snapshot"))
     };
-    let addressing_style = std::env::var("BUZZ_S3_ADDRESSING_STYLE")
+    let addressing_style = std::env::var("COLMENIS_S3_ADDRESSING_STYLE")
         .unwrap_or_else(|_| "path".to_string())
         .parse::<S3AddressingStyle>()
         .map_err(anyhow::Error::msg)?;
     Ok(MediaConfig {
-        s3_endpoint: std::env::var("BUZZ_S3_ENDPOINT").unwrap_or_default(),
-        s3_access_key: std::env::var("BUZZ_S3_ACCESS_KEY").unwrap_or_default(),
-        s3_secret_key: std::env::var("BUZZ_S3_SECRET_KEY").unwrap_or_default(),
-        s3_bucket: required("BUZZ_S3_BUCKET")?,
-        s3_region: std::env::var("BUZZ_S3_REGION").unwrap_or_else(|_| "us-east-1".to_string()),
+        s3_endpoint: std::env::var("COLMENIS_S3_ENDPOINT").unwrap_or_default(),
+        s3_access_key: std::env::var("COLMENIS_S3_ACCESS_KEY").unwrap_or_default(),
+        s3_secret_key: std::env::var("COLMENIS_S3_SECRET_KEY").unwrap_or_default(),
+        s3_bucket: required("COLMENIS_S3_BUCKET")?,
+        s3_region: std::env::var("COLMENIS_S3_REGION").unwrap_or_else(|_| "us-east-1".to_string()),
         s3_addressing_style: addressing_style,
         max_image_bytes: 1,
         max_gif_bytes: 1,
@@ -439,9 +440,9 @@ async fn cmd_partition_audit(months_ahead: u32) -> Result<i32> {
         serde_json::to_string_pretty(&PartitionAuditOutput {
             schema_version: 1,
             mode: "read_only",
-            source_sha: option_env!("BUZZ_SOURCE_SHA").unwrap_or("unknown"),
-            build_id: option_env!("BUZZ_BUILD_ID").unwrap_or("local"),
-            build_url: option_env!("BUZZ_BUILD_URL").unwrap_or("unknown"),
+            source_sha: option_env!("COLMENIS_SOURCE_SHA").unwrap_or("unknown"),
+            build_id: option_env!("COLMENIS_BUILD_ID").unwrap_or("local"),
+            build_url: option_env!("COLMENIS_BUILD_URL").unwrap_or("unknown"),
             outcome,
             months_ahead,
             identity,
@@ -516,7 +517,7 @@ async fn cmd_remove_member(pubkey_arg: String, role_filter: Option<String>) -> R
     let (db, pubsub, relay_keypair) = connect_member_services().await?;
 
     let tenant = resolve_admin_tenant(&db).await?;
-    use buzz_db::relay_members::RemoveResult;
+    use colmenis_db::relay_members::RemoveResult;
     let result = if let Some(ref role) = role_filter {
         db.remove_relay_member_if_role(tenant.community(), &pubkey_hex, role, &relay_keypair)
             .await
@@ -592,7 +593,7 @@ async fn publish_member_disconnects(
     };
     let mut published = true;
     for key in std::iter::once(pubkey).chain(agents) {
-        let command = buzz_pubsub::conn_control::ConnControl::DisconnectPubkey {
+        let command = colmenis_pubsub::conn_control::ConnControl::DisconnectPubkey {
             pubkey: key,
             event_id: String::new(),
             reason: "blocked: access revoked".to_string(),
@@ -690,7 +691,7 @@ fn parse_pubkey_hex(input: &str) -> std::result::Result<String, String> {
 async fn fan_out_membership_list(
     pubsub: &Arc<PubSubManager>,
     tenant: &TenantContext,
-    snapshot: Option<buzz_core::StoredEvent>,
+    snapshot: Option<colmenis_core::StoredEvent>,
 ) {
     let Some(stored) = snapshot else {
         return;
@@ -707,24 +708,24 @@ async fn fan_out_membership_list(
 
 /// Connect to DB, Redis pub/sub, and load the relay keypair.
 ///
-/// `BUZZ_RELAY_PRIVATE_KEY` is required — the CLI signs kind:13534 events.
+/// `COLMENIS_RELAY_PRIVATE_KEY` is required — the CLI signs kind:13534 events.
 async fn connect_member_services() -> Result<(Db, Arc<PubSubManager>, Keys)> {
     let db = connect_db().await?;
 
     let relay_keypair = {
-        let hex = std::env::var("BUZZ_RELAY_PRIVATE_KEY").map_err(|_| {
+        let hex = std::env::var("COLMENIS_RELAY_PRIVATE_KEY").map_err(|_| {
             anyhow::anyhow!(
-                "BUZZ_RELAY_PRIVATE_KEY is required for add-member/remove-member/republish-members.\n\
+                "COLMENIS_RELAY_PRIVATE_KEY is required for add-member/remove-member/republish-members.\n\
                  The relay must have a stable signing key to publish kind:13534 events."
             )
         })?;
-        Keys::parse(&hex).map_err(|e| anyhow::anyhow!("invalid BUZZ_RELAY_PRIVATE_KEY: {e}"))?
+        Keys::parse(&hex).map_err(|e| anyhow::anyhow!("invalid COLMENIS_RELAY_PRIVATE_KEY: {e}"))?
     };
 
     let redis_url =
         std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379".to_string());
 
-    let redis_pool = buzz_pubsub::redis_connection(&redis_url)
+    let redis_pool = colmenis_pubsub::redis_connection(&redis_url)
         .map_err(|e| anyhow::anyhow!("Redis connection setup failed: {e}"))?;
 
     let pubsub = Arc::new(
@@ -751,8 +752,8 @@ fn db_config_from_env() -> DbConfig {
 
 /// Resolve the deployment's tenant from the configured `RELAY_URL` host.
 ///
-/// `buzz-admin` runs inside the relay container (`compose exec relay
-/// buzz-admin …`), so it shares the relay's `RELAY_URL` and resolves the same
+/// `colmenis-admin` runs inside the relay container (`compose exec relay
+/// colmenis-admin …`), so it shares the relay's `RELAY_URL` and resolves the same
 /// single community against the durable `communities` host map. This is
 /// deliberately NOT a default tenant: an unmapped host fails closed with an
 /// error, mirroring the relay's own `bind_community` row-zero seam. The CLI is
@@ -761,17 +762,17 @@ async fn resolve_admin_tenant(db: &Db) -> Result<TenantContext> {
     let relay_url =
         std::env::var("RELAY_URL").unwrap_or_else(|_| "ws://localhost:3000".to_string());
     // Derive the authority the *same* way startup seeding and live request
-    // resolution do (`buzz_core::tenant::relay_url_authority`): host plus an
+    // resolution do (`colmenis_core::tenant::relay_url_authority`): host plus an
     // explicit non-default port, IPv6 brackets preserved. A plain
     // `Url::host_str()` drops the port/brackets, so for `ws://localhost:3000`
     // the admin would look up `localhost` while startup seeded `localhost:3000`
     // — and `wss://relay.example:8443` would resolve `relay.example`. Sharing
-    // the helper keeps buzz-admin byte-identical to the community startup seeds.
+    // the helper keeps colmenis-admin byte-identical to the community startup seeds.
     let host = relay_url_authority(&relay_url);
     let record = db.lookup_community_by_host(&host).await?.ok_or_else(|| {
         anyhow::anyhow!(
             "RELAY_URL host '{host}' is not mapped to a community.\n\
-             buzz-admin operates on the configured relay's community; ensure the \
+             colmenis-admin operates on the configured relay's community; ensure the \
              relay has started and seeded its community (or set RELAY_URL to a \
              mapped host)."
         )
@@ -783,8 +784,8 @@ async fn reconcile_channels(
     channel_arg: Option<String>,
     relay_key_arg: Option<String>,
 ) -> Result<()> {
-    use buzz_core::kind::KIND_NIP29_GROUP_ADMINS;
-    use buzz_db::event::EventQuery;
+    use colmenis_core::kind::KIND_NIP29_GROUP_ADMINS;
+    use colmenis_db::event::EventQuery;
 
     let db = connect_db().await?;
 
@@ -792,10 +793,10 @@ async fn reconcile_channels(
     // never use an ephemeral key because it replaces an existing authoritative
     // snapshot.
     let configured_relay_key =
-        relay_key_arg.or_else(|| std::env::var("BUZZ_RELAY_PRIVATE_KEY").ok());
+        relay_key_arg.or_else(|| std::env::var("COLMENIS_RELAY_PRIVATE_KEY").ok());
     if channel_arg.is_some() && configured_relay_key.is_none() {
         return Err(anyhow::anyhow!(
-            "--channel requires --relay-key or BUZZ_RELAY_PRIVATE_KEY"
+            "--channel requires --relay-key or COLMENIS_RELAY_PRIVATE_KEY"
         ));
     }
     let relay_keys = match configured_relay_key {
@@ -809,7 +810,7 @@ async fn reconcile_channels(
                 k.public_key().to_hex()
             );
             eprintln!("Events signed with this key won't be verifiable after this run.");
-            eprintln!("Pass --relay-key or set BUZZ_RELAY_PRIVATE_KEY for production use.");
+            eprintln!("Pass --relay-key or set COLMENIS_RELAY_PRIVATE_KEY for production use.");
             k
         }
     };
@@ -867,7 +868,7 @@ async fn reconcile_channels(
         if target_channel.is_none() {
             // kind:39000 — channel metadata
             {
-                let tags = buzz_db::channel::group_metadata_tags(channel, &members)
+                let tags = colmenis_db::channel::group_metadata_tags(channel, &members)
                     .into_iter()
                     .map(Tag::parse)
                     .collect::<Result<Vec<_>, _>>()?;
@@ -881,7 +882,7 @@ async fn reconcile_channels(
 
             // kind:39001 — admins
             {
-                let tags = buzz_db::channel::group_admins_tags(
+                let tags = colmenis_db::channel::group_admins_tags(
                     &channel_id_str,
                     &channel.identity(),
                     &members,
@@ -897,7 +898,7 @@ async fn reconcile_channels(
 
         // kind:39002 — members
         {
-            let tags = buzz_db::channel::group_members_tags(
+            let tags = colmenis_db::channel::group_members_tags(
                 &channel_id_str,
                 Some(&channel.identity()),
                 &members,
@@ -969,7 +970,7 @@ mod tests {
 
     #[test]
     fn parses_partition_audit_month_horizon() {
-        let cli = Cli::try_parse_from(["buzz-admin", "partition-audit", "--months-ahead", "6"])
+        let cli = Cli::try_parse_from(["colmenis-admin", "partition-audit", "--months-ahead", "6"])
             .expect("parse partition-audit command");
         assert!(matches!(
             cli.command,
@@ -982,11 +983,11 @@ mod tests {
     #[test]
     fn communities_command_parses_archive() {
         let cli = Cli::try_parse_from([
-            "buzz-admin",
+            "colmenis-admin",
             "communities",
             "archive",
             "--host",
-            "example.communities.buzz.xyz",
+            "example.communities.colmenis.example",
             "--owner-pubkey",
             OWNER,
             "--operator-id",
@@ -1006,7 +1007,7 @@ mod tests {
                         reason,
                     },
             } => {
-                assert_eq!(host, "example.communities.buzz.xyz");
+                assert_eq!(host, "example.communities.colmenis.example");
                 assert_eq!(owner_pubkey, OWNER);
                 assert_eq!(operator_id, "codex");
                 assert_eq!(reason, "requested deletion");
@@ -1018,11 +1019,11 @@ mod tests {
     #[test]
     fn communities_command_parses_unarchive() {
         let cli = Cli::try_parse_from([
-            "buzz-admin",
+            "colmenis-admin",
             "communities",
             "unarchive",
             "--host",
-            "example.communities.buzz.xyz",
+            "example.communities.colmenis.example",
             "--owner-pubkey",
             OWNER,
             "--operator-id",
@@ -1042,7 +1043,7 @@ mod tests {
                         reason,
                     },
             } => {
-                assert_eq!(host, "example.communities.buzz.xyz");
+                assert_eq!(host, "example.communities.colmenis.example");
                 assert_eq!(owner_pubkey, OWNER);
                 assert_eq!(operator_id, "codex");
                 assert_eq!(reason, "rollback");
@@ -1055,7 +1056,7 @@ mod tests {
     fn communities_commands_require_all_safety_and_audit_arguments() {
         let missing_argument_cases = [
             vec![
-                "buzz-admin",
+                "colmenis-admin",
                 "communities",
                 "archive",
                 "--owner-pubkey",
@@ -1066,33 +1067,33 @@ mod tests {
                 "requested deletion",
             ],
             vec![
-                "buzz-admin",
+                "colmenis-admin",
                 "communities",
                 "archive",
                 "--host",
-                "example.communities.buzz.xyz",
+                "example.communities.colmenis.example",
                 "--operator-id",
                 "codex",
                 "--reason",
                 "requested deletion",
             ],
             vec![
-                "buzz-admin",
+                "colmenis-admin",
                 "communities",
                 "unarchive",
                 "--host",
-                "example.communities.buzz.xyz",
+                "example.communities.colmenis.example",
                 "--owner-pubkey",
                 OWNER,
                 "--reason",
                 "rollback",
             ],
             vec![
-                "buzz-admin",
+                "colmenis-admin",
                 "communities",
                 "unarchive",
                 "--host",
-                "example.communities.buzz.xyz",
+                "example.communities.colmenis.example",
                 "--owner-pubkey",
                 OWNER,
                 "--operator-id",
@@ -1108,11 +1109,11 @@ mod tests {
     #[test]
     fn communities_commands_do_not_expose_deletion_approval_arguments() {
         let command = Cli::try_parse_from([
-            "buzz-admin",
+            "colmenis-admin",
             "communities",
             "archive",
             "--host",
-            "example.communities.buzz.xyz",
+            "example.communities.colmenis.example",
             "--owner-pubkey",
             OWNER,
             "--operator-id",

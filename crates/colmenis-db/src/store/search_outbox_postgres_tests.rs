@@ -5,14 +5,14 @@
 //! nextest runs each test in its own process, so [`search_outbox::enable`]
 //! does not leak between tests.
 use crate::{event, search_outbox, Db, DbConfig};
-use buzz_core::CommunityId;
 use chrono::DateTime;
+use colmenis_core::CommunityId;
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 async fn connect() -> Db {
-    let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .expect("Postgres wrapper must provide an isolated database URL");
     Db::new(&DbConfig {
         database_url,
@@ -466,7 +466,7 @@ async fn a_claim_looks_past_a_held_queue_head() {
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn a_claim_reports_the_session_idle_limit() {
-    let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .expect("Postgres wrapper must provide an isolated database URL");
     for (idle_txn_timeout_ms, expected) in [
         (0, None),

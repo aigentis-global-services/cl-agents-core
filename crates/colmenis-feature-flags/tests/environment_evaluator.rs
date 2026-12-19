@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use buzz_core::{CommunityId, PublicKey};
-use buzz_feature_flags::{
+use colmenis_core::{CommunityId, PublicKey};
+use colmenis_feature_flags::{
     BooleanFlag, EnvironmentDiagnostic, EnvironmentEvaluator, EvaluationContext, FlagEvaluator,
     IntegerFlag,
 };
 
-const ENV_NAMESPACE: &str = "BUZZ_FEATURE_FLAG_";
+const ENV_NAMESPACE: &str = "COLMENIS_FEATURE_FLAG_";
 
 fn community(id: &str) -> CommunityId {
     CommunityId::from_uuid(id.parse().expect("valid community UUID"))

@@ -3,9 +3,9 @@
 //! indexer lease samples them, so the fleet reads the queue once per
 //! interval, not once per relay.
 //!
-//! - `buzz_search_outbox_depth`: queued rows, counted up to
+//! - `colmenis_search_outbox_depth`: queued rows, counted up to
 //!   [`DEPTH_COUNT_CAP`] so a long outage cannot make the count itself slow;
-//! - `buzz_search_index_lag_seconds`: age of the oldest queued row, `0` when
+//! - `colmenis_search_index_lag_seconds`: age of the oldest queued row, `0` when
 //!   the queue is empty, read through the queue's `created_at` index. The
 //!   capped count reads up to [`DEPTH_COUNT_CAP`] rows in any order.
 
@@ -49,7 +49,7 @@ pub async fn read(pool: &PgPool) -> Result<OutboxStats, SearchError> {
 /// Read the queue and publish its gauges.
 pub async fn record(pool: &PgPool) -> Result<OutboxStats, SearchError> {
     let stats = read(pool).await?;
-    metrics::gauge!("buzz_search_outbox_depth").set(stats.depth as f64);
-    metrics::gauge!("buzz_search_index_lag_seconds").set(stats.lag.as_secs_f64());
+    metrics::gauge!("colmenis_search_outbox_depth").set(stats.depth as f64);
+    metrics::gauge!("colmenis_search_index_lag_seconds").set(stats.lag.as_secs_f64());
     Ok(stats)
 }

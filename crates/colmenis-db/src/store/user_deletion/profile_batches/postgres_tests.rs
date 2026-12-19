@@ -547,7 +547,7 @@ async fn changed_source_rolls_back_batch_and_changed_owner_is_refused() {
     let mut tx = crate::AdmittedTx::admit(
         raw,
         &crate::deletion::DeletionStore::new(f.pool.clone()),
-        buzz_core::CommunityId::from_uuid(f.community),
+        colmenis_core::CommunityId::from_uuid(f.community),
     )
     .await
     .unwrap();
@@ -874,7 +874,7 @@ async fn historical_replacement_blocks_cleanup_after_unarchive(kind: u16) {
         }
         let event = f.event(f.community, signer, kind, tags, "").await;
         event.verify().unwrap();
-        let community = buzz_core::CommunityId::from_uuid(f.community);
+        let community = colmenis_core::CommunityId::from_uuid(f.community);
         assert!(crate::archived_identities::archive(
             &f.pool,
             community,

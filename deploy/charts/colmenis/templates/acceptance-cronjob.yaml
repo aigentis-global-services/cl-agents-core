@@ -1,4 +1,4 @@
-{{- include "buzz.validate" . -}}
+{{- include "colmenis.validate" . -}}
 {{- if .Values.acceptance.enabled }}
 {{- $a := .Values.acceptance }}
 {{- range $label := list "app.kubernetes.io/name" "app.kubernetes.io/instance" "app.kubernetes.io/component" }}
@@ -9,9 +9,9 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: {{ include "buzz.cronJobName" (dict "root" . "suffix" "acceptance") }}
+  name: {{ include "colmenis.cronJobName" (dict "root" . "suffix" "acceptance") }}
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
     app.kubernetes.io/component: acceptance
 spec:
   schedule: {{ $a.schedule | quote }}
@@ -25,9 +25,9 @@ spec:
       template:
         metadata:
           labels:
-            {{- include "buzz.selectorLabels" . | nindent 12 }}
+            {{- include "colmenis.selectorLabels" . | nindent 12 }}
             app.kubernetes.io/component: acceptance
-            {{- include "buzz.podLabelsWithVersion" (dict "root" . "labels" $a.podLabels) | nindent 12 }}
+            {{- include "colmenis.podLabelsWithVersion" (dict "root" . "labels" $a.podLabels) | nindent 12 }}
           {{- with $a.podAnnotations }}
           annotations:
             {{- toYaml . | nindent 12 }}
@@ -53,19 +53,19 @@ spec:
           {{- end }}
           containers:
             - name: acceptance
-              image: {{ include "buzz.image" . }}
+              image: {{ include "colmenis.image" . }}
               imagePullPolicy: {{ .Values.image.pullPolicy }}
               securityContext:
                 {{- omit .Values.relay.containerSecurityContext "readOnlyRootFilesystem" | toYaml | nindent 16 }}
                 readOnlyRootFilesystem: true
-              command: ["/usr/local/bin/buzz-acceptance"]
+              command: ["/usr/local/bin/colmenis-acceptance"]
               args:
                 - --stage-timeout-secs
                 - {{ $a.stageTimeoutSeconds | int64 | quote }}
                 - --metric-prefix
                 - {{ $a.metricPrefix | quote }}
                 - --tag
-                - {{ printf "probe_revision:%s" (include "buzz.imageRevision" .) | quote }}
+                - {{ printf "probe_revision:%s" (include "colmenis.imageRevision" .) | quote }}
                 # Newer options are flags, not env vars: a probe older than an
                 # option rejects the unknown flag instead of ignoring it.
                 {{- with $a.connectAddr }}
@@ -86,15 +86,15 @@ spec:
                   valueFrom:
                     fieldRef:
                       fieldPath: status.hostIP
-                - { name: BUZZ_RELAY_URL, value: {{ default .Values.relayUrl $a.relayUrl | quote }} }
+                - { name: COLMENIS_RELAY_URL, value: {{ default .Values.relayUrl $a.relayUrl | quote }} }
                 {{- with $a.statsdAddr }}
-                - { name: BUZZ_ACCEPTANCE_STATSD_ADDR, value: {{ . | quote }} }
+                - { name: COLMENIS_ACCEPTANCE_STATSD_ADDR, value: {{ . | quote }} }
                 {{- end }}
                 {{- with $a.assertionFile }}
-                - { name: BUZZ_ACCEPTANCE_ASSERTION_FILE, value: {{ . | quote }} }
+                - { name: COLMENIS_ACCEPTANCE_ASSERTION_FILE, value: {{ . | quote }} }
                 {{- end }}
                 {{- if $a.privateKeySecret.name }}
-                - name: BUZZ_PRIVATE_KEY
+                - name: COLMENIS_PRIVATE_KEY
                   valueFrom:
                     secretKeyRef:
                       name: {{ $a.privateKeySecret.name | quote }}

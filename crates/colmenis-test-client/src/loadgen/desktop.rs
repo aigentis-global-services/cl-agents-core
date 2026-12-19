@@ -12,8 +12,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use buzz_core::kind::KIND_PRESENCE_UPDATE;
-use buzz_ws_client::{NostrWsConnection, RelayMessage, WsClientError};
+use colmenis_core::kind::KIND_PRESENCE_UPDATE;
+use colmenis_ws_client::{NostrWsConnection, RelayMessage, WsClientError};
 use futures_util::stream::{self, StreamExt};
 use nostr::Keys;
 use serde_json::{json, Value};
@@ -71,7 +71,7 @@ const WINDOW_PAGE: usize = 20;
 /// Older window pages a catch-up reads after the head, at most.
 const CATCH_UP_PAGES: usize = 5;
 /// The app's custom emoji set.
-const EMOJI_SET: &str = "buzz:custom-emoji";
+const EMOJI_SET: &str = colmenis_core::wire::CUSTOM_EMOJI_SET_D_TAG;
 
 /// What a subscription carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

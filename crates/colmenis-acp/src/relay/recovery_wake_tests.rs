@@ -145,7 +145,7 @@ async fn review_recurring_headroom_between_ticks_gets_an_attempt() {
 /// Same real socket owner as production, with no control of its internal state.
 struct Owner {
     server: WebSocketStream<tokio::net::TcpStream>,
-    rx: mpsc::Receiver<Option<BuzzEvent>>,
+    rx: mpsc::Receiver<Option<ColmenisEvent>>,
     cmd: mpsc::Sender<RelayCommand>,
     task: tokio::task::JoinHandle<()>,
     ch: Uuid,

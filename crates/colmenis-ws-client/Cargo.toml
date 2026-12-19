@@ -1,5 +1,5 @@
 [package]
-name = "buzz-ws-client"
+name = "colmenis-ws-client"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

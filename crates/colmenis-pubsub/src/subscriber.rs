@@ -245,7 +245,7 @@ async fn desired_refcount(desired_topics: &DesiredTopics, topic: EventTopicKey) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::{CommunityId, TenantContext};
+    use colmenis_core::{CommunityId, TenantContext};
     use uuid::Uuid;
 
     fn topic(id: u128) -> EventTopicKey {

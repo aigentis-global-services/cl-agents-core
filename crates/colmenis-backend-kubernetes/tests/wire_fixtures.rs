@@ -17,7 +17,7 @@ fn fixtures() -> PathBuf {
 
 /// Feed one request to the binary; return `(stdout, exit code)`.
 fn run(request: &str) -> (String, i32) {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_buzz-backend-kubernetes"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_colmenis-backend-kubernetes"))
         // A kubeconfig that does not exist, so a fixture that accidentally
         // reaches the cluster fails loudly here instead of depending on
         // whatever cluster the developer is pointed at.
@@ -111,14 +111,14 @@ fn info_response_carries_the_contract_fields() {
         .as_str()
         .expect("no generated namespace default");
     assert!(
-        default.starts_with("buzz-agents-"),
+        default.starts_with("colmenis-agents-"),
         "unexpected namespace default: {default}"
     );
     let image_default = schema["properties"]["image"]["default"]
         .as_str()
         .expect("no image default");
     assert!(
-        image_default.starts_with("ghcr.io/block/buzz-sprig:")
+        image_default.starts_with("registry.example/colmenis-sprig:")
             && image_default.contains("@sha256:"),
         "unexpected image default: {image_default}"
     );

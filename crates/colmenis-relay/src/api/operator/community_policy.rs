@@ -1,7 +1,7 @@
 //! General operator policy intents and truthful current/historical readback.
 
 use super::*;
-use buzz_db::community_auth::{PolicyOutcome, PolicyRecord, PolicyRequest, UpgradeRequest};
+use colmenis_db::community_auth::{PolicyOutcome, PolicyRecord, PolicyRequest, UpgradeRequest};
 
 const PATH: &str = "/operator/communities/nip-fi-policy";
 
@@ -39,7 +39,7 @@ fn invalid() -> Error {
     )
 }
 
-fn unavailable(error: buzz_db::DbError) -> Error {
+fn unavailable(error: colmenis_db::DbError) -> Error {
     tracing::warn!(%error, "community auth policy unavailable");
     coded_api_error(
         StatusCode::SERVICE_UNAVAILABLE,
@@ -138,7 +138,7 @@ pub async fn set_community_nip_fi_policy(
     {
         PolicyOutcome::Accepted(record) => {
             state.invalidate_community_host(&TenantContext::resolved(
-                buzz_core::CommunityId::from_uuid(record.acceptance.community_id),
+                colmenis_core::CommunityId::from_uuid(record.acceptance.community_id),
                 &record.acceptance.expected_host,
             ));
             Ok(response(&state, *record))

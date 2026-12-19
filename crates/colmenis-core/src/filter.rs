@@ -9,7 +9,7 @@ use crate::event::StoredEvent;
 
 /// Whether `tag` attributes a workflow message to its owner instead of
 /// mentioning them: `["p", <owner>, "", "owner"]` on an event marked
-/// `["buzz:workflow", "true"]`. The relay names the owner that way so clients
+/// `[crate::wire::WORKFLOW_TAG, "true"]`. The relay names the owner that way so clients
 /// can show who owns the message, and adds a plain `p` tag when the workflow
 /// does mention its owner. `#p` matching, the mention index and other mention
 /// consumers skip the attribution. The workflow marker keeps the rule off
@@ -20,7 +20,7 @@ pub fn is_workflow_owner_attribution(event: &nostr::Event, tag: &nostr::Tag) -> 
         && event
             .tags
             .iter()
-            .any(|tag| tag.as_slice() == ["buzz:workflow", "true"])
+            .any(|tag| tag.as_slice() == [crate::wire::WORKFLOW_TAG, "true"])
 }
 
 /// Returns `true` if the event matches any of the provided NIP-01 filters.
@@ -237,7 +237,7 @@ mod tests {
         let owner = Keys::generate().public_key().to_hex();
         let by_p: Filter = serde_json::from_value(serde_json::json!({"#p": [owner]})).unwrap();
         let attribution: &[&str] = &["p", &owner, "", "owner"];
-        let workflow: &[&str] = &["buzz:workflow", "true"];
+        let workflow: &[&str] = &[crate::wire::WORKFLOW_TAG, "true"];
         let mention: &[&str] = &["p", &owner];
         // (tags, matches `#p: [owner]`)
         let cases: [(&[&[&str]], bool); 4] = [

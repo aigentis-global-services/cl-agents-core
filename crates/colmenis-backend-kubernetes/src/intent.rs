@@ -141,7 +141,7 @@ mod tests {
 
     fn image(byte: char) -> ImageRef {
         crate::image::parse(&format!(
-            "ghcr.io/block/buzz-sprig@sha256:{}",
+            "registry.example/colmenis-sprig@sha256:{}",
             byte.to_string().repeat(64)
         ))
         .unwrap()
@@ -149,11 +149,11 @@ mod tests {
 
     fn template() -> IntentTemplate {
         IntentTemplate::new(
-            "buzz-agents",
+            "colmenis-agents",
             &image('a'),
             &Resources::default(),
             None,
-            ["BUZZ_RELAY_URL".to_string(), "GOOSE_MODE".to_string()],
+            ["COLMENIS_RELAY_URL".to_string(), "GOOSE_MODE".to_string()],
         )
     }
 

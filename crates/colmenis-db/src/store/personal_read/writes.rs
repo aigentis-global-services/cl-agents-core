@@ -1,6 +1,6 @@
 use super::model::*;
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
@@ -113,7 +113,7 @@ async fn message(
         let tags: Vec<Vec<String>> = serde_json::from_value(tags)
             .map_err(|_| crate::DbError::InvalidData("invalid message tags".into()))?;
         let markers =
-            buzz_core::nip10::parse_thread_markers_from_parts(tags.iter().map(Vec::as_slice));
+            colmenis_core::nip10::parse_thread_markers_from_parts(tags.iter().map(Vec::as_slice));
         if markers.resolve().is_some() && root.is_none() {
             return Err(crate::DbError::InvalidData(
                 "unresolved message ancestry".into(),

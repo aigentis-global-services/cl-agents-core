@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
-//! `buzz-sdk` — typed Nostr event builders for Buzz operations.
+//! `colmenis-sdk` — typed Nostr event builders for Colmenis operations.
 //!
 //! # Mental Model
 //!
@@ -19,8 +19,8 @@ pub mod nip_oa;
 
 pub use builders::*;
 
-/// Re-export kind constants so consumers don't need buzz-core directly.
-pub use buzz_core::kind;
+/// Re-export kind constants so consumers don't need colmenis-core directly.
+pub use colmenis_core::kind;
 
 /// Thread reference for reply builders (NIP-10 markers).
 ///
@@ -76,15 +76,15 @@ pub struct CustomEmoji {
 }
 
 /// Return a channel name without client-rendered leading hash prefixes.
-pub use buzz_core::channel::canonical_channel_name;
+pub use colmenis_core::channel::canonical_channel_name;
 /// The role a new person gets in a channel (kind:9002/39000 `join_role`).
-pub use buzz_core::channel::ChannelJoinRole;
+pub use colmenis_core::channel::ChannelJoinRole;
 /// Channel type.
-pub use buzz_core::channel::ChannelType as ChannelKind;
+pub use colmenis_core::channel::ChannelType as ChannelKind;
 /// Channel visibility.
-pub use buzz_core::channel::ChannelVisibility as Visibility;
+pub use colmenis_core::channel::ChannelVisibility as Visibility;
 /// Member role.
-pub use buzz_core::channel::MemberRole;
+pub use colmenis_core::channel::MemberRole;
 
 /// Errors returned by SDK builder functions.
 #[derive(Debug, thiserror::Error)]

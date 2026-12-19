@@ -1,16 +1,16 @@
 [package]
-name = "buzz-workflow"
+name = "colmenis-workflow"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "YAML-as-code workflow engine for Buzz"
+description = "YAML-as-code workflow engine for Colmenis"
 
 [dependencies]
-buzz-core = { workspace = true }
-buzz-db   = { workspace = true }
-buzz-deletion = { workspace = true }
+colmenis-core = { workspace = true }
+colmenis-db   = { workspace = true }
+colmenis-deletion = { workspace = true }
 hex         = { workspace = true }
 metrics     = { workspace = true }
 serde       = { workspace = true }

@@ -1,4 +1,4 @@
-//! Event queue state machine for buzz-acp.
+//! Event queue state machine for colmenis-acp.
 //!
 //! Manages per-channel event queues with per-channel in-flight tracking.
 //! When the harness is ready to prompt the agent, it flushes the channel with
@@ -1321,7 +1321,7 @@ pub struct ResolvedEdit {
 /// deprecated positional NIP-10 thread format and must not be accepted by
 /// [`parse_thread_tags`] for other event kinds.
 pub fn edit_target_id(event: &Event) -> Option<String> {
-    if u32::from(event.kind.as_u16()) != buzz_core::kind::KIND_STREAM_MESSAGE_EDIT {
+    if u32::from(event.kind.as_u16()) != colmenis_core::kind::KIND_STREAM_MESSAGE_EDIT {
         return None;
     }
     event.tags.iter().find_map(|tag| {
@@ -1377,7 +1377,7 @@ pub(crate) fn routing_thread_tags(event: &Event, edit: Option<&ResolvedEdit>) ->
 /// Parse NIP-10 thread tags from a Nostr event.
 ///
 /// Marker parsing and the (root, reply) → (root, parent) collapse are delegated
-/// to [`buzz_core::nip10`] so ACP anchoring reads ancestry exactly as relay
+/// to [`colmenis_core::nip10`] so ACP anchoring reads ancestry exactly as relay
 /// ingest does. Only `p`-tag mention collection is local to ACP.
 ///
 /// Consequences of sharing the resolver:
@@ -1386,7 +1386,7 @@ pub(crate) fn routing_thread_tags(event: &Event, edit: Option<&ResolvedEdit>) ->
 /// - A lone `root` marker (no `reply`) is top-level, not a reply — again
 ///   matching ingest.
 pub fn parse_thread_tags(event: &Event) -> ThreadTags {
-    let markers = buzz_core::nip10::parse_thread_markers(&event.tags);
+    let markers = colmenis_core::nip10::parse_thread_markers(&event.tags);
     let (root_event_id, parent_event_id) = match markers.resolve() {
         Some((root, parent)) => (Some(root), Some(parent)),
         None => (None, None),
@@ -1411,7 +1411,7 @@ pub fn parse_thread_tags(event: &Event) -> ThreadTags {
 /// Extract a leading slash command from message content.
 ///
 /// ACP connectors (claude-agent-acp, codex-acp) detect slash commands by
-/// checking whether the **first** prompt content block starts with `/`. Buzz
+/// checking whether the **first** prompt content block starts with `/`. Colmenis
 /// users must @mention an agent to reach it, so the wire content is typically
 /// `"@Eva /goal ship it"`. This strips leading mention tokens — `@word`,
 /// multi-word display names from `known_names`, and NIP-27 `nostr:npub1…` /
@@ -1439,7 +1439,7 @@ pub fn extract_slash_command(content: &str, known_names: &[&str]) -> Option<Stri
         } else if let Some(after_at) = rest.strip_prefix('@') {
             // Known display names first (longest match wins, case-insensitive,
             // must end at whitespace or end-of-string), then a single-word
-            // token of the characters Buzz allows in plain @mentions.
+            // token of the characters Colmenis allows in plain @mentions.
             let name_len = names
                 .iter()
                 .find_map(|name| {
@@ -1697,7 +1697,7 @@ pub(crate) fn format_event_block(
 fn append_reply_instruction(s: &mut String, event_id: &str) {
     s.push_str(&format!(
         "\nIMPORTANT: For ordinary replies in this turn, use `--reply-to {event_id}` \
-         on `buzz messages send` so the conversation stays threaded. \
+         on `colmenis messages send` so the conversation stays threaded. \
          If the human explicitly asks for a channel-root, top-level, \
          or broadcast post, send that message without `--reply-to`. \
          If the requested destination is ambiguous, ask before sending."
@@ -1712,7 +1712,7 @@ fn append_reply_instruction(s: &mut String, event_id: &str) {
 fn append_new_thread_reply_instruction(s: &mut String, event_id: &str) {
     s.push_str(&format!(
         "\nIMPORTANT: This is a new top-level message. For ordinary replies in \
-         this turn, use `--reply-to {event_id}` on `buzz messages send` — the \
+         this turn, use `--reply-to {event_id}` on `colmenis messages send` — the \
          triggering message is the thread root. Do NOT reply into any other \
          (older) thread. If the human explicitly asks for a channel-root, \
          top-level, or broadcast post, send that message without `--reply-to`."
@@ -1937,7 +1937,7 @@ fn append_project_home(s: &mut String, channel_info: Option<&PromptChannelInfo>,
         _ => s.push_str("\nDefault repository: none yet"),
     }
     s.push_str(&format!(
-        "\nThis channel is that project's home. Tasks, repositories, and files created here belong to this project. Do not run `buzz projects create`. Create a repository with `buzz repos create --id <id> --name \"…\" --channel {channel_id}`. Create tasks with `buzz issues create --channel {channel_id} --subject \"…\" --content \"…\"`."
+        "\nThis channel is that project's home. Tasks, repositories, and files created here belong to this project. Do not run `colmenis projects create`. Create a repository with `colmenis repos create --id <id> --name \"…\" --channel {channel_id}`. Create tasks with `colmenis issues create --channel {channel_id} --subject \"…\" --content \"…\"`."
     ));
 }
 
@@ -1981,17 +1981,17 @@ fn format_context_hints(
         } else if complete_conversation_context {
             "Conversation context included below."
         } else if has_conversation_context && is_reply {
-            "Thread context included below. Use `buzz messages thread --channel <UUID> --event <ID>` for full history if truncated."
+            "Thread context included below. Use `colmenis messages thread --channel <UUID> --event <ID>` for full history if truncated."
         } else if has_conversation_context {
-            "Conversation context included below. Use `buzz messages get --channel <UUID>` for full history if truncated."
+            "Conversation context included below. Use `colmenis messages get --channel <UUID>` for full history if truncated."
         } else if conversation_context_had_session_events && is_reply {
-            "Earlier thread context is already available in this session. Use `buzz messages thread --channel <UUID> --event <ID>` to re-read the reply chain."
+            "Earlier thread context is already available in this session. Use `colmenis messages thread --channel <UUID> --event <ID>` to re-read the reply chain."
         } else if conversation_context_had_session_events {
-            "Earlier conversation context is already available in this session. Use `buzz messages get --channel <UUID>` to re-read it."
+            "Earlier conversation context is already available in this session. Use `colmenis messages get --channel <UUID>` to re-read it."
         } else if is_reply {
-            "Use `buzz messages thread --channel <UUID> --event <ID>` to fetch the reply chain."
+            "Use `colmenis messages thread --channel <UUID> --event <ID>` to fetch the reply chain."
         } else {
-            "Use `buzz messages get --channel <UUID>` for conversation context."
+            "Use `colmenis messages get --channel <UUID>` for conversation context."
         };
         let mut s = format!(
             "Scope: dm\n\
@@ -2019,11 +2019,11 @@ fn format_context_hints(
         let ctx_hint = if complete_conversation_context {
             "Thread context included below."
         } else if has_conversation_context {
-            "Thread context included below. Use `buzz messages thread --channel <UUID> --event <ID>` for full history if truncated."
+            "Thread context included below. Use `colmenis messages thread --channel <UUID> --event <ID>` for full history if truncated."
         } else if conversation_context_had_session_events {
-            "Earlier thread context is already available in this session. Use `buzz messages thread --channel <UUID> --event <ID>` to re-read it."
+            "Earlier thread context is already available in this session. Use `colmenis messages thread --channel <UUID> --event <ID>` to re-read it."
         } else {
-            "Use `buzz messages thread --channel <UUID> --event <ID>` to fetch thread context."
+            "Use `colmenis messages thread --channel <UUID> --event <ID>` to fetch thread context."
         };
         let session_scope = if scope.is_thread() {
             "thread"
@@ -2061,7 +2061,7 @@ fn format_context_hints(
         append_channel_description(&mut s, channel_info);
         append_project_home(&mut s, channel_info, channel_id);
         s.push_str(
-            "\nHint: Use `buzz messages get --channel <UUID>` for recent messages if needed.",
+            "\nHint: Use `colmenis messages get --channel <UUID>` for recent messages if needed.",
         );
         if let Some(event_id) = reply_anchor {
             append_new_thread_reply_instruction(&mut s, event_id);
@@ -2323,7 +2323,7 @@ pub(crate) fn base_section(base_prompt: &str) -> String {
 ///    on the session's first message (see `standing_context_sent`)
 /// 1. `<context>` — scope, channel name, and contextual hints for the agent
 /// 2. `<thread-context>` or `<conversation-context>` — if fetched
-/// 3. `<buzz-event>` / `<buzz-events>` — the triggering event(s)
+/// 3. `<colmenis-event>` / `<colmenis-events>` — the triggering event(s)
 ///
 /// Each section is returned as its own block rather than one joined string so
 /// the observer frame's size trimmer (`fit_observer_event_to_budget`) elides
@@ -2467,7 +2467,7 @@ pub fn format_prompt(batch: &FlushBatch, args: &FormatPromptArgs<'_>) -> Vec<Str
             )
         } else {
             crate::prompt_framing::semantic_section_with_attributes(
-                "buzz-event",
+                "colmenis-event",
                 &[("type", be.prompt_tag.as_str())],
                 &format_event_block(batch.channel_id, args.channel_info, be, args.profile_lookup),
             )
@@ -2490,7 +2490,7 @@ pub fn format_prompt(batch: &FlushBatch, args: &FormatPromptArgs<'_>) -> Vec<Str
             if has_cancelled {
                 framing.new_tag
             } else {
-                "buzz-events"
+                "colmenis-events"
             },
             &[("count", count.as_str())],
             &body,
@@ -3108,7 +3108,7 @@ mod tests {
         // Should contain the context section before the event.
         assert!(prompt.contains("<context>"));
         assert!(prompt.contains("Scope: channel"));
-        assert!(prompt.contains("<buzz-event type=\"@mention\">\n"));
+        assert!(prompt.contains("<colmenis-event type=\"@mention\">\n"));
         assert!(prompt.contains(&format!("Channel: {}", ch)));
         assert!(prompt.contains(&format!("From: {}", npub)));
         assert!(prompt.contains("Content: Hello @agent"));
@@ -3527,7 +3527,7 @@ mod tests {
         let prompt = format_prompt(&batch, &FormatPromptArgs::default()).join("\n\n");
 
         assert!(prompt.contains("<context>"));
-        assert!(prompt.contains("<buzz-events count=\"3\">"));
+        assert!(prompt.contains("<colmenis-events count=\"3\">"));
         assert!(prompt.contains("--- Event 1 (tag-a) ---"));
         assert!(prompt.contains("--- Event 2 (tag-b) ---"));
         assert!(prompt.contains("--- Event 3 (tag-c) ---"));
@@ -4560,8 +4560,8 @@ mod tests {
                             assert!(prompt.contains("Session scope: thread"));
                             assert!(prompt.contains("Scope: thread"));
                             assert!(prompt.contains(&format!("Thread root: {root}")));
-                            assert!(prompt.contains("buzz messages thread"));
-                            assert!(!prompt.contains("buzz messages get"));
+                            assert!(prompt.contains("colmenis messages thread"));
+                            assert!(!prompt.contains("colmenis messages get"));
                         } else {
                             assert!(prompt.contains("Session scope: channel"));
                             assert!(prompt.contains(if is_reply {
@@ -4585,7 +4585,7 @@ mod tests {
                             assert!(prompt.contains(&format!("--reply-to {anchor}")));
                         } else {
                             assert!(!prompt.contains("--reply-to"));
-                            assert!(prompt.contains("buzz messages get"));
+                            assert!(prompt.contains("colmenis messages get"));
                         }
                     }
                 }
@@ -4674,7 +4674,7 @@ mod tests {
         )
         .join("\n\n");
         assert!(complete_prompt.contains("Thread context included below."));
-        assert!(!complete_prompt.contains("buzz messages thread"));
+        assert!(!complete_prompt.contains("colmenis messages thread"));
         assert!(!complete_prompt.contains("full history"));
         assert!(complete_prompt
             .contains("<thread-context included=\"2\" total=\"2\" truncated=\"false\">"));
@@ -4692,7 +4692,7 @@ mod tests {
             },
         )
         .join("\n\n");
-        assert!(prompt_with_prior_delivery.contains("buzz messages thread"));
+        assert!(prompt_with_prior_delivery.contains("colmenis messages thread"));
         assert!(prompt_with_prior_delivery
             .contains("<thread-context included=\"2\" total=\"2\" truncated=\"false\">"));
         assert!(prompt_with_prior_delivery.contains("Let's refactor auth"));
@@ -4714,7 +4714,7 @@ mod tests {
         .join("\n\n");
         assert!(truncated_prompt
             .contains("<thread-context included=\"2\" total=\"5\" truncated=\"true\">"));
-        assert!(truncated_prompt.contains("buzz messages thread"));
+        assert!(truncated_prompt.contains("colmenis messages thread"));
         assert!(truncated_prompt.contains("for full history if truncated"));
 
         if let ConversationContext::Thread {
@@ -4739,7 +4739,7 @@ mod tests {
         assert!(missing_root_prompt
             .contains("<thread-context included=\"2\" total=\"2\" truncated=\"false\">"));
         assert!(missing_root_prompt.contains("Let's refactor auth"));
-        assert!(missing_root_prompt.contains("buzz messages thread"));
+        assert!(missing_root_prompt.contains("colmenis messages thread"));
     }
 
     #[test]
@@ -4791,7 +4791,7 @@ mod tests {
         assert!(mixed_prompt.contains("thread B root question"));
         assert!(mixed_prompt.contains("older reply in thread A"));
         assert!(mixed_prompt.contains("newer reply in thread B"));
-        assert!(mixed_prompt.contains("buzz messages thread"));
+        assert!(mixed_prompt.contains("colmenis messages thread"));
 
         let same_thread_batch = FlushBatch {
             channel_id: ch,
@@ -4814,7 +4814,7 @@ mod tests {
         assert!(same_thread_prompt
             .contains("<thread-context included=\"1\" total=\"1\" truncated=\"false\">"));
         assert!(same_thread_prompt.contains("thread B root question"));
-        assert!(!same_thread_prompt.contains("buzz messages thread"));
+        assert!(!same_thread_prompt.contains("colmenis messages thread"));
     }
 
     #[test]
@@ -4861,7 +4861,7 @@ mod tests {
         .join("\n\n");
         assert!(prompt.contains("Scope: dm"));
         assert!(prompt.contains("Conversation context included below."));
-        assert!(!prompt.contains("buzz messages get"));
+        assert!(!prompt.contains("colmenis messages get"));
         assert!(!prompt.contains("full history"));
         assert!(prompt
             .contains("<conversation-context included=\"1\" total=\"1\" truncated=\"false\">"));
@@ -5199,7 +5199,7 @@ mod tests {
             "DM reply should have Scope: dm, got:\n{prompt}"
         );
         assert!(prompt.contains("Thread context included below."));
-        assert!(!prompt.contains("buzz messages thread"));
+        assert!(!prompt.contains("colmenis messages thread"));
         assert!(!prompt.contains("full history"));
         // Thread structural info should be present.
         assert!(
@@ -5252,7 +5252,7 @@ mod tests {
         .join("\n\n");
 
         assert!(prompt.contains("Earlier thread context is already available in this session"));
-        assert!(prompt.contains("buzz messages thread"));
+        assert!(prompt.contains("colmenis messages thread"));
         assert!(!prompt.contains("Thread context included below"));
         assert!(!prompt.contains("<thread-context"));
     }
@@ -5303,7 +5303,7 @@ mod tests {
         assert!(
             prompt.contains("Earlier conversation context is already available in this session")
         );
-        assert!(prompt.contains("buzz messages get"));
+        assert!(prompt.contains("colmenis messages get"));
         assert!(!prompt.contains("Conversation context included below"));
         assert!(!prompt.contains("<conversation-context"));
     }
@@ -5342,12 +5342,12 @@ mod tests {
         .join("\n\n");
         assert!(prompt.contains("Scope: dm"));
         assert!(
-            prompt.contains("buzz messages get"),
-            "DM non-reply hint should mention `buzz messages get`"
+            prompt.contains("colmenis messages get"),
+            "DM non-reply hint should mention `colmenis messages get`"
         );
         assert!(
-            !prompt.contains("buzz messages thread"),
-            "DM non-reply should NOT mention `buzz messages thread`"
+            !prompt.contains("colmenis messages thread"),
+            "DM non-reply should NOT mention `colmenis messages thread`"
         );
     }
 
@@ -6058,7 +6058,7 @@ mod tests {
             "instruction should tell agents to honor explicit root/top-level requests"
         );
         assert!(
-            !prompt.contains("on EVERY `buzz messages send` call"),
+            !prompt.contains("on EVERY `colmenis messages send` call"),
             "instruction should not make reply-to absolute for every send"
         );
     }
@@ -6451,7 +6451,7 @@ mod tests {
 
     #[test]
     fn test_format_prompt_canvas_injected_for_legacy_agent() {
-        let canvas = "[Channel Canvas]\nCanvas revision (event ID): abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234\nLast modified: 2024-01-15T10:30:00+00:00\nFetch current content with: buzz canvas get --channel 00f1ccaf-1506-4dd7-9a0e-fa67e9e486ae";
+        let canvas = "[Channel Canvas]\nCanvas revision (event ID): abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234\nLast modified: 2024-01-15T10:30:00+00:00\nFetch current content with: colmenis canvas get --channel 00f1ccaf-1506-4dd7-9a0e-fa67e9e486ae";
         let ch = Uuid::new_v4();
         let batch = FlushBatch {
             channel_id: ch,
@@ -6482,7 +6482,7 @@ mod tests {
 
     #[test]
     fn test_format_prompt_canvas_omitted_for_modern_agent() {
-        let canvas = "[Channel Canvas]\nCanvas revision (event ID): abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234\nLast modified: 2024-01-15T10:30:00+00:00\nFetch current content with: buzz canvas get --channel 00f1ccaf-1506-4dd7-9a0e-fa67e9e486ae";
+        let canvas = "[Channel Canvas]\nCanvas revision (event ID): abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234\nLast modified: 2024-01-15T10:30:00+00:00\nFetch current content with: colmenis canvas get --channel 00f1ccaf-1506-4dd7-9a0e-fa67e9e486ae";
         let ch = Uuid::new_v4();
         let batch = FlushBatch {
             channel_id: ch,
@@ -7339,10 +7339,10 @@ mod tests {
         assert!(s.contains(&format!("Project owner: {owner}")));
         assert!(s.contains("Default repository: none yet"));
         assert!(
-            s.contains("do not run `buzz projects create`")
-                || s.contains("Do not run `buzz projects create`")
+            s.contains("do not run `colmenis projects create`")
+                || s.contains("Do not run `colmenis projects create`")
         );
-        assert!(s.contains("buzz issues create --channel 11111111-1111-4111-8111-111111111111"));
+        assert!(s.contains("colmenis issues create --channel 11111111-1111-4111-8111-111111111111"));
         assert_eq!(
             s.lines()
                 .filter(|line| line.starts_with("Project:"))

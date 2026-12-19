@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use uuid::Uuid;
 

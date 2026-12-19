@@ -6,7 +6,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use buzz_core::tenant::CommunityId;
+use colmenis_core::tenant::CommunityId;
 
 /// Errors from action sink operations.
 #[derive(Debug, thiserror::Error)]

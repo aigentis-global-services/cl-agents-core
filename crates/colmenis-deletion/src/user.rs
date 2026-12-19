@@ -1,8 +1,8 @@
 //! User inventory, account cleanup and persisted deletion workflows.
 
 use anyhow::{bail, Result};
-use buzz_db::user_deletion::ExecutionMode;
 use clap::Subcommand;
+use colmenis_db::user_deletion::ExecutionMode;
 use uuid::Uuid;
 
 /// Inspect user data, run account cleanup or execute persisted workflows.
@@ -115,13 +115,13 @@ pub async fn run(command: Command) -> Result<i32> {
         };
         // Command setup stays outside the handler. Neither mode runs startup
         // migrations or connects to Redis; preview defaults to read-only SQL.
-        let db = buzz_db::Db::connect_cold_start(
-            buzz_db::DbConfig {
+        let db = colmenis_db::Db::connect_cold_start(
+            colmenis_db::DbConfig {
                 database_url: crate::required_env("DATABASE_URL")?,
                 max_connections: 1,
                 min_connections: 0,
                 default_transaction_read_only: mode == ExecutionMode::ReadOnly,
-                ..buzz_db::DbConfig::default()
+                ..colmenis_db::DbConfig::default()
             },
             "user_account_batches",
         )
@@ -137,13 +137,13 @@ pub async fn run(command: Command) -> Result<i32> {
         command,
         Command::Inventory { .. } | Command::AccountScope { .. }
     ) {
-        buzz_db::Db::connect_cold_start(
-            buzz_db::DbConfig {
+        colmenis_db::Db::connect_cold_start(
+            colmenis_db::DbConfig {
                 database_url: crate::required_env("DATABASE_URL")?,
                 max_connections: 1,
                 min_connections: 0,
                 default_transaction_read_only: true,
-                ..buzz_db::DbConfig::default()
+                ..colmenis_db::DbConfig::default()
             },
             "user_inventory",
         )
@@ -231,7 +231,7 @@ pub async fn run(command: Command) -> Result<i32> {
                     id,
                     &executor_id.unwrap_or_else(crate::default_executor_id),
                     &worker::RunOptions {
-                        db: buzz_db::Db::from_pool(db.pool().clone()),
+                        db: colmenis_db::Db::from_pool(db.pool().clone()),
                         media: None,
                         row_ids: write_row_ids,
                         delete,

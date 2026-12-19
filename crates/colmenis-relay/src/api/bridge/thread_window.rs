@@ -3,8 +3,8 @@
 use std::{collections::HashSet, time::Duration};
 
 use axum::{http::StatusCode, Json};
-use buzz_core::{thread_window::Request, TenantContext};
-use buzz_db::thread_window::{AuxQuery, ScanBudget};
+use colmenis_core::{thread_window::Request, TenantContext};
+use colmenis_db::thread_window::{AuxQuery, ScanBudget};
 use serde_json::{json, Value};
 
 use super::{event_in_accessible_channel, WINDOW_AUX_DELETE_KINDS, WINDOW_AUX_KINDS};
@@ -52,15 +52,15 @@ fn unavailable(message: &str) -> Error {
     api_error(StatusCode::SERVICE_UNAVAILABLE, message)
 }
 
-fn database_error(context: &str, error: buzz_db::DbError) -> Error {
-    if let buzz_db::DbError::ThreadWindowBudgetExceeded(_) = &error {
+fn database_error(context: &str, error: colmenis_db::DbError) -> Error {
+    if let colmenis_db::DbError::ThreadWindowBudgetExceeded(_) = &error {
         return unavailable(&format!("{error}; reduce window work before retrying"));
     }
     // Pool acquisition and PostgreSQL's statement/lock budgets may expire
     // before the outer HTTP deadline. They are retryable, not internal faults.
     let timed_out = match &error {
-        buzz_db::DbError::Sqlx(sqlx::Error::PoolTimedOut) => true,
-        buzz_db::DbError::Sqlx(sqlx::Error::Database(error)) => {
+        colmenis_db::DbError::Sqlx(sqlx::Error::PoolTimedOut) => true,
+        colmenis_db::DbError::Sqlx(sqlx::Error::Database(error)) => {
             matches!(error.code().as_deref(), Some("57014" | "55P03"))
         }
         _ => false,
@@ -181,7 +181,7 @@ async fn query(
         return Ok(vec![]);
     }
     let reader_bytes = reader.to_bytes();
-    let visible = |se: &buzz_core::StoredEvent| {
+    let visible = |se: &colmenis_core::StoredEvent| {
         event_in_accessible_channel(se, accessible)
             && crate::handlers::req::event_visible_to_reader(&se.event, &reader_bytes)
     };
@@ -280,7 +280,7 @@ async fn query(
     .collect::<Result<Vec<_>, _>>()
     .map_err(|e| internal_error(&format!("thread bounds tags: {e}")))?;
     let bounds = nostr::EventBuilder::new(
-        nostr::Kind::Custom(buzz_core::kind::KIND_THREAD_WINDOW_BOUNDS as u16),
+        nostr::Kind::Custom(colmenis_core::kind::KIND_THREAD_WINDOW_BOUNDS as u16),
         json!({"version":1,"direction":"older","has_more":window.has_more,
             "next_cursor":window.next_cursor})
         .to_string(),
@@ -289,7 +289,7 @@ async fn query(
     .sign_with_keys(&state.relay_keypair)
     .map_err(|e| internal_error(&format!("thread bounds sign: {e}")))?;
     append(&mut events, budget, &bounds)?;
-    metrics::histogram!("buzz_thread_window_response_bytes")
+    metrics::histogram!("colmenis_thread_window_response_bytes")
         .record((budget.bytes - page_start_bytes) as f64);
     Ok(events)
 }

@@ -2,7 +2,7 @@
 # from the repository root.
 #
 # The relay's partition manager creates dated `events` monthlies at runtime
-# (see crates/buzz-db/src/store/partition/). Older relays also created
+# (see crates/colmenis-db/src/store/partition/). Older relays also created
 # `delivery_log` monthlies; their pattern stays until a migration drops that
 # table. These monthlies are not declared in schema/partitions/, so without
 # this file re-applying pgschema to a database a relay has used drops them, and

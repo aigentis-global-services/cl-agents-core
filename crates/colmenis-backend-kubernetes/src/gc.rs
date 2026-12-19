@@ -194,16 +194,16 @@ mod tests {
     fn terminated_pods_and_their_secrets_are_collected_together() {
         let id = identity();
         let now = Utc::now();
-        let pod = pod_named(&id, "buzz-agent-dead", Some("buzz-agent-dead-gen1"));
+        let pod = pod_named(&id, "colmenis-agent-dead", Some("colmenis-agent-dead-gen1"));
         let plan = plan(&id, &[pod], &[], always, Some(now));
-        assert_eq!(plan.pods, ["buzz-agent-dead"]);
-        assert_eq!(plan.secrets, ["buzz-agent-dead-gen1"]);
+        assert_eq!(plan.pods, ["colmenis-agent-dead"]);
+        assert_eq!(plan.secrets, ["colmenis-agent-dead-gen1"]);
     }
 
     #[test]
     fn live_pods_are_never_collected() {
         let id = identity();
-        let pod = pod_named(&id, "buzz-agent-live", Some("buzz-agent-live-gen1"));
+        let pod = pod_named(&id, "colmenis-agent-live", Some("colmenis-agent-live-gen1"));
         let plan = plan(&id, &[pod], &[], never, Some(Utc::now()));
         assert_eq!(plan, GcPlan::default());
     }
@@ -265,7 +265,7 @@ mod tests {
     fn young_unreferenced_secrets_are_protected() {
         let id = identity();
         let now = Utc::now();
-        let fresh = secret_named(&id, "buzz-agent-x-gen-inflight", 5, now);
+        let fresh = secret_named(&id, "colmenis-agent-x-gen-inflight", 5, now);
         assert_eq!(
             plan(&id, &[], &[fresh], never, Some(now)),
             GcPlan::default()
@@ -280,12 +280,12 @@ mod tests {
         let now = Utc::now();
         let old = secret_named(
             &id,
-            "buzz-agent-x-gen-abandoned",
+            "colmenis-agent-x-gen-abandoned",
             ORPHAN_SECRET_MIN_AGE_SECS + 1,
             now,
         );
         let plan = plan(&id, &[], &[old], never, Some(now));
-        assert_eq!(plan.secrets, ["buzz-agent-x-gen-abandoned"]);
+        assert_eq!(plan.secrets, ["colmenis-agent-x-gen-abandoned"]);
     }
 
     /// The boundary itself, both sides. `>= 1200s` is eligible.
@@ -311,7 +311,7 @@ mod tests {
     fn without_a_server_clock_the_orphan_sweep_is_skipped() {
         let id = identity();
         let now = Utc::now();
-        let ancient = secret_named(&id, "buzz-agent-x-gen-ancient", 10_000_000, now);
+        let ancient = secret_named(&id, "colmenis-agent-x-gen-ancient", 10_000_000, now);
         let plan = plan(&id, &[], &[ancient], never, None);
         assert!(
             plan.secrets.is_empty(),
@@ -323,10 +323,10 @@ mod tests {
     #[test]
     fn terminated_pod_gc_runs_without_a_server_clock() {
         let id = identity();
-        let pod = pod_named(&id, "buzz-agent-dead", Some("buzz-agent-dead-gen1"));
+        let pod = pod_named(&id, "colmenis-agent-dead", Some("colmenis-agent-dead-gen1"));
         let plan = plan(&id, &[pod], &[], always, None);
-        assert_eq!(plan.pods, ["buzz-agent-dead"]);
-        assert_eq!(plan.secrets, ["buzz-agent-dead-gen1"]);
+        assert_eq!(plan.pods, ["colmenis-agent-dead"]);
+        assert_eq!(plan.secrets, ["colmenis-agent-dead-gen1"]);
     }
 
     /// "Existing" includes not-yet-started pods: a Secret referenced by a pod
@@ -335,8 +335,12 @@ mod tests {
     fn secrets_referenced_by_a_pending_pod_are_protected() {
         let id = identity();
         let now = Utc::now();
-        let pending = pod_named(&id, "buzz-agent-pending", Some("buzz-agent-pending-gen1"));
-        let old = secret_named(&id, "buzz-agent-pending-gen1", 10_000_000, now);
+        let pending = pod_named(
+            &id,
+            "colmenis-agent-pending",
+            Some("colmenis-agent-pending-gen1"),
+        );
+        let old = secret_named(&id, "colmenis-agent-pending-gen1", 10_000_000, now);
         let plan = plan(&id, &[pending], &[old], never, Some(now));
         assert!(plan.secrets.is_empty(), "swept a referenced Secret");
     }
@@ -347,7 +351,7 @@ mod tests {
     fn secrets_without_a_creation_timestamp_are_skipped() {
         let id = identity();
         let now = Utc::now();
-        let mut no_timestamp = secret_named(&id, "buzz-agent-x-gen-unknown", 10_000_000, now);
+        let mut no_timestamp = secret_named(&id, "colmenis-agent-x-gen-unknown", 10_000_000, now);
         no_timestamp.metadata.creation_timestamp = None;
         assert!(plan(&id, &[], &[no_timestamp], never, Some(now))
             .secrets
@@ -360,9 +364,9 @@ mod tests {
     fn a_collected_pods_secret_is_listed_once() {
         let id = identity();
         let now = Utc::now();
-        let dead = pod_named(&id, "buzz-agent-dead", Some("buzz-agent-dead-gen1"));
-        let its_secret = secret_named(&id, "buzz-agent-dead-gen1", 10_000_000, now);
+        let dead = pod_named(&id, "colmenis-agent-dead", Some("colmenis-agent-dead-gen1"));
+        let its_secret = secret_named(&id, "colmenis-agent-dead-gen1", 10_000_000, now);
         let plan = plan(&id, &[dead], &[its_secret], always, Some(now));
-        assert_eq!(plan.secrets, ["buzz-agent-dead-gen1"]);
+        assert_eq!(plan.secrets, ["colmenis-agent-dead-gen1"]);
     }
 }

@@ -1,13 +1,13 @@
 //! Signed Solo role commands through the production ingest path.
 
-use buzz_core::{
+use colmenis_core::{
     kind::{
         KIND_MEMBER_ADDED_NOTIFICATION, KIND_NIP29_GROUP_ADMINS, KIND_NIP29_GROUP_MEMBERS,
         KIND_NIP29_REMOVE_USER, KIND_SOLO_MEMBER_ROLE, KIND_SYSTEM_MESSAGE,
     },
     TenantContext,
 };
-use buzz_db::{channel::MemberRole, event::EventQuery};
+use colmenis_db::{channel::MemberRole, event::EventQuery};
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use uuid::Uuid;
 
@@ -77,7 +77,7 @@ async fn solo_owner_edits_active_members_and_publishes_the_new_roster() {
         &owner,
         &[
             &["visibility", "private"],
-            &["t", "buzz.solo"],
+            &["t", colmenis_core::wire::SOLO_LABEL],
             &["p", &own_agent.public_key().to_hex()],
             &["p", &person.public_key().to_hex()],
         ],
@@ -259,7 +259,7 @@ async fn solo_role_change_is_refused_on_an_open_channel() {
         &owner,
         &[
             &["visibility", "open"],
-            &["t", "buzz.solo"],
+            &["t", colmenis_core::wire::SOLO_LABEL],
             &["p", &own_agent.public_key().to_hex()],
         ],
     )
@@ -305,7 +305,7 @@ async fn solo_role_change_rolls_back_if_signed_roster_write_fails() {
         &owner,
         &[
             &["visibility", "private"],
-            &["t", "buzz.solo"],
+            &["t", colmenis_core::wire::SOLO_LABEL],
             &["p", &agent.public_key().to_hex()],
         ],
     )

@@ -1,4 +1,4 @@
-//! Buzz's two App Attest operations, using established signature and path validators.
+//! Colmenis's two App Attest operations, using established signature and path validators.
 use super::{
     authenticator,
     cbor::{self, Value},

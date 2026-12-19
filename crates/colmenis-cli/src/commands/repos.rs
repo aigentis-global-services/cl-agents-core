@@ -1,10 +1,10 @@
-use buzz_core::{
+use colmenis_core::{
     git_perms::{parse_protection_tag, parse_protection_tags, RefPattern},
     kind::KIND_GIT_REPO_ANNOUNCEMENT,
 };
 use nostr::{Event, EventBuilder, Tag, Timestamp};
 
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::commands::parse_write_response;
 use crate::error::CliError;
 use crate::validate::validate_repo_id;
@@ -15,7 +15,7 @@ fn parse_events(json: &str) -> Result<Vec<Event>, CliError> {
 }
 
 pub(crate) async fn fetch_own_repo_announcement(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_id: &str,
 ) -> Result<Option<Event>, CliError> {
     let filter = serde_json::json!({
@@ -49,7 +49,7 @@ fn tag_error(error: impl std::fmt::Display) -> CliError {
 
 fn protection_pattern(tag: &Tag) -> Option<&str> {
     let values = tag.as_slice();
-    (values.first().map(String::as_str) == Some("buzz-protect"))
+    (values.first().map(String::as_str) == Some(colmenis_core::wire::PROTECT_TAG))
         .then(|| values.get(1).map(String::as_str))
         .flatten()
 }
@@ -65,7 +65,10 @@ fn build_protection_tag(
     no_delete: bool,
     require_patch: bool,
 ) -> Result<Tag, CliError> {
-    let mut values = vec!["buzz-protect".to_string(), ref_pattern.to_string()];
+    let mut values = vec![
+        colmenis_core::wire::PROTECT_TAG.to_string(),
+        ref_pattern.to_string(),
+    ];
     if let Some(role) = push_role {
         values.push(format!("push:{role}"));
     }
@@ -112,7 +115,8 @@ fn build_updated_repo_announcement(
         }
         RepoChange::BindChannel(channel) => {
             crate::validate::validate_uuid(&channel)?;
-            let tag = Tag::parse(["buzz-channel", channel.as_str()]).map_err(tag_error)?;
+            let tag = Tag::parse([colmenis_core::wire::CHANNEL_TAG, channel.as_str()])
+                .map_err(tag_error)?;
             (None, true, Some(tag))
         }
     };
@@ -124,7 +128,7 @@ fn build_updated_repo_announcement(
             if has_tag_name(tag, "auth") {
                 return false;
             }
-            if removed_channel && has_tag_name(tag, "buzz-channel") {
+            if removed_channel && has_tag_name(tag, colmenis_core::wire::CHANNEL_TAG) {
                 return false;
             }
             removed_pattern.is_none() || protection_pattern(tag) != removed_pattern.as_deref()
@@ -149,7 +153,7 @@ fn build_updated_repo_announcement(
         .as_secs()
         .checked_add(1)
         .ok_or_else(|| CliError::Other("repository timestamp cannot be advanced".into()))?;
-    buzz_sdk::build_repo_announcement_with_tags(repo_id, &existing.content, tags)
+    colmenis_sdk::build_repo_announcement_with_tags(repo_id, &existing.content, tags)
         .map_err(|error| CliError::Other(format!("failed to build repository update: {error}")))
         .map(|builder| builder.custom_created_at(Timestamp::from(next_created_at)))
 }
@@ -169,12 +173,14 @@ fn protection_rules_json(event: &Event) -> Result<serde_json::Value, CliError> {
         .iter()
         .filter_map(|tag| {
             let values = tag.as_slice();
-            (values.first().map(String::as_str) == Some("buzz-protect")).then(|| {
-                serde_json::json!({
-                    "ref": values.get(1).map(String::as_str).unwrap_or(""),
-                    "rules": values.get(2..).unwrap_or_default(),
-                })
-            })
+            (values.first().map(String::as_str) == Some(colmenis_core::wire::PROTECT_TAG)).then(
+                || {
+                    serde_json::json!({
+                        "ref": values.get(1).map(String::as_str).unwrap_or(""),
+                        "rules": values.get(2..).unwrap_or_default(),
+                    })
+                },
+            )
         })
         .collect();
 
@@ -193,7 +199,10 @@ fn validate_write_response(raw: &str) -> Result<String, CliError> {
     )
 }
 
-async fn submit_repo_update(client: &BuzzClient, builder: EventBuilder) -> Result<(), CliError> {
+async fn submit_repo_update(
+    client: &ColmenisClient,
+    builder: EventBuilder,
+) -> Result<(), CliError> {
     let event = client.sign_event(builder).await?;
     let raw = client.submit_event(event).await?;
     println!("{}", validate_write_response(&raw)?);
@@ -223,7 +232,7 @@ pub(crate) fn build_create_announcement(
     let clone_refs: Vec<&str> = clone_urls.iter().map(|s| s.as_str()).collect();
     let relay_refs: Vec<&str> = relays.iter().map(|s| s.as_str()).collect();
 
-    let mut builder = buzz_sdk::build_repo_announcement(
+    let mut builder = colmenis_sdk::build_repo_announcement(
         repo_id,
         name,
         description,
@@ -235,14 +244,15 @@ pub(crate) fn build_create_announcement(
 
     if let Some(channel) = channel {
         crate::validate::validate_uuid(channel)?;
-        builder = builder.tag(Tag::parse(["buzz-channel", channel]).map_err(tag_error)?);
+        builder = builder
+            .tag(Tag::parse([colmenis_core::wire::CHANNEL_TAG, channel]).map_err(tag_error)?);
     }
     Ok(builder)
 }
 
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_create_repo(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_id: &str,
     name: Option<&str>,
     description: Option<&str>,
@@ -263,7 +273,7 @@ pub async fn cmd_create_repo(
     let event = client.sign_event(builder).await?;
     let owner = event.pubkey.to_hex();
     let resp = client.submit_event(event).await?;
-    // `link` renders as a rich preview card in Buzz Desktop when included in
+    // `link` renders as a rich preview card in Colmenis Desktop when included in
     // a chat message — agents announce repos with it (see base_prompt.md).
     let link = crate::links::repo_link(&owner, repo_id);
     crate::client::print_create_response(&resp, "link", &link);
@@ -279,7 +289,7 @@ pub async fn cmd_create_repo(
 }
 
 pub async fn cmd_get_repo(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_id: &str,
     owner: Option<&str>,
 ) -> Result<(), CliError> {
@@ -303,7 +313,7 @@ pub async fn cmd_get_repo(
 }
 
 pub async fn cmd_list_repos(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     owner: Option<&str>,
     limit: Option<u32>,
 ) -> Result<(), CliError> {
@@ -330,7 +340,7 @@ pub async fn cmd_list_repos(
     Ok(())
 }
 
-async fn current_repo(client: &BuzzClient, repo_id: &str) -> Result<Event, CliError> {
+async fn current_repo(client: &ColmenisClient, repo_id: &str) -> Result<Event, CliError> {
     validate_repo_id(repo_id)?;
     fetch_own_repo_announcement(client, repo_id)
         .await?
@@ -341,14 +351,14 @@ async fn current_repo(client: &BuzzClient, repo_id: &str) -> Result<Event, CliEr
         })
 }
 
-async fn cmd_protect_list(client: &BuzzClient, repo_id: &str) -> Result<(), CliError> {
+async fn cmd_protect_list(client: &ColmenisClient, repo_id: &str) -> Result<(), CliError> {
     let event = current_repo(client, repo_id).await?;
     println!("{}", protection_rules_json(&event)?);
     Ok(())
 }
 
 async fn cmd_protect_set(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_id: &str,
     ref_pattern: &str,
     push_role: Option<crate::RepoPushRole>,
@@ -375,7 +385,7 @@ async fn cmd_protect_set(
 }
 
 async fn cmd_protect_remove(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_id: &str,
     ref_pattern: &str,
 ) -> Result<(), CliError> {
@@ -408,14 +418,18 @@ async fn cmd_protect_remove(
 /// and the caller's membership are the relay's authority at git-access
 /// time; a CLI-side network pre-check would just be TOCTOU with extra
 /// latency.
-async fn cmd_bind_repo(client: &BuzzClient, repo_id: &str, channel: &str) -> Result<(), CliError> {
+async fn cmd_bind_repo(
+    client: &ColmenisClient,
+    repo_id: &str,
+    channel: &str,
+) -> Result<(), CliError> {
     let event = current_repo(client, repo_id).await?;
     let builder =
         build_updated_repo_announcement(&event, RepoChange::BindChannel(channel.to_string()))?;
     submit_repo_update(client, builder).await
 }
 
-pub async fn dispatch(cmd: crate::ReposCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::ReposCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::{ReposCmd, ReposProtectCmd};
     match cmd {
         ReposCmd::Create {
@@ -500,11 +514,15 @@ mod tests {
             vec![
                 tag(&["d", "demo"]),
                 tag(&["name", "Demo"]),
-                tag(&["buzz-channel", "channel-id"]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, "channel-id"]),
                 tag(&["future-metadata", "preserve-me"]),
                 tag(&["auth", &"a".repeat(64), "kind=30617", &"b".repeat(128)]),
-                tag(&["buzz-protect", "refs/heads/main", "push:member"]),
-                tag(&["buzz-protect", "refs/tags/*", "no-delete"]),
+                tag(&[
+                    colmenis_core::wire::PROTECT_TAG,
+                    "refs/heads/main",
+                    "push:member",
+                ]),
+                tag(&[colmenis_core::wire::PROTECT_TAG, "refs/tags/*", "no-delete"]),
             ],
             "repository content",
             100,
@@ -529,7 +547,7 @@ mod tests {
         assert!(updated
             .tags
             .iter()
-            .any(|tag| tag.as_slice() == ["buzz-channel", "channel-id"]));
+            .any(|tag| tag.as_slice() == [colmenis_core::wire::CHANNEL_TAG, "channel-id"]));
         assert!(updated
             .tags
             .iter()
@@ -537,24 +555,23 @@ mod tests {
         assert!(updated.tags.iter().any(|tag| {
             tag.as_slice()
                 == [
-                    "buzz-protect",
+                    colmenis_core::wire::PROTECT_TAG,
                     "refs/heads/main",
                     "push:admin",
                     "no-force-push",
                     "no-delete",
                 ]
         }));
-        assert!(updated
-            .tags
-            .iter()
-            .any(|tag| { tag.as_slice() == ["buzz-protect", "refs/tags/*", "no-delete"] }));
+        assert!(updated.tags.iter().any(|tag| {
+            tag.as_slice() == [colmenis_core::wire::PROTECT_TAG, "refs/tags/*", "no-delete"]
+        }));
         assert_eq!(
             updated
                 .tags
                 .iter()
                 .filter(|tag| {
                     let values = tag.as_slice();
-                    values.first().map(String::as_str) == Some("buzz-protect")
+                    values.first().map(String::as_str) == Some(colmenis_core::wire::PROTECT_TAG)
                         && values.get(1).map(String::as_str) == Some("refs/heads/main")
                 })
                 .count(),
@@ -567,8 +584,16 @@ mod tests {
         let existing = signed_repo(
             vec![
                 tag(&["d", "demo"]),
-                tag(&["buzz-protect", "refs/heads/main", "no-delete"]),
-                tag(&["buzz-protect", "refs/heads/release", "push:owner"]),
+                tag(&[
+                    colmenis_core::wire::PROTECT_TAG,
+                    "refs/heads/main",
+                    "no-delete",
+                ]),
+                tag(&[
+                    colmenis_core::wire::PROTECT_TAG,
+                    "refs/heads/release",
+                    "push:owner",
+                ]),
             ],
             "",
             10,
@@ -586,10 +611,14 @@ mod tests {
             .tags
             .iter()
             .any(|tag| tag.as_slice().get(1).map(String::as_str) == Some("refs/heads/main")));
-        assert!(updated
-            .tags
-            .iter()
-            .any(|tag| { tag.as_slice() == ["buzz-protect", "refs/heads/release", "push:owner"] }));
+        assert!(updated.tags.iter().any(|tag| {
+            tag.as_slice()
+                == [
+                    colmenis_core::wire::PROTECT_TAG,
+                    "refs/heads/release",
+                    "push:owner",
+                ]
+        }));
     }
 
     #[test]
@@ -602,7 +631,7 @@ mod tests {
         let existing = signed_repo(
             vec![
                 tag(&["d", "demo"]),
-                tag(&["buzz-protect", "refs/heads/main"]),
+                tag(&[colmenis_core::wire::PROTECT_TAG, "refs/heads/main"]),
             ],
             "",
             10,
@@ -627,7 +656,7 @@ mod tests {
         let mut tags = vec![tag(&["d", "demo"])];
         for index in 0..50 {
             tags.push(tag(&[
-                "buzz-protect",
+                colmenis_core::wire::PROTECT_TAG,
                 &format!("refs/heads/branch-{index}"),
                 "push:member",
             ]));
@@ -652,7 +681,7 @@ mod tests {
             vec![
                 tag(&["d", "demo"]),
                 tag(&[
-                    "buzz-protect",
+                    colmenis_core::wire::PROTECT_TAG,
                     "refs/heads/main",
                     "push:admin",
                     "future-rule",
@@ -677,7 +706,7 @@ mod tests {
         let existing = signed_repo(
             vec![
                 tag(&["d", "demo"]),
-                tag(&["buzz-protect", "refs/heads/main"]),
+                tag(&[colmenis_core::wire::PROTECT_TAG, "refs/heads/main"]),
             ],
             "",
             10,
@@ -698,10 +727,17 @@ mod tests {
                 tag(&["d", "demo"]),
                 tag(&["name", "Demo"]),
                 // Two stale bindings — e.g. from a buggy or vanilla client.
-                tag(&["buzz-channel", "old-and-broken"]),
-                tag(&["buzz-channel", &uuid::Uuid::new_v4().to_string()]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, "old-and-broken"]),
+                tag(&[
+                    colmenis_core::wire::CHANNEL_TAG,
+                    &uuid::Uuid::new_v4().to_string(),
+                ]),
                 tag(&["auth", &"a".repeat(64), "kind=30617", &"b".repeat(128)]),
-                tag(&["buzz-protect", "refs/heads/main", "push:admin"]),
+                tag(&[
+                    colmenis_core::wire::PROTECT_TAG,
+                    "refs/heads/main",
+                    "push:admin",
+                ]),
                 tag(&["future-metadata", "preserve-me"]),
             ],
             "repository content",
@@ -720,19 +756,26 @@ mod tests {
         let bindings: Vec<_> = updated
             .tags
             .iter()
-            .filter(|tag| tag.as_slice().first().map(String::as_str) == Some("buzz-channel"))
+            .filter(|tag| {
+                tag.as_slice().first().map(String::as_str) == Some(colmenis_core::wire::CHANNEL_TAG)
+            })
             .collect();
         assert_eq!(bindings.len(), 1);
-        assert_eq!(bindings[0].as_slice(), ["buzz-channel", channel.as_str()]);
+        assert_eq!(
+            bindings[0].as_slice(),
+            [colmenis_core::wire::CHANNEL_TAG, channel.as_str()]
+        );
         // Auth stripped (relay re-stamps); everything else preserved.
         assert!(!updated
             .tags
             .iter()
             .any(|tag| tag.as_slice().first().map(String::as_str) == Some("auth")));
-        assert!(updated
-            .tags
-            .iter()
-            .any(|tag| tag.as_slice() == ["buzz-protect", "refs/heads/main", "push:admin"]));
+        assert!(updated.tags.iter().any(|tag| tag.as_slice()
+            == [
+                colmenis_core::wire::PROTECT_TAG,
+                "refs/heads/main",
+                "push:admin"
+            ]));
         assert!(updated
             .tags
             .iter()
@@ -757,7 +800,7 @@ mod tests {
         assert!(updated
             .tags
             .iter()
-            .any(|tag| tag.as_slice() == ["buzz-channel", channel.as_str()]));
+            .any(|tag| tag.as_slice() == [colmenis_core::wire::CHANNEL_TAG, channel.as_str()]));
     }
 
     #[test]
@@ -794,10 +837,15 @@ mod tests {
         let bindings: Vec<_> = event
             .tags
             .iter()
-            .filter(|tag| tag.as_slice().first().map(String::as_str) == Some("buzz-channel"))
+            .filter(|tag| {
+                tag.as_slice().first().map(String::as_str) == Some(colmenis_core::wire::CHANNEL_TAG)
+            })
             .collect();
         assert_eq!(bindings.len(), 1, "exactly one buzz-channel tag");
-        assert_eq!(bindings[0].as_slice(), ["buzz-channel", channel.as_str()]);
+        assert_eq!(
+            bindings[0].as_slice(),
+            [colmenis_core::wire::CHANNEL_TAG, channel.as_str()]
+        );
         // The standard metadata still rides along.
         assert!(event.tags.iter().any(|tag| tag.as_slice() == ["d", "demo"]));
         assert!(event
@@ -817,7 +865,8 @@ mod tests {
             !event
                 .tags
                 .iter()
-                .any(|tag| tag.as_slice().first().map(String::as_str) == Some("buzz-channel")),
+                .any(|tag| tag.as_slice().first().map(String::as_str)
+                    == Some(colmenis_core::wire::CHANNEL_TAG)),
             "no --channel means no binding tag (vanilla NIP-34 stays possible)"
         );
     }

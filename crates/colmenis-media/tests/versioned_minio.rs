@@ -5,21 +5,21 @@
 //! dual markers, delete exact `(Key, VersionId)` identifiers, retry an already
 //! deleted version, and prove final `ListObjectVersions` emptiness.
 //!
-//! Run it against the docker-compose MinIO (creds `buzz_dev`/`buzz_dev_secret`):
+//! Run it against the docker-compose MinIO (creds `colmenis_dev`/`colmenis_dev_secret`):
 //!
 //! ```bash
 //! docker compose up -d minio minio-init
-//! cargo test -p buzz-media --test versioned_minio -- --ignored --nocapture
+//! cargo test -p colmenis-media --test versioned_minio -- --ignored --nocapture
 //! ```
 //!
 //! The test creates and removes its own bucket. The MinIO container name is
-//! overridable with `BUZZ_MINIO_CONTAINER`; credentials/endpoint/region/addressing
-//! use the same `BUZZ_S3_*` env vars as `static_creds_minio`.
+//! overridable with `COLMENIS_MINIO_CONTAINER`; credentials/endpoint/region/addressing
+//! use the same `COLMENIS_S3_*` env vars as `static_creds_minio`.
 
 use std::process::Command;
 
-use buzz_media::config::MediaConfig;
-use buzz_media::storage::{MediaStorage, ObjectVersionKind, ObjectVersionRef};
+use colmenis_media::config::MediaConfig;
+use colmenis_media::storage::{MediaStorage, ObjectVersionKind, ObjectVersionRef};
 
 fn env_or(name: &str, default: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| default.to_string())
@@ -27,14 +27,14 @@ fn env_or(name: &str, default: &str) -> String {
 
 fn minio_config(bucket: String) -> MediaConfig {
     MediaConfig {
-        s3_endpoint: env_or("BUZZ_S3_ENDPOINT", "http://localhost:9000"),
-        s3_access_key: env_or("BUZZ_S3_ACCESS_KEY", "buzz_dev"),
-        s3_secret_key: env_or("BUZZ_S3_SECRET_KEY", "buzz_dev_secret"),
+        s3_endpoint: env_or("COLMENIS_S3_ENDPOINT", "http://localhost:9000"),
+        s3_access_key: env_or("COLMENIS_S3_ACCESS_KEY", "colmenis_dev"),
+        s3_secret_key: env_or("COLMENIS_S3_SECRET_KEY", "colmenis_dev_secret"),
         s3_bucket: bucket,
-        s3_region: env_or("BUZZ_S3_REGION", "us-east-1"),
-        s3_addressing_style: env_or("BUZZ_S3_ADDRESSING_STYLE", "path")
+        s3_region: env_or("COLMENIS_S3_REGION", "us-east-1"),
+        s3_addressing_style: env_or("COLMENIS_S3_ADDRESSING_STYLE", "path")
             .parse()
-            .expect("BUZZ_S3_ADDRESSING_STYLE must be path or virtual"),
+            .expect("COLMENIS_S3_ADDRESSING_STYLE must be path or virtual"),
         max_image_bytes: 50 * 1024 * 1024,
         max_gif_bytes: 10 * 1024 * 1024,
         max_video_bytes: 524_288_000,
@@ -47,7 +47,7 @@ fn minio_config(bucket: String) -> MediaConfig {
 }
 
 fn run_mc(args: &[String]) -> Result<(), String> {
-    let container = env_or("BUZZ_MINIO_CONTAINER", "buzz-minio");
+    let container = env_or("COLMENIS_MINIO_CONTAINER", "colmenis-minio");
     let output = Command::new("docker")
         .arg("exec")
         .arg(container)
@@ -83,7 +83,7 @@ async fn list_all_versions(
     storage: &MediaStorage,
     prefix: &str,
     max_keys: usize,
-) -> Vec<buzz_media::storage::ObjectVersionEntry> {
+) -> Vec<colmenis_media::storage::ObjectVersionEntry> {
     let mut entries = Vec::new();
     let mut key_marker = None;
     let mut version_id_marker = None;
@@ -117,7 +117,7 @@ async fn list_all_versions(
     entries
 }
 
-fn refs_from(entries: &[buzz_media::storage::ObjectVersionEntry]) -> Vec<ObjectVersionRef> {
+fn refs_from(entries: &[colmenis_media::storage::ObjectVersionEntry]) -> Vec<ObjectVersionRef> {
     entries
         .iter()
         .map(|entry| ObjectVersionRef {
@@ -130,7 +130,7 @@ fn refs_from(entries: &[buzz_media::storage::ObjectVersionEntry]) -> Vec<ObjectV
 #[tokio::test]
 #[ignore = "requires live docker-compose MinIO; permanently deletes exact test object versions"]
 async fn never_versioned_bucket_lists_null_versions_and_exact_delete_empties_listing() {
-    let bucket = format!("buzz-media-never-versioned-{}", std::process::id());
+    let bucket = format!("colmenis-media-never-versioned-{}", std::process::id());
     let bucket_path = format!("local/{bucket}");
     let config = minio_config(bucket.clone());
     mc_alias(&config.s3_access_key, &config.s3_secret_key).expect("configure mc alias");
@@ -152,7 +152,7 @@ async fn never_versioned_bucket_lists_null_versions_and_exact_delete_empties_lis
     let listed = list_all_versions(&storage, &prefix, 2).await;
     assert_eq!(
         listed,
-        vec![buzz_media::storage::ObjectVersionEntry {
+        vec![colmenis_media::storage::ObjectVersionEntry {
             key: key.clone(),
             version_id: "null".to_string(),
             kind: ObjectVersionKind::Object,
@@ -184,7 +184,7 @@ async fn never_versioned_bucket_lists_null_versions_and_exact_delete_empties_lis
 #[tokio::test]
 #[ignore = "requires live docker-compose MinIO; permanently deletes exact test object versions"]
 async fn versioned_bucket_exact_version_delete_reaches_final_list_versions_emptiness() {
-    let bucket = format!("buzz-media-versioned-{}", std::process::id());
+    let bucket = format!("colmenis-media-versioned-{}", std::process::id());
     let bucket_path = format!("local/{bucket}");
     let config = minio_config(bucket.clone());
     mc_alias(&config.s3_access_key, &config.s3_secret_key).expect("configure mc alias");

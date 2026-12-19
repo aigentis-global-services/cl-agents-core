@@ -46,11 +46,9 @@ pub enum RepoBinding {
 
 /// Resolve the channel binding of a kind:30617 announcement from its tags.
 pub fn resolve_repo_binding(event: &nostr::Event) -> RepoBinding {
-    let Some(first) = event
-        .tags
-        .iter()
-        .find(|t| t.as_slice().first().map(String::as_str) == Some("buzz-channel"))
-    else {
+    let Some(first) = event.tags.iter().find(|t| {
+        t.as_slice().first().map(String::as_str) == Some(colmenis_core::wire::CHANNEL_TAG)
+    }) else {
         return RepoBinding::NotBound;
     };
     match first.as_slice().get(1).map(|v| Uuid::parse_str(v)) {
@@ -77,7 +75,7 @@ mod tests {
         let ch = uuid::Uuid::new_v4();
         let event = announcement(vec![
             Tag::parse(["d", "repo"]).unwrap(),
-            Tag::parse(["buzz-channel", &ch.to_string()]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, &ch.to_string()]).unwrap(),
         ]);
         assert_eq!(resolve_repo_binding(&event), RepoBinding::Bound(ch));
     }
@@ -92,13 +90,13 @@ mod tests {
     fn malformed_and_empty_values_are_broken_not_absent() {
         let malformed = announcement(vec![
             Tag::parse(["d", "repo"]).unwrap(),
-            Tag::parse(["buzz-channel", "not-a-uuid"]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, "not-a-uuid"]).unwrap(),
         ]);
         assert_eq!(resolve_repo_binding(&malformed), RepoBinding::Broken);
 
         let empty = announcement(vec![
             Tag::parse(["d", "repo"]).unwrap(),
-            Tag::parse(["buzz-channel"]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG]).unwrap(),
         ]);
         assert_eq!(resolve_repo_binding(&empty), RepoBinding::Broken);
     }
@@ -112,16 +110,16 @@ mod tests {
         // duplicate must NOT win, or the duplicate picks the channel.
         let malformed_first = announcement(vec![
             Tag::parse(["d", "repo"]).unwrap(),
-            Tag::parse(["buzz-channel", "not-a-uuid"]).unwrap(),
-            Tag::parse(["buzz-channel", &ch.to_string()]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, "not-a-uuid"]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, &ch.to_string()]).unwrap(),
         ]);
         assert_eq!(resolve_repo_binding(&malformed_first), RepoBinding::Broken);
 
         // Valid first + different second: first wins deterministically.
         let valid_first = announcement(vec![
             Tag::parse(["d", "repo"]).unwrap(),
-            Tag::parse(["buzz-channel", &ch.to_string()]).unwrap(),
-            Tag::parse(["buzz-channel", &other.to_string()]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, &ch.to_string()]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, &other.to_string()]).unwrap(),
         ]);
         assert_eq!(resolve_repo_binding(&valid_first), RepoBinding::Bound(ch));
     }

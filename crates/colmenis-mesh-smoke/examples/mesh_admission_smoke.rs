@@ -1,12 +1,12 @@
 //! Owner-allowlist admission smoke test — three nodes, one per process.
 //!
-//! Proves the security claim of Buzz's membership-derived mesh admission:
+//! Proves the security claim of Colmenis's membership-derived mesh admission:
 //! possession of a dial pointer (invite token / EndpointAddr) admits nobody;
 //! only owners on the serve node's allowlist join the mesh.
 //!
 //!   1. SERVE process: hosts a GGUF with `trust_policy(Allowlist)` +
 //!      `owner_required(true)`, trusting exactly one other owner id — the
-//!      same builder calls Buzz desktop makes with a resolved member roster.
+//!      same builder calls Colmenis desktop makes with a resolved member roster.
 //!   2. TRUSTED process: client presenting the allowlisted owner key, joins
 //!      via the invite token, must see the routed model; the orchestrator
 //!      then drives a real inference through it.
@@ -16,11 +16,11 @@
 //! One process per node is load-bearing: mesh-llm keeps process-global state
 //! (ownership attestation at ~/.mesh-llm/node-ownership.json, tracing, the
 //! output sink), so multiple owner-keyed embedded nodes in one process
-//! corrupt each other — exactly how Buzz runs it in production anyway (one
+//! corrupt each other — exactly how Colmenis runs it in production anyway (one
 //! desktop = one node).
 //!
 //! Hardware-gated, not CI — loads a real model. Run with:
-//!   cargo run -p buzz-relay --example mesh_admission_smoke
+//!   cargo run -p colmenis-relay --example mesh_admission_smoke
 use std::io::BufRead;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -163,7 +163,8 @@ fn orchestrate() -> anyhow::Result<()> {
     let model = std::env::var("MESH_SMOKE_MODEL").unwrap_or_else(|_| DEFAULT_MODEL.to_string());
     eprintln!("[admission] model: {model}");
 
-    let scratch = std::env::temp_dir().join(format!("buzz-mesh-admission-{}", std::process::id()));
+    let scratch =
+        std::env::temp_dir().join(format!("colmenis-mesh-admission-{}", std::process::id()));
     std::fs::create_dir_all(&scratch)?;
     let make_owner = |name: &str| -> anyhow::Result<(String, String)> {
         let keypair = OwnerKeypair::generate();

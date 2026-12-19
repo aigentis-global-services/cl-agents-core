@@ -89,7 +89,7 @@ try {
       window.captureMode = true;
     });
     const png = (data) => Buffer.from(data.split(",")[1], "base64");
-    await writeFile(`${root}buzz-invite-poster.png`, png(await frame(0)));
+    await writeFile(`${root}colmenis-invite-poster.png`, png(await frame(0)));
     // Clear frames from earlier renders so ffmpeg encodes exactly 480.
     await rm(`${root}.output/frames`, { recursive: true, force: true });
     await mkdir(`${root}.output/frames`, { recursive: true });
@@ -119,7 +119,7 @@ try {
         "-movflags",
         "+faststart",
         "-an",
-        `${root}buzz-invite-loop.mp4`,
+        `${root}colmenis-invite-loop.mp4`,
       ],
       { stdio: "inherit" },
     );

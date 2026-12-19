@@ -1,4 +1,4 @@
-//! End-to-end integration tests for the Buzz relay.
+//! End-to-end integration tests for the Colmenis relay.
 //!
 //! These tests require a running relay instance.  By default they are marked
 //! `#[ignore]` so that `cargo test` does not fail in CI when the relay is not
@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use buzz_test_client::{BuzzTestClient, RelayMessage, TestClientError};
+use colmenis_test_client::{ColmenisTestClient, RelayMessage, TestClientError};
 use nostr::{Alphabet, EventBuilder, Filter, Keys, Kind, SingleLetterTag, Tag};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -44,7 +44,7 @@ fn relay_http_url() -> String {
 }
 
 fn test_owner_keys() -> Keys {
-    std::env::var("BUZZ_TEST_OWNER_PRIVATE_KEY")
+    std::env::var("COLMENIS_TEST_OWNER_PRIVATE_KEY")
         .ok()
         .and_then(|secret| Keys::parse(&secret).ok())
         .unwrap_or_else(Keys::generate)
@@ -73,7 +73,7 @@ fn nip98_post_header(keys: &Keys, url: &str, body: &str) -> String {
 
 async fn e2e_db_pool() -> sqlx::Pool<sqlx::Postgres> {
     let database_url = std::env::var("DATABASE_URL").unwrap_or_else(|_| {
-        "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string() // sadscan:disable np.postgres.1
+        "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string() // sadscan:disable np.postgres.1
     });
     sqlx::postgres::PgPoolOptions::new()
         .max_connections(1)
@@ -213,7 +213,7 @@ async fn test_connect_and_authenticate() {
     let url = relay_url();
     let keys = Keys::generate();
 
-    let client = BuzzTestClient::connect(&url, &keys)
+    let client = ColmenisTestClient::connect(&url, &keys)
         .await
         .expect("should connect and authenticate");
 
@@ -251,7 +251,9 @@ async fn assert_relay_only_snapshot_rejected(keys: &Keys, kind: u16, tag: Tag) {
         .sign_with_keys(keys)
         .expect("sign forged snapshot");
 
-    let mut ws = BuzzTestClient::connect(&url, keys).await.expect("connect");
+    let mut ws = ColmenisTestClient::connect(&url, keys)
+        .await
+        .expect("connect");
     let ok = ws
         .send_event(forged.clone())
         .await
@@ -329,7 +331,7 @@ async fn test_invite_mint_and_claim_admits_new_pubkey() {
 /// repeat claim is a no-op.
 ///
 /// The claimer opens no WebSocket until the claim has answered. The e2e
-/// relay runs without `BUZZ_REQUIRE_RELAY_MEMBERSHIP`, so a NIP-42 admission
+/// relay runs without `COLMENIS_REQUIRE_RELAY_MEMBERSHIP`, so a NIP-42 admission
 /// would join them to the default channels itself and leave the claim
 /// nothing to join.
 #[tokio::test]
@@ -372,7 +374,7 @@ async fn test_invite_claim_auto_joins_default_channel() {
 
     // The claim stores its notice before it answers, so the notice comes
     // back as history, before EOSE.
-    let mut joiner_client = BuzzTestClient::connect(&url, &joiner)
+    let mut joiner_client = ColmenisTestClient::connect(&url, &joiner)
         .await
         .expect("connect joiner");
     let sid = sub_id("auto-join-notif");
@@ -497,7 +499,7 @@ async fn test_send_event_and_receive_via_subscription() {
     let keys_b = Keys::generate();
     let channel = create_test_channel(&keys_a).await;
 
-    let mut client_a = BuzzTestClient::connect(&url, &keys_a)
+    let mut client_a = ColmenisTestClient::connect(&url, &keys_a)
         .await
         .expect("client A connect");
 
@@ -517,7 +519,7 @@ async fn test_send_event_and_receive_via_subscription() {
         .await
         .expect("client A EOSE");
 
-    let mut client_b = BuzzTestClient::connect(&url, &keys_b)
+    let mut client_b = ColmenisTestClient::connect(&url, &keys_b)
         .await
         .expect("client B connect");
 
@@ -554,7 +556,9 @@ async fn test_large_event_frame_below_configured_limit_is_accepted() {
 
     let keys = Keys::generate();
     let channel = create_test_channel(&keys).await;
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let h_tag = Tag::parse(["h", channel.as_str()]).expect("h tag");
     let content = "x".repeat(70_000);
@@ -606,7 +610,9 @@ async fn test_subscription_filters_by_kind() {
     let keys = Keys::generate();
     let channel = create_test_channel(&keys).await;
 
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let sid = sub_id("filter-kind");
     let filter = Filter::new()
@@ -674,7 +680,9 @@ async fn test_close_subscription_stops_delivery() {
 
     let keys = Keys::generate();
     let channel = create_test_channel(&keys).await;
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let sid = sub_id("close-sub");
     let filter = Filter::new()
@@ -725,7 +733,7 @@ async fn test_unauthenticated_rejected() {
     let url = relay_url();
     let keys = Keys::generate();
 
-    let mut client = BuzzTestClient::connect_unauthenticated(&url)
+    let mut client = ColmenisTestClient::connect_unauthenticated(&url)
         .await
         .expect("connect unauthenticated");
 
@@ -765,10 +773,11 @@ async fn test_multiple_concurrent_clients() {
     let keys: Vec<Keys> = (0..3).map(|_| Keys::generate()).collect();
     let channel = create_test_channel(&keys[0]).await;
 
-    let mut clients: Vec<BuzzTestClient> =
-        futures_util::future::try_join_all(keys.iter().map(|k| BuzzTestClient::connect(&url, k)))
-            .await
-            .expect("all clients connect");
+    let mut clients: Vec<ColmenisTestClient> = futures_util::future::try_join_all(
+        keys.iter().map(|k| ColmenisTestClient::connect(&url, k)),
+    )
+    .await
+    .expect("all clients connect");
 
     let filter = Filter::new()
         .kind(Kind::Custom(kind))
@@ -821,7 +830,9 @@ async fn test_stored_events_returned_before_eose() {
 
     let keys = Keys::generate();
     let channel = create_test_channel(&keys).await;
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let content = format!("stored-{}", uuid::Uuid::new_v4());
     let ok = client
@@ -864,7 +875,9 @@ async fn test_valid_channel_survives_malformed_or_empty_h_sibling() {
     let kind: u16 = 9;
     let keys = Keys::generate();
     let channel = create_test_channel(&keys).await;
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     for (label, sibling) in [
         (
@@ -938,7 +951,9 @@ async fn test_ephemeral_event_not_stored() {
 
     let keys = Keys::generate();
     let channel = create_test_channel(&keys).await;
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let ok = client
         .send_text_message(&keys, &channel, "ephemeral content", ephemeral_kind)
@@ -979,7 +994,9 @@ async fn test_ephemeral_event_not_stored() {
 async fn test_auth_event_kind_rejected() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let relay_url_parsed: nostr::RelayUrl = url.parse().unwrap();
     let auth_event = nostr::EventBuilder::auth("fake-challenge", relay_url_parsed)
@@ -1013,7 +1030,9 @@ async fn test_auth_event_kind_rejected() {
 async fn test_subscription_limit_enforced() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     for i in 0..1024 {
         let sid = format!("limit-sub-{i}");
@@ -1058,7 +1077,7 @@ async fn test_subscription_limit_enforced() {
     client.disconnect().await.expect("disconnect");
 }
 
-async fn subscribe_until_eose(client: &mut BuzzTestClient, sid: &str, filter: Filter) {
+async fn subscribe_until_eose(client: &mut ColmenisTestClient, sid: &str, filter: Filter) {
     loop {
         client
             .subscribe(sid, vec![filter.clone()])
@@ -1144,7 +1163,7 @@ async fn test_pubkey_mismatch_rejected() {
     let keys_b = Keys::generate();
     let channel = create_test_channel(&keys_a).await;
 
-    let mut client = BuzzTestClient::connect(&url, &keys_a)
+    let mut client = ColmenisTestClient::connect(&url, &keys_a)
         .await
         .expect("connect as keys_a");
 
@@ -1169,7 +1188,9 @@ async fn test_eose_sent_for_empty_subscription() {
 
     let keys = Keys::generate();
     let channel = create_test_channel(&keys).await;
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let sid = sub_id("empty-eose");
     let filter = Filter::new()
@@ -1226,7 +1247,9 @@ async fn test_kind0_nip05_sync() {
     let valid_handle = format!("{}@{}", unique_name, relay_domain);
 
     // Step 1: Connect and publish kind:0 with a valid nip05 handle.
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let kind0_content = serde_json::json!({
         "display_name": "Kind0 Test User",
@@ -1360,7 +1383,7 @@ async fn test_nip29_put_user_default_policy_allows() {
     let channel_id = create_test_channel(&channel_owner_keys).await;
 
     // Connect as channel_owner.
-    let mut ws = BuzzTestClient::connect(&url, &channel_owner_keys)
+    let mut ws = ColmenisTestClient::connect(&url, &channel_owner_keys)
         .await
         .expect("connect as channel_owner");
 
@@ -1398,7 +1421,7 @@ async fn test_unarchive_emits_member_added_notification() {
     // Creating the channel makes the owner its sole member.
     let channel_id = create_test_channel(&owner_keys).await;
 
-    let mut ws = BuzzTestClient::connect(&url, &owner_keys)
+    let mut ws = ColmenisTestClient::connect(&url, &owner_keys)
         .await
         .expect("connect as owner");
 
@@ -1492,7 +1515,7 @@ async fn test_nip29_put_user_nobody_blocks() {
     let channel_id = create_test_channel(&channel_owner_keys).await;
 
     // Connect as channel_owner.
-    let mut ws = BuzzTestClient::connect(&url, &channel_owner_keys)
+    let mut ws = ColmenisTestClient::connect(&url, &channel_owner_keys)
         .await
         .expect("connect as channel_owner");
 
@@ -1555,7 +1578,7 @@ async fn test_nip29_batch_put_user_wire() {
     );
 
     let channel_id = create_test_channel(&owner_keys).await;
-    let mut ws = BuzzTestClient::connect(&url, &owner_keys)
+    let mut ws = ColmenisTestClient::connect(&url, &owner_keys)
         .await
         .expect("connect as owner");
     let put_user = |p_tags: &[&[&str]]| {
@@ -1641,7 +1664,7 @@ async fn test_nip29_put_user_self_add_bypasses_policy() {
     let channel_id = create_test_channel(&agent_keys).await;
 
     // Connect as agent.
-    let mut ws = BuzzTestClient::connect(&url, &agent_keys)
+    let mut ws = ColmenisTestClient::connect(&url, &agent_keys)
         .await
         .expect("connect as agent");
 
@@ -1701,7 +1724,7 @@ async fn test_nip29_put_user_owner_only_blocks() {
     let channel_id = create_test_channel(&channel_owner_keys).await;
 
     // Connect as channel_owner.
-    let mut ws = BuzzTestClient::connect(&url, &channel_owner_keys)
+    let mut ws = ColmenisTestClient::connect(&url, &channel_owner_keys)
         .await
         .expect("connect as channel_owner");
 
@@ -1738,7 +1761,7 @@ async fn test_nip29_standard_client_flow() {
     let keys = Keys::generate();
     let channel_id = create_test_channel(&keys).await;
 
-    let mut client = BuzzTestClient::connect(&url, &keys)
+    let mut client = ColmenisTestClient::connect(&url, &keys)
         .await
         .expect("connect and authenticate via NIP-42");
 
@@ -1919,7 +1942,9 @@ async fn test_membership_notification_kind_rejected() {
     let keys = Keys::generate();
     let channel_id = create_test_channel(&keys).await;
 
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let p_tag = Tag::parse(["p", &keys.public_key().to_hex()]).expect("p tag");
     let h_tag = Tag::parse(["h", &channel_id]).expect("h tag");
@@ -1958,7 +1983,7 @@ async fn test_membership_notification_emitted_on_add() {
     let agent_pubkey_hex = agent_keys.public_key().to_hex();
 
     // Connect as agent — NIP-42 auth establishes the authenticated pubkey.
-    let mut agent_client = BuzzTestClient::connect(&url, &agent_keys)
+    let mut agent_client = ColmenisTestClient::connect(&url, &agent_keys)
         .await
         .expect("connect as agent");
 
@@ -2059,7 +2084,9 @@ async fn test_membership_notification_requires_p_filter() {
     let url = relay_url();
     let keys = Keys::generate();
 
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let sid = sub_id("no-p-filter");
     let filter = Filter::new().kinds(vec![Kind::Custom(44100), Kind::Custom(44101)]);
@@ -2110,7 +2137,9 @@ async fn test_membership_notification_wildcard_filter_rejected() {
     let url = relay_url();
     let keys = Keys::generate();
 
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let sid = sub_id("wildcard-filter");
     // Empty filter — no kinds, no #p — can match kind:44100/44101.
@@ -2165,7 +2194,7 @@ async fn test_membership_notification_requires_own_p_filter() {
     let keys_b_pubkey_hex = keys_b.public_key().to_hex();
 
     // Connect as keys_a.
-    let mut client = BuzzTestClient::connect(&url, &keys_a)
+    let mut client = ColmenisTestClient::connect(&url, &keys_a)
         .await
         .expect("connect as keys_a");
 
@@ -2228,7 +2257,7 @@ async fn test_membership_notification_emitted_on_remove() {
     let agent_pubkey_hex = agent_keys.public_key().to_hex();
 
     // Connect as agent — NIP-42 auth establishes the authenticated pubkey.
-    let mut agent_client = BuzzTestClient::connect(&url, &agent_keys)
+    let mut agent_client = ColmenisTestClient::connect(&url, &agent_keys)
         .await
         .expect("connect as agent");
 
@@ -2377,7 +2406,7 @@ async fn test_membership_notification_multi_p_rejected() {
     let keys_b_pubkey_hex = keys_b.public_key().to_hex();
 
     // Connect as keys_a.
-    let mut client = BuzzTestClient::connect(&url, &keys_a)
+    let mut client = ColmenisTestClient::connect(&url, &keys_a)
         .await
         .expect("connect as keys_a");
 
@@ -2439,7 +2468,9 @@ async fn test_membership_notification_mixed_filter_rejected() {
     let keys = Keys::generate();
     let channel_id = create_test_channel(&keys).await;
 
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let sid = sub_id("mixed-filter");
     // Filter 1: has #h + membership kinds (would skip per-filter #h check)
@@ -2489,7 +2520,7 @@ async fn test_membership_notification_mixed_filter_rejected() {
 }
 
 /// Create a private channel over WebSocket and return the channel UUID.
-async fn create_private_channel_ws(client: &mut BuzzTestClient, keys: &Keys) -> String {
+async fn create_private_channel_ws(client: &mut ColmenisTestClient, keys: &Keys) -> String {
     let channel_uuid = uuid::Uuid::new_v4().to_string();
     let channel_name = format!("relay-e2e-private-{}", channel_uuid);
 
@@ -2521,7 +2552,7 @@ async fn create_private_channel_ws(client: &mut BuzzTestClient, keys: &Keys) -> 
 /// drops a `p` tag matching the signer (nostr-0.44.3 builder.rs:435-449) and the
 /// event fails as "missing p tag" instead of exercising the authority check.
 async fn add_member_ws(
-    client: &mut BuzzTestClient,
+    client: &mut ColmenisTestClient,
     channel_id: &str,
     target_pubkey_hex: &str,
     signer: &Keys,
@@ -2542,7 +2573,7 @@ async fn add_member_ws(
 ///
 /// See [`add_member_ws`] for why `allow_self_tagging` is required.
 async fn add_member_with_role_ws(
-    client: &mut BuzzTestClient,
+    client: &mut ColmenisTestClient,
     channel_id: &str,
     target_pubkey_hex: &str,
     role: &str,
@@ -2584,7 +2615,7 @@ async fn self_departure_ws(url: &str, channel_id: &str, actor: &Keys, kind: u16)
         _ => panic!("unsupported self-departure kind: {kind}"),
     };
 
-    let mut client = BuzzTestClient::connect(url, actor)
+    let mut client = ColmenisTestClient::connect(url, actor)
         .await
         .expect("connect departure actor");
     let ok = client.send_event(event).await.expect("send self-departure");
@@ -2593,7 +2624,7 @@ async fn self_departure_ws(url: &str, channel_id: &str, actor: &Keys, kind: u16)
 }
 
 async fn promote_co_owner(url: &str, channel_id: &str, owner: &Keys, co_owner: &Keys) {
-    let mut client = BuzzTestClient::connect(url, owner)
+    let mut client = ColmenisTestClient::connect(url, owner)
         .await
         .expect("connect channel owner");
     let result = add_member_with_role_ws(
@@ -2725,7 +2756,7 @@ async fn test_nip29_departure_wire_archived_channel_allows_self_leave() {
     let other = Keys::generate();
     let channel_id = create_test_channel(&owner).await;
 
-    let mut owner_client = BuzzTestClient::connect(&url, &owner)
+    let mut owner_client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect channel owner");
     for (keys, role) in [(&guest, "guest"), (&member, "member"), (&other, "member")] {
@@ -2802,7 +2833,7 @@ async fn test_private_channel_any_member_can_invite() {
     ];
 
     // Connect as owner and create a private channel.
-    let mut owner_client = BuzzTestClient::connect(&url, &owner_keys)
+    let mut owner_client = ColmenisTestClient::connect(&url, &owner_keys)
         .await
         .expect("connect as owner");
     let channel_id = create_private_channel_ws(&mut owner_client, &owner_keys).await;
@@ -2824,7 +2855,7 @@ async fn test_private_channel_any_member_can_invite() {
     // both run here, unlike the Desktop/mobile policy-unit-test mirrors. Any
     // member who may write can add people; a guest cannot.
     for (actor_role, actor_keys) in &actors {
-        let mut actor_client = BuzzTestClient::connect(&url, actor_keys)
+        let mut actor_client = ColmenisTestClient::connect(&url, actor_keys)
             .await
             .unwrap_or_else(|err| panic!("connect as {actor_role}: {err}"));
 
@@ -2900,7 +2931,7 @@ async fn test_private_channel_admin_can_invite() {
     let admin_keys = Keys::generate();
     let invitee_keys = Keys::generate();
 
-    let mut owner_client = BuzzTestClient::connect(&url, &owner_keys)
+    let mut owner_client = ColmenisTestClient::connect(&url, &owner_keys)
         .await
         .expect("connect as owner");
     let channel_id = create_private_channel_ws(&mut owner_client, &owner_keys).await;
@@ -2915,7 +2946,7 @@ async fn test_private_channel_admin_can_invite() {
     .await;
     assert!(accepted, "owner should add an admin, got: {msg}");
 
-    let mut admin_client = BuzzTestClient::connect(&url, &admin_keys)
+    let mut admin_client = ColmenisTestClient::connect(&url, &admin_keys)
         .await
         .expect("connect as admin");
 
@@ -2945,13 +2976,13 @@ async fn test_private_channel_non_member_cannot_invite() {
     let target_keys = Keys::generate();
 
     // Owner creates a private channel.
-    let mut owner_client = BuzzTestClient::connect(&url, &owner_keys)
+    let mut owner_client = ColmenisTestClient::connect(&url, &owner_keys)
         .await
         .expect("connect as owner");
     let channel_id = create_private_channel_ws(&mut owner_client, &owner_keys).await;
 
     // Connect as outsider (not a member of the channel).
-    let mut outsider_client = BuzzTestClient::connect(&url, &outsider_keys)
+    let mut outsider_client = ColmenisTestClient::connect(&url, &outsider_keys)
         .await
         .expect("connect as outsider");
 
@@ -2989,7 +3020,7 @@ async fn test_private_channel_member_cannot_grant_admin() {
     let target_keys = Keys::generate();
 
     // Owner creates a private channel and adds a regular member.
-    let mut owner_client = BuzzTestClient::connect(&url, &owner_keys)
+    let mut owner_client = ColmenisTestClient::connect(&url, &owner_keys)
         .await
         .expect("connect as owner");
     let channel_id = create_private_channel_ws(&mut owner_client, &owner_keys).await;
@@ -3004,7 +3035,7 @@ async fn test_private_channel_member_cannot_grant_admin() {
     assert!(accepted, "owner should add member, got: {msg}");
 
     // Connect as the regular member.
-    let mut member_client = BuzzTestClient::connect(&url, &member_keys)
+    let mut member_client = ColmenisTestClient::connect(&url, &member_keys)
         .await
         .expect("connect as member");
 
@@ -3042,7 +3073,9 @@ async fn test_reply_ingest_pushes_live_thread_summary() {
     let url = relay_url();
     let keys = Keys::generate();
     let channel = create_test_channel(&keys).await;
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     // Root message for the thread — built locally so we keep its id.
     let root = EventBuilder::new(Kind::Custom(9), "thread root")
@@ -3068,7 +3101,7 @@ async fn test_reply_ingest_pushes_live_thread_summary() {
         .await
         .expect("EOSE");
 
-    async fn recv_summary(client: &mut BuzzTestClient) -> nostr::Event {
+    async fn recv_summary(client: &mut ColmenisTestClient) -> nostr::Event {
         loop {
             match client
                 .recv_event(Duration::from_secs(5))
@@ -3178,7 +3211,9 @@ async fn test_workflow_reply_in_thread_pushes_live_thread_summary() {
 
     // Live 39005 subscription for the channel, shaped like the desktop window
     // store's.
-    let mut ws = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut ws = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
     let sid = sub_id("wf-live-summary");
     let filter = Filter::new()
         .kind(Kind::Custom(39005))
@@ -3234,7 +3269,9 @@ async fn test_workflow_reply_in_thread_pushes_live_thread_summary() {
 /// be `accepted` (stored) while its membership side effect fails, so asserting
 /// on the OK alone cannot see a broken write.
 async fn member_role(url: &str, keys: &Keys, channel_id: &str, pubkey_hex: &str) -> Option<String> {
-    let mut ws = BuzzTestClient::connect(url, keys).await.expect("connect");
+    let mut ws = ColmenisTestClient::connect(url, keys)
+        .await
+        .expect("connect");
     let sid = sub_id("members");
     let filter = Filter::new()
         .kind(Kind::Custom(39002))
@@ -3286,7 +3323,7 @@ async fn set_metadata_ws(
         ])
         .sign_with_keys(signer)
         .unwrap();
-    let mut client = BuzzTestClient::connect(url, signer)
+    let mut client = ColmenisTestClient::connect(url, signer)
         .await
         .expect("connect kind:9002 actor");
     let ok = client.send_event(event).await.expect("send kind:9002");
@@ -3296,7 +3333,9 @@ async fn set_metadata_ws(
 
 /// The latest kind:39000 tags for a channel.
 async fn group_metadata_tags(url: &str, keys: &Keys, channel_id: &str) -> Vec<Vec<String>> {
-    let mut ws = BuzzTestClient::connect(url, keys).await.expect("connect");
+    let mut ws = ColmenisTestClient::connect(url, keys)
+        .await
+        .expect("connect");
     let sid = sub_id("metadata");
     let filter = Filter::new()
         .kind(Kind::Custom(39000))
@@ -3322,7 +3361,7 @@ async fn join_ws(url: &str, channel_id: &str, signer: &Keys) -> (bool, String) {
         .tags([Tag::parse(["h", channel_id]).unwrap()])
         .sign_with_keys(signer)
         .unwrap();
-    let mut client = BuzzTestClient::connect(url, signer)
+    let mut client = ColmenisTestClient::connect(url, signer)
         .await
         .expect("connect joiner");
     let ok = client.send_event(join).await.expect("send join");
@@ -3332,7 +3371,7 @@ async fn join_ws(url: &str, channel_id: &str, signer: &Keys) -> (bool, String) {
 
 /// Send a kind:9 post and return the OK frame.
 async fn post_ws(url: &str, channel_id: &str, signer: &Keys, text: &str) -> (bool, String) {
-    let mut client = BuzzTestClient::connect(url, signer)
+    let mut client = ColmenisTestClient::connect(url, signer)
         .await
         .expect("connect poster");
     let ok = client
@@ -3358,7 +3397,7 @@ async fn set_unlisted_ws(
         ])
         .sign_with_keys(signer)
         .unwrap();
-    let mut client = BuzzTestClient::connect(url, signer)
+    let mut client = ColmenisTestClient::connect(url, signer)
         .await
         .expect("connect unlisted actor");
     let ok = client.send_event(event).await.expect("send kind:9002");
@@ -3368,7 +3407,9 @@ async fn set_unlisted_ws(
 
 /// The events one REQ returns for `keys`.
 async fn req_events(url: &str, keys: &Keys, filter: Filter) -> Vec<nostr::Event> {
-    let mut ws = BuzzTestClient::connect(url, keys).await.expect("connect");
+    let mut ws = ColmenisTestClient::connect(url, keys)
+        .await
+        .expect("connect");
     let sid = sub_id("unlisted");
     ws.subscribe(&sid, vec![filter]).await.expect("subscribe");
     let events = ws
@@ -3513,7 +3554,7 @@ async fn submit_ws(url: &str, signer: &Keys, kind: u16, tags: &[&[&str]]) -> (bo
         .tags(tags)
         .sign_with_keys(signer)
         .unwrap();
-    let mut client = BuzzTestClient::connect(url, signer)
+    let mut client = ColmenisTestClient::connect(url, signer)
         .await
         .expect("connect submitter");
     let ok = client.send_event(event).await.expect("send event");
@@ -3531,7 +3572,7 @@ async fn create_solo_chat_ws(url: &str, owner: &Keys, extra: &[&[&str]]) -> Stri
         &["name", &name],
         &["channel_type", "stream"],
         &["visibility", "private"],
-        &["t", "buzz.solo"],
+        &["t", colmenis_core::wire::SOLO_LABEL],
     ];
     let tags: Vec<&[&str]> = base.into_iter().chain(extra.iter().copied()).collect();
     let (accepted, msg) = submit_ws(url, owner, 9007, &tags).await;
@@ -3660,7 +3701,7 @@ async fn test_nip29_solo_share_and_convert_wire() {
         &req_events(&url, &viewer, messages.clone()).await,
         &chat
     ));
-    let mut live = BuzzTestClient::connect(&url, &viewer)
+    let mut live = ColmenisTestClient::connect(&url, &viewer)
         .await
         .expect("connect viewer");
     let live_sub = sub_id("solo-live");
@@ -3746,7 +3787,7 @@ async fn test_nip29_solo_share_and_convert_wire() {
         }
     }
     live.disconnect().await.ok();
-    let mut ws = BuzzTestClient::connect(&url, &viewer)
+    let mut ws = ColmenisTestClient::connect(&url, &viewer)
         .await
         .expect("connect");
     let sid = sub_id("solo-unshared");
@@ -3780,7 +3821,10 @@ async fn test_nip29_solo_share_and_convert_wire() {
     let tags = group_metadata_tags(&url, &stranger, &born_unlisted).await;
     assert!(!tags.contains(&vec!["unlisted".to_string()]), "{tags:?}");
     assert!(
-        !tags.contains(&vec!["t".to_string(), "buzz.solo".to_string()]),
+        !tags.contains(&vec![
+            "t".to_string(),
+            colmenis_core::wire::SOLO_LABEL.to_string()
+        ]),
         "converting clears the Solo label: {tags:?}"
     );
     assert!(
@@ -3793,12 +3837,12 @@ async fn test_nip29_solo_share_and_convert_wire() {
 
 /// Record `owner` as the NIP-OA owner of `agent`, by authenticating once.
 async fn record_agent_owner(url: &str, agent: &Keys, owner: &Keys) {
-    let auth_tag = buzz_sdk::nip_oa::parse_auth_tag(
-        &buzz_sdk::nip_oa::compute_auth_tag(owner, &agent.public_key(), "kind=9")
+    let auth_tag = colmenis_sdk::nip_oa::parse_auth_tag(
+        &colmenis_sdk::nip_oa::compute_auth_tag(owner, &agent.public_key(), "kind=9")
             .expect("compute auth tag"),
     )
     .expect("parse auth tag");
-    let mut agent_client = BuzzTestClient::connect_unauthenticated(url)
+    let mut agent_client = ColmenisTestClient::connect_unauthenticated(url)
         .await
         .expect("connect agent");
     agent_client
@@ -3822,7 +3866,7 @@ async fn test_nip29_announce_channel_wire() {
     let outsider = Keys::generate();
     let channel_id = create_test_channel(&owner).await;
 
-    let mut owner_client = BuzzTestClient::connect(&url, &owner)
+    let mut owner_client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect owner");
     let (accepted, msg) = add_member_with_role_ws(
@@ -3887,7 +3931,7 @@ async fn test_nip29_announce_channel_wire() {
     let (accepted, msg) = post_ws(&url, &channel_id, &outsider, "outsider post").await;
     assert!(!accepted, "non-member must not post");
     assert!(msg.contains("only members can post"), "{msg}");
-    let mut outsider_client = BuzzTestClient::connect(&url, &outsider)
+    let mut outsider_client = ColmenisTestClient::connect(&url, &outsider)
         .await
         .expect("connect outsider");
     let (accepted, msg) = add_member_with_role_ws(
@@ -3914,7 +3958,7 @@ async fn test_nip29_announce_channel_wire() {
     let (accepted, msg) = post_ws(&url, &channel_id, &outsider, "guest post").await;
     assert!(!accepted, "guest must not post");
     assert!(msg.contains("only members can post"), "{msg}");
-    let mut outsider_client = BuzzTestClient::connect(&url, &outsider)
+    let mut outsider_client = ColmenisTestClient::connect(&url, &outsider)
         .await
         .expect("connect guest");
     let (accepted, msg) = add_member_with_role_ws(
@@ -3930,7 +3974,7 @@ async fn test_nip29_announce_channel_wire() {
     outsider_client.disconnect().await.ok();
 
     // A member can still post.
-    let mut member_client = BuzzTestClient::connect(&url, &member)
+    let mut member_client = ColmenisTestClient::connect(&url, &member)
         .await
         .expect("connect member");
     let ok = member_client
@@ -3951,7 +3995,7 @@ async fn test_nip29_announce_channel_wire() {
         ])
         .sign_with_keys(&outsider)
         .unwrap();
-    let mut guest_client = BuzzTestClient::connect(&url, &outsider)
+    let mut guest_client = ColmenisTestClient::connect(&url, &outsider)
         .await
         .expect("connect guest");
     let ok = guest_client
@@ -3991,7 +4035,7 @@ async fn test_nip29_announce_channel_wire() {
     assert!(accepted, "late joiner post: {msg}");
 
     // A member (not only an admin) can make a guest person a member.
-    let mut member_client = BuzzTestClient::connect(&url, &member)
+    let mut member_client = ColmenisTestClient::connect(&url, &member)
         .await
         .expect("reconnect member");
     let (accepted, msg) = add_member_with_role_ws(
@@ -4035,7 +4079,7 @@ async fn test_nip29_member_raises_guest_agent() {
     let channel_id = create_test_channel(&owner).await;
     record_agent_owner(&url, &agent, &human).await;
 
-    let mut owner_client = BuzzTestClient::connect(&url, &owner)
+    let mut owner_client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect owner");
     for pk in [&member, &human] {
@@ -4066,7 +4110,7 @@ async fn test_nip29_member_raises_guest_agent() {
         "an agent that joins by itself gets join_role"
     );
 
-    let mut member_client = BuzzTestClient::connect(&url, &member)
+    let mut member_client = ColmenisTestClient::connect(&url, &member)
         .await
         .expect("connect member");
     let (accepted, msg) = add_member_with_role_ws(
@@ -4107,7 +4151,7 @@ async fn test_nip29_announce_channel_wire_agent_owner_exception() {
         set_join_role_ws(&url, &channel_id, &agent, "guest").await,
         (true, String::new())
     );
-    let mut agent_client = BuzzTestClient::connect(&url, &agent)
+    let mut agent_client = ColmenisTestClient::connect(&url, &agent)
         .await
         .expect("reconnect agent");
     let first = agent_client
@@ -4135,7 +4179,7 @@ async fn test_nip29_announce_channel_wire_agent_owner_exception() {
     // An ordinary guest cannot edit the agent's message.
     let (accepted, msg) = join_ws(&url, &channel_id, &stranger).await;
     assert!(accepted, "stranger join: {msg}");
-    let mut stranger_client = BuzzTestClient::connect(&url, &stranger)
+    let mut stranger_client = ColmenisTestClient::connect(&url, &stranger)
         .await
         .expect("connect stranger");
     let ok = stranger_client
@@ -4150,7 +4194,7 @@ async fn test_nip29_announce_channel_wire_agent_owner_exception() {
 
     // The owner edits while not a member, then joins as a guest. As a guest
     // they still cannot post, but can edit and delete the agent's messages.
-    let mut human_client = BuzzTestClient::connect(&url, &human)
+    let mut human_client = ColmenisTestClient::connect(&url, &human)
         .await
         .expect("connect owner");
     let ok = human_client
@@ -4170,7 +4214,7 @@ async fn test_nip29_announce_channel_wire_agent_owner_exception() {
     let (accepted, msg) = post_ws(&url, &channel_id, &human, "owner post").await;
     assert!(!accepted, "a guest owner must not post");
     assert!(msg.contains("only members can post"), "{msg}");
-    let mut human_client = BuzzTestClient::connect(&url, &human)
+    let mut human_client = ColmenisTestClient::connect(&url, &human)
         .await
         .expect("reconnect owner");
     let ok = human_client
@@ -4216,7 +4260,7 @@ async fn test_nip29_guest_is_read_only_in_normal_channel() {
     assert!(accepted, "a joiner can post in a normal channel: {msg}");
 
     let self_hex = self_adder.public_key().to_hex();
-    let mut self_client = BuzzTestClient::connect(&url, &self_adder)
+    let mut self_client = ColmenisTestClient::connect(&url, &self_adder)
         .await
         .expect("connect self-adder");
     let (accepted, msg) = add_member_with_role_ws(
@@ -4250,7 +4294,7 @@ async fn test_nip29_guest_is_read_only_in_normal_channel() {
         "a self-add with no role tag must give join_role (member)"
     );
 
-    let mut owner_client = BuzzTestClient::connect(&url, &owner)
+    let mut owner_client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect owner");
     let (accepted, msg) = add_member_with_role_ws(
@@ -4292,7 +4336,7 @@ async fn test_nip29_put_user_cannot_demote_owner() {
 
     // The attack: attacker (not a member, not the creator) publishes
     // kind:9000 { h=channel, p=victim, role=member }.
-    let mut ws = BuzzTestClient::connect(&url, &attacker_keys)
+    let mut ws = ColmenisTestClient::connect(&url, &attacker_keys)
         .await
         .expect("connect as attacker");
     let event = EventBuilder::new(Kind::Custom(9000), "")
@@ -4344,7 +4388,7 @@ async fn test_nip29_owner_demotion_recovery_paths() {
         let channel_id = channel_id.clone();
         let url = url.clone();
         async move {
-            let mut ws = BuzzTestClient::connect(&url, &signer)
+            let mut ws = ColmenisTestClient::connect(&url, &signer)
                 .await
                 .expect("connect");
             // `allow_self_tagging` is REQUIRED: EventBuilder otherwise silently
@@ -4389,7 +4433,7 @@ async fn test_nip29_owner_demotion_recovery_paths() {
 
     // `accepted` only means the event was stored — the membership side effect can
     // still fail. Read the authoritative roles back from the relay-signed 39002.
-    let mut ws = BuzzTestClient::connect(&url, &victim_keys)
+    let mut ws = ColmenisTestClient::connect(&url, &victim_keys)
         .await
         .expect("connect");
     let sid = sub_id("members-final");
@@ -4459,7 +4503,7 @@ async fn test_nip29_put_user_without_role_tag_preserves_role() {
     let channel_id = create_test_channel(&owner_a).await;
 
     // owner_a promotes owner_b, so the channel has two owners.
-    let mut ws = BuzzTestClient::connect(&url, &owner_a)
+    let mut ws = ColmenisTestClient::connect(&url, &owner_a)
         .await
         .expect("connect as owner_a");
     let promote = EventBuilder::new(Kind::Custom(9000), "")
@@ -4484,7 +4528,7 @@ async fn test_nip29_put_user_without_role_tag_preserves_role() {
     // The probe: owner_b sends a bare self-targeted PUT_USER — h + p, no `role`.
     // `allow_self_tagging` is required or EventBuilder drops the self `p` tag
     // (nostr-0.44.3 builder.rs:435-449) and the event fails as "missing p tag".
-    let mut ws = BuzzTestClient::connect(&url, &owner_b)
+    let mut ws = ColmenisTestClient::connect(&url, &owner_b)
         .await
         .expect("connect as owner_b");
     let bare = EventBuilder::new(Kind::Custom(9000), "")
@@ -4545,7 +4589,7 @@ async fn test_nip29_relay_rejects_role_change_by_unprivileged_actor() {
     let channel_id = create_test_channel(&owner_a).await;
 
     // owner_a promotes owner_b -> the channel has two owners.
-    let mut ws = BuzzTestClient::connect(&url, &owner_a)
+    let mut ws = ColmenisTestClient::connect(&url, &owner_a)
         .await
         .expect("connect as owner_a");
     let promote = EventBuilder::new(Kind::Custom(9000), "")
@@ -4561,7 +4605,7 @@ async fn test_nip29_relay_rejects_role_change_by_unprivileged_actor() {
     assert!(ok.accepted, "promote rejected: {}", ok.message);
 
     // The attacker joins the open channel as a plain member.
-    let mut ws = BuzzTestClient::connect(&url, &attacker)
+    let mut ws = ColmenisTestClient::connect(&url, &attacker)
         .await
         .expect("connect as attacker");
     let join = EventBuilder::new(Kind::Custom(9000), "")
@@ -4586,7 +4630,7 @@ async fn test_nip29_relay_rejects_role_change_by_unprivileged_actor() {
 
     // The probe: a plain member demotes a co-owner. Two owners remain, so only
     // the actor-authorization guard can reject this.
-    let mut ws = BuzzTestClient::connect(&url, &attacker)
+    let mut ws = ColmenisTestClient::connect(&url, &attacker)
         .await
         .expect("connect as attacker");
     let attack = EventBuilder::new(Kind::Custom(9000), "")
@@ -4644,7 +4688,7 @@ async fn test_nip29_relay_rejects_last_owner_self_demotion() {
 
     // The probe: the sole owner demotes themselves. Elevated actor, so the
     // actor check passes; the last-owner guard is the only thing left.
-    let mut ws = BuzzTestClient::connect(&url, &owner)
+    let mut ws = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect as owner");
     let demote = EventBuilder::new(Kind::Custom(9000), "")
@@ -4690,7 +4734,7 @@ async fn test_nip29_announce_channel_wire_workflow_send_needs_write_role() {
     let author_hex = author.public_key().to_hex();
     let channel_id = create_test_channel(&owner).await;
 
-    let mut owner_client = BuzzTestClient::connect(&url, &owner)
+    let mut owner_client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect owner");
     let (accepted, msg) = add_member_with_role_ws(
@@ -4761,7 +4805,7 @@ async fn test_nip29_announce_channel_wire_workflow_send_needs_write_role() {
     // Post a top-level message, then report whether a workflow reply to it
     // arrives within `wait`.
     async fn trigger_gets_reply(
-        client: &mut BuzzTestClient,
+        client: &mut ColmenisTestClient,
         owner: &Keys,
         channel_id: &str,
         wait: Duration,
@@ -4844,7 +4888,7 @@ async fn test_nip29_announce_channel_wire_overlong_name_is_refused_before_storag
         ])
         .sign_with_keys(&owner)
         .unwrap();
-    let mut client = BuzzTestClient::connect(&url, &owner)
+    let mut client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect owner");
     let ok = client.send_event(event).await.expect("send kind:9002");
@@ -4872,7 +4916,7 @@ async fn test_nip29_announce_channel_wire_overlong_name_is_refused_before_storag
         ])
         .sign_with_keys(&owner)
         .unwrap();
-    let mut client = BuzzTestClient::connect(&url, &owner)
+    let mut client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect owner");
     let ok = client.send_event(event).await.expect("send kind:9002");
@@ -4958,7 +5002,7 @@ async fn test_nip29_announce_channel_wire_workflow_commands_need_write_role() {
         let author = Keys::generate();
         let author_hex = author.public_key().to_hex();
         let channel_id = create_test_channel(&owner).await;
-        let mut owner_client = BuzzTestClient::connect(&url, &owner)
+        let mut owner_client = ColmenisTestClient::connect(&url, &owner)
             .await
             .expect("connect owner");
         let (accepted, msg) = add_member_with_role_ws(

@@ -3,7 +3,7 @@ use crate::{
     channel::{ChannelType, ChannelVisibility},
     Db,
 };
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use sqlx::PgPool;
 use uuid::Uuid;

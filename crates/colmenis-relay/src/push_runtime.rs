@@ -6,10 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use buzz_core::filter::{
+use chrono::{TimeDelta, Utc};
+use colmenis_core::filter::{
     filters_match, is_workflow_owner_attribution, reader_authorized_for_event,
 };
-use chrono::{TimeDelta, Utc};
 use nostr::Filter;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, error, warn};
@@ -131,7 +131,7 @@ async fn matcher_loop(state: &AppState) {
 /// batch's named-only channels (system channels and any type added later), and
 /// its listed channels, where a mention reaches a non-member.
 struct MatchContext {
-    leases: Vec<buzz_db::push::MatchLease>,
+    leases: Vec<colmenis_db::push::MatchLease>,
     memberships: std::collections::HashSet<(uuid::Uuid, Vec<u8>)>,
     named_only: NamedOnlyChannels,
     listed: std::collections::HashSet<uuid::Uuid>,
@@ -139,7 +139,7 @@ struct MatchContext {
 
 async fn load_match_context(
     state: &AppState,
-    batch: &buzz_db::push::ClaimedMatchBatch,
+    batch: &colmenis_db::push::ClaimedMatchBatch,
 ) -> anyhow::Result<MatchContext> {
     let leases = state.db.active_push_match_leases(batch.community).await?;
     let mut channels: Vec<uuid::Uuid> = batch
@@ -178,7 +178,7 @@ async fn load_match_context(
     })
 }
 
-async fn process_match_batch(state: &AppState, batch: buzz_db::push::ClaimedMatchBatch) {
+async fn process_match_batch(state: &AppState, batch: colmenis_db::push::ClaimedMatchBatch) {
     let community = batch.community;
     let context = match load_match_context(state, &batch).await {
         Ok(context) => context,
@@ -187,7 +187,7 @@ async fn process_match_batch(state: &AppState, batch: buzz_db::push::ClaimedMatc
             // the whole batch for retry. Jobs that keep failing are reaped by
             // the periodic sweep once their attempts are exhausted.
             warn!(%community, "push match context load failed: {e}");
-            metrics::counter!("buzz_push_match_jobs_total", "result" => "context_error")
+            metrics::counter!("colmenis_push_match_jobs_total", "result" => "context_error")
                 .increment(batch.jobs.len() as u64);
             let ids: Vec<Vec<u8>> = batch
                 .jobs
@@ -214,30 +214,32 @@ async fn process_match_batch(state: &AppState, batch: buzz_db::push::ClaimedMatc
     // Jobs whose wakes are pending the set-wise enqueue below: their
     // completion is decided by the flush, not by match evaluation.
     let mut pending = Vec::new();
-    let mut wakes: Vec<buzz_db::push::WakeRequest> = Vec::new();
+    let mut wakes: Vec<colmenis_db::push::WakeRequest> = Vec::new();
     for job in &batch.jobs {
         let match_queue_seconds = Utc::now()
             .signed_duration_since(job.event.received_at)
             .num_milliseconds()
             .max(0) as f64
             / 1_000.0;
-        metrics::histogram!("buzz_push_match_queue_seconds").record(match_queue_seconds);
+        metrics::histogram!("colmenis_push_match_queue_seconds").record(match_queue_seconds);
         let event_id = job.event.event.id.as_bytes().to_vec();
         match match_job(job, &context) {
             Ok(job_wakes) if job_wakes.is_empty() => {
-                metrics::counter!("buzz_push_match_jobs_total", "result" => "unmatched")
+                metrics::counter!("colmenis_push_match_jobs_total", "result" => "unmatched")
                     .increment(1);
                 completed.push(event_id);
             }
             Ok(job_wakes) => {
-                metrics::counter!("buzz_push_match_jobs_total", "result" => "matched").increment(1);
+                metrics::counter!("colmenis_push_match_jobs_total", "result" => "matched")
+                    .increment(1);
                 pending.push((event_id, job.attempt));
                 wakes.extend(job_wakes);
             }
             Err(e) => {
-                metrics::counter!("buzz_push_match_jobs_total", "result" => "error").increment(1);
+                metrics::counter!("colmenis_push_match_jobs_total", "result" => "error")
+                    .increment(1);
                 warn!(event_id=%job.event.event.id, attempt=job.attempt, "push match failed: {e}");
-                if job.attempt >= buzz_db::push::MAX_MATCH_ATTEMPTS {
+                if job.attempt >= colmenis_db::push::MAX_MATCH_ATTEMPTS {
                     // A poison event/lease must not retry forever or pin
                     // delivered outbox retention through the rematch guard.
                     completed.push(event_id);
@@ -255,19 +257,19 @@ async fn process_match_batch(state: &AppState, batch: buzz_db::push::ClaimedMatc
         Ok(outcomes) => {
             for outcome in outcomes {
                 let result = match outcome {
-                    buzz_db::push::EnqueueWakeOutcome::Enqueued(_) => "enqueued",
-                    buzz_db::push::EnqueueWakeOutcome::Duplicate(_) => "duplicate",
-                    buzz_db::push::EnqueueWakeOutcome::InactiveLease => "inactive_lease",
+                    colmenis_db::push::EnqueueWakeOutcome::Enqueued(_) => "enqueued",
+                    colmenis_db::push::EnqueueWakeOutcome::Duplicate(_) => "duplicate",
+                    colmenis_db::push::EnqueueWakeOutcome::InactiveLease => "inactive_lease",
                 };
-                metrics::counter!("buzz_push_wakes_total", "result" => result).increment(1);
+                metrics::counter!("colmenis_push_wakes_total", "result" => result).increment(1);
             }
             completed.extend(pending.into_iter().map(|(event_id, _)| event_id));
         }
         Err(e) => {
-            metrics::counter!("buzz_push_wake_enqueue_errors_total").increment(1);
+            metrics::counter!("colmenis_push_wake_enqueue_errors_total").increment(1);
             warn!(%community, "push wake batch enqueue failed: {e}");
             for (event_id, attempt) in pending {
-                if attempt >= buzz_db::push::MAX_MATCH_ATTEMPTS {
+                if attempt >= colmenis_db::push::MAX_MATCH_ATTEMPTS {
                     completed.push(event_id);
                 } else {
                     retry.push(event_id);
@@ -299,9 +301,9 @@ async fn process_match_batch(state: &AppState, batch: buzz_db::push::ClaimedMatc
 /// Pure match evaluation: no DB access. Returns the wake requests this job
 /// owes, which the caller flushes set-wise for the whole batch.
 fn match_job(
-    job: &buzz_db::push::BatchedMatch,
+    job: &colmenis_db::push::BatchedMatch,
     context: &MatchContext,
-) -> anyhow::Result<Vec<buzz_db::push::WakeRequest>> {
+) -> anyhow::Result<Vec<colmenis_db::push::WakeRequest>> {
     let mut wakes = Vec::new();
     // Collected once per event: the per-lease check below runs for every
     // non-member lease on every listed-channel message.
@@ -366,7 +368,7 @@ fn match_job(
         if expires_at <= Utc::now().timestamp() {
             continue;
         }
-        wakes.push(buzz_db::push::WakeRequest {
+        wakes.push(colmenis_db::push::WakeRequest {
             author: lease.author.clone(),
             installation_id: lease.installation_id.clone(),
             lease_generation: lease.generation,
@@ -421,9 +423,9 @@ fn push_filter_reads_channel(
 /// still pass the connection gate.
 async fn channel_authorizes_wake(
     state: &AppState,
-    wake: &buzz_db::push::ClaimedWake,
+    wake: &colmenis_db::push::ClaimedWake,
     channel: uuid::Uuid,
-) -> buzz_db::Result<bool> {
+) -> colmenis_db::Result<bool> {
     if state
         .db
         .is_member(wake.community, channel, &wake.author)
@@ -432,7 +434,7 @@ async fn channel_authorizes_wake(
         return Ok(true);
     }
     // A non-member reads the channel only through REQ, so apply its gate.
-    let admission = buzz_db::operator_listener::DeliveryAdmission {
+    let admission = colmenis_db::operator_listener::DeliveryAdmission {
         require_membership: state.config.require_relay_membership,
         allow_owner_membership: state.config.allow_nip_oa_auth,
         require_allowlist: state.config.pubkey_allowlist_enabled,
@@ -468,7 +470,7 @@ fn push_filter_authorized_for_event(
     event: &nostr::Event,
     lease_author_hex: &str,
 ) -> bool {
-    if buzz_core::kind::event_kind_u32(event) != buzz_core::kind::KIND_GIFT_WRAP {
+    if colmenis_core::kind::event_kind_u32(event) != colmenis_core::kind::KIND_GIFT_WRAP {
         return true;
     }
     let p = nostr::SingleLetterTag::lowercase(nostr::Alphabet::P);
@@ -530,7 +532,7 @@ async fn delivery_worker_loop(state: &AppState) {
                         }
                     }
                     // Discovery is advisory; admission still enforces lifecycle.
-                    Err(e @ buzz_db::DbError::AccessDenied(_)) => {
+                    Err(e @ colmenis_db::DbError::AccessDenied(_)) => {
                         debug!(%community, "push wake claim refused: {e}")
                     }
                     Err(e) => warn!(%community, "push wake claim failed: {e}"),
@@ -550,15 +552,15 @@ async fn delivery_worker_loop(state: &AppState) {
 async fn deliver_one(
     state: &AppState,
     http: &reqwest::Client,
-    claimed: buzz_db::push::ClaimedWake,
+    claimed: colmenis_db::push::ClaimedWake,
 ) {
     let outcome = match state
         .db
         .revalidate_push_wake(claimed.community, claimed.id, claimed.claim_id)
         .await
     {
-        Ok(buzz_db::push::RevalidateWakeOutcome::Deliver(wake)) => wake,
-        Ok(buzz_db::push::RevalidateWakeOutcome::Suppressed) => {
+        Ok(colmenis_db::push::RevalidateWakeOutcome::Deliver(wake)) => wake,
+        Ok(colmenis_db::push::RevalidateWakeOutcome::Suppressed) => {
             let _ = state
                 .db
                 .fail_push_wake(claimed.community, claimed.id, claimed.claim_id)
@@ -578,7 +580,7 @@ async fn deliver_one(
             .num_milliseconds()
             .max(0) as f64
             / 1_000.0;
-        metrics::histogram!("buzz_push_wake_queue_seconds").record(wake_queue_seconds);
+        metrics::histogram!("colmenis_push_wake_queue_seconds").record(wake_queue_seconds);
     }
     if let Some(channel) = outcome.channel_id {
         match channel_authorizes_wake(state, &outcome, channel).await {
@@ -614,8 +616,8 @@ async fn deliver_one(
         .revalidate_push_wake(outcome.community, outcome.id, outcome.claim_id)
         .await
     {
-        Ok(buzz_db::push::RevalidateWakeOutcome::Deliver(wake)) => wake,
-        Ok(buzz_db::push::RevalidateWakeOutcome::Suppressed) => {
+        Ok(colmenis_db::push::RevalidateWakeOutcome::Deliver(wake)) => wake,
+        Ok(colmenis_db::push::RevalidateWakeOutcome::Suppressed) => {
             let _ = state
                 .db
                 .fail_push_wake(outcome.community, outcome.id, outcome.claim_id)
@@ -629,7 +631,7 @@ async fn deliver_one(
             return;
         }
     };
-    let serving_write = match buzz_deletion::acquire_serving_write(
+    let serving_write = match colmenis_deletion::acquire_serving_write(
         &state.db,
         outcome.community,
         "push_delivery",
@@ -672,12 +674,12 @@ async fn deliver_one(
         record_delivery("suppressed");
         return;
     }
-    metrics::counter!("buzz_push_gateway_requests_total").increment(1);
+    metrics::counter!("colmenis_push_gateway_requests_total").increment(1);
     let gateway_started = Instant::now();
     let protected = serving_write
         .protect(send_gateway_request(http, url, body, auth))
         .await;
-    metrics::histogram!("buzz_push_gateway_request_seconds")
+    metrics::histogram!("colmenis_push_gateway_request_seconds")
         .record(gateway_started.elapsed().as_secs_f64());
     let response = match protected {
         Ok(response) => response,
@@ -801,12 +803,12 @@ async fn send_gateway_request(
 }
 
 fn record_delivery(outcome: &'static str) {
-    metrics::counter!("buzz_push_deliveries_total", "outcome" => outcome).increment(1);
+    metrics::counter!("colmenis_push_deliveries_total", "outcome" => outcome).increment(1);
 }
 
 async fn retry_or_fail(
     state: &AppState,
-    wake: &buzz_db::push::ClaimedWake,
+    wake: &colmenis_db::push::ClaimedWake,
     delay: i64,
 ) -> &'static str {
     if wake.attempt >= MAX_ATTEMPTS {
@@ -892,7 +894,7 @@ mod tests {
         let future = uuid::Uuid::new_v4();
         let author = |keys: &nostr::Keys| keys.public_key().to_bytes().to_vec();
         let context = |keys: &nostr::Keys, filter: Value| MatchContext {
-            leases: vec![buzz_db::push::MatchLease {
+            leases: vec![colmenis_db::push::MatchLease {
                 author: author(keys),
                 installation_id: "phone".into(),
                 generation: 1,
@@ -914,8 +916,11 @@ mod tests {
             if let Some(channel) = channel {
                 event = event.tag(Tag::parse(["h", &channel.to_string()]).unwrap());
             }
-            buzz_db::push::BatchedMatch {
-                event: buzz_core::StoredEvent::new(event.sign_with_keys(&sender).unwrap(), channel),
+            colmenis_db::push::BatchedMatch {
+                event: colmenis_core::StoredEvent::new(
+                    event.sign_with_keys(&sender).unwrap(),
+                    channel,
+                ),
                 attempt: 1,
             }
         };
@@ -981,7 +986,7 @@ mod tests {
         // The mobile lease shape: wake on my `p`, ignore what I authored.
         let lease = |keys: &nostr::Keys| {
             let me = keys.public_key().to_hex();
-            buzz_db::push::MatchLease {
+            colmenis_db::push::MatchLease {
                 author: author(keys),
                 installation_id: "phone".into(),
                 generation: 1,
@@ -1007,7 +1012,7 @@ mod tests {
         let woken = |mentioned: &[&nostr::Keys]| -> Vec<Vec<u8>> {
             let event = EventBuilder::new(Kind::Custom(9), "workflow output")
                 .tag(Tag::parse(["p", &owner_hex, "", "owner"]).unwrap())
-                .tag(Tag::parse(["buzz:workflow", "true"]).unwrap())
+                .tag(Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"]).unwrap())
                 .tag(Tag::parse(["h", &channel.to_string()]).unwrap())
                 .tags(
                     mentioned
@@ -1016,8 +1021,8 @@ mod tests {
                 )
                 .sign_with_keys(&relay)
                 .unwrap();
-            let job = buzz_db::push::BatchedMatch {
-                event: buzz_core::StoredEvent::new(event, Some(channel)),
+            let job = colmenis_db::push::BatchedMatch {
+                event: colmenis_core::StoredEvent::new(event, Some(channel)),
                 attempt: 1,
             };
             match_job(&job, &context)
@@ -1039,7 +1044,7 @@ mod tests {
         let gated = |mentioned: &[&nostr::Keys]| {
             let me = agent.public_key().to_hex();
             let context = MatchContext {
-                leases: vec![buzz_db::push::MatchLease {
+                leases: vec![colmenis_db::push::MatchLease {
                     subscriptions: serde_json::json!([{
                         "filter": {"kinds": [9], "#p": [me]},
                         "class": "default",
@@ -1053,7 +1058,7 @@ mod tests {
             };
             let event = EventBuilder::new(Kind::Custom(9), "workflow output")
                 .tag(Tag::parse(["p", &owner_hex, "", "owner"]).unwrap())
-                .tag(Tag::parse(["buzz:workflow", "true"]).unwrap())
+                .tag(Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"]).unwrap())
                 .tag(Tag::parse(["h", &channel.to_string()]).unwrap())
                 .tags(
                     mentioned
@@ -1062,8 +1067,8 @@ mod tests {
                 )
                 .sign_with_keys(&relay)
                 .unwrap();
-            let job = buzz_db::push::BatchedMatch {
-                event: buzz_core::StoredEvent::new(event, Some(channel)),
+            let job = colmenis_db::push::BatchedMatch {
+                event: colmenis_core::StoredEvent::new(event, Some(channel)),
                 attempt: 1,
             };
             match_job(&job, &context).unwrap().len()
@@ -1088,7 +1093,7 @@ mod tests {
         let system = uuid::Uuid::new_v4();
         let me = outsider.public_key().to_hex();
         let context = |filter: Value| MatchContext {
-            leases: vec![buzz_db::push::MatchLease {
+            leases: vec![colmenis_db::push::MatchLease {
                 author: outsider.public_key().to_bytes().to_vec(),
                 installation_id: "phone".into(),
                 generation: 1,
@@ -1108,8 +1113,8 @@ mod tests {
                 )
                 .sign_with_keys(&sender)
                 .unwrap();
-            let job = buzz_db::push::BatchedMatch {
-                event: buzz_core::StoredEvent::new(event, Some(channel)),
+            let job = colmenis_db::push::BatchedMatch {
+                event: colmenis_core::StoredEvent::new(event, Some(channel)),
                 attempt: 1,
             };
             match_job(&job, &context(filter)).unwrap().len()
@@ -1131,7 +1136,10 @@ mod tests {
             wakes(
                 broad.clone(),
                 open,
-                &[&["p", &me, "", "owner"], &["buzz:workflow", "true"]]
+                &[
+                    &["p", &me, "", "owner"],
+                    &[colmenis_core::wire::WORKFLOW_TAG, "true"]
+                ]
             ),
             0,
             "owner attribution"
@@ -1293,7 +1301,7 @@ mod postgres_tests {
     #[ignore = "requires Postgres and Redis"]
     async fn workflow_messages_wake_whom_they_mention_not_their_owner() {
         use crate::handlers::group_state_postgres_tests::create_channel;
-        use buzz_workflow::action_sink::ActionSink;
+        use colmenis_workflow::action_sink::ActionSink;
 
         let state = crate::api::bridge::postgres_tests::bridge_handler_test_state()
             .await
@@ -1305,7 +1313,7 @@ mod postgres_tests {
             .await
             .expect("ensure community")
             .id;
-        let tenant = buzz_core::TenantContext::resolved(community, &host);
+        let tenant = colmenis_core::TenantContext::resolved(community, &host);
         let owner = nostr::Keys::generate();
         let agent = nostr::Keys::generate();
         let channel = create_channel(&state, &tenant, &owner, &[]).await;
@@ -1329,7 +1337,7 @@ mod postgres_tests {
                 community,
                 channel,
                 &agent_bytes,
-                buzz_core::channel::MemberRole::Bot,
+                colmenis_core::channel::MemberRole::Bot,
                 Some(&owner_bytes),
             )
             .await
@@ -1344,18 +1352,18 @@ mod postgres_tests {
                 {"filter": {"kinds": [9], "#p": [me]}, "class": "default", "ignore": ignore},
             ]);
             assert_eq!(
-                buzz_db::push::replace_active_lease(
+                colmenis_db::push::replace_active_lease(
                     state.db.pool(),
                     community,
                     &keys.public_key().to_bytes(),
                     "phone",
-                    buzz_db::push::LeaseVersion {
+                    colmenis_db::push::LeaseVersion {
                         source_event_id: &[n as u8 + 1; 32],
                         source_created_at: 10,
                         generation: 1,
                         expires_at: i64::MAX / 2,
                     },
-                    buzz_db::push::ActiveLease {
+                    colmenis_db::push::ActiveLease {
                         endpoint_hash: &[n as u8 + 42; 32],
                         endpoint_grant: "opaque-grant",
                         max_class: "default",
@@ -1364,7 +1372,7 @@ mod postgres_tests {
                 )
                 .await
                 .expect("activate lease"),
-                buzz_db::push::ReplaceLeaseOutcome::Accepted
+                colmenis_db::push::ReplaceLeaseOutcome::Accepted
             );
         }
 
@@ -1396,12 +1404,12 @@ mod postgres_tests {
                 .await
                 .expect("load message")
                 .expect("stored message");
-            jobs.push(buzz_db::push::BatchedMatch {
+            jobs.push(colmenis_db::push::BatchedMatch {
                 event: stored,
                 attempt: 1,
             });
         }
-        let batch = buzz_db::push::ClaimedMatchBatch {
+        let batch = colmenis_db::push::ClaimedMatchBatch {
             community,
             claim_id: uuid::Uuid::new_v4(),
             jobs,
@@ -1430,10 +1438,10 @@ mod postgres_tests {
         // live matching: only the message that mentions the owner is theirs.
         let owner_mentions = state
             .db
-            .query_events(&buzz_db::EventQuery {
+            .query_events(&colmenis_db::EventQuery {
                 kinds: Some(vec![9]),
                 p_tag_hex: Some(owner.public_key().to_hex()),
-                ..buzz_db::EventQuery::for_community(community)
+                ..colmenis_db::EventQuery::for_community(community)
             })
             .await
             .expect("query owner mentions");
@@ -1470,7 +1478,7 @@ mod postgres_tests {
             .await
             .expect("ensure community")
             .id;
-        let tenant = buzz_core::TenantContext::resolved(community, &host);
+        let tenant = colmenis_core::TenantContext::resolved(community, &host);
         let member = nostr::Keys::generate();
         let outsider = nostr::Keys::generate();
 
@@ -1490,18 +1498,18 @@ mod postgres_tests {
         for (n, (keys, install, subscriptions)) in leases.into_iter().enumerate() {
             let source = [n as u8 + 1; 32];
             assert_eq!(
-                buzz_db::push::replace_active_lease(
+                colmenis_db::push::replace_active_lease(
                     state.db.pool(),
                     community,
                     &keys.public_key().to_bytes(),
                     install,
-                    buzz_db::push::LeaseVersion {
+                    colmenis_db::push::LeaseVersion {
                         source_event_id: &source,
                         source_created_at: 10,
                         generation: 1,
                         expires_at: i64::MAX / 2,
                     },
-                    buzz_db::push::ActiveLease {
+                    colmenis_db::push::ActiveLease {
                         endpoint_hash: &[n as u8 + 42; 32],
                         endpoint_grant: "opaque-grant",
                         max_class: "default",
@@ -1510,7 +1518,7 @@ mod postgres_tests {
                 )
                 .await
                 .expect("activate lease"),
-                buzz_db::push::ReplaceLeaseOutcome::Accepted
+                colmenis_db::push::ReplaceLeaseOutcome::Accepted
             );
         }
 
@@ -1531,12 +1539,12 @@ mod postgres_tests {
                 .expect("load message")
                 .expect("stored message");
             assert_eq!(stored.channel_id, Some(channel));
-            jobs.push(buzz_db::push::BatchedMatch {
+            jobs.push(colmenis_db::push::BatchedMatch {
                 event: stored,
                 attempt: 1,
             });
         }
-        let batch = buzz_db::push::ClaimedMatchBatch {
+        let batch = colmenis_db::push::ClaimedMatchBatch {
             community,
             claim_id: uuid::Uuid::new_v4(),
             jobs,
@@ -1590,7 +1598,7 @@ mod postgres_tests {
             .await
             .expect("ensure community")
             .id;
-        let tenant = buzz_core::TenantContext::resolved(community, &host);
+        let tenant = colmenis_core::TenantContext::resolved(community, &host);
         let owner = nostr::Keys::generate();
         let outsider = nostr::Keys::generate();
         let outsider_bytes = outsider.public_key().to_bytes().to_vec();
@@ -1622,18 +1630,18 @@ mod postgres_tests {
             "ignore": [{"kinds": [9], "authors": [me]}],
         }]);
         assert_eq!(
-            buzz_db::push::replace_active_lease(
+            colmenis_db::push::replace_active_lease(
                 state.db.pool(),
                 community,
                 &outsider.public_key().to_bytes(),
                 "phone",
-                buzz_db::push::LeaseVersion {
+                colmenis_db::push::LeaseVersion {
                     source_event_id: &[1; 32],
                     source_created_at: 10,
                     generation: 1,
                     expires_at: i64::MAX / 2,
                 },
-                buzz_db::push::ActiveLease {
+                colmenis_db::push::ActiveLease {
                     endpoint_hash: &[42; 32],
                     endpoint_grant: "opaque-grant",
                     max_class: "default",
@@ -1642,7 +1650,7 @@ mod postgres_tests {
             )
             .await
             .expect("activate lease"),
-            buzz_db::push::ReplaceLeaseOutcome::Accepted
+            colmenis_db::push::ReplaceLeaseOutcome::Accepted
         );
 
         let mut jobs = Vec::new();
@@ -1670,12 +1678,12 @@ mod postgres_tests {
                 .expect("load message")
                 .expect("stored message");
             assert_eq!(stored.channel_id, Some(channel));
-            jobs.push(buzz_db::push::BatchedMatch {
+            jobs.push(colmenis_db::push::BatchedMatch {
                 event: stored,
                 attempt: 1,
             });
         }
-        let batch = buzz_db::push::ClaimedMatchBatch {
+        let batch = colmenis_db::push::ClaimedMatchBatch {
             community,
             claim_id: uuid::Uuid::new_v4(),
             jobs,
@@ -1702,7 +1710,7 @@ mod postgres_tests {
             "a mention does not add the non-member"
         );
 
-        let wake = |job: &buzz_db::push::BatchedMatch| buzz_db::push::ClaimedWake {
+        let wake = |job: &colmenis_db::push::BatchedMatch| colmenis_db::push::ClaimedWake {
             community,
             id: uuid::Uuid::new_v4(),
             claim_id: uuid::Uuid::new_v4(),

@@ -1,7 +1,7 @@
-//! Runs the real `buzz` binary against a local fake relay to check the
+//! Runs the real `colmenis` binary against a local fake relay to check the
 //! process exit code of `raw publish` when the relay refuses the event.
 //!
-//! The child gets none of the caller's `BUZZ_*` variables, so an agent's
+//! The child gets none of the caller's `COLMENIS_*` variables, so an agent's
 //! inherited auth tag or federated identity cannot change the outcome.
 
 use std::process::Command;
@@ -48,9 +48,9 @@ async fn raw_publish_exits_2_when_the_relay_refuses() {
     let (url, submitted) = refusing_relay().await;
     let key = nostr::Keys::generate().secret_key().to_secret_hex();
 
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_buzz"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_colmenis"));
     for (name, _) in std::env::vars_os() {
-        if name.to_string_lossy().starts_with("BUZZ_") {
+        if name.to_string_lossy().starts_with("COLMENIS_") {
             cmd.env_remove(name);
         }
     }

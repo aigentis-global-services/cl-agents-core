@@ -1,12 +1,12 @@
 //! Local mesh serve→client→inference smoke test.
 //!
-//! Proves the full Buzz shared compute serve→consume path on a single box,
+//! Proves the full Colmenis shared compute serve→consume path on a single box,
 //! without a relay or Nostr discovery:
 //!
 //!   1. Start a SERVE node hosting a GGUF (the `serve::start` path desktop
 //!      uses in Share-compute mode), and read its mesh invite token.
 //!   2. Start a CLIENT node joined to that serve node via the invite token
-//!      (the `client::start` path a Buzz shared compute agent uses), binding
+//!      (the `client::start` path a Colmenis shared compute agent uses), binding
 //!      its own local OpenAI-compatible endpoint.
 //!   3. Drive one chat completion against the CLIENT endpoint and assert it
 //!      routed through the mesh to the serve node and produced real output.
@@ -19,11 +19,11 @@
 //!
 //! Usage:
 //!   # default model is a ~100MB instruct model, downloaded on first run:
-//!   cargo run -p buzz-relay --example mesh_serve_client_smoke
+//!   cargo run -p colmenis-relay --example mesh_serve_client_smoke
 //!
 //!   # or point at any local .gguf / hf model ref (e.g. the on-hardware 35B):
 //!   MESH_SMOKE_MODEL=/path/to/model.gguf \
-//!     cargo run -p buzz-relay --example mesh_serve_client_smoke
+//!     cargo run -p colmenis-relay --example mesh_serve_client_smoke
 use std::time::Duration;
 
 use mesh_llm_sdk::{client, serve, MeshDiscoveryMode};

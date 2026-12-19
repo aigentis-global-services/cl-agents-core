@@ -1,10 +1,10 @@
 {{/* Standard naming/labels helpers. */}}
 
-{{- define "buzz.name" -}}
+{{- define "colmenis.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "buzz.fullname" -}}
+{{- define "colmenis.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -18,48 +18,48 @@
 {{- end -}}
 
 {{/* Kubernetes CronJob names are limited to 52 characters. */}}
-{{- define "buzz.cronJobName" -}}
+{{- define "colmenis.cronJobName" -}}
 {{- $maxBaseLength := sub 51 (len .suffix) | int -}}
-{{- $base := include "buzz.fullname" .root | trunc $maxBaseLength | trimSuffix "-" -}}
+{{- $base := include "colmenis.fullname" .root | trunc $maxBaseLength | trimSuffix "-" -}}
 {{- printf "%s-%s" $base .suffix -}}
 {{- end -}}
 
-{{- define "buzz.chart" -}}
+{{- define "colmenis.chart" -}}
 {{- printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "buzz.labels" -}}
-helm.sh/chart: {{ include "buzz.chart" . }}
-{{ include "buzz.selectorLabels" . }}
+{{- define "colmenis.labels" -}}
+helm.sh/chart: {{ include "colmenis.chart" . }}
+{{ include "colmenis.selectorLabels" . }}
 {{- if .Chart.AppVersion }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
-app.kubernetes.io/part-of: buzz
+app.kubernetes.io/part-of: colmenis
 {{- end -}}
 
-{{- define "buzz.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "buzz.name" . }}
+{{- define "colmenis.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "colmenis.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{/* Relay-specific selector: scopes the relay Deployment + Service so they do
      not also match the quickstart MinIO pods, which share the base
      selectorLabels but carry their own component label. */}}
-{{- define "buzz.relaySelectorLabels" -}}
-{{ include "buzz.selectorLabels" . }}
+{{- define "colmenis.relaySelectorLabels" -}}
+{{ include "colmenis.selectorLabels" . }}
 app.kubernetes.io/component: relay
 {{- end -}}
 
-{{- define "buzz.serviceAccountName" -}}
+{{- define "colmenis.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
-{{- default (include "buzz.fullname" .) .Values.serviceAccount.name -}}
+{{- default (include "colmenis.fullname" .) .Values.serviceAccount.name -}}
 {{- else -}}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
 
-{{- define "buzz.image" -}}
+{{- define "colmenis.image" -}}
 {{- if .Values.image.digest -}}
 {{- printf "%s@%s" .Values.image.repository .Values.image.digest -}}
 {{- else -}}
@@ -68,7 +68,7 @@ app.kubernetes.io/component: relay
 {{- end -}}
 {{- end -}}
 
-{{- define "buzz.imageRevision" -}}
+{{- define "colmenis.imageRevision" -}}
 {{- if .Values.image.digest -}}
 {{- .Values.image.digest -}}
 {{- else -}}
@@ -84,9 +84,9 @@ use, which promotion tooling writes together with image.digest — otherwise the
 digest, otherwise Chart.AppVersion. The chart owns this label so a wrapper never
 has to pin a second copy of the image identity that silently drifts; the exact
 runtime identity stays in the image reference and in
-BUZZ_STORAGE_SNAPSHOT_CODE_SHA ("buzz.imageRevision").
+COLMENIS_STORAGE_SNAPSHOT_CODE_SHA ("colmenis.imageRevision").
 */}}
-{{- define "buzz.imageVersionSource" -}}
+{{- define "colmenis.imageVersionSource" -}}
 {{- if .Values.image.tag -}}
 {{- .Values.image.tag -}}
 {{- else if .Values.image.digest -}}
@@ -97,7 +97,7 @@ BUZZ_STORAGE_SNAPSHOT_CODE_SHA ("buzz.imageRevision").
 {{- end -}}
 
 {{/*
-Kubernetes-label-safe rendering of "buzz.imageVersionSource".
+Kubernetes-label-safe rendering of "colmenis.imageVersionSource".
 
 A label value is at most 63 bytes, must begin and end with an alphanumeric,
 and may otherwise contain only [-._a-zA-Z0-9]. image.tag is an unconstrained
@@ -142,8 +142,8 @@ helper kept a sanitized prefix plus 10 hex characters of SHA-256, and that
 is not worth a forgeable telemetry identity when the exact revision is always
 available in the image reference itself.
 */}}
-{{- define "buzz.imageVersionLabel" -}}
-{{- $revision := include "buzz.imageVersionSource" . -}}
+{{- define "colmenis.imageVersionLabel" -}}
+{{- $revision := include "colmenis.imageVersionSource" . -}}
 {{- if regexMatch "^sha256:[0-9a-f]{64}$" $revision -}}
 {{- $revision | trimPrefix "sha256:" | trunc 63 -}}
 {{- else if and (le (len $revision) 63) (regexMatch "^[a-z0-9]([-._a-z0-9]*[a-z0-9])?$" $revision) (not (contains "__" $revision)) (not (regexMatch "^[0-9a-f]{63}$" $revision)) -}}
@@ -157,10 +157,10 @@ available in the image reference itself.
 Pod-template labels for a chart-managed workload: the caller's podLabels with
 the chart-owned Datadog version merged on top. Every other key, including
 tags.datadoghq.com/env and tags.datadoghq.com/service, passes through.
-Usage: include "buzz.podLabelsWithVersion" (dict "root" $ "labels" $podLabels)
+Usage: include "colmenis.podLabelsWithVersion" (dict "root" $ "labels" $podLabels)
 */}}
-{{- define "buzz.podLabelsWithVersion" -}}
-{{- $labels := merge (dict "tags.datadoghq.com/version" (include "buzz.imageVersionLabel" .root)) (.labels | default dict) -}}
+{{- define "colmenis.podLabelsWithVersion" -}}
+{{- $labels := merge (dict "tags.datadoghq.com/version" (include "colmenis.imageVersionLabel" .root)) (.labels | default dict) -}}
 {{- toYaml $labels -}}
 {{- end -}}
 
@@ -168,50 +168,50 @@ Usage: include "buzz.podLabelsWithVersion" (dict "root" $ "labels" $podLabels)
 Name of the chart-managed Secret holding relay-identity material and any
 chart-composed connection strings.
 */}}
-{{- define "buzz.chartSecretName" -}}
-{{- printf "%s-relay" (include "buzz.fullname" .) -}}
+{{- define "colmenis.chartSecretName" -}}
+{{- printf "%s-relay" (include "colmenis.fullname" .) -}}
 {{- end -}}
 
 {{/*
 The Secret name the relay should pull env from. If the operator supplied
 secrets.existingSecret, use that. Otherwise use the chart-managed one.
 */}}
-{{- define "buzz.envSecretName" -}}
+{{- define "colmenis.envSecretName" -}}
 {{- if .Values.secrets.existingSecret -}}
 {{- .Values.secrets.existingSecret -}}
 {{- else -}}
-{{- include "buzz.chartSecretName" . -}}
+{{- include "colmenis.chartSecretName" . -}}
 {{- end -}}
 {{- end -}}
 
 {{/* Host derived from relayUrl, used as ingress default + media domain. */}}
-{{- define "buzz.relayHost" -}}
+{{- define "colmenis.relayHost" -}}
 {{- $url := required "relayUrl is required: set --set relayUrl=wss://your.domain" .Values.relayUrl -}}
 {{- $stripped := $url | replace "wss://" "" | replace "ws://" "" | replace "https://" "" | replace "http://" "" -}}
 {{- first (splitList "/" $stripped) -}}
 {{- end -}}
 
 {{/* Default media base URL: https://<host>/media derived from relayUrl. */}}
-{{- define "buzz.mediaBaseUrl" -}}
+{{- define "colmenis.mediaBaseUrl" -}}
 {{- if .Values.mediaBaseUrl -}}
 {{- .Values.mediaBaseUrl -}}
 {{- else -}}
-{{- printf "https://%s/media" (include "buzz.relayHost" .) -}}
+{{- printf "https://%s/media" (include "colmenis.relayHost" .) -}}
 {{- end -}}
 {{- end -}}
 
 {{/* Quickstart-only in-cluster service hostnames (eval profile). */}}
-{{- define "buzz.minioFullname" -}}
-{{- printf "%s-minio" (include "buzz.fullname" .) -}}
+{{- define "colmenis.minioFullname" -}}
+{{- printf "%s-minio" (include "colmenis.fullname" .) -}}
 {{- end -}}
 
 {{/* In-cluster MinIO endpoint, used when minio.enabled and s3.endpoint unset. */}}
-{{- define "buzz.minioEndpoint" -}}
-{{- printf "http://%s.%s.svc.cluster.local:9000" (include "buzz.minioFullname" .) .Release.Namespace -}}
+{{- define "colmenis.minioEndpoint" -}}
+{{- printf "http://%s.%s.svc.cluster.local:9000" (include "colmenis.minioFullname" .) .Release.Namespace -}}
 {{- end -}}
 
 {{/* Minimum number of relay replicas the release can run. */}}
-{{- define "buzz.minimumReplicas" -}}
+{{- define "colmenis.minimumReplicas" -}}
 {{- if .Values.autoscaling.enabled -}}
 {{- .Values.autoscaling.minReplicas -}}
 {{- else -}}
@@ -221,24 +221,24 @@ secrets.existingSecret, use that. Otherwise use the chart-managed one.
 
 {{/* Effective huddle-audio availability. Nil means safe chart default: on for
      one replica, off for multi-pod until an SFU/shared-room story exists. */}}
-{{- define "buzz.huddleAudioAvailable" -}}
+{{- define "colmenis.huddleAudioAvailable" -}}
 {{- if kindIs "invalid" .Values.relay.huddleAudioAvailable -}}
-{{- if gt (include "buzz.minimumReplicas" . | int) 1 -}}false{{- else -}}true{{- end -}}
+{{- if gt (include "colmenis.minimumReplicas" . | int) 1 -}}false{{- else -}}true{{- end -}}
 {{- else -}}
 {{- .Values.relay.huddleAudioAvailable -}}
 {{- end -}}
 {{- end -}}
 
 {{/* Effective S3 endpoint: explicit s3.endpoint wins, else bundled MinIO. */}}
-{{- define "buzz.s3Endpoint" -}}
+{{- define "colmenis.s3Endpoint" -}}
 {{- if .Values.s3.endpoint -}}
 {{- .Values.s3.endpoint -}}
 {{- else if .Values.minio.enabled -}}
-{{- include "buzz.minioEndpoint" . -}}
+{{- include "colmenis.minioEndpoint" . -}}
 {{- end -}}
 {{- end -}}
 
-{{- define "buzz.pairingRelaySelectorLabels" -}}
-{{ include "buzz.selectorLabels" . }}
+{{- define "colmenis.pairingRelaySelectorLabels" -}}
+{{ include "colmenis.selectorLabels" . }}
 app.kubernetes.io/component: pairing-relay
 {{- end -}}

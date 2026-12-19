@@ -110,7 +110,7 @@ mod tests {
     #[tokio::test]
     async fn real_pipe_aborted_prompt_rejects_cleanup_and_later_requests() {
         use super::super::{AcpClient, AcpError};
-        let dir = std::env::temp_dir().join(format!("buzz-frame-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("colmenis-frame-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let release = dir.join("release");
         let capture = dir.join("capture");
@@ -158,7 +158,7 @@ mod tests {
     #[tokio::test]
     async fn real_pipe_completed_prompt_still_allows_normal_cancel() {
         use super::super::AcpClient;
-        let dir = std::env::temp_dir().join(format!("buzz-frame-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("colmenis-frame-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         let capture = dir.join("capture");
         let ready = dir.join("ready");

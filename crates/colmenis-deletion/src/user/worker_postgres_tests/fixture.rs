@@ -12,7 +12,7 @@ pub(super) struct Fixture {
     pub fail_listing: Arc<AtomicBool>,
     pub requests: Arc<AtomicUsize>,
     pub deleted: Arc<AtomicBool>,
-    storage: Arc<buzz_media::MediaStorage>,
+    storage: Arc<colmenis_media::MediaStorage>,
     server: tokio::task::JoinHandle<()>,
 }
 impl Drop for Fixture {
@@ -47,12 +47,12 @@ pub(super) async fn fixture() -> Fixture {
 }
 
 pub(super) async fn fixture_with_roles(roles: &[&str]) -> Fixture {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap();
     let pool = sqlx::PgPool::connect(&url).await.unwrap();
     let db = Db::from_pool(pool.clone());
-    if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+    if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
         db.migrate().await.unwrap();
     }
     let target = nostr::Keys::generate().public_key().to_hex();
@@ -93,13 +93,13 @@ pub(super) async fn fixture_with_roles(roles: &[&str]) -> Fixture {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let endpoint = format!("http://{}", listener.local_addr().unwrap());
     let storage = Arc::new(
-        buzz_media::MediaStorage::new(&buzz_media::MediaConfig {
+        colmenis_media::MediaStorage::new(&colmenis_media::MediaConfig {
             s3_endpoint: endpoint,
             s3_bucket: "test".into(),
             s3_access_key: "test".into(),
             s3_secret_key: "test".into(),
             s3_region: "us-east-1".into(),
-            s3_addressing_style: buzz_media::S3AddressingStyle::Path,
+            s3_addressing_style: colmenis_media::S3AddressingStyle::Path,
             max_image_bytes: 1,
             max_gif_bytes: 1,
             max_video_bytes: 1,

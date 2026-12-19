@@ -10,9 +10,9 @@ use std::{
 
 use serde_json::Value;
 
-use buzz_relay::lifecycle::StartupPhase;
-use buzz_relay::startup_steps;
-use buzz_relay::state::REDIS_BOOTSTRAP_FAILURE;
+use colmenis_relay::lifecycle::StartupPhase;
+use colmenis_relay::startup_steps;
+use colmenis_relay::state::REDIS_BOOTSTRAP_FAILURE;
 
 const VALID_RELAY_PRIVATE_KEY: &str =
     "0000000000000000000000000000000000000000000000000000000000000001";
@@ -36,20 +36,23 @@ struct CapturedStream {
 impl RelayProcess {
     fn spawn(environment: &[(&str, &str)]) -> Self {
         let scratch_dir =
-            std::env::temp_dir().join(format!("buzz-boot-lifecycle-{}", uuid::Uuid::new_v4()));
-        let mut command = Command::new(env!("CARGO_BIN_EXE_buzz-relay"));
+            std::env::temp_dir().join(format!("colmenis-boot-lifecycle-{}", uuid::Uuid::new_v4()));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_colmenis-relay"));
         command
             .env_clear()
             .env("RUST_BACKTRACE", "0")
-            .env("RUST_LOG", "buzz_relay=info")
-            .env("BUZZ_GIT_REPO_PATH", scratch_dir.join("repos"))
-            .env("BUZZ_GIT_PACK_CACHE_PATH", scratch_dir.join("pack-cache"))
+            .env("RUST_LOG", "colmenis_relay=info")
+            .env("COLMENIS_GIT_REPO_PATH", scratch_dir.join("repos"))
+            .env(
+                "COLMENIS_GIT_PACK_CACHE_PATH",
+                scratch_dir.join("pack-cache"),
+            )
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for (name, value) in environment {
             command.env(name, value);
         }
-        let mut child = command.spawn().expect("spawn buzz-relay child process");
+        let mut child = command.spawn().expect("spawn colmenis-relay child process");
         let stdout = child.stdout.take().expect("relay stdout pipe");
         let stderr = child.stderr.take().expect("relay stderr pipe");
         Self {
@@ -78,7 +81,7 @@ impl RelayProcess {
                 let child = self.child.as_mut().expect("relay child");
                 let _ = child.kill();
                 let _ = child.wait();
-                panic!("buzz-relay child exceeded {timeout:?}");
+                panic!("colmenis-relay child exceeded {timeout:?}");
             }
             thread::sleep(Duration::from_millis(10));
         };
@@ -166,7 +169,7 @@ fn scrape_metrics(port: u16) -> std::io::Result<String> {
 }
 
 fn wait_for_relay_metrics(process: &mut RelayProcess, port: u16) -> String {
-    wait_for_scraped_metric(process, port, "buzz_audit_enabled")
+    wait_for_scraped_metric(process, port, "colmenis_audit_enabled")
 }
 
 /// Polls the relay's own `/metrics` until `needle` appears, bounded by
@@ -264,27 +267,27 @@ fn assert_auth_metrics_have_stable_boot_zeros(scrape: &str) {
         "shutdown",
     ];
 
-    assert!(scrape.contains("# TYPE buzz_auth_attempts_total counter"));
-    assert!(scrape.contains("buzz_auth_attempts_total{method=\"nip42\"} 0"));
-    assert!(scrape.contains("# TYPE buzz_auth_outcomes_total counter"));
-    assert!(scrape.contains("# TYPE buzz_auth_duration_seconds histogram"));
-    assert!(scrape.contains("# TYPE buzz_auth_post_terminal_frames_total counter"));
-    assert!(scrape.contains("buzz_auth_post_terminal_frames_total{state=\"authenticated\"} 0"));
-    assert!(scrape.contains("buzz_auth_post_terminal_frames_total{state=\"failed\"} 0"));
-    assert!(scrape.contains("buzz_ws_authenticated_connections_active 0"));
+    assert!(scrape.contains("# TYPE colmenis_auth_attempts_total counter"));
+    assert!(scrape.contains("colmenis_auth_attempts_total{method=\"nip42\"} 0"));
+    assert!(scrape.contains("# TYPE colmenis_auth_outcomes_total counter"));
+    assert!(scrape.contains("# TYPE colmenis_auth_duration_seconds histogram"));
+    assert!(scrape.contains("# TYPE colmenis_auth_post_terminal_frames_total counter"));
+    assert!(scrape.contains("colmenis_auth_post_terminal_frames_total{state=\"authenticated\"} 0"));
+    assert!(scrape.contains("colmenis_auth_post_terminal_frames_total{state=\"failed\"} 0"));
+    assert!(scrape.contains("colmenis_ws_authenticated_connections_active 0"));
 
     for outcome in OUTCOMES {
         assert!(scrape.contains(&format!(
-            "buzz_auth_outcomes_total{{method=\"nip42\",outcome=\"{outcome}\"}} 0"
+            "colmenis_auth_outcomes_total{{method=\"nip42\",outcome=\"{outcome}\"}} 0"
         )));
         assert!(scrape.contains(&format!(
-            "buzz_auth_duration_seconds_count{{method=\"nip42\",outcome=\"{outcome}\"}} 0"
+            "colmenis_auth_duration_seconds_count{{method=\"nip42\",outcome=\"{outcome}\"}} 0"
         )));
         assert!(scrape.contains(&format!(
-            "buzz_auth_duration_seconds_sum{{method=\"nip42\",outcome=\"{outcome}\"}} 0"
+            "colmenis_auth_duration_seconds_sum{{method=\"nip42\",outcome=\"{outcome}\"}} 0"
         )));
         assert!(scrape.lines().any(|line| {
-            line.starts_with("buzz_auth_duration_seconds_bucket{")
+            line.starts_with("colmenis_auth_duration_seconds_bucket{")
                 && line.contains("le=\"+Inf\"")
                 && line.contains("method=\"nip42\"")
                 && line.contains(&format!("outcome=\"{outcome}\""))
@@ -299,7 +302,7 @@ fn lifecycle_events(output: &Output) -> Vec<Value> {
         .split(|byte| *byte == b'\n')
         .chain(output.stderr.split(|byte| *byte == b'\n'))
         .filter_map(|line| serde_json::from_slice::<Value>(line).ok())
-        .filter(|event| event["event_name"] == "buzz_process_lifecycle")
+        .filter(|event| event["event_name"] == "colmenis_process_lifecycle")
         .collect();
     events.sort_by_key(|event| event["sequence"].as_u64());
     events
@@ -309,7 +312,7 @@ fn lifecycle_events_from(bytes: &[u8]) -> Vec<Value> {
     bytes
         .split(|byte| *byte == b'\n')
         .filter_map(|line| serde_json::from_slice::<Value>(line).ok())
-        .filter(|event| event["event_name"] == "buzz_process_lifecycle")
+        .filter(|event| event["event_name"] == "colmenis_process_lifecycle")
         .collect()
 }
 
@@ -365,7 +368,7 @@ fn phases(events: &[Value]) -> Vec<&str> {
 fn invalid_config_terminalizes_at_main_even_with_logs_disabled() {
     let output = run_relay(&[
         ("RUST_LOG", "off"),
-        ("BUZZ_BIND_ADDR", "not-a-socket-address"),
+        ("COLMENIS_BIND_ADDR", "not-a-socket-address"),
     ]);
     assert!(!output.status.success());
     let events = lifecycle_events(&output);
@@ -395,7 +398,7 @@ fn invalid_config_terminalizes_at_main_even_with_logs_disabled() {
 fn config_filesystem_failure_has_a_bounded_terminal() {
     let output = run_relay(&[
         ("RUST_LOG", "off"),
-        ("BUZZ_GIT_REPO_PATH", "/dev/null/not-a-directory"),
+        ("COLMENIS_GIT_REPO_PATH", "/dev/null/not-a-directory"),
     ]);
     assert!(!output.status.success());
     let events = lifecycle_events(&output);
@@ -411,7 +414,7 @@ fn config_filesystem_failure_has_a_bounded_terminal() {
 
 #[test]
 fn invalid_config_value_has_the_same_bounded_terminal() {
-    let output = run_relay(&[("RUST_LOG", "off"), ("BUZZ_DRAIN_JITTER_MS", "bogus")]);
+    let output = run_relay(&[("RUST_LOG", "off"), ("COLMENIS_DRAIN_JITTER_MS", "bogus")]);
     assert!(!output.status.success());
     let events = lifecycle_events(&output);
     assert_accounting(&events);
@@ -429,7 +432,7 @@ fn configured_otlp_terminalizes_tracing_before_a_later_failure() {
     let output = run_relay(&[
         ("RUST_LOG", "off"),
         ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4317"),
-        ("BUZZ_BIND_ADDR", "not-a-socket-address"),
+        ("COLMENIS_BIND_ADDR", "not-a-socket-address"),
     ]);
     assert!(!output.status.success());
     let events = lifecycle_events(&output);
@@ -461,7 +464,7 @@ fn missing_key_stops_before_metrics_bind() {
 #[test]
 fn invalid_key_uses_a_bounded_reason_without_leaking_the_value() {
     let secret = "private-key-material-that-must-not-appear";
-    let output = run_relay(&[("BUZZ_RELAY_PRIVATE_KEY", secret)]);
+    let output = run_relay(&[("COLMENIS_RELAY_PRIVATE_KEY", secret)]);
     assert!(!output.status.success());
     let events = lifecycle_events(&output);
     assert_accounting(&events);
@@ -476,8 +479,8 @@ fn occupied_metrics_port_has_a_typed_bind_terminal() {
     let port = occupied.local_addr().expect("occupied address").port();
     let port = port.to_string();
     let output = run_relay(&[
-        ("BUZZ_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
-        ("BUZZ_METRICS_PORT", &port),
+        ("COLMENIS_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
+        ("COLMENIS_METRICS_PORT", &port),
     ]);
     assert!(!output.status.success());
     let events = lifecycle_events(&output);
@@ -492,7 +495,7 @@ fn otlp_build_failure_is_degraded_without_leaking_endpoint_credentials() {
     let endpoint = format!("https://telemetry-user:{secret}@[");
     let fake_database = TcpListener::bind(("127.0.0.1", 0)).expect("bind fake database");
     let database_url = format!(
-        "postgres://buzz@127.0.0.1:{}/buzz",
+        "postgres://colmenis@127.0.0.1:{}/colmenis",
         fake_database.local_addr().expect("database address").port()
     );
     let reserved = TcpListener::bind(("127.0.0.1", 0)).expect("reserve metrics port");
@@ -501,9 +504,9 @@ fn otlp_build_failure_is_degraded_without_leaking_endpoint_credentials() {
     let port_value = port.to_string();
     let mut process = RelayProcess::spawn(&[
         ("OTEL_EXPORTER_OTLP_ENDPOINT", &endpoint),
-        ("RUST_LOG", "buzz_relay=warn"),
-        ("BUZZ_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
-        ("BUZZ_METRICS_PORT", &port_value),
+        ("RUST_LOG", "colmenis_relay=warn"),
+        ("COLMENIS_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
+        ("COLMENIS_METRICS_PORT", &port_value),
         ("DATABASE_URL", &database_url),
     ]);
     let scrape = wait_for_relay_metrics(&mut process, port);
@@ -526,7 +529,7 @@ fn otlp_build_failure_is_degraded_without_leaking_endpoint_credentials() {
 fn successful_main_emits_complete_lifecycle_and_reports_current_startup_step() {
     let fake_database = TcpListener::bind(("127.0.0.1", 0)).expect("bind fake database");
     let database_url = format!(
-        "postgres://buzz@127.0.0.1:{}/buzz",
+        "postgres://colmenis@127.0.0.1:{}/colmenis",
         fake_database.local_addr().expect("database address").port()
     );
     let reserved = TcpListener::bind(("127.0.0.1", 0)).expect("reserve metrics port");
@@ -535,8 +538,8 @@ fn successful_main_emits_complete_lifecycle_and_reports_current_startup_step() {
     let port_value = port.to_string();
     let mut process = RelayProcess::spawn(&[
         ("RUST_LOG", "off"),
-        ("BUZZ_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
-        ("BUZZ_METRICS_PORT", &port_value),
+        ("COLMENIS_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
+        ("COLMENIS_METRICS_PORT", &port_value),
         ("DATABASE_URL", &database_url),
     ]);
     let scrape = wait_for_relay_metrics(&mut process, port);
@@ -740,12 +743,12 @@ mod postgres_tests {
 
         let (exited, output) = run_until_exit(
             &[
-                ("BUZZ_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
-                ("BUZZ_METRICS_PORT", &metrics_port),
-                ("BUZZ_HEALTH_PORT", &health_port_value),
+                ("COLMENIS_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
+                ("COLMENIS_METRICS_PORT", &metrics_port),
+                ("COLMENIS_HEALTH_PORT", &health_port_value),
                 ("DATABASE_URL", &database_url),
                 ("REDIS_URL", &redis_url),
-                ("BUZZ_GIT_CONFORMANCE_PROBE", "false"),
+                ("COLMENIS_GIT_CONFORMANCE_PROBE", "false"),
             ],
             CHILD_TIMEOUT,
         );
@@ -791,12 +794,12 @@ mod postgres_tests {
 
         let (exited, output) = run_until_exit(
             &[
-                ("BUZZ_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
-                ("BUZZ_METRICS_PORT", &metrics_port),
-                ("BUZZ_HEALTH_PORT", &health_port_value),
+                ("COLMENIS_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
+                ("COLMENIS_METRICS_PORT", &metrics_port),
+                ("COLMENIS_HEALTH_PORT", &health_port_value),
                 ("DATABASE_URL", &database_url),
                 ("REDIS_URL", redis_peer.redis_url()),
-                ("BUZZ_GIT_CONFORMANCE_PROBE", "false"),
+                ("COLMENIS_GIT_CONFORMANCE_PROBE", "false"),
             ],
             timeout,
         );
@@ -861,21 +864,21 @@ mod postgres_tests {
         let bind_addr = format!("127.0.0.1:{}", reserve_closed_port());
 
         let mut process = RelayProcess::spawn(&[
-            ("BUZZ_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
-            ("BUZZ_METRICS_PORT", &metrics_port_value),
-            ("BUZZ_HEALTH_PORT", &health_port_value),
-            ("BUZZ_BIND_ADDR", &bind_addr),
+            ("COLMENIS_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
+            ("COLMENIS_METRICS_PORT", &metrics_port_value),
+            ("COLMENIS_HEALTH_PORT", &health_port_value),
+            ("COLMENIS_BIND_ADDR", &bind_addr),
             ("DATABASE_URL", &database_url),
             ("REDIS_URL", &redis_url),
-            ("BUZZ_GIT_CONFORMANCE_PROBE", "false"),
+            ("COLMENIS_GIT_CONFORMANCE_PROBE", "false"),
         ]);
         let scrape = wait_for_scraped_metrics(
             &mut process,
             metrics_port,
             &[
-                "buzz_readiness_dependency_sample_completed_timestamp_seconds ",
-                "buzz_readiness_dependency_checks_total{",
-                "buzz_readiness_check_duration_seconds_count{check=\"overall\"}",
+                "colmenis_readiness_dependency_sample_completed_timestamp_seconds ",
+                "colmenis_readiness_dependency_checks_total{",
+                "colmenis_readiness_check_duration_seconds_count{check=\"overall\"}",
             ],
         );
         let output = process.terminate();
@@ -886,7 +889,7 @@ mod postgres_tests {
         );
 
         assert!(
-            !scrape.contains("buzz_readiness_checks_total{"),
+            !scrape.contains("colmenis_readiness_checks_total{"),
             "no readiness probe was sent, so the sampler alone produced this: {scrape}"
         );
         assert!(
@@ -908,7 +911,7 @@ mod postgres_tests {
         let redis_url = std::env::var("REDIS_URL")
             .expect("the postgres lane runs alongside Redis and exports REDIS_URL");
         let read_database_url = format!(
-            "postgres://buzz:buzz@127.0.0.1:{}/buzz", // sadscan:disable np.postgres.1
+            "postgres://colmenis:colmenis@127.0.0.1:{}/colmenis", // sadscan:disable np.postgres.1
             reserve_closed_port()
         );
         let metrics_port_value = reserve_closed_port().to_string();
@@ -917,14 +920,14 @@ mod postgres_tests {
         let bind_addr = format!("127.0.0.1:{}", reserve_closed_port());
 
         let mut process = RelayProcess::spawn(&[
-            ("BUZZ_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
-            ("BUZZ_METRICS_PORT", &metrics_port_value),
-            ("BUZZ_HEALTH_PORT", &health_port_value),
-            ("BUZZ_BIND_ADDR", &bind_addr),
+            ("COLMENIS_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
+            ("COLMENIS_METRICS_PORT", &metrics_port_value),
+            ("COLMENIS_HEALTH_PORT", &health_port_value),
+            ("COLMENIS_BIND_ADDR", &bind_addr),
             ("DATABASE_URL", &database_url),
             ("READ_DATABASE_URL", &read_database_url),
             ("REDIS_URL", &redis_url),
-            ("BUZZ_GIT_CONFORMANCE_PROBE", "false"),
+            ("COLMENIS_GIT_CONFORMANCE_PROBE", "false"),
         ]);
         let ready = wait_for_readiness(&mut process, health_port);
         let output = process.terminate();
@@ -998,19 +1001,22 @@ mod postgres_tests {
         let health_port_value = health_port.to_string();
         let bind_addr = format!("127.0.0.1:{}", reserve_closed_port());
         let mut environment = vec![
-            ("BUZZ_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
-            ("BUZZ_METRICS_PORT", metrics_port.as_str()),
-            ("BUZZ_HEALTH_PORT", health_port_value.as_str()),
-            ("BUZZ_BIND_ADDR", bind_addr.as_str()),
+            ("COLMENIS_RELAY_PRIVATE_KEY", VALID_RELAY_PRIVATE_KEY),
+            ("COLMENIS_METRICS_PORT", metrics_port.as_str()),
+            ("COLMENIS_HEALTH_PORT", health_port_value.as_str()),
+            ("COLMENIS_BIND_ADDR", bind_addr.as_str()),
             ("DATABASE_URL", database_url.as_str()),
             ("REDIS_URL", redis_url.as_str()),
-            ("BUZZ_GIT_CONFORMANCE_PROBE", "false"),
+            ("COLMENIS_GIT_CONFORMANCE_PROBE", "false"),
             // Shadow: off builds no resolver, so it loads no snapshot.
-            ("BUZZ_NIP_FI_MODE", "shadow"),
-            ("BUZZ_NIP_FI_COMMUNITY_SOURCE", "database"),
-            ("BUZZ_NIP_FI_ISSUERS", NIP_FI_ISSUERS),
-            ("BUZZ_NIP_FI_PROVISION_BINDING", NIP_FI_PROVISION_BINDING),
-            ("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600"),
+            ("COLMENIS_NIP_FI_MODE", "shadow"),
+            ("COLMENIS_NIP_FI_COMMUNITY_SOURCE", "database"),
+            ("COLMENIS_NIP_FI_ISSUERS", NIP_FI_ISSUERS),
+            (
+                "COLMENIS_NIP_FI_PROVISION_BINDING",
+                NIP_FI_PROVISION_BINDING,
+            ),
+            ("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600"),
         ];
         environment.extend_from_slice(extra);
         (RelayProcess::spawn(&environment), health_port)
@@ -1087,7 +1093,7 @@ mod postgres_tests {
     fn database_source_failed_snapshot_stops_boot_before_listeners_bind() {
         seed_bindings(2);
         let (process, health_port) =
-            spawn_database_source(&[("BUZZ_NIP_FI_SNAPSHOT_MAX_ROWS", "1")]);
+            spawn_database_source(&[("COLMENIS_NIP_FI_SNAPSHOT_MAX_ROWS", "1")]);
         let (exited, output) = wait_for_exit(process, CHILD_TIMEOUT);
         assert_failed_before_listeners(exited, &output, health_port, "OverCap");
     }
@@ -1100,7 +1106,7 @@ mod postgres_tests {
     fn database_source_slow_snapshot_times_out_before_listeners_bind() {
         seed_bindings(20_000);
         let (process, health_port) =
-            spawn_database_source(&[("BUZZ_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS", "1")]);
+            spawn_database_source(&[("COLMENIS_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS", "1")]);
         let (exited, output) = wait_for_exit(process, CHILD_TIMEOUT);
         assert_failed_before_listeners(exited, &output, health_port, "Timeout");
     }

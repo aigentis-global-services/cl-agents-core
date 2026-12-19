@@ -2,7 +2,7 @@ pub(super) mod postgres_tests {
     use super::super::*;
 
     pub(in crate::api::invites::postgres_tests) async fn fixture(
-    ) -> (Arc<AppState>, String, buzz_core::CommunityId, Keys) {
+    ) -> (Arc<AppState>, String, colmenis_core::CommunityId, Keys) {
         let host = format!("restricted-invite-{}.example", Uuid::new_v4().simple());
         let state = invite_test_state(&host)
             .await
@@ -151,7 +151,7 @@ pub(super) mod postgres_tests {
             .await
             .unwrap();
         let agent = Keys::generate();
-        let tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
+        let tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
         let response = post_with_owner_tag(
             state.clone(),
             &host,
@@ -279,7 +279,7 @@ pub(super) mod postgres_tests {
             eprintln!("skipping destructive fixture outside postgres-isolation wrapper");
             return;
         };
-        let url = std::env::var("BUZZ_TEST_DATABASE_URL").unwrap_or_default();
+        let url = std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap_or_default();
         assert!(
             wrapper_owns_database(&url, &identity.join(":")),
             "refusing destructive DDL on a shared database"
@@ -344,7 +344,7 @@ pub(super) mod postgres_tests {
         // Fail specifically inside owner materialization, after membership and
         // ban reads succeed. This fixture is wrapper-owned, as checked above.
         let owner = Keys::generate();
-        let tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &issuer.public_key(), "").unwrap();
+        let tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &issuer.public_key(), "").unwrap();
         let before: i64 = sqlx::query_scalar("SELECT count(*) FROM relay_invites")
             .fetch_one(state.db.pool())
             .await
@@ -387,7 +387,7 @@ pub(super) mod postgres_tests {
 
     fn wrapper_owns_database(url: &str, identity: &str) -> bool {
         let hash = hex::encode(Sha256::digest(identity.as_bytes()));
-        url.rsplit('/').next() == Some(format!("buzz_nt_{}", &hash[..24]).as_str())
+        url.rsplit('/').next() == Some(format!("colmenis_nt_{}", &hash[..24]).as_str())
     }
 
     #[test]
@@ -395,12 +395,12 @@ pub(super) mod postgres_tests {
         let identity = "run:binary:test:attempt";
         let hash = hex::encode(Sha256::digest(identity.as_bytes()));
         assert!(wrapper_owns_database(
-            &format!("postgres://localhost/buzz_nt_{}", &hash[..24]),
+            &format!("postgres://localhost/colmenis_nt_{}", &hash[..24]),
             identity
         ));
         for url in [
-            "postgres://localhost/buzz",
-            "postgres://localhost/buzz_nt_other",
+            "postgres://localhost/colmenis",
+            "postgres://localhost/colmenis_nt_other",
             "",
         ] {
             assert!(!wrapper_owns_database(url, identity));

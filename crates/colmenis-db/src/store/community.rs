@@ -1,8 +1,8 @@
 //! Community lifecycle and host-map persistence.
 
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -119,7 +119,7 @@ impl Db {
     /// Returns the community mapped to a normalized request host, if one exists.
     ///
     /// The caller owns host normalization and turns `None` into the fail-closed
-    /// request/connection error. buzz-db only reads the durable host map.
+    /// request/connection error. colmenis-db only reads the durable host map.
     pub async fn lookup_community_by_host(
         &self,
         normalized_host: &str,
@@ -418,7 +418,7 @@ impl Db {
     /// The reverse of [`lookup_community_by_host`]: used by side-effect
     /// producers that already hold a server-resolved `CommunityId` (e.g. the
     /// workflow action sink running a run owned by some community) and need a
-    /// fully-formed [`buzz_core::tenant::TenantContext`] — host included — to
+    /// fully-formed [`colmenis_core::tenant::TenantContext`] — host included — to
     /// fan out under *that* community rather than the deployment default. The
     /// community is authoritative; the host is read back for labelling only and
     /// is never used to re-derive the community.
@@ -984,7 +984,7 @@ impl Db {
     /// channel UUIDs, returns a map from channel id → owning community
     /// for every channel that exists (soft-deletes excluded).
     ///
-    /// Used by the runtime conformance read-seam emitters in `buzz-relay`:
+    /// Used by the runtime conformance read-seam emitters in `colmenis-relay`:
     /// after a `query_events`/`get_events_by_ids` returns N rows, the
     /// emitter collects distinct `channel_id`s, calls this once, then
     /// projects each row's true community label independently of the

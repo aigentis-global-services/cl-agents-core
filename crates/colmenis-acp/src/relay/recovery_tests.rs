@@ -15,7 +15,7 @@ fn fixture_event(channel: Uuid, n: u64, kind: u16) -> Event {
 async fn dispatch(
     client: &mut WsStream,
     state: &mut BgState,
-    tx: &mpsc::Sender<Option<BuzzEvent>>,
+    tx: &mpsc::Sender<Option<ColmenisEvent>>,
     frame: Value,
 ) {
     let (control_tx, _control_rx) = mpsc::channel(1);

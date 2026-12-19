@@ -1,8 +1,8 @@
 //! Replaceable-event persistence and coordinate locking.
 
-use buzz_core::{CommunityId, StoredEvent};
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_core::{CommunityId, StoredEvent};
+use colmenis_datastore_tracing::datastore_span;
 use uuid::Uuid;
 
 use crate::observability::{self, LockType, TransactionOperation};
@@ -110,7 +110,7 @@ async fn replace_parameterized_event_in_transaction_impl(
     precondition: ParameterizedReplacePrecondition<'_>,
 ) -> Result<ParameterizedReplaceResult> {
     let community_id = tx.community();
-    let kind_i32 = buzz_core::kind::event_kind_i32(event);
+    let kind_i32 = colmenis_core::kind::event_kind_i32(event);
     let pubkey_bytes = event.pubkey.to_bytes();
     let created_at_secs = event.created_at.as_secs() as i64;
     let created_at = DateTime::from_timestamp(created_at_secs, 0)
@@ -367,7 +367,7 @@ async fn replace_parameterized_event_in_transaction_impl(
 /// (`soft_delete_discovery_events`) retires the live head and still
 /// soft-deletes it.
 pub(crate) const fn hard_deletes_superseded(kind: i32) -> bool {
-    use buzz_core::kind::{
+    use colmenis_core::kind::{
         KIND_CHANNEL_PINS, KIND_IA_ARCHIVED_LIST, KIND_NIP29_GROUP_ADMINS,
         KIND_NIP29_GROUP_MEMBERS, KIND_NIP29_GROUP_METADATA, KIND_NIP43_MEMBERSHIP_LIST,
     };
@@ -495,7 +495,7 @@ pub(crate) async fn replace_addressable_event_under_lock(
     channel_id: Option<Uuid>,
 ) -> Result<(StoredEvent, bool)> {
     let community_id = tx.community();
-    let kind_i32 = buzz_core::kind::event_kind_i32(event);
+    let kind_i32 = colmenis_core::kind::event_kind_i32(event);
     let pubkey_bytes = event.pubkey.to_bytes();
     let created_at_secs = event.created_at.as_secs() as i64;
     let created_at = chrono::DateTime::from_timestamp(created_at_secs, 0)
@@ -605,7 +605,7 @@ pub(crate) async fn replace_addressable_event_under_lock(
 impl Db {
     /// Atomically replace a replaceable event: NIP-16 kinds (0, 3, 41, 10000–19999)
     /// and NIP-29 discovery state (39000–39002) written outside the relay's
-    /// locked group-state snapshots, e.g. by `buzz-admin`.
+    /// locked group-state snapshots, e.g. by `colmenis-admin`.
     ///
     /// Keeps only the event with the highest `created_at` per (kind, pubkey, channel_id).
     /// Same-second ties are broken by lowest event `id` (NIP-16 deterministic ordering).
@@ -633,7 +633,7 @@ impl Db {
             .observe(async {
                 take_replacement_lock(
                     &mut tx,
-                    buzz_core::kind::event_kind_i32(event),
+                    colmenis_core::kind::event_kind_i32(event),
                     &event.pubkey.to_bytes(),
                     channel_id,
                 )
@@ -694,7 +694,7 @@ impl Db {
                 let existing: Option<(chrono::DateTime<chrono::Utc>, Vec<u8>)> =
                     head.fetch_optional(tx.conn()).await?;
                 let event = build(existing.map(|(created_at, _)| created_at.timestamp() as u64))?;
-                if buzz_core::kind::event_kind_i32(&event) != kind
+                if colmenis_core::kind::event_kind_i32(&event) != kind
                     || event.pubkey.to_bytes().as_slice() != pubkey
                 {
                     return Err(DbError::InvalidData(
@@ -802,7 +802,7 @@ mod postgres_tests {
     use sqlx::PgPool;
     use std::time::Duration;
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1 -- local test-only credentials
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1 -- local test-only credentials
 
     async fn setup_db() -> Db {
         let database_url =
@@ -810,7 +810,7 @@ mod postgres_tests {
         let pool = PgPool::connect(&database_url)
             .await
             .expect("connect to test DB");
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() == Ok("migration") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() == Ok("migration") {
             migration::run_migrations(&pool)
                 .await
                 .expect("apply migration schema");
@@ -1267,7 +1267,7 @@ mod postgres_tests {
             (
                 "NIP-RS read state",
                 Path::Parameterized,
-                buzz_core::kind::KIND_READ_STATE as u16,
+                colmenis_core::kind::KIND_READ_STATE as u16,
                 Some(format!("read-state:{}", "a".repeat(32))),
                 vec![["t", "read-state"]],
                 people_p(),
@@ -1276,7 +1276,7 @@ mod postgres_tests {
             (
                 "NIP-RS unread record",
                 Path::Parameterized,
-                buzz_core::kind::KIND_READ_STATE as u16,
+                colmenis_core::kind::KIND_READ_STATE as u16,
                 Some(format!("read-state-unread-v2:{}", "a".repeat(32))),
                 vec![["t", "read-state-unread-v2"]],
                 people_p(),
@@ -1285,7 +1285,7 @@ mod postgres_tests {
             (
                 "NIP-RS unread prefix with read-state tag",
                 Path::Parameterized,
-                buzz_core::kind::KIND_READ_STATE as u16,
+                colmenis_core::kind::KIND_READ_STATE as u16,
                 Some(format!("read-state-unread-v2:{}", "b".repeat(32))),
                 vec![["t", "read-state"]],
                 people_p(),
@@ -1294,7 +1294,7 @@ mod postgres_tests {
             (
                 "NIP-RS thread follows",
                 Path::Parameterized,
-                buzz_core::kind::KIND_READ_STATE as u16,
+                colmenis_core::kind::KIND_READ_STATE as u16,
                 Some(format!("thread-follows:{}", "a".repeat(32))),
                 vec![["t", "thread-follows"]],
                 people_p(),
@@ -1303,7 +1303,7 @@ mod postgres_tests {
             (
                 "NIP-RS thread follows with read-state tag",
                 Path::Parameterized,
-                buzz_core::kind::KIND_READ_STATE as u16,
+                colmenis_core::kind::KIND_READ_STATE as u16,
                 Some(format!("thread-follows:{}", "b".repeat(32))),
                 vec![["t", "read-state"]],
                 people_p(),
@@ -1312,9 +1312,9 @@ mod postgres_tests {
             (
                 "mesh status",
                 Path::Parameterized,
-                buzz_core::kind::KIND_BOOKMARK_SET as u16,
+                colmenis_core::kind::KIND_BOOKMARK_SET as u16,
                 Some("buzz-mesh-member-status:owner-test".to_owned()),
-                vec![["k", "buzz-mesh-status"]],
+                vec![["k", colmenis_core::wire::MESH_STATUS_TAG]],
                 people_p(),
                 true,
             ),
@@ -1428,16 +1428,22 @@ mod postgres_tests {
             Tag::parse(["t", "read-state"]).expect("t tag"),
         ];
         let base = Timestamp::now().as_secs();
-        let old = EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_READ_STATE as u16), "old")
-            .tags(tags.clone())
-            .custom_created_at(Timestamp::from(base))
-            .sign_with_keys(&keys)
-            .expect("sign old");
-        let new = EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_READ_STATE as u16), "new")
-            .tags(tags)
-            .custom_created_at(Timestamp::from(base + 1))
-            .sign_with_keys(&keys)
-            .expect("sign new");
+        let old = EventBuilder::new(
+            Kind::Custom(colmenis_core::kind::KIND_READ_STATE as u16),
+            "old",
+        )
+        .tags(tags.clone())
+        .custom_created_at(Timestamp::from(base))
+        .sign_with_keys(&keys)
+        .expect("sign old");
+        let new = EventBuilder::new(
+            Kind::Custom(colmenis_core::kind::KIND_READ_STATE as u16),
+            "new",
+        )
+        .tags(tags)
+        .custom_created_at(Timestamp::from(base + 1))
+        .sign_with_keys(&keys)
+        .expect("sign new");
 
         assert!(
             db.replace_parameterized_event(community, &old, &d_tag, None)
@@ -1467,7 +1473,7 @@ mod postgres_tests {
             event::soft_delete_by_coordinate(
                 &db.pool,
                 community,
-                i32::from(buzz_core::kind::KIND_READ_STATE as u16),
+                i32::from(colmenis_core::kind::KIND_READ_STATE as u16),
                 &keys.public_key().to_bytes(),
                 &d_tag,
                 (base + 1) as i64,
@@ -1536,7 +1542,7 @@ mod postgres_tests {
             let d_tag = format!("thread-follows:{}", slot.repeat(32));
             let version = |offset: u64, content: &str| {
                 EventBuilder::new(
-                    Kind::Custom(buzz_core::kind::KIND_READ_STATE as u16),
+                    Kind::Custom(colmenis_core::kind::KIND_READ_STATE as u16),
                     content,
                 )
                 .tags(vec![
@@ -1665,7 +1671,7 @@ mod postgres_tests {
 
         let d_tag = format!("read-state:{}", "f".repeat(32));
         let parameterized = EventBuilder::new(
-            Kind::Custom(buzz_core::kind::KIND_READ_STATE as u16),
+            Kind::Custom(colmenis_core::kind::KIND_READ_STATE as u16),
             "fenced-parameterized",
         )
         .tags(vec![Tag::parse(["d", d_tag.as_str()]).expect("d tag")])
@@ -1693,11 +1699,14 @@ mod postgres_tests {
         let d_tag = format!("transactional-project-{}", Uuid::new_v4().simple());
         let base = Timestamp::now().as_secs();
         let event = |content: &str, timestamp: u64| {
-            EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_PROJECT as u16), content)
-                .tags(vec![Tag::parse(["d", d_tag.as_str()]).expect("d tag")])
-                .custom_created_at(Timestamp::from(timestamp))
-                .sign_with_keys(&keys)
-                .expect("sign project")
+            EventBuilder::new(
+                Kind::Custom(colmenis_core::kind::KIND_PROJECT as u16),
+                content,
+            )
+            .tags(vec![Tag::parse(["d", d_tag.as_str()]).expect("d tag")])
+            .custom_created_at(Timestamp::from(timestamp))
+            .sign_with_keys(&keys)
+            .expect("sign project")
         };
         let old = event("old", base);
         let new = event("new", base + 1);
@@ -1736,7 +1745,7 @@ mod postgres_tests {
              AND d_tag=$4 AND deleted_at IS NULL",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_PROJECT as i32)
+        .bind(colmenis_core::kind::KIND_PROJECT as i32)
         .bind(keys.public_key().to_bytes())
         .bind(&d_tag)
         .fetch_one(&db.pool)
@@ -1768,7 +1777,7 @@ mod postgres_tests {
 
         let missing_d_tag = format!("missing-project-{}", Uuid::new_v4().simple());
         let missing = EventBuilder::new(
-            Kind::Custom(buzz_core::kind::KIND_PROJECT as u16),
+            Kind::Custom(colmenis_core::kind::KIND_PROJECT as u16),
             "missing",
         )
         .tags(vec![
@@ -1819,16 +1828,22 @@ mod postgres_tests {
             ]
         };
         let base = Timestamp::now().as_secs();
-        let old = EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_PROJECT as u16), "old")
-            .tags(tags())
-            .custom_created_at(Timestamp::from(base))
-            .sign_with_keys(&keys)
-            .expect("sign old project");
-        let new = EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_PROJECT as u16), "new")
-            .tags(tags())
-            .custom_created_at(Timestamp::from(base + 1))
-            .sign_with_keys(&keys)
-            .expect("sign new project");
+        let old = EventBuilder::new(
+            Kind::Custom(colmenis_core::kind::KIND_PROJECT as u16),
+            "old",
+        )
+        .tags(tags())
+        .custom_created_at(Timestamp::from(base))
+        .sign_with_keys(&keys)
+        .expect("sign old project");
+        let new = EventBuilder::new(
+            Kind::Custom(colmenis_core::kind::KIND_PROJECT as u16),
+            "new",
+        )
+        .tags(tags())
+        .custom_created_at(Timestamp::from(base + 1))
+        .sign_with_keys(&keys)
+        .expect("sign new project");
 
         assert!(
             db.replace_parameterized_event(community, &old, &d_tag, None)
@@ -1879,7 +1894,7 @@ mod postgres_tests {
              AND d_tag=$4 AND deleted_at IS NULL",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_PROJECT as i32)
+        .bind(colmenis_core::kind::KIND_PROJECT as i32)
         .bind(keys.public_key().to_bytes())
         .bind(&d_tag)
         .fetch_one(tx.conn())
@@ -1908,11 +1923,14 @@ mod postgres_tests {
         let d_tag = format!("duplicate-project-{}", Uuid::new_v4().simple());
         let base = Timestamp::now().as_secs();
         let event = |content: &str, timestamp: u64| {
-            EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_PROJECT as u16), content)
-                .tags(vec![Tag::parse(["d", d_tag.as_str()]).expect("d tag")])
-                .custom_created_at(Timestamp::from(timestamp))
-                .sign_with_keys(&keys)
-                .expect("sign project")
+            EventBuilder::new(
+                Kind::Custom(colmenis_core::kind::KIND_PROJECT as u16),
+                content,
+            )
+            .tags(vec![Tag::parse(["d", d_tag.as_str()]).expect("d tag")])
+            .custom_created_at(Timestamp::from(timestamp))
+            .sign_with_keys(&keys)
+            .expect("sign project")
         };
         let old = event("old-live-head", base);
         let duplicate = event("soft-deleted-duplicate", base + 1);
@@ -1964,7 +1982,7 @@ mod postgres_tests {
              AND d_tag=$4 AND deleted_at IS NULL",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_PROJECT as i32)
+        .bind(colmenis_core::kind::KIND_PROJECT as i32)
         .bind(keys.public_key().to_bytes())
         .bind(&d_tag)
         .fetch_one(tx.conn())
@@ -1985,11 +2003,14 @@ mod postgres_tests {
         let d_tag = format!("concurrent-project-{}", Uuid::new_v4().simple());
         let created_at = Timestamp::now().as_secs();
         let event = |content: &str, timestamp: u64| {
-            EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_PROJECT as u16), content)
-                .tags(vec![Tag::parse(["d", d_tag.as_str()]).expect("d tag")])
-                .custom_created_at(Timestamp::from(timestamp))
-                .sign_with_keys(&keys)
-                .expect("sign project")
+            EventBuilder::new(
+                Kind::Custom(colmenis_core::kind::KIND_PROJECT as u16),
+                content,
+            )
+            .tags(vec![Tag::parse(["d", d_tag.as_str()]).expect("d tag")])
+            .custom_created_at(Timestamp::from(timestamp))
+            .sign_with_keys(&keys)
+            .expect("sign project")
         };
         let first = event("first", created_at);
         let second = event("second", created_at);
@@ -2015,7 +2036,7 @@ mod postgres_tests {
              AND d_tag=$4 AND deleted_at IS NULL",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_PROJECT as i32)
+        .bind(colmenis_core::kind::KIND_PROJECT as i32)
         .bind(keys.public_key().to_bytes())
         .bind(&d_tag)
         .fetch_all(&db.pool)
@@ -2051,12 +2072,12 @@ mod postgres_tests {
         let d_tag = "buzz-mesh-member-status:owner-test";
         let tags = vec![
             Tag::parse(["d", d_tag]).expect("d tag"),
-            Tag::parse(["k", "buzz-mesh-status"]).expect("k tag"),
+            Tag::parse(["k", colmenis_core::wire::MESH_STATUS_TAG]).expect("k tag"),
         ];
         let base = Timestamp::now().as_secs();
         for (offset, content) in [(0, "running"), (1, "running-again"), (2, "stopped")] {
             let event = EventBuilder::new(
-                Kind::Custom(buzz_core::kind::KIND_BOOKMARK_SET as u16),
+                Kind::Custom(colmenis_core::kind::KIND_BOOKMARK_SET as u16),
                 content,
             )
             .tags(tags.clone())
@@ -2123,7 +2144,7 @@ mod postgres_tests {
                 })
                 .expect("first d-tag value");
             let old = EventBuilder::new(
-                Kind::Custom(buzz_core::kind::KIND_READ_STATE as u16),
+                Kind::Custom(colmenis_core::kind::KIND_READ_STATE as u16),
                 format!("{case}-old"),
             )
             .tags(tags.clone())
@@ -2131,7 +2152,7 @@ mod postgres_tests {
             .sign_with_keys(&keys)
             .expect("sign old event");
             let new = EventBuilder::new(
-                Kind::Custom(buzz_core::kind::KIND_READ_STATE as u16),
+                Kind::Custom(colmenis_core::kind::KIND_READ_STATE as u16),
                 format!("{case}-new"),
             )
             .tags(tags)
@@ -2224,7 +2245,7 @@ mod postgres_tests {
             let d_tag = format!("read-state:{}", "f".repeat(32));
             let sign = |content: &str, tags: Vec<Tag>, at: u64| {
                 EventBuilder::new(
-                    Kind::Custom(buzz_core::kind::KIND_READ_STATE as u16),
+                    Kind::Custom(colmenis_core::kind::KIND_READ_STATE as u16),
                     content,
                 )
                 .tags(tags)
@@ -2349,14 +2370,14 @@ mod postgres_tests {
         .expect("inspect purge triggers");
         assert_eq!(purge_triggers, 0, "the app alone classifies and purges");
         let community = CommunityId::from_uuid(make_community(&db.pool).await);
-        let nip_rs = buzz_core::kind::KIND_READ_STATE as u16;
-        let mesh = buzz_core::kind::KIND_BOOKMARK_SET as u16;
+        let nip_rs = colmenis_core::kind::KIND_READ_STATE as u16;
+        let mesh = colmenis_core::kind::KIND_BOOKMARK_SET as u16;
         let read_state_d = format!("read-state:{}", "b".repeat(32));
         let unread_d = format!("read-state-unread-v2:{}", "b".repeat(32));
         let mesh_d = "buzz-mesh-member-status:purge-test".to_string();
         let tag = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<_>>();
         let t_read_state = tag(&["t", "read-state"]);
-        let k_mesh = tag(&["k", "buzz-mesh-status"]);
+        let k_mesh = tag(&["k", colmenis_core::wire::MESH_STATUS_TAG]);
         // (label, kind, column d_tag, tags, physically purged)
         type Case = (&'static str, u16, String, Vec<Vec<String>>, bool);
         let cases: Vec<Case> = vec![
@@ -2464,7 +2485,7 @@ mod postgres_tests {
                 mesh_d.clone(),
                 vec![
                     tag(&["d", &mesh_d]),
-                    tag(&["k", "buzz-mesh-status", "extra"]),
+                    tag(&["k", colmenis_core::wire::MESH_STATUS_TAG, "extra"]),
                 ],
                 true,
             ),
@@ -2486,12 +2507,12 @@ mod postgres_tests {
                 "mesh-status wrong k value",
                 mesh,
                 mesh_d.clone(),
-                vec![tag(&["d", &mesh_d]), tag(&["k", "buzz-mesh-other"])],
+                vec![tag(&["d", &mesh_d]), tag(&["k", "colmenis-mesh-other"])],
                 false,
             ),
             (
                 "ordinary addressable",
-                buzz_core::kind::KIND_PROJECT as u16,
+                colmenis_core::kind::KIND_PROJECT as u16,
                 "retained-project".into(),
                 vec![tag(&["d", "retained-project"])],
                 false,
@@ -2679,7 +2700,7 @@ mod postgres_tests {
         let d_tag = format!("read-state:{}", "d".repeat(32));
         let created_at = Timestamp::now().as_secs();
         let old_head = EventBuilder::new(
-            Kind::Custom(buzz_core::kind::KIND_READ_STATE as u16),
+            Kind::Custom(colmenis_core::kind::KIND_READ_STATE as u16),
             "old head",
         )
         .tags([
@@ -2740,7 +2761,7 @@ mod postgres_tests {
                 event::soft_delete_by_coordinate(
                     &deleter_pool,
                     community,
-                    buzz_core::kind::KIND_READ_STATE as i32,
+                    colmenis_core::kind::KIND_READ_STATE as i32,
                     &pubkey,
                     &d_tag,
                     (created_at + 5) as i64,
@@ -2780,7 +2801,7 @@ mod postgres_tests {
              WHERE community_id = $1 AND kind = $2 AND pubkey = $3 AND d_tag = $4",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_READ_STATE as i32)
+        .bind(colmenis_core::kind::KIND_READ_STATE as i32)
         .bind(keys.public_key().to_bytes().as_slice())
         .bind(&d_tag)
         .fetch_all(&db.pool)

@@ -9,11 +9,11 @@
 
 use std::collections::HashMap;
 
-use buzz_core::kind::KIND_READ_STATE;
+use colmenis_core::kind::KIND_READ_STATE;
 use nostr::Event;
 use serde_json::{json, Value};
 
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::error::CliError;
 
 const D_TAG_PREFIX: &str = "read-state:";
@@ -47,10 +47,10 @@ impl ReadState {
 
 /// Load and merge every read-state slot of the signed-in identity.
 ///
-/// Uses the relay's atomic snapshot (NIP-RS, Buzz Atomic Snapshot Extension):
+/// Uses the relay's atomic snapshot (NIP-RS, Colmenis Atomic Snapshot Extension):
 /// paginating by cursor cannot see a slot another client replaces mid-load, so
 /// a relay without the extension is an error rather than a partial read.
-pub(crate) async fn fetch(client: &BuzzClient) -> Result<ReadState, CliError> {
+pub(crate) async fn fetch(client: &ColmenisClient) -> Result<ReadState, CliError> {
     let community_id = discover_snapshot(client).await?;
     let me = client.public_key().to_hex();
     let filter = json!({
@@ -70,7 +70,7 @@ fn cannot_prove_complete(detail: impl std::fmt::Display) -> CliError {
 }
 
 /// The community id a relay advertises for its atomic read-state snapshot.
-async fn discover_snapshot(client: &BuzzClient) -> Result<String, CliError> {
+async fn discover_snapshot(client: &ColmenisClient) -> Result<String, CliError> {
     let raw = client.get_public("/info").await?;
     let info: Value = serde_json::from_str(&raw)
         .map_err(|e| CliError::Other(format!("invalid NIP-11 response: {e}")))?;
@@ -421,7 +421,7 @@ pub(crate) mod tests {
         bodies: Bodies,
     }
 
-    async fn relay(keys: &Keys, info: Value, query: Value) -> (BuzzClient, Bodies) {
+    async fn relay(keys: &Keys, info: Value, query: Value) -> (ColmenisClient, Bodies) {
         let canned = Canned {
             info,
             query: query.to_string(),
@@ -448,7 +448,7 @@ pub(crate) mod tests {
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         (
-            BuzzClient::new(
+            ColmenisClient::new(
                 url,
                 crate::credentials::Credentials::from_keys(keys.clone()),
             )

@@ -1,5 +1,5 @@
 //! Optional operator file of selected identifiers. A proposal can precede a failed write.
-use buzz_db::{entity_deletion::EntityStage, user_deletion::ExecutionMode};
+use colmenis_db::{entity_deletion::EntityStage, user_deletion::ExecutionMode};
 use serde_json::{json, Value};
 use std::{
     fs::{File, OpenOptions},
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn resume_appends_only_to_a_complete_report_for_this_request_and_mode() {
         let id = uuid::Uuid::new_v4();
-        let path = std::env::temp_dir().join(format!("buzz-report-{id}.ndjson"));
+        let path = std::env::temp_dir().join(format!("colmenis-report-{id}.ndjson"));
         let mut first = open_report(&path, id, false).unwrap();
         writeln!(
             first,

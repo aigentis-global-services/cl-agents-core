@@ -6,8 +6,8 @@ use std::future::Future;
 use std::sync::{Arc, Mutex as PublicationMutex};
 use std::time::{Duration, Instant};
 
-use buzz_core::CommunityId;
-use buzz_db::{DbError, ReadAt};
+use colmenis_core::CommunityId;
+use colmenis_db::{DbError, ReadAt};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use uuid::Uuid;
 
@@ -173,7 +173,7 @@ impl MembershipCache {
                 };
             }
         }
-        metrics::counter!("buzz_membership_cache_misses_total").increment(1);
+        metrics::counter!("colmenis_membership_cache_misses_total").increment(1);
         let read = read.await?;
         let memberships = Memberships::from_read(read.value);
         let answer = memberships.contains(channel);
@@ -201,7 +201,7 @@ impl MembershipCache {
         point: impl FnOnce(Vec<Vec<u8>>) -> P,
     ) -> Members
     where
-        R: Future<Output = Result<ReadAt<buzz_db::channel_members::PubkeyChannels>, DbError>>,
+        R: Future<Output = Result<ReadAt<colmenis_db::channel_members::PubkeyChannels>, DbError>>,
         P: Future<Output = Result<Vec<Vec<u8>>, DbError>>,
     {
         let mut out = Members::default();
@@ -238,7 +238,8 @@ impl MembershipCache {
                     Some((pubkey.as_slice(), (gate, guard)))
                 })
                 .collect();
-            metrics::counter!("buzz_membership_cache_misses_total").increment(chunk.len() as u64);
+            metrics::counter!("colmenis_membership_cache_misses_total")
+                .increment(chunk.len() as u64);
             let read = match read(chunk.to_vec()).await {
                 Ok(read) => read,
                 Err(error) => {
@@ -272,7 +273,7 @@ impl MembershipCache {
             }
         }
         if !points.is_empty() {
-            metrics::counter!("buzz_membership_cache_fallbacks_total", "reason" => "oversize")
+            metrics::counter!("colmenis_membership_cache_fallbacks_total", "reason" => "oversize")
                 .increment(points.len() as u64);
             match point(points.clone()).await {
                 Ok(members) => out.members.extend(members),
@@ -307,7 +308,7 @@ impl MembershipCache {
     fn answer(entry: &Entry, channel: Uuid) -> Option<Option<bool>> {
         match entry.fresh()? {
             Memberships::Ids(ids) => {
-                metrics::counter!("buzz_membership_cache_hits_total").increment(1);
+                metrics::counter!("colmenis_membership_cache_hits_total").increment(1);
                 Some(Some(ids.binary_search(&channel).is_ok()))
             }
             Memberships::PointChecks => Some(None),
@@ -318,7 +319,8 @@ impl MembershipCache {
         reason: &'static str,
         point: impl Future<Output = Result<bool, DbError>>,
     ) -> Result<bool, DbError> {
-        metrics::counter!("buzz_membership_cache_fallbacks_total", "reason" => reason).increment(1);
+        metrics::counter!("colmenis_membership_cache_fallbacks_total", "reason" => reason)
+            .increment(1);
         point.await
     }
 

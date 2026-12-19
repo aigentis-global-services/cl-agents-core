@@ -1,10 +1,10 @@
 //! Atomic event deletion, retention-free purging, and thread accounting.
 
-use buzz_core::{
+use chrono::{DateTime, Utc};
+use colmenis_core::{
     kind::{KIND_CANVAS, KIND_CHANNEL_PINS, PINNABLE_KINDS},
     CommunityId,
 };
-use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -37,7 +37,7 @@ macro_rules! nip_rs_event_predicate {
     };
 }
 
-/// SQL predicate over an `events` row for a Buzz mesh heartbeat: kind 30003,
+/// SQL predicate over an `events` row for a Colmenis mesh heartbeat: kind 30003,
 /// a `buzz-mesh-member-status:` d-tag, and a tag containing both `k` and
 /// `buzz-mesh-status` (jsonb containment, so extra or reordered elements still
 /// match).
@@ -50,7 +50,7 @@ macro_rules! mesh_status_event_predicate {
 }
 
 /// SQL predicate over an `events` row for coordinates that carry no
-/// historical value: NIP-RS read state and Buzz mesh heartbeats. Their
+/// historical value: NIP-RS read state and Colmenis mesh heartbeats. Their
 /// deletion is physical, including the mention index, so soft-deleted payloads
 /// never accumulate. These predicates are the only definition of the class:
 /// every removal path decides row by row through

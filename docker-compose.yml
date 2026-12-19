@@ -1,22 +1,22 @@
-name: buzz
+name: colmenis
 
 services:
   postgres:
     image: postgres:17-alpine
-    container_name: buzz-postgres
+    container_name: colmenis-postgres
     environment:
-      POSTGRES_USER: buzz
-      POSTGRES_PASSWORD: buzz_dev
-      POSTGRES_DB: buzz
+      POSTGRES_USER: colmenis
+      POSTGRES_PASSWORD: colmenis_dev
+      POSTGRES_DB: colmenis
       PGDATA: /var/lib/postgresql/data
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     networks:
-      - buzz-net
+      - colmenis-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U buzz"]
+      test: ["CMD-SHELL", "pg_isready -U colmenis"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -26,17 +26,17 @@ services:
         limits:
           memory: 512m
     labels:
-      com.buzz.service: "postgres"
-      com.buzz.env: "dev"
+      com.colmenis.service: "postgres"
+      com.colmenis.env: "dev"
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    container_name: buzz-redis
+    container_name: colmenis-redis
     ports:
       - "127.0.0.1:6379:6379"
     networks:
-      - buzz-net
+      - colmenis-net
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -48,17 +48,17 @@ services:
         limits:
           memory: 128m
     labels:
-      com.buzz.service: "redis"
-      com.buzz.env: "dev"
+      com.colmenis.service: "redis"
+      com.colmenis.env: "dev"
     restart: unless-stopped
 
   adminer:
     image: adminer:latest
-    container_name: buzz-adminer
+    container_name: colmenis-adminer
     ports:
       - "127.0.0.1:8082:8080"
     networks:
-      - buzz-net
+      - colmenis-net
     depends_on:
       postgres:
         condition: service_healthy
@@ -69,13 +69,13 @@ services:
         limits:
           memory: 64m
     labels:
-      com.buzz.service: "adminer"
-      com.buzz.env: "dev"
+      com.colmenis.service: "adminer"
+      com.colmenis.env: "dev"
     restart: unless-stopped
 
   keycloak:
     image: quay.io/keycloak/keycloak:26.0
-    container_name: buzz-keycloak
+    container_name: colmenis-keycloak
     command: start-dev --http-port=8080
     environment:
       KC_DB: dev-mem
@@ -84,7 +84,7 @@ services:
     ports:
       - "127.0.0.1:8180:8080"
     networks:
-      - buzz-net
+      - colmenis-net
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/8080 && echo -e 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '200 OK'"]
       interval: 10s
@@ -96,25 +96,25 @@ services:
         limits:
           memory: 512m
     labels:
-      com.buzz.service: "keycloak"
-      com.buzz.env: "dev"
+      com.colmenis.service: "keycloak"
+      com.colmenis.env: "dev"
     restart: unless-stopped
 
   minio:
     # Silo preserves the MinIO configuration and health endpoints.
     image: pgsty/silo:RELEASE.2026-09-16T00-00-00Z@sha256:635197cb9f36d01bee221d34d1c7d7960f6a95c48b0b6c01d99cd13bdae51a46
-    container_name: buzz-minio
+    container_name: colmenis-minio
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: buzz_dev
-      MINIO_ROOT_PASSWORD: buzz_dev_secret
+      MINIO_ROOT_USER: colmenis_dev
+      MINIO_ROOT_PASSWORD: colmenis_dev_secret
     ports:
       - "127.0.0.1:9000:9000"
       - "127.0.0.1:9001:9001"
     volumes:
       - minio-data:/data
     networks:
-      - buzz-net
+      - colmenis-net
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 5s
@@ -126,33 +126,33 @@ services:
         limits:
           memory: 256m
     labels:
-      com.buzz.service: "minio"
-      com.buzz.env: "dev"
+      com.colmenis.service: "minio"
+      com.colmenis.env: "dev"
     restart: unless-stopped
 
   minio-init:
     image: pgsty/mc:RELEASE.2026-09-16T00-00-00Z@sha256:cfc83108c3abb371f8fb84d99c1fdc88f8c237e022409b0081fb7c0a3be634dd
-    container_name: buzz-minio-init
+    container_name: colmenis-minio-init
     depends_on:
       minio:
         condition: service_healthy
     networks:
-      - buzz-net
+      - colmenis-net
     entrypoint: >
       /bin/sh -c "
-        mc alias set local http://minio:9000 buzz_dev buzz_dev_secret &&
-        mc mb --ignore-existing local/buzz-media &&
-        mc anonymous set none local/buzz-media
+        mc alias set local http://minio:9000 colmenis_dev colmenis_dev_secret &&
+        mc mb --ignore-existing local/colmenis-media &&
+        mc anonymous set none local/colmenis-media
       "
     labels:
-      com.buzz.service: "minio-init"
-      com.buzz.env: "dev"
+      com.colmenis.service: "minio-init"
+      com.colmenis.env: "dev"
     restart: "no"
 
   # Opt-in message index; see docs/opensearch-search-deployment.md.
   opensearch:
     image: opensearchproject/opensearch:2.19.3@sha256:e96cc6ae1500a073d973c0906f30f7cf4d9c461f32f855f9242a2da933660cdd
-    container_name: buzz-opensearch
+    container_name: colmenis-opensearch
     profiles: ["search"]
     environment:
       discovery.type: single-node
@@ -164,7 +164,7 @@ services:
     volumes:
       - opensearch-data:/usr/share/opensearch/data
     networks:
-      - buzz-net
+      - colmenis-net
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=1s"]
       interval: 5s
@@ -176,20 +176,20 @@ services:
         limits:
           memory: 1g
     labels:
-      com.buzz.service: "opensearch"
-      com.buzz.env: "dev"
+      com.colmenis.service: "opensearch"
+      com.colmenis.env: "dev"
     restart: unless-stopped
 
   prometheus:
     image: prom/prometheus:latest
-    container_name: buzz-prometheus
+    container_name: colmenis-prometheus
     ports:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
     networks:
-      - buzz-net
+      - colmenis-net
     extra_hosts:
       - "host.docker.internal:host-gateway"
     deploy:
@@ -197,31 +197,31 @@ services:
         limits:
           memory: 128m
     labels:
-      com.buzz.service: "prometheus"
-      com.buzz.env: "dev"
+      com.colmenis.service: "prometheus"
+      com.colmenis.env: "dev"
     restart: unless-stopped
 
 volumes:
   postgres-data:
-    name: buzz-postgres-data
+    name: colmenis-postgres-data
     labels:
-      com.buzz.volume: "postgres"
+      com.colmenis.volume: "postgres"
   minio-data:
-    name: buzz-minio-data
+    name: colmenis-minio-data
     labels:
-      com.buzz.volume: "minio"
+      com.colmenis.volume: "minio"
   prometheus-data:
-    name: buzz-prometheus-data
+    name: colmenis-prometheus-data
     labels:
-      com.buzz.volume: "prometheus"
+      com.colmenis.volume: "prometheus"
   opensearch-data:
-    name: buzz-opensearch-data
+    name: colmenis-opensearch-data
     labels:
-      com.buzz.volume: "opensearch"
+      com.colmenis.volume: "opensearch"
 
 networks:
-  buzz-net:
-    name: buzz-net
+  colmenis-net:
+    name: colmenis-net
     driver: bridge
     labels:
-      com.buzz.network: "dev"
+      com.colmenis.network: "dev"

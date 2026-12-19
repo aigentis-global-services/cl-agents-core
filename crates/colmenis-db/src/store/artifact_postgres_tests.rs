@@ -1,7 +1,7 @@
 //! PostgreSQL regression tests for the production artifact transaction/query seams.
 use super::artifact::ArtifactOutcome;
 use crate::Db;
-use buzz_core::{artifact, CommunityId};
+use colmenis_core::{artifact, CommunityId};
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -20,7 +20,7 @@ impl Fixture {
         let pool = PgPool::connect(&crate::test_support::database_url())
             .await
             .unwrap();
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             crate::migration::run_migrations(&pool).await.unwrap();
         }
         Self::on(Db::from_pool(pool)).await
@@ -76,7 +76,10 @@ impl Fixture {
             vec!["ar".into(), "1".into()],
             vec!["d".into(), d.to_string()],
             vec!["h".into(), home.to_string()],
-            vec!["type".into(), "buzz.task".into()],
+            vec![
+                "type".into(),
+                colmenis_core::wire::TASK_ARTIFACT_TYPE.into(),
+            ],
             vec!["op".into(), op.into()],
         ];
         if op != "delete" {
@@ -109,7 +112,7 @@ impl Fixture {
         key: &Keys,
         value: serde_json::Value,
         count: bool,
-    ) -> (Vec<buzz_core::StoredEvent>, i64) {
+    ) -> (Vec<colmenis_core::StoredEvent>, i64) {
         self.db
             .query_artifacts(
                 self.community,
@@ -334,7 +337,7 @@ async fn unlisted_channel_artifacts_are_read_by_name_for_non_members() {
     }
     let unnamed = serde_json::json!({"artifact":"current"});
     let named = serde_json::json!({"artifact":"current","#h":[unlisted.to_string()]});
-    let homes = |events: Vec<buzz_core::StoredEvent>| {
+    let homes = |events: Vec<colmenis_core::StoredEvent>| {
         let mut homes: Vec<_> = events.iter().map(|e| e.channel_id).collect();
         homes.sort();
         homes
@@ -628,7 +631,10 @@ async fn head_outside_authorized_channel_matches_missing_head() {
             vec!["ar".into(), "1".into()],
             vec!["d".into(), d.to_string()],
             vec!["h".into(), f.b.to_string()],
-            vec!["type".into(), "buzz.note".into()],
+            vec![
+                "type".into(),
+                colmenis_core::wire::NOTE_ARTIFACT_TYPE.into(),
+            ],
             vec!["op".into(), "update".into()],
             vec!["title".into(), "Test".into()],
         ];

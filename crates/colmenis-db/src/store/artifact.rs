@@ -4,8 +4,8 @@
 //! before this transaction; here the relay only serializes each identity and
 //! compares the expected head.
 use crate::{Db, DbError, Result};
-use buzz_core::artifact::{ArtifactEnvelope, ArtifactOp};
-use buzz_core::{CommunityId, StoredEvent};
+use colmenis_core::artifact::{ArtifactEnvelope, ArtifactOp};
+use colmenis_core::{CommunityId, StoredEvent};
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use sqlx::Row;
 use uuid::Uuid;

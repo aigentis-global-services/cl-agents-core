@@ -5,14 +5,14 @@ deploys leave minio.enabled=false and point s3.* at managed object storage.
 */ -}}
 {{- if .Values.minio.enabled -}}
 {{- if .Values.secrets.existingSecret -}}
-{{- fail "minio.enabled=true (quickstart) is incompatible with secrets.existingSecret. Quickstart autogenerates MinIO credentials in the chart-managed Secret; for external S3 set minio.enabled=false and provide BUZZ_S3_ACCESS_KEY/BUZZ_S3_SECRET_KEY." -}}
+{{- fail "minio.enabled=true (quickstart) is incompatible with secrets.existingSecret. Quickstart autogenerates MinIO credentials in the chart-managed Secret; for external S3 set minio.enabled=false and provide COLMENIS_S3_ACCESS_KEY/COLMENIS_S3_SECRET_KEY." -}}
 {{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "buzz.minioFullname" . }}
+  name: {{ include "colmenis.minioFullname" . }}
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
     app.kubernetes.io/component: minio
 spec:
   replicas: 1
@@ -20,12 +20,12 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      {{- include "buzz.selectorLabels" . | nindent 6 }}
+      {{- include "colmenis.selectorLabels" . | nindent 6 }}
       app.kubernetes.io/component: minio
   template:
     metadata:
       labels:
-        {{- include "buzz.selectorLabels" . | nindent 8 }}
+        {{- include "colmenis.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: minio
     spec:
       containers:
@@ -36,13 +36,13 @@ spec:
             - name: MINIO_ROOT_USER
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "buzz.chartSecretName" . }}
-                  key: BUZZ_S3_ACCESS_KEY
+                  name: {{ include "colmenis.chartSecretName" . }}
+                  key: COLMENIS_S3_ACCESS_KEY
             - name: MINIO_ROOT_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: {{ include "buzz.chartSecretName" . }}
-                  key: BUZZ_S3_SECRET_KEY
+                  name: {{ include "colmenis.chartSecretName" . }}
+                  key: COLMENIS_S3_SECRET_KEY
           ports:
             - { name: api, containerPort: 9000 }
             - { name: console, containerPort: 9001 }
@@ -60,7 +60,7 @@ spec:
         - name: data
           {{- if .Values.minio.persistence.enabled }}
           persistentVolumeClaim:
-            claimName: {{ include "buzz.minioFullname" . }}
+            claimName: {{ include "colmenis.minioFullname" . }}
           {{- else }}
           emptyDir: {}
           {{- end }}
@@ -68,13 +68,13 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "buzz.minioFullname" . }}
+  name: {{ include "colmenis.minioFullname" . }}
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
     app.kubernetes.io/component: minio
 spec:
   selector:
-    {{- include "buzz.selectorLabels" . | nindent 4 }}
+    {{- include "colmenis.selectorLabels" . | nindent 4 }}
     app.kubernetes.io/component: minio
   ports:
     - { name: api, port: 9000, targetPort: api }
@@ -84,9 +84,9 @@ spec:
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "buzz.minioFullname" . }}
+  name: {{ include "colmenis.minioFullname" . }}
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
     app.kubernetes.io/component: minio
   annotations:
     helm.sh/resource-policy: keep

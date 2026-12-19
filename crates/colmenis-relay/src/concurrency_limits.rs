@@ -6,8 +6,8 @@
 //!
 //! | Flag | Gate | Ceiling |
 //! |------|------|---------|
-//! | `buzz.relay.concurrency.history-reads` | subscription-history reads on the reader pool | the reader-pool share [`buzz_db`] reserves for history |
-//! | `buzz.relay.concurrency.auth` | verified NIP-42 AUTH frames in their database checks | none |
+//! | `colmenis.relay.concurrency.history-reads` | subscription-history reads on the reader pool | the reader-pool share [`colmenis_db`] reserves for history |
+//! | `colmenis.relay.concurrency.auth` | verified NIP-42 AUTH frames in their database checks | none |
 //!
 //! A positive value sets the limit, clamped to the ceiling; zero, a negative
 //! value, or no value leaves the gate at its ceiling. A flag can therefore
@@ -22,15 +22,15 @@
 //!
 //! The flags are re-read every [`REFRESH_INTERVAL`], so a change reaches every
 //! pod within that interval plus the provider's own propagation delay, with no
-//! restart. `buzz_concurrency_limit{gate}` reports each applied limit, with
+//! restart. `colmenis_concurrency_limit{gate}` reports each applied limit, with
 //! `0` meaning no limit. A refresh that panics is logged and retried on the
 //! next tick, so one bad evaluation cannot freeze the caps for the life of
 //! the pod. See `docs/operator-concurrency-caps.md` for operating them.
 
 use std::time::Duration;
 
-use buzz_db::ConcurrencyGate;
-use buzz_feature_flags::{EvaluationContext, IntegerFlag};
+use colmenis_db::ConcurrencyGate;
+use colmenis_feature_flags::{EvaluationContext, IntegerFlag};
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
@@ -38,9 +38,9 @@ use crate::feature_flags::FeatureFlags;
 
 /// Cap on subscription-history reads holding a reader connection.
 pub const HISTORY_READS_FLAG: IntegerFlag =
-    IntegerFlag::new("buzz.relay.concurrency.history-reads", 0);
+    IntegerFlag::new("colmenis.relay.concurrency.history-reads", 0);
 /// Cap on verified AUTH frames running their database checks.
-pub const AUTH_FLAG: IntegerFlag = IntegerFlag::new("buzz.relay.concurrency.auth", 0);
+pub const AUTH_FLAG: IntegerFlag = IntegerFlag::new("colmenis.relay.concurrency.auth", 0);
 
 /// How often the flags are re-read.
 pub const REFRESH_INTERVAL: Duration = Duration::from_secs(5);
@@ -102,14 +102,14 @@ pub fn apply(flags: &FeatureFlags, gates: &[ManagedGate]) {
         } else {
             applied as f64
         };
-        metrics::gauge!("buzz_concurrency_limit", "gate" => managed.name).set(reported);
+        metrics::gauge!("colmenis_concurrency_limit", "gate" => managed.name).set(reported);
     }
     flags.report();
 }
 
 /// Apply the flags every [`REFRESH_INTERVAL`] (the first time immediately)
 /// until `cancel` fires. A panicking refresh is logged and counted
-/// (`buzz_concurrency_limit_refresh_panics_total`), and the next tick tries
+/// (`colmenis_concurrency_limit_refresh_panics_total`), and the next tick tries
 /// again.
 pub async fn run(
     flags: std::sync::Arc<FeatureFlags>,
@@ -125,7 +125,7 @@ pub async fn run(
             _ = interval.tick() => {
                 let refresh = std::panic::AssertUnwindSafe(|| apply(&flags, &gates));
                 if std::panic::catch_unwind(refresh).is_err() {
-                    metrics::counter!("buzz_concurrency_limit_refresh_panics_total").increment(1);
+                    metrics::counter!("colmenis_concurrency_limit_refresh_panics_total").increment(1);
                     error!("concurrency limit refresh panicked; retrying on the next tick");
                 }
             }
@@ -136,7 +136,7 @@ pub async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_feature_flags::{BooleanFlag, FlagEvaluator};
+    use colmenis_feature_flags::{BooleanFlag, FlagEvaluator};
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 

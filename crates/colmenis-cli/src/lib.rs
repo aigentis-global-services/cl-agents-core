@@ -13,18 +13,18 @@ mod links;
 mod validate;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
-use client::BuzzClient;
+use client::ColmenisClient;
 use error::CliError;
 use uuid::Uuid;
 
-/// Run the Buzz CLI from raw arguments (including `argv[0]`).
+/// Run the Colmenis CLI from raw arguments (including `argv[0]`).
 ///
 /// Returns a process exit code (0 = success).
 ///
 /// # Example
 ///
 /// ```ignore
-/// let code = buzz_cli::run_from_args(std::env::args()).await;
+/// let code = colmenis_cli::run_from_args(std::env::args()).await;
 /// std::process::exit(code);
 /// ```
 pub async fn run_from_args<I, S>(args: I) -> i32
@@ -34,13 +34,13 @@ where
 {
     // Install ring as the process-level rustls CryptoProvider. Required because the
     // release workflow builds all binaries in one cargo invocation, which unifies
-    // features across the workspace and enables *both* ring (from buzz-acp/buzz-dev-mcp)
+    // features across the workspace and enables *both* ring (from colmenis-acp/colmenis-dev-mcp)
     // and aws-lc-rs (from reqwest's rustls feature via hyper-rustls). With both on,
     // rustls cannot auto-select a provider, and any code that reaches
     // ClientConfig::builder() — specifically the WSS path in publish_ephemeral_event
     // used by `agents draft-create`, `agents draft-update`, and `users set-presence`
     // — panics at rustls crypto/mod.rs. The `let _ =` swallow is intentional: when
-    // buzz-dev-mcp delegates to run_from_args, it has already installed ring; the
+    // colmenis-dev-mcp delegates to run_from_args, it has already installed ring; the
     // double-install returns Err and is harmless.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -100,12 +100,12 @@ where
     let matches = build_command().try_get_matches_from(args)?;
     let mut cli = Cli::from_arg_matches(&matches)?;
     if matches.value_source("format") == Some(clap::parser::ValueSource::DefaultValue) {
-        cli.format = env_output_format(std::env::var_os("BUZZ_OUTPUT_FORMAT").as_deref());
+        cli.format = env_output_format(std::env::var_os("COLMENIS_OUTPUT_FORMAT").as_deref());
     }
     Ok(cli)
 }
 
-/// `BUZZ_OUTPUT_FORMAT` only picks the default `--format`, so an empty or
+/// `COLMENIS_OUTPUT_FORMAT` only picks the default `--format`, so an empty or
 /// unknown value (e.g. one a newer harness sets) falls back to `json` rather
 /// than failing every command, writes included.
 fn env_output_format(value: Option<&std::ffi::OsStr>) -> OutputFormat {
@@ -116,36 +116,36 @@ fn env_output_format(value: Option<&std::ffi::OsStr>) -> OutputFormat {
         .to_str()
         .and_then(|value| OutputFormat::from_str(value, false).ok())
         .unwrap_or_else(|| {
-            eprintln!("warning: ignoring unsupported BUZZ_OUTPUT_FORMAT={value:?}; using json");
+            eprintln!("warning: ignoring unsupported COLMENIS_OUTPUT_FORMAT={value:?}; using json");
             OutputFormat::default()
         })
 }
 
 #[derive(Parser)]
 #[command(
-    name = "buzz",
-    about = "Buzz CLI — interact with a Buzz relay",
+    name = "colmenis",
+    about = "Colmenis CLI — interact with a Colmenis relay",
     long_about = "\
-Buzz CLI — interact with a Buzz relay
+Colmenis CLI — interact with a Colmenis relay
 
 Configuration (flags override env vars):
-  BUZZ_RELAY_URL     Relay base URL        [default: the relay an agent's inherited
-                     Buzz desktop credential acts on; else, with no private key,
-                     the one relay a running Buzz desktop accepts this CLI's
-                     pairing for (see `buzz auth desktop list`); else
+  COLMENIS_RELAY_URL     Relay base URL        [default: the relay an agent's inherited
+                     Colmenis desktop credential acts on; else, with no private key,
+                     the one relay a running Colmenis desktop accepts this CLI's
+                     pairing for (see `colmenis auth desktop list`); else
                      http://localhost:3000. `auth desktop pair` given none
                      pairs for the desktop's active community. A bare host
                      means https://]
-  BUZZ_PRIVATE_KEY   Nostr private key (hex or nsec)  [unless a Buzz desktop provides it]
-  BUZZ_AUTH_TAG      NIP-OA auth tag JSON  [optional]
-  BUZZ_FEDERATED_IDENTITY_TOKEN    Your NIP-FA sign-in session token  [optional]
-  BUZZ_FEDERATED_IDENTITY_ADAPTER  NIP-FA adapter base URL  [optional]
+  COLMENIS_PRIVATE_KEY   Nostr private key (hex or nsec)  [unless a Colmenis desktop provides it]
+  COLMENIS_AUTH_TAG      NIP-OA auth tag JSON  [optional]
+  COLMENIS_FEDERATED_IDENTITY_TOKEN    Your NIP-FA sign-in session token  [optional]
+  COLMENIS_FEDERATED_IDENTITY_ADAPTER  NIP-FA adapter base URL  [optional]
     Set both for relays that enforce federated identity (NIP-FI). The token
     is a human session for your own key, not an agent grant. The CLI requests
     an assertion, the adapter mints it, and the CLI sends it on every request.
-  BUZZ_AGENT_GRANT_FILE  File with an agent's grant; with the adapter above it
+  COLMENIS_AGENT_GRANT_FILE  File with an agent's grant; with the adapter above it
     replaces the session token, for an agent run by a server  [optional]
-  BUZZ_OUTPUT_FORMAT Default --format; unknown values fall back to json  [optional]
+  COLMENIS_OUTPUT_FORMAT Default --format; unknown values fall back to json  [optional]
 
 The 'pack' subcommand runs locally and does not require a relay connection.
 
@@ -153,26 +153,26 @@ Exit codes: 0=ok  1=bad input  2=relay/network error  3=auth error  4=other  5=w
 Errors are JSON on stderr: {\"error\": \"<category>\", \"message\": \"<detail>\"}"
 )]
 struct Cli {
-    /// Relay URL; a bare host means https://. Overrides BUZZ_RELAY_URL env
-    /// var. Without either, the relay an agent's inherited Buzz desktop
+    /// Relay URL; a bare host means https://. Overrides COLMENIS_RELAY_URL env
+    /// var. Without either, the relay an agent's inherited Colmenis desktop
     /// credential acts on; else, with no private key, the one relay a running
-    /// Buzz desktop accepts this CLI's pairing for; otherwise
+    /// Colmenis desktop accepts this CLI's pairing for; otherwise
     /// http://localhost:3000. Pairing given none uses the desktop's active
     /// community.
-    #[arg(long, global = true, env = "BUZZ_RELAY_URL")]
+    #[arg(long, global = true, env = "COLMENIS_RELAY_URL")]
     relay: Option<String>,
 
     /// Nostr private key (hex or nsec). This is the CLI's identity.
-    #[arg(long, env = "BUZZ_PRIVATE_KEY", hide_env_values = true)]
+    #[arg(long, env = "COLMENIS_PRIVATE_KEY", hide_env_values = true)]
     private_key: Option<String>,
 
     /// NIP-OA auth tag JSON (owner attestation). Injected into every signed event.
-    #[arg(long, env = "BUZZ_AUTH_TAG", hide_env_values = true)]
+    #[arg(long, env = "COLMENIS_AUTH_TAG", hide_env_values = true)]
     auth_tag: Option<String>,
 
     /// Output format: 'json' (default, full fields), 'compact' (reduced fields),
     /// or 'agent' (event reads without signature material). Defaults to
-    /// `BUZZ_OUTPUT_FORMAT` when that names a known format.
+    /// `COLMENIS_OUTPUT_FORMAT` when that names a known format.
     #[arg(long, value_enum, default_value = "json")]
     format: OutputFormat,
 
@@ -226,7 +226,7 @@ pub enum ChannelJoinRoleArg {
     Guest,
 }
 
-impl From<ChannelJoinRoleArg> for buzz_sdk::ChannelJoinRole {
+impl From<ChannelJoinRoleArg> for colmenis_sdk::ChannelJoinRole {
     fn from(value: ChannelJoinRoleArg) -> Self {
         match value {
             ChannelJoinRoleArg::Member => Self::Member,
@@ -355,7 +355,7 @@ enum Cmd {
     /// Persona pack operations (local, no relay connection needed)
     #[command(subcommand)]
     Pack(PackCmd),
-    /// Credentials: pair this CLI with the running Buzz desktop
+    /// Credentials: pair this CLI with the running Colmenis desktop
     #[command(subcommand)]
     Auth(AuthCmd),
     /// Community moderation — reports queue, bans, timeouts, audit trail
@@ -366,7 +366,7 @@ enum Cmd {
     Raw(RawCmd),
 }
 
-/// `buzz raw` subcommands: query or publish any Nostr event with the CLI's
+/// `colmenis raw` subcommands: query or publish any Nostr event with the CLI's
 /// own credentials, for reads and writes no purpose-built command covers.
 #[derive(Subcommand)]
 pub enum RawCmd {
@@ -376,7 +376,7 @@ pub enum RawCmd {
     /// signatures included, but some filters return an object. The relay
     /// bounds each response, so pass your own `limit`.
     #[command(
-        after_help = "Examples:\n  buzz raw query '{\"kinds\":[39002],\"#p\":[\"<hex pubkey>\"]}'\n  buzz raw query '[{\"kinds\":[0],\"authors\":[\"<hex>\"]},{\"kinds\":[3],\"limit\":1}]'\n  echo '{\"ids\":[\"<hex>\"]}' | buzz raw query -"
+        after_help = "Examples:\n  colmenis raw query '{\"kinds\":[39002],\"#p\":[\"<hex pubkey>\"]}'\n  colmenis raw query '[{\"kinds\":[0],\"authors\":[\"<hex>\"]},{\"kinds\":[3],\"limit\":1}]'\n  echo '{\"ids\":[\"<hex>\"]}' | colmenis raw query -"
     )]
     Query {
         /// Filter JSON: one object or an array of objects. Use `-` to read it from stdin.
@@ -391,7 +391,7 @@ pub enum RawCmd {
     /// Replaceable and addressable kinds replace the whole stored event; use the
     /// dedicated commands to change part of a profile or list.
     #[command(
-        after_help = "Examples:\n  buzz raw publish --kind 1 --content 'hello'\n  buzz raw publish --kind 9 --tag '[\"h\",\"<channel uuid>\"]' --content 'hi'\n  buzz raw publish --event-json '{\"kind\":1,\"content\":\"hi\",\"tags\":[]}'"
+        after_help = "Examples:\n  colmenis raw publish --kind 1 --content 'hello'\n  colmenis raw publish --kind 9 --tag '[\"h\",\"<channel uuid>\"]' --content 'hi'\n  colmenis raw publish --event-json '{\"kind\":1,\"content\":\"hi\",\"tags\":[]}'"
     )]
     Publish {
         /// Event kind.
@@ -411,19 +411,19 @@ pub enum RawCmd {
 
 #[derive(Subcommand)]
 enum AuthCmd {
-    /// The Buzz desktop as a credential provider (macOS and Linux)
+    /// The Colmenis desktop as a credential provider (macOS and Linux)
     #[command(subcommand)]
     Desktop(DesktopAuthCmd),
 }
 
 #[derive(Subcommand)]
 enum DesktopAuthCmd {
-    /// Ask the running Buzz desktop to let this CLI act as you on --relay,
-    /// or, given none, on its active community. Approve in Buzz; the token
+    /// Ask the running Colmenis desktop to let this CLI act as you on --relay,
+    /// or, given none, on its active community. Approve in Colmenis; the token
     /// is stored in the OS keychain.
     Pair {
         /// Name shown in the desktop's approval prompt
-        #[arg(long, default_value = "buzz CLI")]
+        #[arg(long, default_value = "colmenis CLI")]
         name: String,
         /// Desktop instance, when more than one is running
         #[arg(long)]
@@ -435,14 +435,14 @@ enum DesktopAuthCmd {
         instance: Option<String>,
     },
     /// List this CLI's pairings: instance, relays, pubkey, and whether a
-    /// running Buzz desktop accepts each now. Never prints tokens; needs no
+    /// running Colmenis desktop accepts each now. Never prints tokens; needs no
     /// relay.
     List,
 }
 
-/// The relay for a command given none: the one an agent's inherited Buzz
+/// The relay for a command given none: the one an agent's inherited Colmenis
 /// desktop credential acts on; else, without an explicit key, the one relay
-/// a running Buzz desktop still accepts this CLI's pairing for; else `None`,
+/// a running Colmenis desktop still accepts this CLI's pairing for; else `None`,
 /// which [`connect`] reads as [`FALLBACK_RELAY`] and pairing as the
 /// desktop's active community. Local-only unpairing never asks the desktop,
 /// and pairing never asks for other pairings.
@@ -534,14 +534,14 @@ async fn list_pairings(format: &OutputFormat) -> Result<(), CliError> {
 #[cfg(not(unix))]
 async fn list_pairings(_: &OutputFormat) -> Result<(), CliError> {
     Err(CliError::Usage(
-        "the Buzz desktop credential provider is not available on Windows yet".into(),
+        "the Colmenis desktop credential provider is not available on Windows yet".into(),
     ))
 }
 
 #[cfg(not(unix))]
 async fn run_auth(_: AuthCmd, _: Option<&str>) -> Result<(), CliError> {
     Err(CliError::Usage(
-        "the Buzz desktop credential provider is not available on Windows yet".into(),
+        "the Colmenis desktop credential provider is not available on Windows yet".into(),
     ))
 }
 
@@ -565,7 +565,7 @@ impl RespondToArg {
 
 #[derive(Subcommand)]
 pub enum AgentsCmd {
-    /// Open a prefilled create-agent form in the owner's Buzz Desktop
+    /// Open a prefilled create-agent form in the owner's Colmenis Desktop
     DraftCreate {
         /// Current channel UUID; the new agent is added here after save
         #[arg(long)]
@@ -577,7 +577,7 @@ pub enum AgentsCmd {
         #[arg(long)]
         system_prompt: String,
     },
-    /// Open a prefilled edit-agent form in the owner's Buzz Desktop
+    /// Open a prefilled edit-agent form in the owner's Colmenis Desktop
     DraftUpdate {
         /// Current channel UUID
         #[arg(long)]
@@ -608,12 +608,12 @@ republish in progress). If the retry also fails, the command exits with an error
 Suggested --reason codes (unknown values are allowed): rotated, retired, \
 bot-rebuilt, left-organization, spam\n\n\
 Archiving a third-party identity is a human owner/admin action: an agent \
-running under BUZZ_AUTH_TAG signs as itself, so it can only ever satisfy \
+running under COLMENIS_AUTH_TAG signs as itself, so it can only ever satisfy \
 the self path (target == signer) — not the owner-of-agent path for another \
 identity.\n\n\
 Examples:\n  \
-buzz agents archive <PUBKEY> --reason retired\n  \
-buzz agents archive <PUBKEY> --reason bot-rebuilt --replaced-by <NEW_PUBKEY>"
+colmenis agents archive <PUBKEY> --reason retired\n  \
+colmenis agents archive <PUBKEY> --reason bot-rebuilt --replaced-by <NEW_PUBKEY>"
     )]
     Archive {
         /// Target identity pubkey (hex)
@@ -640,7 +640,7 @@ buzz agents archive <PUBKEY> --reason bot-rebuilt --replaced-by <NEW_PUBKEY>"
 extraction failure, then exits with an error if still unresolvable. Use --admin to bypass \
 for relay-admin callers.\n\n\
 Examples:\n  \
-buzz agents unarchive <PUBKEY> --reason returned"
+colmenis agents unarchive <PUBKEY> --reason returned"
     )]
     Unarchive {
         /// Target identity pubkey (hex)
@@ -665,7 +665,7 @@ and NIP-70 `-` protection tag before trusting it. Any trust failure is a \
 nonzero-exit error, never a false-empty success — this command's whole \
 purpose is verification.\n\n\
 Examples:\n  \
-buzz agents archived"
+colmenis agents archived"
     )]
     Archived,
 }
@@ -674,10 +674,10 @@ buzz agents archived"
 pub enum MessagesCmd {
     /// Send a message to a channel
     #[command(
-        after_help = "Examples:\n  buzz messages send --channel <UUID> --content \"hello\"\n  buzz messages send --channel <UUID> --content \"@alice check this\"\n  echo \"hello from stdin\" | buzz messages send --channel <UUID> --content -\n  buzz messages send --channel <UUID> --content \"decision: ship it\" --from-thread <ROOT_EVENT_ID>"
+        after_help = "Examples:\n  colmenis messages send --channel <UUID> --content \"hello\"\n  colmenis messages send --channel <UUID> --content \"@alice check this\"\n  echo \"hello from stdin\" | colmenis messages send --channel <UUID> --content -\n  colmenis messages send --channel <UUID> --content \"decision: ship it\" --from-thread <ROOT_EVENT_ID>"
     )]
     Send {
-        /// Channel UUID (from 'buzz channels list')
+        /// Channel UUID (from 'colmenis channels list')
         #[arg(long)]
         channel: String,
         /// Message text — supports @mentions and markdown. Use '-' to read from stdin.
@@ -771,7 +771,7 @@ pub enum MessagesCmd {
     /// Report a message or user to the community moderators (NIP-56)
     #[command(
         group = clap::ArgGroup::new("target").required(true).args(["event", "pubkey"]),
-        after_help = "Examples:\n  buzz messages report --event <EVENT_ID> --reason spam\n  buzz messages report --channel <UUID> --event <EVENT_ID> --reason other --note \"off-topic ads\"\n  buzz messages report --pubkey <PUBKEY> --reason impersonation\n\nReasons: illegal, nudity, malware, spam, impersonation, profanity, other.\nA report goes to the moderation queue only; it is never shown in the channel."
+        after_help = "Examples:\n  colmenis messages report --event <EVENT_ID> --reason spam\n  colmenis messages report --channel <UUID> --event <EVENT_ID> --reason other --note \"off-topic ads\"\n  colmenis messages report --pubkey <PUBKEY> --reason impersonation\n\nReasons: illegal, nudity, malware, spam, impersonation, profanity, other.\nA report goes to the moderation queue only; it is never shown in the channel."
     )]
     Report {
         /// Channel UUID the message is in; checked against the message when given
@@ -786,7 +786,7 @@ pub enum MessagesCmd {
         /// Why you are reporting
         #[arg(
             long,
-            value_parser = clap::builder::PossibleValuesParser::new(buzz_sdk::REPORT_TYPES)
+            value_parser = clap::builder::PossibleValuesParser::new(colmenis_sdk::REPORT_TYPES)
         )]
         reason: String,
         /// Optional note for the moderators
@@ -795,7 +795,7 @@ pub enum MessagesCmd {
     },
     /// Retrieve messages from a channel
     #[command(
-        after_help = "Examples:\n  buzz messages get --channel <UUID>\n  buzz messages get --channel <UUID> --limit 50 --kinds 1,1984"
+        after_help = "Examples:\n  colmenis messages get --channel <UUID>\n  colmenis messages get --channel <UUID> --limit 50 --kinds 1,1984"
     )]
     Get {
         /// Channel UUID
@@ -814,9 +814,9 @@ pub enum MessagesCmd {
         #[arg(long)]
         kinds: Option<String>,
     },
-    /// Get the containing thread for a message or Buzz message link
+    /// Get the containing thread for a message or Colmenis message link
     #[command(
-        after_help = "Examples:\n  buzz messages thread --channel <UUID> --event <EVENT_ID>\n  buzz messages thread --link 'buzz://message?channel=<UUID>&id=<EVENT_ID>&thread=<ROOT_ID>'"
+        after_help = "Examples:\n  colmenis messages thread --channel <UUID> --event <EVENT_ID>\n  colmenis messages thread --link 'colmenis://message?channel=<UUID>&id=<EVENT_ID>&thread=<ROOT_ID>'"
     )]
     Thread {
         /// Channel UUID; required unless --link is supplied
@@ -825,7 +825,7 @@ pub enum MessagesCmd {
         /// Message event ID (64-char hex); required unless --link is supplied
         #[arg(long, required_unless_present = "link", conflicts_with = "link")]
         event: Option<String>,
-        /// Canonical buzz://message deep link; uses the configured relay and identity
+        /// Canonical colmenis://message deep link; uses the configured relay and identity
         #[arg(long, conflicts_with_all = ["channel", "event"])]
         link: Option<String>,
         /// Maximum number of results to return
@@ -837,7 +837,7 @@ pub enum MessagesCmd {
     },
     /// Full-text search across messages
     #[command(
-        after_help = "Examples:\n  buzz messages search --query checkout\n  buzz messages search --author npub1... --since 1783497600\n  buzz messages search --author Aaron --query checkout --limit 20\n  buzz messages search --author npub1... --before 1783584000 --before-id <last result id> --limit 100"
+        after_help = "Examples:\n  colmenis messages search --query checkout\n  colmenis messages search --author npub1... --since 1783497600\n  colmenis messages search --author Aaron --query checkout --limit 20\n  colmenis messages search --author npub1... --before 1783584000 --before-id <last result id> --limit 100"
     )]
     Search {
         /// Search query string (optional when --author is given)
@@ -876,7 +876,7 @@ pub enum MessagesCmd {
 pub enum ChannelsCmd {
     /// List channels visible to the current identity
     #[command(
-        after_help = "Examples:\n  buzz channels list\n  buzz channels list --visibility open\n  buzz channels list --member --include-archived"
+        after_help = "Examples:\n  colmenis channels list\n  colmenis channels list --visibility open\n  colmenis channels list --member --include-archived"
     )]
     List {
         /// Filter by visibility
@@ -894,7 +894,7 @@ pub enum ChannelsCmd {
     },
     /// Unread message counts from your synced read state (read-only)
     #[command(
-        after_help = "Examples:\n  buzz channels unread\n  buzz channels unread --channel <uuid> --channel <uuid>\n  buzz channels unread --limit 20\n\nOutput: [{channel_id, name, last_read_at, unread_count, capped}]. `capped: true` means unread_count is a lower bound. When more channels exist than --limit (at most 200), the rest are listed in a stderr warning count and not counted. Fails if a read-state slot cannot be decrypted or decoded."
+        after_help = "Examples:\n  colmenis channels unread\n  colmenis channels unread --channel <uuid> --channel <uuid>\n  colmenis channels unread --limit 20\n\nOutput: [{channel_id, name, last_read_at, unread_count, capped}]. `capped: true` means unread_count is a lower bound. When more channels exist than --limit (at most 200), the rest are listed in a stderr warning count and not counted. Fails if a read-state slot cannot be decrypted or decoded."
     )]
     Unread {
         /// Count only these channels (repeatable, at most 200). Default: every
@@ -913,7 +913,7 @@ pub enum ChannelsCmd {
     },
     /// Search channels by human-readable name
     #[command(
-        after_help = "Examples:\n  buzz channels search --query composer\n  buzz channels search --query buzz-chat-composer --exact\n  buzz channels search --query design --include-archived"
+        after_help = "Examples:\n  colmenis channels search --query composer\n  colmenis channels search --query colmenis-chat-composer --exact\n  colmenis channels search --query design --include-archived"
     )]
     Search {
         /// Search query (case-insensitive substring of channel name)
@@ -931,7 +931,7 @@ pub enum ChannelsCmd {
     },
     /// Create a new channel
     #[command(
-        after_help = "Examples:\n  buzz channels create --name general --type stream --visibility open\n  buzz channels create --name design --type forum --visibility open --description \"Design discussions\"\n  buzz channels create --name standup --type stream --visibility open --ttl 3600  # ephemeral, archived after 1h idle\n  buzz channels create --name project-x --template \"Buzz Team\"  # type/visibility/canvas/roster from the template; explicit flags override\n  buzz channels create --name notes --type stream --visibility private --unlisted  # never listed, even after it is made open"
+        after_help = "Examples:\n  colmenis channels create --name general --type stream --visibility open\n  colmenis channels create --name design --type forum --visibility open --description \"Design discussions\"\n  colmenis channels create --name standup --type stream --visibility open --ttl 3600  # ephemeral, archived after 1h idle\n  colmenis channels create --name project-x --template \"Colmenis Team\"  # type/visibility/canvas/roster from the template; explicit flags override\n  colmenis channels create --name notes --type stream --visibility private --unlisted  # never listed, even after it is made open"
     )]
     Create {
         /// Channel name
@@ -970,7 +970,7 @@ pub enum ChannelsCmd {
     },
     /// Update channel name, description, visibility, join role, unlisted, auto-join, or ephemeral TTL
     #[command(
-        after_help = "Examples:\n  buzz channels update --channel <uuid> --name general\n  buzz channels update --channel <uuid> --visibility open\n  buzz channels update --channel <uuid> --visibility private\n  buzz channels update --channel <uuid> --join-role guest\n  buzz channels update --channel <uuid> --visibility open --unlisted true\n  buzz channels update --channel <uuid> --auto-join true"
+        after_help = "Examples:\n  colmenis channels update --channel <uuid> --name general\n  colmenis channels update --channel <uuid> --visibility open\n  colmenis channels update --channel <uuid> --visibility private\n  colmenis channels update --channel <uuid> --join-role guest\n  colmenis channels update --channel <uuid> --visibility open --unlisted true\n  colmenis channels update --channel <uuid> --auto-join true"
     )]
     Update {
         /// Channel UUID
@@ -1187,23 +1187,23 @@ pub enum ReactionsCmd {
 
 #[derive(Subcommand)]
 pub enum SidebarCmd {
-    /// List, create, and arrange your channel sections (synced with Buzz desktop)
+    /// List, create, and arrange your channel sections (synced with Colmenis desktop)
     ///
     /// Each edit reads your current sections and publishes the full result.
     /// Concurrent edits from another CLI run or another client can overwrite
     /// each other, and the last publish wins.
     #[command(subcommand)]
     Sections(SidebarSectionsCmd),
-    /// List and set how each sidebar group is sorted (synced with Buzz desktop)
+    /// List and set how each sidebar group is sorted (synced with Colmenis desktop)
     #[command(subcommand)]
     Sort(SidebarSortCmd),
-    /// List, star, and unstar your channels (synced with Buzz desktop)
+    /// List, star, and unstar your channels (synced with Colmenis desktop)
     #[command(subcommand)]
     Stars(SidebarChannelFlagCmd),
-    /// List, mute, and unmute your channels (synced with Buzz desktop)
+    /// List, mute, and unmute your channels (synced with Colmenis desktop)
     #[command(subcommand)]
     Mutes(SidebarChannelFlagCmd),
-    /// List, pin, and unpin your sidebar projects (synced with Buzz desktop)
+    /// List, pin, and unpin your sidebar projects (synced with Colmenis desktop)
     #[command(subcommand)]
     Projects(SidebarProjectsCmd),
 }
@@ -1383,7 +1383,7 @@ pub enum GifsCmd {
     ///
     /// Omitting --query returns trending GIFs. The output is a JSON array of
     /// GIF objects; paste the `cdn_url` field directly into
-    /// `buzz messages send --content` to share a GIF.
+    /// `colmenis messages send --content` to share a GIF.
     Search {
         /// Search text; omit or leave empty for trending
         #[arg(long)]
@@ -1557,7 +1557,7 @@ pub enum WorkflowsCmd {
     },
     /// Trigger a workflow run
     #[command(
-        after_help = "Examples:\n  buzz workflows trigger --workflow <UUID>\n  buzz workflows trigger --workflow <UUID> --inputs '{\"key\":\"value\"}'"
+        after_help = "Examples:\n  colmenis workflows trigger --workflow <UUID>\n  colmenis workflows trigger --workflow <UUID> --inputs '{\"key\":\"value\"}'"
     )]
     Trigger {
         /// Workflow UUID
@@ -1578,7 +1578,7 @@ pub enum WorkflowsCmd {
     },
     /// Approve or deny a workflow step
     #[command(
-        after_help = "Examples:\n  buzz workflows approve --token <UUID>\n  buzz workflows approve --token <UUID> --approved false --note \"needs revision\""
+        after_help = "Examples:\n  colmenis workflows approve --token <UUID>\n  colmenis workflows approve --token <UUID> --approved false --note \"needs revision\""
     )]
     Approve {
         /// The approval token UUID (from the approval request)
@@ -1720,7 +1720,7 @@ pub enum NotesCmd {
     /// title is carried forward when `--title` is omitted, and `--title ""`
     /// explicitly clears it.
     #[command(
-        after_help = "Examples:\n  echo '# Hello' | buzz notes set --name hello --title 'Hello' --content -\n  buzz notes set --name hello --tag onboarding --content - < draft.md"
+        after_help = "Examples:\n  echo '# Hello' | colmenis notes set --name hello --title 'Hello' --content -\n  colmenis notes set --name hello --tag onboarding --content - < draft.md"
     )]
     Set {
         /// Slug — becomes the `d` tag. `[a-z0-9._-]{1,80}`.
@@ -1814,7 +1814,7 @@ pub enum ReposCmd {
         relays: Vec<String>,
         /// Channel UUID to bind the repo to. The `buzz-channel` tag is the
         /// git ACL: without it the relay 404s every clone/fetch/push until
-        /// the author runs `buzz repos bind` (issue #3527).
+        /// the author runs `colmenis repos bind` (issue #3527).
         #[arg(long)]
         channel: Option<String>,
     },
@@ -1966,7 +1966,7 @@ pub enum ProjectsCmd {
     Create {
         /// Project identifier (slug), up to 1024 bytes
         slug: String,
-        /// Member repository coordinate: bare Buzz repo id (e.g. `buzz`) or full
+        /// Member repository coordinate: bare Colmenis repo id (e.g. `colmenis`) or full
         /// `30617:<owner-hex>:<repo-d>` for cross-owner or colon-bearing repo ids.
         /// Omit to create a default repository named after the slug (requires `--channel`).
         #[arg(long = "repo")]
@@ -1977,7 +1977,7 @@ pub enum ProjectsCmd {
         /// Description (≤2048 bytes)
         #[arg(long)]
         description: Option<String>,
-        /// Associated Buzz channel UUID
+        /// Associated Colmenis channel UUID
         #[arg(long)]
         channel: Option<String>,
         /// Visibility: `listed` (default) or `unlisted`
@@ -2010,7 +2010,7 @@ pub enum ProjectsCmd {
         #[arg(long = "repo", required = true)]
         repo: Vec<String>,
     },
-    /// Draft a project-linked channel for owner review in Buzz Desktop
+    /// Draft a project-linked channel for owner review in Colmenis Desktop
     #[command(name = "add-channel")]
     AddChannel {
         /// Project home channel UUID from the current ACP [Context]
@@ -2058,7 +2058,7 @@ pub enum ProjectsCmd {
         /// Remove the description
         #[arg(long, group = "mutation", conflicts_with = "description")]
         clear_description: bool,
-        /// Set the associated Buzz channel UUID
+        /// Set the associated Colmenis channel UUID
         #[arg(long, group = "mutation")]
         channel: Option<String>,
         /// Remove the associated channel
@@ -2082,7 +2082,7 @@ pub enum ProjectsCmd {
 pub enum PatchesCmd {
     /// Send a git patch (NIP-34 kind:1617)
     #[command(
-        after_help = "Examples:\n  git format-patch -1 HEAD --stdout | buzz patches send --repo-owner <hex> --repo-id myrepo --patch-file - --root\n  buzz patches send --repo-owner <hex> --repo-id myrepo --patch-file 0001-fix.patch --reply-to <prev-patch-id>"
+        after_help = "Examples:\n  git format-patch -1 HEAD --stdout | colmenis patches send --repo-owner <hex> --repo-id myrepo --patch-file - --root\n  colmenis patches send --repo-owner <hex> --repo-id myrepo --patch-file 0001-fix.patch --reply-to <prev-patch-id>"
     )]
     Send {
         /// Repo owner pubkey (64-char hex)
@@ -2188,7 +2188,7 @@ pub enum PatchesCmd {
 pub enum PrCmd {
     /// Open a git pull request (NIP-34 kind:1618)
     #[command(
-        after_help = "Examples:\n  buzz pr open --repo-owner <hex> --repo-id myrepo --subject 'Fix bug' --body-file - --commit $(git rev-parse HEAD) --clone https://relay/git/owner/myrepo --branch-name fix-bug\n  buzz pr update --repo-owner <hex> --repo-id myrepo --pr <event> --pr-author <hex> --commit $(git rev-parse HEAD) --clone https://relay/git/owner/myrepo"
+        after_help = "Examples:\n  colmenis pr open --repo-owner <hex> --repo-id myrepo --subject 'Fix bug' --body-file - --commit $(git rev-parse HEAD) --clone https://relay/git/owner/myrepo --branch-name fix-bug\n  colmenis pr update --repo-owner <hex> --repo-id myrepo --pr <event> --pr-author <hex> --commit $(git rev-parse HEAD) --clone https://relay/git/owner/myrepo"
     )]
     Open {
         /// Repo owner pubkey (64-char hex)
@@ -2333,15 +2333,15 @@ pub enum IssuesCmd {
     /// Create a git issue (NIP-34 kind:1621)
     Create {
         /// Repo owner pubkey (64-char hex). Optional when `--channel` (or
-        /// `BUZZ_GIT_ORIGIN_CHANNEL_ID`) names a project home.
+        /// `COLMENIS_GIT_ORIGIN_CHANNEL_ID`) names a project home.
         #[arg(long)]
         repo_owner: Option<String>,
         /// Repo identifier (d-tag). Optional when `--channel` (or
-        /// `BUZZ_GIT_ORIGIN_CHANNEL_ID`) names a project home.
+        /// `COLMENIS_GIT_ORIGIN_CHANNEL_ID`) names a project home.
         #[arg(long)]
         repo_id: Option<String>,
         /// Project home channel. Infers the repository, creating one bound to
-        /// this project when none exists. Defaults to `BUZZ_GIT_ORIGIN_CHANNEL_ID`.
+        /// this project when none exists. Defaults to `COLMENIS_GIT_ORIGIN_CHANNEL_ID`.
         #[arg(long)]
         channel: Option<String>,
         /// Issue title
@@ -2472,12 +2472,12 @@ pub enum MediaCmd {
     },
 }
 
-/// Subcommands for `buzz mem`.
+/// Subcommands for `colmenis mem`.
 #[derive(Subcommand)]
 pub enum MemCmd {
     /// List non-tombstoned memory entries
     Ls {
-        /// Owner pubkey (hex). Overrides BUZZ_AUTH_TAG.
+        /// Owner pubkey (hex). Overrides COLMENIS_AUTH_TAG.
         #[arg(long)]
         owner: Option<String>,
         /// Agent pubkey (hex) to read as this key's owner.
@@ -2528,8 +2528,8 @@ pub enum MemCmd {
         #[arg(long)]
         patch_file: Option<String>,
         /// sha256 hex digest (lowercase) of the value the patch was generated
-        /// against. Hashes the exact UTF-8 bytes returned by `buzz mem get`,
-        /// not normalized lines. Run `buzz mem hash <slug>` to capture this
+        /// against. Hashes the exact UTF-8 bytes returned by `colmenis mem get`,
+        /// not normalized lines. Run `colmenis mem hash <slug>` to capture this
         /// before editing.
         #[arg(long)]
         base_hash: Option<String>,
@@ -2555,7 +2555,7 @@ pub enum MemCmd {
     },
 }
 
-/// Subcommands for `buzz pack`.
+/// Subcommands for `colmenis pack`.
 #[derive(Subcommand)]
 pub enum PackCmd {
     /// Validate a persona pack directory
@@ -2573,14 +2573,14 @@ pub enum PackCmd {
 /// Community moderation commands.
 ///
 /// The community (tenant) is selected by the relay host in `--relay` /
-/// `BUZZ_RELAY_URL` — moderation commands are community-global and carry no
+/// `COLMENIS_RELAY_URL` — moderation commands are community-global and carry no
 /// channel scope. The signing key must be a community owner/admin; the relay
 /// authorizes every command.
 #[derive(Subcommand)]
 pub enum ModerationCmd {
     /// List reports in the moderation queue (newest first)
     #[command(
-        after_help = "Examples:\n  buzz moderation reports\n  buzz moderation reports --status open --limit 20"
+        after_help = "Examples:\n  colmenis moderation reports\n  colmenis moderation reports --status open --limit 20"
     )]
     Reports {
         /// Filter by status: open | resolved | dismissed | escalated (default: all)
@@ -2592,7 +2592,7 @@ pub enum ModerationCmd {
     },
     /// Resolve or dismiss a report (kind 9044)
     #[command(
-        after_help = "Examples:\n  buzz moderation resolve --report <REPORT_EVENT_ID> --status dismissed --action dismiss\n  buzz moderation resolve --report <REPORT_EVENT_ID> --status resolved --action ban --reason \"rule 3\""
+        after_help = "Examples:\n  colmenis moderation resolve --report <REPORT_EVENT_ID> --status dismissed --action dismiss\n  colmenis moderation resolve --report <REPORT_EVENT_ID> --status resolved --action ban --reason \"rule 3\""
     )]
     Resolve {
         /// Hex event id of the kind:1984 report being resolved
@@ -2610,7 +2610,7 @@ pub enum ModerationCmd {
     },
     /// Ban a member from the community (kind 9040)
     #[command(
-        after_help = "Examples:\n  buzz moderation ban --pubkey <HEX>\n  buzz moderation ban --pubkey <HEX> --expires-in 604800 --reason \"repeated spam\""
+        after_help = "Examples:\n  colmenis moderation ban --pubkey <HEX>\n  colmenis moderation ban --pubkey <HEX> --expires-in 604800 --reason \"repeated spam\""
     )]
     Ban {
         /// Target member pubkey (hex)
@@ -2634,7 +2634,7 @@ pub enum ModerationCmd {
     },
     /// Time out a member — a write-block, not a disconnect (kind 9042)
     #[command(
-        after_help = "Examples:\n  buzz moderation timeout --pubkey <HEX> --expires-in 3600\n  buzz moderation timeout --pubkey <HEX> --expires-at 1783500000 --reason \"cool off\""
+        after_help = "Examples:\n  colmenis moderation timeout --pubkey <HEX> --expires-in 3600\n  colmenis moderation timeout --pubkey <HEX> --expires-at 1783500000 --reason \"cool off\""
     )]
     Timeout {
         /// Target member pubkey (hex)
@@ -2666,7 +2666,7 @@ pub enum ModerationCmd {
     },
 }
 
-/// Normalize hand-authored `BUZZ_AUTH_TAG` input to strict JSON.
+/// Normalize hand-authored `COLMENIS_AUTH_TAG` input to strict JSON.
 ///
 /// `.env` files and shell exports sometimes carry the tag in the unquoted
 /// shorthand `[auth,<hex>,<conditions>,<hex>]` (quotes dropped by hand).
@@ -2712,7 +2712,7 @@ pub(crate) async fn connect(
     command: Cmd,
     pair: impl AsyncFnOnce(AuthCmd, Option<&str>) -> Result<(), CliError>,
     credentials: impl AsyncFnOnce(&str) -> Result<credentials::Credentials, CliError>,
-) -> Result<Option<(Cmd, BuzzClient)>, CliError> {
+) -> Result<Option<(Cmd, ColmenisClient)>, CliError> {
     // Pairing runs before any credential exists.
     if let Cmd::Auth(sub) = command {
         pair(sub, configured).await?;
@@ -2720,7 +2720,7 @@ pub(crate) async fn connect(
     }
     let configured = configured.unwrap_or(FALLBACK_RELAY);
     let credentials = credentials(configured).await?;
-    let client = BuzzClient::new(configured.to_owned(), credentials)?;
+    let client = ColmenisClient::new(configured.to_owned(), credentials)?;
     Ok(Some((command, client)))
 }
 
@@ -2853,8 +2853,8 @@ mod tests {
             env_output_format(Some(OsStr::new("agent"))),
             OutputFormat::Agent
         ));
-        assert!(parse_args(["buzz", "--format", "agent", "pack", "validate", "x"]).is_ok());
-        assert!(parse_args(["buzz", "--format", "agent-v2", "pack", "validate", "x"]).is_err());
+        assert!(parse_args(["colmenis", "--format", "agent", "pack", "validate", "x"]).is_ok());
+        assert!(parse_args(["colmenis", "--format", "agent-v2", "pack", "validate", "x"]).is_err());
     }
 
     #[test]
@@ -2884,7 +2884,7 @@ mod tests {
             ("users get", false, Some(Some(INHERITED)), Some(INHERITED)),
         ];
         for (args, explicit_key, inherited, want) in cases {
-            let argv = std::iter::once("buzz").chain(args.split(' '));
+            let argv = std::iter::once("colmenis").chain(args.split(' '));
             let cli = Cli::try_parse_from(argv).unwrap();
             let inherited = async move {
                 Ok(inherited
@@ -2904,8 +2904,15 @@ mod tests {
     #[test]
     fn relay_flag_is_global_and_a_bare_host_means_https() {
         use clap::Parser;
-        let cli = Cli::try_parse_from(["buzz", "auth", "desktop", "pair", "--relay", "h.example"])
-            .unwrap();
+        let cli = Cli::try_parse_from([
+            "colmenis",
+            "auth",
+            "desktop",
+            "pair",
+            "--relay",
+            "h.example",
+        ])
+        .unwrap();
         assert_eq!(cli.relay.as_deref(), Some("h.example"));
         assert_eq!(relay_url("h.example"), "https://h.example");
         assert_eq!(relay_url("h.example/team"), "https://h.example/team");
@@ -2921,7 +2928,7 @@ mod tests {
     #[test]
     fn messages_send_from_thread_conflicts_with_reply_and_broadcast() {
         let base = [
-            "buzz",
+            "colmenis",
             "messages",
             "send",
             "--channel",
@@ -2945,13 +2952,14 @@ mod tests {
     fn messages_thread_accepts_link_or_explicit_identifiers() {
         let channel = "123e4567-e89b-12d3-a456-426614174000";
         let event = "a".repeat(64);
-        let link = format!("buzz://message?channel={channel}&id={event}");
+        let link = format!("colmenis://message?channel={channel}&id={event}");
 
         assert!(
-            Cli::try_parse_from(["buzz", "messages", "thread", "--link", link.as_str(),]).is_ok()
+            Cli::try_parse_from(["colmenis", "messages", "thread", "--link", link.as_str(),])
+                .is_ok()
         );
         assert!(Cli::try_parse_from([
-            "buzz",
+            "colmenis",
             "messages",
             "thread",
             "--channel",
@@ -2965,7 +2973,7 @@ mod tests {
     #[test]
     fn messages_search_parses_cursor_and_requires_before_for_before_id() {
         let search = |extra: &[&str]| {
-            let mut argv = vec!["buzz", "messages", "search", "--author", "x"];
+            let mut argv = vec!["colmenis", "messages", "search", "--author", "x"];
             argv.extend_from_slice(extra);
             Cli::try_parse_from(argv)
         };
@@ -2986,12 +2994,14 @@ mod tests {
     fn messages_thread_rejects_partial_or_mixed_targets() {
         let channel = "123e4567-e89b-12d3-a456-426614174000";
         let event = "a".repeat(64);
-        let link = format!("buzz://message?channel={channel}&id={event}");
+        let link = format!("colmenis://message?channel={channel}&id={event}");
 
-        assert!(Cli::try_parse_from(["buzz", "messages", "thread"]).is_err());
-        assert!(Cli::try_parse_from(["buzz", "messages", "thread", "--channel", channel]).is_err());
+        assert!(Cli::try_parse_from(["colmenis", "messages", "thread"]).is_err());
+        assert!(
+            Cli::try_parse_from(["colmenis", "messages", "thread", "--channel", channel]).is_err()
+        );
         assert!(Cli::try_parse_from([
-            "buzz",
+            "colmenis",
             "messages",
             "thread",
             "--link",
@@ -3010,7 +3020,7 @@ mod tests {
         let channel = "123e4567-e89b-12d3-a456-426614174000";
         let parse = |limit: &str| {
             Cli::try_parse_from([
-                "buzz",
+                "colmenis",
                 "canvas",
                 "history",
                 "--channel",
@@ -3028,7 +3038,7 @@ mod tests {
     #[test]
     fn set_status_clear_rejects_text_and_emoji() {
         for extra in [["--text", "busy"], ["--emoji", "🎶"]] {
-            let args = ["buzz", "users", "set-status", "--clear"]
+            let args = ["colmenis", "users", "set-status", "--clear"]
                 .into_iter()
                 .chain(extra);
             assert!(
@@ -3041,12 +3051,12 @@ mod tests {
 
     #[test]
     fn set_status_requires_text_or_clear() {
-        assert!(Cli::try_parse_from(["buzz", "users", "set-status"]).is_err());
+        assert!(Cli::try_parse_from(["colmenis", "users", "set-status"]).is_err());
         assert!(
-            Cli::try_parse_from(["buzz", "users", "set-status", "--emoji", "🎶"]).is_err(),
+            Cli::try_parse_from(["colmenis", "users", "set-status", "--emoji", "🎶"]).is_err(),
             "--emoji alone must not imply a status"
         );
-        assert!(Cli::try_parse_from(["buzz", "users", "set-status", "--clear"]).is_ok());
+        assert!(Cli::try_parse_from(["colmenis", "users", "set-status", "--clear"]).is_ok());
     }
 
     #[test]
@@ -3363,7 +3373,7 @@ mod tests {
     #[test]
     fn projects_add_channel_accepts_owner_review_fields() {
         assert!(Cli::try_parse_from([
-            "buzz",
+            "colmenis",
             "projects",
             "add-channel",
             "--home-channel",
@@ -3383,7 +3393,7 @@ mod tests {
     fn projects_update_multi_field_is_accepted() {
         assert!(
             Cli::try_parse_from([
-                "buzz",
+                "colmenis",
                 "projects",
                 "update",
                 "my-slug",
@@ -3402,7 +3412,7 @@ mod tests {
     fn projects_update_setter_with_other_clearer_is_accepted() {
         assert!(
             Cli::try_parse_from([
-                "buzz",
+                "colmenis",
                 "projects",
                 "update",
                 "my-slug",
@@ -3420,7 +3430,7 @@ mod tests {
     fn projects_update_setter_with_own_clearer_is_rejected() {
         assert!(
             Cli::try_parse_from([
-                "buzz",
+                "colmenis",
                 "projects",
                 "update",
                 "my-slug",
@@ -3442,7 +3452,7 @@ mod tests {
         // kind is not a runtime/auth failure — Cli::try_parse_from returns Err
         // immediately for argument violations.
         assert!(
-            Cli::try_parse_from(["buzz", "projects", "update", "my-slug"]).is_err(),
+            Cli::try_parse_from(["colmenis", "projects", "update", "my-slug"]).is_err(),
             "update with no setters or clearers must be rejected at parse time"
         );
     }
@@ -3452,12 +3462,12 @@ mod tests {
     fn projects_create_invalid_visibility_is_rejected_by_clap() {
         assert!(
             Cli::try_parse_from([
-                "buzz",
+                "colmenis",
                 "projects",
                 "create",
                 "my-slug",
                 "--repo",
-                "buzz",
+                "colmenis",
                 "--visibility",
                 "chartreuse",
             ])
@@ -3471,7 +3481,7 @@ mod tests {
     fn projects_update_invalid_visibility_is_rejected_by_clap() {
         assert!(
             Cli::try_parse_from([
-                "buzz",
+                "colmenis",
                 "projects",
                 "update",
                 "my-slug",

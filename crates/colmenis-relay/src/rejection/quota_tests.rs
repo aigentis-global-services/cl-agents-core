@@ -3,8 +3,8 @@
 
 use super::*;
 use axum::extract::ws::Message as WsMessage;
-use buzz_auth::{AuthService, RateLimitConfig};
-use buzz_pubsub::rate_limiter::RedisRateLimiter;
+use colmenis_auth::{AuthService, RateLimitConfig};
+use colmenis_pubsub::rate_limiter::RedisRateLimiter;
 use metrics_util::debugging::{DebugValue, DebuggingRecorder};
 use nostr::{EventBuilder, Keys, Kind};
 use std::sync::Arc;
@@ -13,7 +13,8 @@ use tokio::sync::mpsc;
 use crate::connection::tests::{authenticated_state, read_frame, test_conn_with_auth};
 
 async fn state_with_limits(messages: u64, agent_messages: u64, ws: u64) -> AppState {
-    let url = std::env::var("BUZZ_TEST_REDIS_URL").expect("explicit isolated BUZZ_TEST_REDIS_URL");
+    let url = std::env::var("COLMENIS_TEST_REDIS_URL")
+        .expect("explicit isolated COLMENIS_TEST_REDIS_URL");
     let mut state = (*crate::state::tests::test_state().await).clone();
     let mut auth = state.auth.config().clone();
     auth.rate_limits = RateLimitConfig {
@@ -24,7 +25,7 @@ async fn state_with_limits(messages: u64, agent_messages: u64, ws: u64) -> AppSt
         ..RateLimitConfig::default()
     };
     state.auth = Arc::new(AuthService::new(auth));
-    state.redis_pool = buzz_pubsub::redis_connection(&url).unwrap();
+    state.redis_pool = colmenis_pubsub::redis_connection(&url).unwrap();
     state.admission_rate_limiter = Arc::new(RedisRateLimiter::new(state.redis_pool.clone()));
     state
 }
@@ -54,7 +55,7 @@ fn pubkey(conn: &ConnectionState) -> nostr::PublicKey {
 }
 
 async fn counter(state: &AppState, conn: &ConnectionState, bucket: LimitType) -> Option<u64> {
-    let key = buzz_auth::rate_limit::rate_limit_key(&conn.tenant, &pubkey(conn), &bucket);
+    let key = colmenis_auth::rate_limit::rate_limit_key(&conn.tenant, &pubkey(conn), &bucket);
     let mut redis = state.redis_pool.clone();
     redis::cmd("GET")
         .arg(key)
@@ -77,7 +78,7 @@ fn assert_metric(
         ("bucket", bucket),
     ];
     let actual = snapshot.iter().find_map(|(key, _, _, value)| {
-        (key.key().name() == "buzz_admission_rejections_total"
+        (key.key().name() == "colmenis_admission_rejections_total"
             && labels
                 .iter()
                 .all(|(k, v)| key.key().labels().any(|l| l.key() == *k && l.value() == *v)))
@@ -104,7 +105,7 @@ fn assert_quota_frame(frame: &serde_json::Value, msg: &ClientMessage, max_retry:
         }
         _ => panic!("unexpected frame"),
     };
-    // Exact grammar: clients including buzz-app anchor both ends of this hint.
+    // Exact grammar: clients including colmenis-app anchor both ends of this hint.
     let seconds: u64 = reason
         .strip_prefix("rate-limited: quota exceeded; retry in ")
         .unwrap()
@@ -116,7 +117,7 @@ fn assert_quota_frame(frame: &serde_json::Value, msg: &ClientMessage, max_retry:
 }
 
 #[tokio::test]
-#[ignore = "requires explicit isolated BUZZ_TEST_REDIS_URL"]
+#[ignore = "requires explicit isolated COLMENIS_TEST_REDIS_URL"]
 async fn ephemeral_events_leave_human_and_agent_message_budgets_untouched() {
     let state = state_with_limits(2, 3, 100).await;
     let recorder = DebuggingRecorder::new();
@@ -164,7 +165,7 @@ async fn ephemeral_events_leave_human_and_agent_message_budgets_untouched() {
 }
 
 #[tokio::test]
-#[ignore = "requires explicit isolated BUZZ_TEST_REDIS_URL"]
+#[ignore = "requires explicit isolated COLMENIS_TEST_REDIS_URL"]
 async fn ws_flood_budget_is_shared_by_ephemeral_stored_req_and_count() {
     let state = state_with_limits(10, 20, 1).await; // Five operations per window.
     let recorder = DebuggingRecorder::new();
@@ -191,7 +192,7 @@ async fn ws_flood_budget_is_shared_by_ephemeral_stored_req_and_count() {
 }
 
 #[tokio::test]
-#[ignore = "requires explicit isolated BUZZ_TEST_REDIS_URL"]
+#[ignore = "requires explicit isolated COLMENIS_TEST_REDIS_URL"]
 async fn http_quota_preserves_wire_error_and_reports_api_bucket() {
     let state = state_with_limits(0, 0, 0).await;
     let recorder = DebuggingRecorder::new();

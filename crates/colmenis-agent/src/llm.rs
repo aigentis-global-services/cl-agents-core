@@ -18,7 +18,7 @@ use crate::types::{
 
 /// Databricks OAuth client_id — the public Databricks-published CLI client.
 /// PKCE-only, no secret. Same identifier goose uses, so a user's browser
-/// consent for `databricks-cli` covers buzz-agent too.
+/// consent for `databricks-cli` covers colmenis-agent too.
 const DATABRICKS_CLIENT_ID: &str = "databricks-cli";
 const DATABRICKS_OAUTH_SCOPES: &[&str] = &["all-apis", "offline_access"];
 
@@ -61,9 +61,9 @@ const LLM_CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 
 /// `User-Agent` sent on every LLM request. reqwest sends no User-Agent by
 /// default, so OpenAI-compatible providers that identify clients by product
-/// token saw buzz-agent as an anonymous caller. The version is the crate
+/// token saw colmenis-agent as an anonymous caller. The version is the crate
 /// version, matching the `agentInfo` reported over ACP.
-const LLM_USER_AGENT: &str = concat!("buzz-agent/", env!("CARGO_PKG_VERSION"));
+const LLM_USER_AGENT: &str = concat!("colmenis-agent/", env!("CARGO_PKG_VERSION"));
 
 impl Llm {
     pub fn new(cfg: &Config) -> Result<Self, AgentError> {
@@ -375,7 +375,7 @@ impl Llm {
     }
 
     /// OpenAI dispatch. The configured model is sent as given: callers that
-    /// route through a mesh (Buzz shared compute) resolve their own model name
+    /// route through a mesh (Colmenis shared compute) resolve their own model name
     /// before spawning the agent, so nothing here needs to know about meshes.
     async fn openai_request<F>(
         &self,
@@ -1744,13 +1744,13 @@ fn timeout_message(
         match phase {
             TimeoutPhase::Transport => format!(
                 "read timeout: no response bytes received within {per_request_timeout:?} \
-                 (consider raising BUZZ_AGENT_LLM_TIMEOUT_SECS)"
+                 (consider raising COLMENIS_AGENT_LLM_TIMEOUT_SECS)"
             ),
             // Total-request timeout fired during body streaming: the response
             // started but did not complete within the window.
             TimeoutPhase::BodyRead => format!(
                 "request timed out: response did not complete within {per_request_timeout:?} \
-                 (consider raising BUZZ_AGENT_LLM_TIMEOUT_SECS)"
+                 (consider raising COLMENIS_AGENT_LLM_TIMEOUT_SECS)"
             ),
         }
     }
@@ -2280,8 +2280,11 @@ async fn openrouter_post(
         let resp = match http
             .post(url)
             .header("content-type", "application/json")
-            .header("HTTP-Referer", "https://github.com/block/buzz")
-            .header("X-OpenRouter-Title", "Buzz")
+            .header(
+                "HTTP-Referer",
+                "https://github.com/aigentis-global-services/cl-agents-core",
+            )
+            .header("X-OpenRouter-Title", "Colmenis")
             .bearer_auth(bearer)
             .body(body_bytes.clone())
             .timeout(per_request_timeout)
@@ -2538,7 +2541,7 @@ fn apply_openrouter_mutations(
         }
 
         // A7: Anthropic cache_control injection for anthropic/* models. Gated on
-        // `prompt_caching` (`BUZZ_AGENT_PROMPT_CACHING`) for the same reason as
+        // `prompt_caching` (`COLMENIS_AGENT_PROMPT_CACHING`) for the same reason as
         // the native Anthropic route: these are Anthropic-dialect breakpoints on
         // an Anthropic model, so the documented kill switch must reach them too.
         if prompt_caching && effective_model.starts_with("anthropic/") {
@@ -2818,7 +2821,7 @@ mod tests {
     /// Every LLM request identifies the client to the provider via the
     /// first User-Agent product token.
     #[tokio::test]
-    async fn llm_requests_carry_buzz_agent_user_agent() {
+    async fn llm_requests_carry_colmenis_agent_user_agent() {
         let (base_url, captured) =
             spawn_sequence_stub(vec![StubHttpResponse::ok(chat_response("ok"))]).await;
         let mut config = cfg(Provider::OpenAi);
@@ -2827,7 +2830,7 @@ mod tests {
 
         complete_model(&llm, &config, "gpt-test").await.unwrap();
         let requests = captured.lock().await;
-        let expected = format!("buzz-agent/{}", env!("CARGO_PKG_VERSION"));
+        let expected = format!("colmenis-agent/{}", env!("CARGO_PKG_VERSION"));
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].user_agent.as_deref(), Some(expected.as_str()));
     }
@@ -5081,7 +5084,7 @@ mod tests {
                 "connect timeout must not mention 'read timeout': {msg}"
             );
             assert!(
-                !msg.contains("BUZZ_AGENT_LLM_TIMEOUT_SECS"),
+                !msg.contains("COLMENIS_AGENT_LLM_TIMEOUT_SECS"),
                 "connect timeout must not reference the read-timeout config knob: {msg}"
             );
         }
@@ -5102,7 +5105,7 @@ mod tests {
             "transport read-timeout must include the 240s configured value: {msg}"
         );
         assert!(
-            msg.contains("BUZZ_AGENT_LLM_TIMEOUT_SECS"),
+            msg.contains("COLMENIS_AGENT_LLM_TIMEOUT_SECS"),
             "transport read-timeout must reference the config knob: {msg}"
         );
         assert!(
@@ -5134,7 +5137,7 @@ mod tests {
             "body-read timeout must include the 300s per-request value: {msg}"
         );
         assert!(
-            msg.contains("BUZZ_AGENT_LLM_TIMEOUT_SECS"),
+            msg.contains("COLMENIS_AGENT_LLM_TIMEOUT_SECS"),
             "body-read timeout must reference the config knob: {msg}"
         );
         assert!(
@@ -5170,7 +5173,7 @@ mod tests {
     ///
     /// This is the one test that requires real network I/O (loopback only) to
     /// verify that reqwest actually sets is_timeout() for the scenario in which
-    /// Buzz agents stall (server connected but emitting no bytes).
+    /// Colmenis agents stall (server connected but emitting no bytes).
     #[tokio::test]
     async fn classify_transport_error_read_timeout_is_loopback_verified() {
         use tokio::net::TcpListener;
@@ -5212,7 +5215,7 @@ mod tests {
             "read timeout must include the configured 50ms value: {msg}"
         );
         assert!(
-            msg.contains("BUZZ_AGENT_LLM_TIMEOUT_SECS"),
+            msg.contains("COLMENIS_AGENT_LLM_TIMEOUT_SECS"),
             "read timeout must name the config knob: {msg}"
         );
         assert!(
@@ -5338,7 +5341,7 @@ mod tests {
             "body-read timeout must include the per-request 100ms value: {msg}"
         );
         assert!(
-            msg.contains("BUZZ_AGENT_LLM_TIMEOUT_SECS"),
+            msg.contains("COLMENIS_AGENT_LLM_TIMEOUT_SECS"),
             "body-read timeout must reference the config knob: {msg}"
         );
 
@@ -6256,7 +6259,7 @@ mod tests {
         );
     }
 
-    /// `BUZZ_AGENT_PROMPT_CACHING=0` must reach the OpenRouter `anthropic/*`
+    /// `COLMENIS_AGENT_PROMPT_CACHING=0` must reach the OpenRouter `anthropic/*`
     /// route too, not just the native Anthropic Messages routes. The switch and
     /// this route landed in separate changes, so nothing but this test stops the
     /// gate from being dropped and the kill switch silently becoming a no-op on
@@ -6275,7 +6278,7 @@ mod tests {
         apply_openrouter_mutations(&mut body, None, "anthropic/claude-opus-4-7", false);
         assert!(
             !body.to_string().contains("cache_control"),
-            "BUZZ_AGENT_PROMPT_CACHING=0 must suppress every breakpoint: {body}"
+            "COLMENIS_AGENT_PROMPT_CACHING=0 must suppress every breakpoint: {body}"
         );
         // The switch is scoped to caching — the routing-contract mutations that
         // make the request serveable at all must still be applied.
@@ -7816,11 +7819,13 @@ mod tests {
             .expect("one request captured")
             .to_lowercase();
         assert!(
-            header_str.contains("http-referer: https://github.com/block/buzz"),
+            header_str.contains(
+                "http-referer: https://github.com/aigentis-global-services/cl-agents-core"
+            ),
             "got: {header_str}"
         );
         assert!(
-            header_str.contains("x-openrouter-title: buzz"),
+            header_str.contains("x-openrouter-title: colmenis"),
             "got: {header_str}"
         );
     }

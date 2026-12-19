@@ -1,6 +1,6 @@
 //! End-to-end tests for kind:30621 multi-repo project events (NIP-MP).
 //!
-//! The ingest unit tests in `buzz-relay` pin the envelope contract in isolation.
+//! The ingest unit tests in `colmenis-relay` pin the envelope contract in isolation.
 //! These tests cover the three behaviors that only exist once an event reaches
 //! storage, plus proof that the envelope validator is actually wired into the
 //! live write path:
@@ -20,13 +20,13 @@
 //! Start the relay, then run:
 //!
 //! ```text
-//! RELAY_URL=ws://localhost:3000 cargo test -p buzz-test-client --test e2e_project -- --ignored
+//! RELAY_URL=ws://localhost:3000 cargo test -p colmenis-test-client --test e2e_project -- --ignored
 //! ```
 
 use std::time::Duration;
 
-use buzz_sdk::nip_oa;
-use buzz_test_client::BuzzTestClient;
+use colmenis_sdk::nip_oa;
+use colmenis_test_client::ColmenisTestClient;
 use nostr::{Alphabet, EventBuilder, Filter, Keys, Kind, SingleLetterTag, Tag, Timestamp};
 
 const PROJECT_KIND: u16 = 30621;
@@ -116,11 +116,11 @@ fn coordinate_delete(keys: &Keys, kind: u16, d_tag: &str, created_at: Option<u64
     coordinate_delete_for_author(keys, keys, kind, d_tag, created_at)
 }
 
-async fn connect_agent_with_owner(agent: &Keys, owner: &Keys) -> BuzzTestClient {
+async fn connect_agent_with_owner(agent: &Keys, owner: &Keys) -> ColmenisTestClient {
     let tag_json = nip_oa::compute_auth_tag(owner, &agent.public_key(), "kind=9")
         .expect("compute NIP-OA auth tag");
     let auth_tag = nip_oa::parse_auth_tag(&tag_json).expect("parse NIP-OA auth tag");
-    let mut client = BuzzTestClient::connect_unauthenticated(&relay_url())
+    let mut client = ColmenisTestClient::connect_unauthenticated(&relay_url())
         .await
         .expect("connect agent unauthenticated");
     client
@@ -138,7 +138,7 @@ fn addressable_filter(kind: u16, author: &Keys, d_tag: &str) -> Filter {
 }
 
 /// Subscribe with `filter` and drain to EOSE.
-async fn query(client: &mut BuzzTestClient, name: &str, filter: Filter) -> Vec<nostr::Event> {
+async fn query(client: &mut ColmenisTestClient, name: &str, filter: Filter) -> Vec<nostr::Event> {
     let sid = sub_id(name);
     client
         .subscribe(&sid, vec![filter])
@@ -159,11 +159,11 @@ async fn test_project_publish_and_query_returns_cross_owner_members() {
     let d_tag = unique("project");
 
     let members = vec![
-        member_coord(&owner, "buzz"),
-        member_coord(&other, "buzz-infra"),
+        member_coord(&owner, "colmenis"),
+        member_coord(&other, "colmenis-infra"),
     ];
 
-    let mut client = BuzzTestClient::connect(&url, &owner)
+    let mut client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect");
 
@@ -203,7 +203,7 @@ async fn test_project_replacement_keeps_only_newest_for_same_author_and_d() {
     let d_tag = unique("project-replace");
     let now = Timestamp::now().as_secs();
 
-    let mut client = BuzzTestClient::connect(&url, &owner)
+    let mut client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect");
 
@@ -211,7 +211,7 @@ async fn test_project_replacement_keeps_only_newest_for_same_author_and_d() {
     let ok = client.send_event(first).await.expect("send old");
     assert!(ok.accepted, "relay rejected old project: {}", ok.message);
 
-    let members = vec![member_coord(&owner, "buzz")];
+    let members = vec![member_coord(&owner, "colmenis")];
     let second = project_event(&owner, &d_tag, "New", &members, Some(now));
     let ok = client.send_event(second).await.expect("send new");
     assert!(ok.accepted, "relay rejected new project: {}", ok.message);
@@ -253,7 +253,7 @@ async fn test_project_same_d_under_two_authors_are_independent() {
     let bob = Keys::generate();
     let d_tag = unique("project-shared-d");
 
-    let mut alice_client = BuzzTestClient::connect(&url, &alice)
+    let mut alice_client = ColmenisTestClient::connect(&url, &alice)
         .await
         .expect("connect");
     let ok = alice_client
@@ -266,7 +266,9 @@ async fn test_project_same_d_under_two_authors_are_independent() {
         ok.message
     );
 
-    let mut bob_client = BuzzTestClient::connect(&url, &bob).await.expect("connect");
+    let mut bob_client = ColmenisTestClient::connect(&url, &bob)
+        .await
+        .expect("connect");
     let ok = bob_client
         .send_event(project_event(&bob, &d_tag, "Bob", &[], None))
         .await
@@ -312,7 +314,7 @@ async fn test_project_tombstone_deletes_coordinate_and_spares_members() {
     let repo_d = unique("repo");
     let project_d = unique("project-tombstone");
 
-    let mut client = BuzzTestClient::connect(&url, &owner)
+    let mut client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect");
 
@@ -394,7 +396,7 @@ async fn test_agent_owner_can_delete_agent_project_but_third_party_cannot() {
         .expect("send agent project");
     assert!(ok.accepted, "relay rejected agent project: {}", ok.message);
 
-    let mut third_party_client = BuzzTestClient::connect(&relay_url(), &third_party)
+    let mut third_party_client = ColmenisTestClient::connect(&relay_url(), &third_party)
         .await
         .expect("connect third party");
     let ok = third_party_client
@@ -423,7 +425,7 @@ async fn test_agent_owner_can_delete_agent_project_but_third_party_cannot() {
         "rejected tombstone changed project state"
     );
 
-    let mut owner_client = BuzzTestClient::connect(&relay_url(), &owner)
+    let mut owner_client = ColmenisTestClient::connect(&relay_url(), &owner)
         .await
         .expect("connect owner");
     let ok = owner_client
@@ -471,7 +473,7 @@ async fn test_stale_tombstone_between_versions_leaves_newer_project_live() {
     let project_d = unique("project-stale-tombstone");
     let now = Timestamp::now().as_secs();
 
-    let mut client = BuzzTestClient::connect(&url, &owner)
+    let mut client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect");
 
@@ -542,11 +544,11 @@ async fn test_stale_tombstone_between_versions_leaves_newer_project_live() {
 async fn test_project_malformed_envelope_rejected_by_relay() {
     let url = relay_url();
     let owner = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &owner)
+    let mut client = ColmenisTestClient::connect(&url, &owner)
         .await
         .expect("connect");
 
-    let duplicate = member_coord(&owner, "buzz");
+    let duplicate = member_coord(&owner, "colmenis");
     // Each case pairs a malformed event with the substring its rejection must
     // carry, so a refusal for an unrelated reason cannot satisfy the assertion.
     let cases: Vec<(&str, nostr::Event, &str)> = vec![
@@ -567,7 +569,7 @@ async fn test_project_malformed_envelope_rejected_by_relay() {
                 &owner,
                 &unique("project-badkind"),
                 "Bad kind",
-                &[format!("30618:{}:buzz", owner.public_key().to_hex())],
+                &[format!("30618:{}:colmenis", owner.public_key().to_hex())],
                 None,
             ),
             "member `a` tag must be",
@@ -578,7 +580,10 @@ async fn test_project_malformed_envelope_rejected_by_relay() {
                 &owner,
                 &unique("project-upper"),
                 "Uppercase",
-                &[format!("{REPO_ANNOUNCEMENT_KIND}:{}:buzz", "A".repeat(64))],
+                &[format!(
+                    "{REPO_ANNOUNCEMENT_KIND}:{}:colmenis",
+                    "A".repeat(64)
+                )],
                 None,
             ),
             "member `a` tag must be",

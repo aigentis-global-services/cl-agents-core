@@ -4,7 +4,7 @@
 
 use nostr::{Tag, TagKind};
 
-const TAG_NAME: &str = "buzz:sent-from-thread";
+const TAG_NAME: &str = colmenis_core::wire::SENT_FROM_THREAD_TAG;
 const EXCERPT_MAX_CHARS: usize = 64;
 const MIN_WORD_BREAK_UTF16: usize = 32;
 
@@ -147,7 +147,7 @@ pub(crate) fn summarize_thread_root(content: &str) -> Option<String> {
     Some(format!("{}…", excerpt.trim_end_matches(is_js_space)))
 }
 
-/// Build the `["buzz:sent-from-thread", <root-id>, <excerpt?>]` tag.
+/// Build the `[colmenis_core::wire::SENT_FROM_THREAD_TAG, <root-id>, <excerpt?>]` tag.
 pub(crate) fn build_tag(root_event_id: &str, excerpt: Option<&str>) -> Tag {
     let mut parts = vec![root_event_id.to_string()];
     parts.extend(excerpt.map(str::to_string));

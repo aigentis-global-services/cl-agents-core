@@ -48,7 +48,7 @@ pub fn keys(run_id: &str, role: Role, index: usize) -> Keys {
     let mut counter = 0u32;
     loop {
         let seed = digest(&[
-            "buzz-loadgen",
+            "colmenis-loadgen",
             run_id,
             role.label(),
             &index.to_string(),
@@ -72,7 +72,7 @@ fn uuid(parts: &[&str]) -> uuid::Uuid {
 /// Channel UUID for channel `index` of community `community`.
 pub fn channel_id(run_id: &str, community: usize, index: usize) -> String {
     uuid(&[
-        "buzz-loadgen-channel",
+        "colmenis-loadgen-channel",
         run_id,
         &community.to_string(),
         &index.to_string(),
@@ -84,7 +84,7 @@ pub fn channel_id(run_id: &str, community: usize, index: usize) -> String {
 /// replays the same request instead of conflicting with it. Keyed by host,
 /// so a changed host template never reuses another host's request id.
 pub fn teardown_request_id(run_id: &str, host: &str) -> uuid::Uuid {
-    uuid(&["buzz-loadgen-teardown", run_id, host])
+    uuid(&["colmenis-loadgen-teardown", run_id, host])
 }
 
 /// NIP-OA `auth` tag in which `owner` authorizes `agent`.

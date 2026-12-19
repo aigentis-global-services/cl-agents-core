@@ -17,14 +17,14 @@ struct Harness {
 
 impl Harness {
     async fn spawn(extra: &[(&str, &str)]) -> Self {
-        let bin = env!("CARGO_BIN_EXE_buzz-agent");
+        let bin = env!("CARGO_BIN_EXE_colmenis-agent");
         let mut cmd = tokio::process::Command::new(bin);
-        cmd.env("BUZZ_AGENT_PROVIDER", "openai")
+        cmd.env("COLMENIS_AGENT_PROVIDER", "openai")
             .env("OPENAI_COMPAT_API_KEY", "test")
             .env("OPENAI_COMPAT_MODEL", "fake-model")
-            .env("BUZZ_AGENT_LLM_TIMEOUT_SECS", "5")
-            .env("BUZZ_AGENT_TOOL_TIMEOUT_SECS", "5")
-            .env("BUZZ_AGENT_MAX_ROUNDS", "4")
+            .env("COLMENIS_AGENT_LLM_TIMEOUT_SECS", "5")
+            .env("COLMENIS_AGENT_TOOL_TIMEOUT_SECS", "5")
+            .env("COLMENIS_AGENT_MAX_ROUNDS", "4")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -32,7 +32,7 @@ impl Harness {
         for (k, v) in extra {
             cmd.env(k, v);
         }
-        let mut child = cmd.spawn().expect("spawn buzz-agent");
+        let mut child = cmd.spawn().expect("spawn colmenis-agent");
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         Self {
@@ -186,7 +186,7 @@ async fn handshake(h: &mut Harness) -> String {
         .await;
     let init = h.recv_for_id(init_id).await;
     assert_eq!(init["result"]["protocolVersion"], 2);
-    assert_eq!(init["result"]["agentInfo"]["name"], "buzz-agent");
+    assert_eq!(init["result"]["agentInfo"]["name"], "colmenis-agent");
     assert_eq!(
         init["result"]["agentCapabilities"]["promptCapabilities"]["image"],
         false
@@ -470,13 +470,13 @@ async fn test_concurrent_prompt_rejected() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_oversized_line_kills_agent() {
     let url = spawn_fake_llm(vec![]).await;
-    let bin = env!("CARGO_BIN_EXE_buzz-agent");
+    let bin = env!("CARGO_BIN_EXE_colmenis-agent");
     let mut cmd = tokio::process::Command::new(bin);
-    cmd.env("BUZZ_AGENT_PROVIDER", "openai")
+    cmd.env("COLMENIS_AGENT_PROVIDER", "openai")
         .env("OPENAI_COMPAT_API_KEY", "test")
         .env("OPENAI_COMPAT_MODEL", "fake-model")
         .env("OPENAI_COMPAT_BASE_URL", &url)
-        .env("BUZZ_AGENT_MAX_LINE_BYTES", "256")
+        .env("COLMENIS_AGENT_MAX_LINE_BYTES", "256")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -584,7 +584,7 @@ async fn test_thought_chunk_emitted_before_message_chunk_anthropic() {
     )])
     .await;
     let mut h = Harness::spawn(&[
-        ("BUZZ_AGENT_PROVIDER", "anthropic"),
+        ("COLMENIS_AGENT_PROVIDER", "anthropic"),
         ("ANTHROPIC_API_KEY", "test"),
         ("ANTHROPIC_MODEL", "claude-fake"),
         ("ANTHROPIC_BASE_URL", &url),
@@ -634,7 +634,7 @@ async fn test_thought_chunk_emitted_before_message_chunk_responses_api() {
     )])
     .await;
     let mut h = Harness::spawn(&[
-        ("BUZZ_AGENT_PROVIDER", "openai"),
+        ("COLMENIS_AGENT_PROVIDER", "openai"),
         ("OPENAI_COMPAT_API_KEY", "test"),
         ("OPENAI_COMPAT_MODEL", "fake-model"),
         ("OPENAI_COMPAT_API", "responses"),
@@ -762,7 +762,7 @@ async fn test_no_reasoning_no_thought_chunk() {
 
 /// An Anthropic Messages API response whose inclusive input sum overflows u64.
 /// `input_tokens: u64::MAX` + `cache_read_input_tokens: 1` → overflow.
-/// buzz-agent must emit a `usage_update` notification with `accumulatedInputTokens`
+/// colmenis-agent must emit a `usage_update` notification with `accumulatedInputTokens`
 /// **absent** (never null, never u64::MAX) and `accumulatedOutputTokens` present.
 fn anthropic_input_overflow_response() -> Value {
     json!({
@@ -797,7 +797,7 @@ where
     }
 }
 
-/// When the Anthropic parser produces an input-sum overflow, buzz-agent must
+/// When the Anthropic parser produces an input-sum overflow, colmenis-agent must
 /// omit `accumulatedInputTokens` from the `_goose/unstable/session/update`
 /// `usage_update` notification — never null, never u64::MAX — while still
 /// emitting `accumulatedOutputTokens` normally.
@@ -809,7 +809,7 @@ where
 async fn test_anthropic_input_overflow_omits_accumulated_input_tokens() {
     let url = spawn_fake_llm(vec![anthropic_input_overflow_response()]).await;
     let mut h = Harness::spawn(&[
-        ("BUZZ_AGENT_PROVIDER", "anthropic"),
+        ("COLMENIS_AGENT_PROVIDER", "anthropic"),
         ("ANTHROPIC_API_KEY", "test"),
         ("ANTHROPIC_MODEL", "claude-fake"),
         ("ANTHROPIC_BASE_URL", &url),
@@ -940,7 +940,7 @@ async fn test_acp_v2_chunks_carry_message_id() {
     ])
     .await;
     let mut h = Harness::spawn(&[
-        ("BUZZ_AGENT_PROVIDER", "openai"),
+        ("COLMENIS_AGENT_PROVIDER", "openai"),
         ("OPENAI_COMPAT_API_KEY", "test"),
         ("OPENAI_COMPAT_MODEL", "fake-model"),
         ("OPENAI_COMPAT_API", "responses"),

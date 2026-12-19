@@ -2,8 +2,8 @@
 # (`just relay`). Ticks, backstops and renewals are seconds apart instead of
 # minutes, so every desktop request type shows up within the ramp. Set
 # `desktop.mode = "legacy"` to compare the client before its volume fixes.
-#   cargo run -p buzz-test-client --bin buzz-loadgen -- seed perf/scenarios/local-desktop.toml
-#   cargo run -p buzz-test-client --bin buzz-loadgen -- run perf/scenarios/local-desktop.toml
+#   cargo run -p colmenis-test-client --bin colmenis-loadgen -- seed perf/scenarios/local-desktop.toml
+#   cargo run -p colmenis-test-client --bin colmenis-loadgen -- run perf/scenarios/local-desktop.toml
 run_id = "local-desktop-2"
 
 [target]

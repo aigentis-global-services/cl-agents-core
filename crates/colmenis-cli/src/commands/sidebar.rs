@@ -1,4 +1,4 @@
-//! `buzz sidebar sections` — your own channel sections, the same synced
+//! `colmenis sidebar sections` — your own channel sections, the same synced
 //! preference the desktop sidebar edits (kind:30078, d=`channel-sections`,
 //! NIP-44 encrypted to yourself).
 //!
@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use super::sidebar_doc::{self, Edit, Projection, Section, Tree};
 use super::sidebar_sync::{self, channel_ids, Lane};
 use super::{sidebar_flags, sidebar_sort};
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::error::CliError;
 use crate::{SidebarCmd, SidebarSectionsCmd};
 
@@ -20,7 +20,7 @@ const LANE: Lane = Lane {
     label: "sidebar sections",
 };
 
-async fn fetch_head(client: &BuzzClient) -> Result<Tree, CliError> {
+async fn fetch_head(client: &ColmenisClient) -> Result<Tree, CliError> {
     Ok(
         sidebar_sync::fetch_tree(client, LANE, &sidebar_doc::SECTIONS)
             .await?
@@ -29,7 +29,7 @@ async fn fetch_head(client: &BuzzClient) -> Result<Tree, CliError> {
 }
 
 /// The live sections and assignments in your current sections document.
-pub(super) async fn fetch_view(client: &BuzzClient) -> Result<Projection, CliError> {
+pub(super) async fn fetch_view(client: &ColmenisClient) -> Result<Projection, CliError> {
     Ok(sidebar_doc::project(&fetch_head(client).await?))
 }
 
@@ -43,7 +43,7 @@ pub(super) fn resolve<'a>(view: &'a Projection, key: &str) -> Result<&'a Section
     match (named.next(), named.next()) {
         (Some(section), None) => Ok(section),
         (Some(_), Some(_)) => Err(CliError::Usage(format!(
-            "more than one section is named \"{key}\"; pass the section id from `buzz sidebar sections list`"
+            "more than one section is named \"{key}\"; pass the section id from `colmenis sidebar sections list`"
         ))),
         (None, _) => Err(CliError::NotFound(format!(
             "no section has the id or name \"{key}\""
@@ -71,7 +71,7 @@ fn section_icon(icon: Option<&str>) -> Result<Option<String>, CliError> {
 /// Reads the head, applies `apply`, and publishes the result once. Returns
 /// the write response, or an `unchanged` response without publishing.
 async fn edit(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     apply: impl FnOnce(&mut Edit, &Projection) -> Result<(), CliError>,
 ) -> Result<Value, CliError> {
     sidebar_sync::edit_tree(
@@ -93,7 +93,7 @@ async fn edit(
     .await
 }
 
-async fn run(cmd: SidebarSectionsCmd, client: &BuzzClient) -> Result<Value, CliError> {
+async fn run(cmd: SidebarSectionsCmd, client: &ColmenisClient) -> Result<Value, CliError> {
     match cmd {
         SidebarSectionsCmd::List => {
             let tree = fetch_head(client).await?;
@@ -180,7 +180,7 @@ async fn run(cmd: SidebarSectionsCmd, client: &BuzzClient) -> Result<Value, CliE
     }
 }
 
-pub async fn dispatch(cmd: SidebarCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: SidebarCmd, client: &ColmenisClient) -> Result<(), CliError> {
     let output = match cmd {
         SidebarCmd::Sections(cmd) => run(cmd, client).await?,
         SidebarCmd::Sort(cmd) => sidebar_sort::run(cmd, client).await?,
@@ -207,15 +207,15 @@ mod tests {
     use crate::credentials::Credentials;
     use nostr::Keys;
 
-    async fn setup() -> (BuzzClient, Shared) {
+    async fn setup() -> (ColmenisClient, Shared) {
         test_support::setup().await
     }
 
-    fn seed_at(client: &BuzzClient, relay: &Shared, plaintext: &str, created_at: u64) -> Value {
+    fn seed_at(client: &ColmenisClient, relay: &Shared, plaintext: &str, created_at: u64) -> Value {
         test_support::seed_at(client, relay, LANE, plaintext, created_at)
     }
 
-    fn seed(client: &BuzzClient, relay: &Shared, plaintext: &str) {
+    fn seed(client: &ColmenisClient, relay: &Shared, plaintext: &str) {
         seed_at(client, relay, plaintext, now().as_secs());
     }
 
@@ -389,7 +389,7 @@ mod tests {
 
         // Another author's head is never read as ours.
         let other =
-            BuzzClient::new(String::new(), Credentials::from_keys(Keys::generate())).unwrap();
+            ColmenisClient::new(String::new(), Credentials::from_keys(Keys::generate())).unwrap();
         seed_at(&other, &relay, &doc_with_sections(&["Theirs"]), future + 5);
 
         // An uppercase channel id is stored in desktop's canonical form.

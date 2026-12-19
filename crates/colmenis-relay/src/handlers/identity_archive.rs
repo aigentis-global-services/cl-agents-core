@@ -9,10 +9,10 @@ use std::sync::Arc;
 use nostr::{Event, PublicKey};
 use tracing::{info, warn};
 
-use buzz_core::kind::{KIND_IA_ARCHIVE_REQUEST, KIND_IA_UNARCHIVE_REQUEST, KIND_PROFILE};
-use buzz_core::tenant::TenantContext;
-use buzz_core::CommunityId;
-use buzz_db::EventQuery;
+use colmenis_core::kind::{KIND_IA_ARCHIVE_REQUEST, KIND_IA_UNARCHIVE_REQUEST, KIND_PROFILE};
+use colmenis_core::tenant::TenantContext;
+use colmenis_core::CommunityId;
+use colmenis_db::EventQuery;
 
 use crate::handlers::side_effects::{
     publish_nipia_archival_list, publish_nipia_archived, publish_nipia_unarchived,
@@ -320,7 +320,7 @@ fn extract_single_auth_tag_json(event: &Event) -> Result<String, String> {
 fn verify_auth_tag_owner(auth_tag_json: &str, target_hex: &str) -> Result<String, String> {
     let target_pubkey =
         PublicKey::from_hex(target_hex).map_err(|e| format!("invalid target pubkey: {e}"))?;
-    buzz_sdk::nip_oa::verify_auth_tag(auth_tag_json, &target_pubkey)
+    colmenis_sdk::nip_oa::verify_auth_tag(auth_tag_json, &target_pubkey)
         .map(|owner| owner.to_hex())
         .map_err(|e| e.to_string())
 }
@@ -437,27 +437,27 @@ mod tests {
 
     async fn test_pool() -> Option<sqlx::PgPool> {
         let url = std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".into()); // sadscan:disable np.postgres.1 -- local test fixture
+            .unwrap_or_else(|_| "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".into()); // sadscan:disable np.postgres.1 -- local test fixture
         sqlx::PgPool::connect(&url).await.ok()
     }
 
     async fn test_state(pool: sqlx::PgPool) -> Option<Arc<AppState>> {
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
         let config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).ok()?;
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .ok()?,
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).ok()?;
+        let media_storage = colmenis_media::MediaStorage::new(&config.media).ok()?;
         let (state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -474,9 +474,9 @@ mod tests {
     }
 
     fn auth_tag(owner_keys: &Keys, target_pubkey: &nostr::PublicKey) -> Tag {
-        let tag_json = buzz_sdk::nip_oa::compute_auth_tag(owner_keys, target_pubkey, "")
+        let tag_json = colmenis_sdk::nip_oa::compute_auth_tag(owner_keys, target_pubkey, "")
             .expect("compute auth tag");
-        buzz_sdk::nip_oa::parse_auth_tag(&tag_json).expect("parse auth tag")
+        colmenis_sdk::nip_oa::parse_auth_tag(&tag_json).expect("parse auth tag")
     }
 
     fn profile_event(target_keys: &Keys, auth_tag: Tag, created_at: u64) -> Event {
@@ -498,7 +498,7 @@ mod tests {
             .expect("sign archive request")
     }
 
-    async fn seed_test_community(pool: &sqlx::PgPool) -> buzz_core::tenant::TenantContext {
+    async fn seed_test_community(pool: &sqlx::PgPool) -> colmenis_core::tenant::TenantContext {
         let id = uuid::Uuid::new_v4();
         let host = format!("ident-test-{}.example", id.simple());
         sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
@@ -548,7 +548,7 @@ mod tests {
         let archived_snapshot = state
             .db
             .query_events(&EventQuery {
-                kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
+                kinds: Some(vec![colmenis_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
                 pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
                 global_only: true,
                 limit: Some(1),
@@ -571,7 +571,7 @@ mod tests {
         let final_snapshot = state
             .db
             .query_events(&EventQuery {
-                kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
+                kinds: Some(vec![colmenis_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
                 pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
                 global_only: true,
                 limit: Some(1),
@@ -677,7 +677,7 @@ mod tests {
         let final_snapshot = state
             .db
             .query_events(&EventQuery {
-                kinds: Some(vec![buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
+                kinds: Some(vec![colmenis_core::kind::KIND_IA_ARCHIVED_LIST as i32]),
                 pubkey: Some(state.relay_keypair.public_key().to_bytes().to_vec()),
                 global_only: true,
                 limit: Some(1),
@@ -724,7 +724,7 @@ mod tests {
                 .expect("Redis for an ignored test");
             let tenant = seed_test_community(&pool).await;
             let pinned = EventBuilder::new(
-                Kind::Custom(buzz_core::kind::KIND_IA_ARCHIVED_LIST as u16),
+                Kind::Custom(colmenis_core::kind::KIND_IA_ARCHIVED_LIST as u16),
                 "",
             )
             .tags([Tag::parse(["-"]).expect("'-' tag")])
@@ -764,7 +764,7 @@ mod tests {
                  AND pubkey = $3 ORDER BY created_at",
             )
             .bind(tenant.community().as_uuid())
-            .bind(buzz_core::kind::KIND_IA_ARCHIVED_LIST as i32)
+            .bind(colmenis_core::kind::KIND_IA_ARCHIVED_LIST as i32)
             .bind(state.relay_keypair.public_key().to_bytes().as_slice())
             .fetch_all(&pool)
             .await

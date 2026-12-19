@@ -1,4 +1,4 @@
-//! Kubernetes backend provider for Buzz remote agents
+//! Kubernetes backend provider for Colmenis remote agents
 //! (spec `docs/remote-agents.md`).
 //!
 //! One process per operation: read exactly one JSON request from stdin, write
@@ -32,6 +32,7 @@ use wire::{Request, Response};
 const RELAY_MESH_PROVIDER: &str = "relay-mesh";
 
 fn main() {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     // rustls needs a process-level provider before the first TLS connection.
     // The release build compiles every sidecar in one cargo invocation, which
     // unifies the `ring` and `aws-lc-rs` features and leaves rustls unable to

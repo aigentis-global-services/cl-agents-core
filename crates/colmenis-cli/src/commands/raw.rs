@@ -1,15 +1,15 @@
-//! `buzz raw`: catch-all escape hatch for any Nostr read or write the
+//! `colmenis raw`: catch-all escape hatch for any Nostr read or write the
 //! purpose-built commands do not cover. Both subcommands go through the same
 //! client paths as every other command, so credentials, the NIP-OA auth tag
 //! and the NIP-FI assertion are handled identically.
 
 use std::io::Write;
 
-use buzz_core::kind::{KIND_GIFT_WRAP, KIND_NIP43_LEAVE_REQUEST};
+use colmenis_core::kind::{KIND_GIFT_WRAP, KIND_NIP43_LEAVE_REQUEST};
 use nostr::{EventBuilder, Kind, Tag, Timestamp};
 use serde::Deserialize;
 
-use crate::client::{normalize_write_response, BuzzClient};
+use crate::client::{normalize_write_response, ColmenisClient};
 use crate::error::CliError;
 use crate::validate::read_or_stdin;
 
@@ -82,7 +82,7 @@ fn build_tags(raw: &[Vec<String>]) -> Result<Vec<Tag>, CliError> {
 }
 
 pub async fn cmd_query(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     filter: &str,
     out: &mut dyn Write,
 ) -> Result<(), CliError> {
@@ -97,7 +97,7 @@ pub async fn cmd_query(
 }
 
 pub async fn cmd_publish(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     kind: Option<u16>,
     tags: &[String],
     content: Option<&str>,
@@ -175,7 +175,7 @@ pub async fn cmd_publish(
     writeln!(out, "{resp}").map_err(|e| CliError::Other(format!("write failed: {e}")))
 }
 
-pub async fn dispatch(cmd: crate::RawCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::RawCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::RawCmd;
     match cmd {
         RawCmd::Query { filter } => cmd_query(client, &filter, &mut std::io::stdout()).await,
@@ -285,15 +285,15 @@ mod tests {
         (format!("http://{addr}"), captured)
     }
 
-    fn client(url: &str) -> BuzzClient {
-        BuzzClient::new(
+    fn client(url: &str) -> ColmenisClient {
+        ColmenisClient::new(
             url.to_string(),
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
         .unwrap()
     }
 
-    fn client_with_auth_tag(url: &str) -> (BuzzClient, String) {
+    fn client_with_auth_tag(url: &str) -> (ColmenisClient, String) {
         let parts = vec![
             "auth".to_string(),
             "a".repeat(64),
@@ -302,7 +302,7 @@ mod tests {
         ];
         let json = serde_json::to_string(&parts).unwrap();
         let tag = Tag::parse(parts).unwrap();
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             url.to_string(),
             crate::credentials::Credentials::from_keys(Keys::generate())
                 .with_auth_tag(tag, json.clone()),
@@ -318,7 +318,7 @@ mod tests {
     #[test]
     fn parse_accepts_query_and_publish_forms() {
         let Cmd::Raw(RawCmd::Query { filter }) =
-            Cli::try_parse_from(["buzz", "raw", "query", r#"{"kinds":[1]}"#])
+            Cli::try_parse_from(["colmenis", "raw", "query", r#"{"kinds":[1]}"#])
                 .unwrap()
                 .command
         else {
@@ -327,7 +327,7 @@ mod tests {
         assert_eq!(filter, r#"{"kinds":[1]}"#);
 
         let Cmd::Raw(RawCmd::Publish { kind, tag, .. }) = Cli::try_parse_from([
-            "buzz",
+            "colmenis",
             "raw",
             "publish",
             "--kind",
@@ -346,7 +346,7 @@ mod tests {
 
         assert!(
             Cli::try_parse_from([
-                "buzz",
+                "colmenis",
                 "raw",
                 "publish",
                 "--kind",

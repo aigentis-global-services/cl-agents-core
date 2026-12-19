@@ -1,8 +1,8 @@
 //! User media cleanup. Both modes use the same upload-only inventory.
 use super::row_ids::RowIds;
 use anyhow::{bail, Context, Result};
-use buzz_db::{user_deletion::UserDeletionTargets, Db, DbConfig};
-use buzz_media::{
+use colmenis_db::{user_deletion::UserDeletionTargets, Db, DbConfig};
+use colmenis_media::{
     classify_key, KeyClass, MediaStorage, ObjectVersionEntry, ObjectVersionKind, ObjectVersionRef,
     ObjectVersionsPage, UploadRecord, UPLOAD_RECORD_VERSION,
 };
@@ -21,7 +21,7 @@ const MAX_STORAGE_PAGES: usize = 100_000;
 #[derive(Debug, clap::Args)]
 pub struct Args {
     /// Human public key (hex or npub). Includes agents only where currently owned.
-    #[arg(long, value_parser = buzz_db::user_deletion::normalize_user_deletion_pubkey)]
+    #[arg(long, value_parser = colmenis_db::user_deletion::normalize_user_deletion_pubkey)]
     pub pubkey: String,
     /// Print selected files without changing the database or storage (default).
     #[arg(long, visible_alias = "print-only", conflicts_with = "delete")]
@@ -31,7 +31,7 @@ pub struct Args {
     pub delete: bool,
 }
 
-/// Invoke the handler directly against DATABASE_URL and BUZZ_S3_* storage.
+/// Invoke the handler directly against DATABASE_URL and COLMENIS_S3_* storage.
 pub async fn run(args: Args) -> Result<i32> {
     let db = Db::connect_cold_start(
         DbConfig {
@@ -52,7 +52,7 @@ pub async fn run(args: Args) -> Result<i32> {
 /// No URL references are inspected.
 /// Unknown historical ownership cannot be recovered from a bare stored blob.
 pub async fn handle(db: &Db, pubkey: &str, delete: bool) -> Result<Value> {
-    let pubkey = buzz_db::user_deletion::normalize_user_deletion_pubkey(pubkey)?;
+    let pubkey = colmenis_db::user_deletion::normalize_user_deletion_pubkey(pubkey)?;
     let media = configured_storage()?;
     let mut output = BufWriter::new(std::io::stdout());
     handle_with_storage(db, &media, &pubkey, delete, &mut output, None).await
@@ -66,7 +66,7 @@ pub(super) async fn handle_with_storage(
     output: &mut impl Write,
     ids: Option<&RowIds<'_>>,
 ) -> Result<Value> {
-    let pubkey = buzz_db::user_deletion::normalize_user_deletion_pubkey(pubkey)?;
+    let pubkey = colmenis_db::user_deletion::normalize_user_deletion_pubkey(pubkey)?;
     run_handler_with_inventory(
         db,
         media,
@@ -325,7 +325,7 @@ async fn scan_storage(
                     {
                         bail!("upload record does not match its storage path");
                     }
-                    let owner = buzz_db::user_deletion::normalize_user_deletion_pubkey(
+                    let owner = colmenis_db::user_deletion::normalize_user_deletion_pubkey(
                         &record.uploader_id,
                     )?;
                     let targeted = owner == human || keys_set.contains(&(*community, owner));
@@ -378,13 +378,13 @@ async fn scan_storage(
 
 pub(super) fn configured_storage() -> Result<MediaStorage> {
     let (s3_access_key, s3_secret_key) = crate::s3_key_pair_from_env();
-    Ok(MediaStorage::new(&buzz_media::MediaConfig {
-        s3_endpoint: crate::required_env("BUZZ_S3_ENDPOINT")?,
-        s3_bucket: crate::required_env("BUZZ_S3_BUCKET")?,
+    Ok(MediaStorage::new(&colmenis_media::MediaConfig {
+        s3_endpoint: crate::required_env("COLMENIS_S3_ENDPOINT")?,
+        s3_bucket: crate::required_env("COLMENIS_S3_BUCKET")?,
         s3_access_key,
         s3_secret_key,
         s3_region: crate::s3_region_from_env(),
-        s3_addressing_style: std::env::var("BUZZ_S3_ADDRESSING_STYLE")
+        s3_addressing_style: std::env::var("COLMENIS_S3_ADDRESSING_STYLE")
             .unwrap_or_else(|_| "path".into())
             .parse()
             .map_err(anyhow::Error::msg)?,

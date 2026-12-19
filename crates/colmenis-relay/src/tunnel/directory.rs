@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
-use buzz_core::CommunityId;
-use buzz_relay_mesh::{FencedHeader, MeshError, Profile, RuntimeId};
+use colmenis_core::CommunityId;
+use colmenis_relay_mesh::{FencedHeader, MeshError, Profile, RuntimeId};
 use uuid::Uuid;
 
 const DEFAULT_LEASE_TTL: Duration = Duration::from_secs(30);
@@ -98,9 +98,9 @@ return {current, known_generation}
 /// Redis-backed owner directory for mesh tunnel sessions.
 #[derive(Clone)]
 pub struct SessionDirectory {
-    pool: buzz_pubsub::RedisConnection,
+    pool: colmenis_pubsub::RedisConnection,
     lease_ttl: Duration,
-    db: Option<buzz_db::Db>,
+    db: Option<colmenis_db::Db>,
 }
 
 /// Active session ownership lease read from Redis.
@@ -197,13 +197,13 @@ pub enum DirectoryError {
 
 impl SessionDirectory {
     /// Create a directory backed by `pool` with the default lease TTL.
-    pub fn new(pool: buzz_pubsub::RedisConnection) -> Self {
+    pub fn new(pool: colmenis_pubsub::RedisConnection) -> Self {
         Self::with_lease_ttl(pool, DEFAULT_LEASE_TTL)
     }
 
     /// Create a serving directory whose Redis mutations use durable,
     /// heartbeat-backed community write leases.
-    pub fn with_db(pool: buzz_pubsub::RedisConnection, db: buzz_db::Db) -> Self {
+    pub fn with_db(pool: colmenis_pubsub::RedisConnection, db: colmenis_db::Db) -> Self {
         Self {
             pool,
             lease_ttl: DEFAULT_LEASE_TTL,
@@ -212,7 +212,7 @@ impl SessionDirectory {
     }
 
     /// Create a directory backed by `pool` with an explicit lease TTL.
-    pub fn with_lease_ttl(pool: buzz_pubsub::RedisConnection, lease_ttl: Duration) -> Self {
+    pub fn with_lease_ttl(pool: colmenis_pubsub::RedisConnection, lease_ttl: Duration) -> Self {
         Self {
             pool,
             lease_ttl,
@@ -223,12 +223,14 @@ impl SessionDirectory {
     async fn begin_serving_write(
         &self,
         community_id: CommunityId,
-    ) -> Result<Option<buzz_deletion::ServingWriteGuard>, DirectoryError> {
+    ) -> Result<Option<colmenis_deletion::ServingWriteGuard>, DirectoryError> {
         match &self.db {
-            Some(db) => buzz_deletion::acquire_serving_write(db, community_id, "session_directory")
-                .await
-                .map(Some)
-                .map_err(|error| DirectoryError::CommunityWriteFenced(error.to_string())),
+            Some(db) => {
+                colmenis_deletion::acquire_serving_write(db, community_id, "session_directory")
+                    .await
+                    .map(Some)
+                    .map_err(|error| DirectoryError::CommunityWriteFenced(error.to_string()))
+            }
             None => Ok(None),
         }
     }
@@ -306,7 +308,7 @@ impl SessionDirectory {
     /// the key expires with its TTL.
     async fn discard_unverified(
         &self,
-        conn: &mut buzz_pubsub::RedisConnection,
+        conn: &mut colmenis_pubsub::RedisConnection,
         keys: &SessionKeys,
         lease: &SessionLease,
     ) {
@@ -711,9 +713,9 @@ mod tests {
         RuntimeId([byte; 32])
     }
 
-    fn pool() -> buzz_pubsub::RedisConnection {
+    fn pool() -> colmenis_pubsub::RedisConnection {
         let url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-        buzz_pubsub::redis_connection(&url).expect("create redis pool")
+        colmenis_pubsub::redis_connection(&url).expect("create redis pool")
     }
 
     async fn redis_directory_if_available() -> Option<SessionDirectory> {

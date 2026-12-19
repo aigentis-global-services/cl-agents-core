@@ -4,7 +4,7 @@ fn goose_uses_system_prompt_only_after_custom_method_succeeds() {
     assert!(!has_system_prompt_support(2, "goose", Some(false)));
     assert!(has_system_prompt_support(2, "goose", Some(true)));
     assert!(has_system_prompt_support(1, "goose", Some(true)));
-    assert!(has_system_prompt_support(2, "buzz-agent", None));
+    assert!(has_system_prompt_support(2, "colmenis-agent", None));
     // Goose never receives system prompt via session/new (uses post-hoc method).
     assert_eq!(
         session_new_system_prompt(true, 2, "goose", Some("instructions")),
@@ -12,7 +12,7 @@ fn goose_uses_system_prompt_only_after_custom_method_succeeds() {
     );
     // Protocol-v2 non-goose gets Field transport.
     assert_eq!(
-        session_new_system_prompt(false, 2, "buzz-agent", Some("instructions")),
+        session_new_system_prompt(false, 2, "colmenis-agent", Some("instructions")),
         Some(SystemPromptTransport::Field("instructions"))
     );
     // Protocol-v1 non-goose, non-claude gets None (legacy user-message framing).
@@ -52,13 +52,13 @@ fn old_zed_adapter_name_falls_through_to_protocol_version_gate() {
 #[test]
 fn pi_prompt_support_uses_metadata_regardless_of_protocol_version() {
     for version in [1, 2] {
-        assert!(has_system_prompt_support(version, BUZZ_PI_ACP_NAME, None));
+        assert!(has_system_prompt_support(version, PI_ACP_NAME, None));
         assert_eq!(
-            session_new_system_prompt(false, version, BUZZ_PI_ACP_NAME, Some("instructions")),
+            session_new_system_prompt(false, version, PI_ACP_NAME, Some("instructions")),
             Some(SystemPromptTransport::PiMeta("instructions"))
         );
         assert_eq!(
-            session_new_system_prompt(false, version, BUZZ_PI_ACP_NAME, None),
+            session_new_system_prompt(false, version, PI_ACP_NAME, None),
             None
         );
     }

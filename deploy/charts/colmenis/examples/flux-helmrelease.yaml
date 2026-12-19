@@ -1,6 +1,6 @@
-# Flux HelmRelease — GitOps-safe Buzz install.
+# Flux HelmRelease — GitOps-safe Colmenis install.
 #
-# Prerequisite: a Secret named `buzz-secrets` in namespace `buzz`. See
+# Prerequisite: a Secret named `colmenis-secrets` in namespace `colmenis`. See
 # `secret-sample.yaml`. Flux renders the chart server-side via the
 # helm-controller, which (like ArgoCD) treats chart-side `randAlphaNum`
 # autogen as non-idempotent. `existingSecret` is the only safe path.
@@ -8,39 +8,39 @@
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
 metadata:
-  name: buzz
+  name: colmenis
   namespace: buzz
 spec:
   type: oci
-  url: oci://ghcr.io/block/buzz/charts
+  url: oci://ghcr.io/aigentis-global-services/cl-agents-core/charts
   interval: 10m
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
-  name: buzz
+  name: colmenis
   namespace: buzz
 spec:
   interval: 10m
   chart:
     spec:
-      chart: buzz
+      chart: colmenis
       version: "0.1.0"
       sourceRef:
         kind: HelmRepository
-        name: buzz
+        name: colmenis
   values:
-    relayUrl: wss://buzz.example.com
+    relayUrl: wss://colmenis.example.com
     ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"  # replace
     replicaCount: 3
 
     secrets:
-      existingSecret: buzz-secrets
+      existingSecret: colmenis-secrets
 
 
     s3:
       endpoint: "https://s3.us-east-1.amazonaws.com"
-      bucket: "buzz-media"
+      bucket: "colmenis-media"
       region: "us-east-1"
       addressingStyle: virtual
 
@@ -59,5 +59,5 @@ spec:
         nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
         nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
       tls:
-        - hosts: [buzz.example.com]
-          secretName: buzz-tls
+        - hosts: [colmenis.example.com]
+          secretName: colmenis-tls

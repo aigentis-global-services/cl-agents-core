@@ -485,7 +485,7 @@ impl AdminAccess {
             Self::NetworkTrusted => {
                 slot.finish(AuthResult::Denied(AuthReason::NotStaff));
                 Err(ApiError::forbidden_with_message(
-                    "this endpoint requires BUZZ_ADMIN_AUTH=nip98",
+                    "this endpoint requires COLMENIS_ADMIN_AUTH=nip98",
                 ))
             }
         }
@@ -573,7 +573,7 @@ async fn authorize_nip98(
     // 5. Verify signature, timestamp, u-tag, method-tag, and payload hash.
     //    For GET/HEAD (no body), body is None so payload tag is optional.
     //    For mutations, body bytes are provided so the payload hash is verified.
-    let pubkey = buzz_auth::verify_nip98_event(&event_json, &url, method, raw_body)
+    let pubkey = colmenis_auth::verify_nip98_event(&event_json, &url, method, raw_body)
         .map_err(|e| (ApiError::unauthorized(), auth_error_code(&e)))?;
 
     Ok((
@@ -596,7 +596,7 @@ async fn claim_nip98_replay(
         .try_mark_in_scope(
             ADMIN_REPLAY_SCOPE,
             event_id,
-            buzz_auth::DEFAULT_REPLAY_TTL_SECS,
+            colmenis_auth::DEFAULT_REPLAY_TTL_SECS,
         )
         .await
     {
@@ -853,7 +853,7 @@ mod tests {
     /// Method-substitution guard: a NIP-98 event signed for one method must
     /// not authenticate a request with a different method. This is enforced
     /// inside `authorize_nip98` by passing the actual request method to
-    /// `buzz_auth::verify_nip98_event`, which checks the `method` tag.
+    /// `colmenis_auth::verify_nip98_event`, which checks the `method` tag.
     ///
     /// Payload-tag requirement is conditioned on whether the caller provides a
     /// body (raw_body is Some), not the HTTP method name. DELETE in the admin

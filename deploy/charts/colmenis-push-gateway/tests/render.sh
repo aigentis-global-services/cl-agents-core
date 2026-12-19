@@ -1,34 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
-bash deploy/charts/buzz-push-gateway/tests/runtime-options.sh
-bash deploy/charts/buzz-push-gateway/tests/grant-lifetime.sh
-bash deploy/charts/buzz-push-gateway/tests/migration-annotations.sh
+bash deploy/charts/colmenis-push-gateway/tests/runtime-options.sh
+bash deploy/charts/colmenis-push-gateway/tests/grant-lifetime.sh
+bash deploy/charts/colmenis-push-gateway/tests/migration-annotations.sh
 out=$(mktemp); production_out=$(mktemp); route_out=$(mktemp); datadog_out=$(mktemp)
 trap 'rm -f "$out" "$production_out" "$route_out" "$datadog_out" "${monitoring_out:-}"' EXIT
 gateway_origin_arg=(--set 'gatewayOrigin=https://push.example')
 
 # Generic values work without an application origin.
-helm lint deploy/charts/buzz-push-gateway >/dev/null
-helm template push deploy/charts/buzz-push-gateway >"$out"
+helm lint deploy/charts/colmenis-push-gateway >/dev/null
+helm template push deploy/charts/colmenis-push-gateway >"$out"
 # Production values support a platform-owned ingress without rendering an
 # HTTPRoute. The environment-owned inputs remain mandatory.
 production_args=(
-  -f deploy/charts/buzz-push-gateway/values-production.yaml
+  -f deploy/charts/colmenis-push-gateway/values-production.yaml
   --set 'image.digest=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
   --set 'application.appAttestAppId=REALTEAM.com.example.production'
   --set 'networkPolicy.postgresEgressCidrs[0]=10.42.0.0/16'
 )
-if helm template push deploy/charts/buzz-push-gateway "${production_args[@]}" >/dev/null 2>&1; then
+if helm template push deploy/charts/colmenis-push-gateway "${production_args[@]}" >/dev/null 2>&1; then
   echo 'expected production values without an APNs topic to fail' >&2
   exit 1
 fi
 production_args+=(--set 'application.apnsTopic=com.example.production')
-helm lint deploy/charts/buzz-push-gateway "${production_args[@]}" >/dev/null
-helm template push deploy/charts/buzz-push-gateway "${production_args[@]}" >"$production_out"
+helm lint deploy/charts/colmenis-push-gateway "${production_args[@]}" >/dev/null
+helm template push deploy/charts/colmenis-push-gateway "${production_args[@]}" >"$production_out"
 
 # Gateway API remains an explicit supported ingress mode when an operator opts
 # in and supplies the environment-owned parent.
-helm template push deploy/charts/buzz-push-gateway \
+helm template push deploy/charts/colmenis-push-gateway \
   "${gateway_origin_arg[@]}" \
   --set httpRoute.enabled=true \
   --set 'httpRoute.parentRefs[0].name=production-gateway' \
@@ -59,7 +59,7 @@ assert!(svc.dig("spec", "ports").map { |port| port["targetPort"] } == ["public"]
 d = xs.find { |x| x["kind"] == "Deployment" }
 j = xs.find { |x| x["kind"] == "Job" }
 runtime = {
-  "app.kubernetes.io/name" => "buzz-push-gateway",
+  "app.kubernetes.io/name" => "colmenis-push-gateway",
   "app.kubernetes.io/instance" => "push",
   "app.kubernetes.io/component" => "runtime",
 }
@@ -71,7 +71,7 @@ assert!(d.dig("spec", "template", "metadata", "annotations").nil?)
 assert!(j.dig("spec", "template", "metadata", "labels") == migration)
 assert!(svc.dig("spec", "selector") != j.dig("spec", "template", "metadata", "labels"))
 jenv = j.dig("spec", "template", "spec", "containers", 0, "env").to_h { |entry| [entry["name"], entry] }
-assert!(jenv.dig("BUZZ_PUSH_RUNTIME_DATABASE_ROLE", "value") == "buzz_push_gateway_runtime")
+assert!(jenv.dig("COLMENIS_PUSH_RUNTIME_DATABASE_ROLE", "value") == "buzz_push_gateway_runtime")
 assert!(jenv.fetch("DATABASE_URL").key?("valueFrom"))
 assert!(j.dig("spec", "template", "spec", "containers", 0, "args") == ["--migrate-only"])
 assert!(j.dig("metadata", "annotations") == {
@@ -82,12 +82,12 @@ assert!(j.dig("metadata", "annotations") == {
 env_names = d.dig("spec", "template", "spec", "containers", 0, "env")
   .map { |entry| entry["name"] }.to_set
 required = Set.new(%w[
-  DATABASE_URL BUZZ_PUSH_APNS_CERT_PATH
-  BUZZ_PUSH_APNS_TOPIC BUZZ_PUSH_APP_ATTEST_APP_ID
-  BUZZ_PUSH_GRANT_KEYS BUZZ_PUSH_TOKEN_KEYS BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS
+  DATABASE_URL COLMENIS_PUSH_APNS_CERT_PATH
+  COLMENIS_PUSH_APNS_TOPIC COLMENIS_PUSH_APP_ATTEST_APP_ID
+  COLMENIS_PUSH_GRANT_KEYS COLMENIS_PUSH_TOKEN_KEYS COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS
 ])
 assert!(required.subset?(env_names))
-assert!(!env_names.include?("BUZZ_PUSH_GATEWAY_ORIGIN"))
+assert!(!env_names.include?("COLMENIS_PUSH_GATEWAY_ORIGIN"))
 assert!(!env_names.any? { |name| name.include?("APP_STORE") })
 apns_volume = d.dig("spec", "template", "spec", "volumes").find { |volume| volume["name"] == "apns" }
 assert!(apns_volume.dig("secret", "defaultMode") == 0o400, apns_volume.inspect)
@@ -97,8 +97,8 @@ assert!(!xs.any? { |x| x["kind"] == "HTTPRoute" })
 # free of pod ingress (only 8080 is reachable).
 assert!(!xs.any? { |x| %w[PodMonitor PrometheusRule].include?(x["kind"]) })
 nps = xs.select { |x| x["kind"] == "NetworkPolicy" }
-np = nps.find { |x| x.dig("metadata", "name") == "push-buzz-push-gateway" }
-migration_np = nps.find { |x| x.dig("metadata", "name") == "push-buzz-push-gateway-migration" }
+np = nps.find { |x| x.dig("metadata", "name") == "push-colmenis-push-gateway" }
+migration_np = nps.find { |x| x.dig("metadata", "name") == "push-colmenis-push-gateway-migration" }
 assert!(np.dig("spec", "podSelector", "matchLabels") == runtime)
 assert!(migration_np.dig("spec", "podSelector", "matchLabels") == migration)
 assert!(migration_np.dig("metadata", "annotations") == {
@@ -120,22 +120,22 @@ production = YAML.load_stream(File.read(ARGV[1])).compact
 assert!(!production.any? { |x| x["kind"] == "HTTPRoute" })
 production_deployment = production.find { |x| x["kind"] == "Deployment" }
 production_image = production_deployment.dig("spec", "template", "spec", "containers", 0, "image")
-assert!(production_image == "ghcr.io/block/buzz-push-gateway@sha256:#{"a" * 64}", production_image.inspect)
+assert!(production_image == "registry.example/colmenis-push-gateway@sha256:#{"a" * 64}", production_image.inspect)
 production_env = production_deployment.dig("spec", "template", "spec", "containers", 0, "env")
-assert!(production_env.find { |env| env["name"] == "BUZZ_PUSH_APNS_TOPIC" }["value"] == "com.example.production")
+assert!(production_env.find { |env| env["name"] == "COLMENIS_PUSH_APNS_TOPIC" }["value"] == "com.example.production")
 route = YAML.load_stream(File.read(ARGV[2])).compact.find { |x| x["kind"] == "HTTPRoute" }
 assert!(!route.dig("spec", "parentRefs").empty?)
 assert!(route.dig("spec", "hostnames") == ["push.example"])
 RUBY
 
 # An origin is needed only to produce the optional routing hostname.
-if helm template push deploy/charts/buzz-push-gateway \
+if helm template push deploy/charts/colmenis-push-gateway \
   --set httpRoute.enabled=true --set 'httpRoute.parentRefs[0].name=gateway' >/dev/null 2>&1; then
   echo 'expected enabled HTTPRoute without gatewayOrigin to fail' >&2
   exit 1
 fi
 for invalid_origin in 'http://push.example' 'https://push.example:8443' 'https://push.example/base'; do
-  if helm template push deploy/charts/buzz-push-gateway \
+  if helm template push deploy/charts/colmenis-push-gateway \
     --set "gatewayOrigin=$invalid_origin" >/dev/null 2>&1; then
     echo "expected malformed gatewayOrigin $invalid_origin to fail" >&2
     exit 1
@@ -144,7 +144,7 @@ done
 
 # Legacy token-auth values must fail rather than silently selecting the default
 # certificate Secret.
-if helm template push deploy/charts/buzz-push-gateway \
+if helm template push deploy/charts/colmenis-push-gateway \
   "${gateway_origin_arg[@]}" \
   --set apnsKey.secretName=legacy-apns-secret \
   --set apnsKey.secretKey=legacy-provider.p8 >/dev/null 2>&1; then
@@ -153,14 +153,14 @@ if helm template push deploy/charts/buzz-push-gateway \
 fi
 
 # Enabling a route without a Gateway attachment must fail schema validation.
-if helm template push deploy/charts/buzz-push-gateway "${gateway_origin_arg[@]}" --set httpRoute.enabled=true >/dev/null 2>&1; then
+if helm template push deploy/charts/colmenis-push-gateway "${gateway_origin_arg[@]}" --set httpRoute.enabled=true >/dev/null 2>&1; then
   echo 'expected httpRoute.enabled=true without parentRefs to fail' >&2
   exit 1
 fi
 
 # The checked-in production contract is intentionally undeployable until CI or
 # the release system supplies its environment-owned values.
-if helm template push deploy/charts/buzz-push-gateway -f deploy/charts/buzz-push-gateway/values-production.yaml >/dev/null 2>&1; then
+if helm template push deploy/charts/colmenis-push-gateway -f deploy/charts/colmenis-push-gateway/values-production.yaml >/dev/null 2>&1; then
   echo 'expected uninjected production values to fail' >&2
   exit 1
 fi
@@ -168,7 +168,7 @@ fi
 # Enabling observability renders the scrape CRDs and adds a scoped 8081 ingress
 # keyed to the named monitoring source — never a blanket 8081 rule.
 monitoring_out=$(mktemp)
-helm template push deploy/charts/buzz-push-gateway \
+helm template push deploy/charts/colmenis-push-gateway \
   "${gateway_origin_arg[@]}" \
   --set podMonitor.enabled=true \
   --set prometheusRule.enabled=true \
@@ -189,7 +189,7 @@ endpoint = pm.dig("spec", "podMetricsEndpoints", 0)
 assert!(endpoint["port"] == "health" && endpoint["path"] == "/metrics", endpoint.inspect)
 assert!(!xs.find { |x| x["kind"] == "PrometheusRule" }.dig("spec", "groups").empty?)
 np = xs.find do |x|
-  x["kind"] == "NetworkPolicy" && x.dig("metadata", "name") == "push-buzz-push-gateway"
+  x["kind"] == "NetworkPolicy" && x.dig("metadata", "name") == "push-colmenis-push-gateway"
 end
 monitoring = np.dig("spec", "ingress").select do |rule|
   rule.fetch("ports", []).map { |port| port["port"] }.to_set == Set[8081]
@@ -202,11 +202,11 @@ RUBY
 
 # Datadog discovers the same private endpoint from pod annotations and needs no
 # prometheus-operator CRDs. Its agent ingress remains selector-scoped.
-helm lint deploy/charts/buzz-push-gateway \
-  -f deploy/charts/buzz-push-gateway/tests/datadog-values.yaml \
+helm lint deploy/charts/colmenis-push-gateway \
+  -f deploy/charts/colmenis-push-gateway/tests/datadog-values.yaml \
   "${gateway_origin_arg[@]}" >/dev/null
-helm template push deploy/charts/buzz-push-gateway \
-  -f deploy/charts/buzz-push-gateway/tests/datadog-values.yaml \
+helm template push deploy/charts/colmenis-push-gateway \
+  -f deploy/charts/colmenis-push-gateway/tests/datadog-values.yaml \
   "${gateway_origin_arg[@]}" \
   >"$datadog_out"
 
@@ -229,7 +229,7 @@ assert!(instance["openmetrics_endpoint"] == "http://%%host%%:8081/metrics", inst
 assert!(instance["metrics"] == ["push_gateway_.*"], instance.inspect)
 
 np = xs.find do |x|
-  x["kind"] == "NetworkPolicy" && x.dig("metadata", "name") == "push-buzz-push-gateway"
+  x["kind"] == "NetworkPolicy" && x.dig("metadata", "name") == "push-colmenis-push-gateway"
 end
 monitoring = np.dig("spec", "ingress").select do |rule|
   rule.fetch("ports", []).map { |port| port["port"] }.to_set == Set[8081]
@@ -242,7 +242,7 @@ RUBY
 
 # Negative: monitoring enabled with default empty selectors must fail (would
 # otherwise render a blanket 8081 rule matching all namespaces/pods).
-if helm template push deploy/charts/buzz-push-gateway \
+if helm template push deploy/charts/colmenis-push-gateway \
   "${gateway_origin_arg[@]}" \
   --set podMonitor.enabled=true \
   --set networkPolicy.monitoring.enabled=true >/dev/null 2>&1; then
@@ -252,7 +252,7 @@ fi
 
 # Negative: PodMonitor without ingress is an unreachable scraper and must fail.
 # Scoped ingress without PodMonitor is valid for annotation-discovered agents.
-if helm template push deploy/charts/buzz-push-gateway \
+if helm template push deploy/charts/colmenis-push-gateway \
   "${gateway_origin_arg[@]}" \
   --set podMonitor.enabled=true \
   --set 'networkPolicy.monitoring.namespaceSelector.kubernetes\.io/metadata\.name=monitoring' \
@@ -263,7 +263,7 @@ if helm template push deploy/charts/buzz-push-gateway \
 fi
 
 # Negative: retry-ratio threshold is a fraction; a value > 1 must fail schema.
-if helm template push deploy/charts/buzz-push-gateway \
+if helm template push deploy/charts/colmenis-push-gateway \
   "${gateway_origin_arg[@]}" \
   --set prometheusRule.enabled=true \
   --set prometheusRule.apnsRetryRatioThreshold=2 >/dev/null 2>&1; then

@@ -1,11 +1,11 @@
 use super::*;
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use uuid::Uuid;
 
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn drain_counts_only_current_uploads_for_the_requested_user() {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap();
     let db = Db::from_pool(sqlx::PgPool::connect(&url).await.unwrap());

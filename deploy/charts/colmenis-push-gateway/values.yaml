@@ -1,18 +1,18 @@
 replicaCount: 2
 image:
-  repository: ghcr.io/block/buzz-push-gateway
+  repository: registry.example/colmenis-push-gateway
   # `main` is published by the push-gateway lane on every main push.
   tag: main
   digest: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
-existingSecret: buzz-push-gateway
+existingSecret: colmenis-push-gateway
 # DDL-capable credentials are used only by the pre-install/pre-upgrade migration
 # Job. Runtime DATABASE_URL in existingSecret should have DML-only privileges.
 migration:
   # Applies only to migration Pods, independently of runtime podAnnotations.
   podAnnotations: {}
-  existingSecret: buzz-push-gateway-migrations
+  existingSecret: colmenis-push-gateway-migrations
   databaseUrlKey: DATABASE_URL
   # Existing LOGIN role used by runtime DATABASE_URL. Migrations grant it only
   # CONNECT plus DML on the six gateway tables in this dedicated database.
@@ -22,21 +22,24 @@ migration:
     limits: {cpu: 250m, memory: 128Mi}
 # Routing origin used only when httpRoute.enabled=true. Not passed to the binary.
 gatewayOrigin: ""
+# Origin of the App Attest audiences (https://host, no path). Empty keeps the
+# binary default https://push.colmenis.ai; it must match the mobile app build.
+audienceOrigin: ""
 maxGrantLifetimeSeconds: 2592000
 application:
   # Production MUST override this with the exact Apple TEAMID.bundle-id.
-  appAttestAppId: TEAMID.com.example.buzz
-  apnsTopic: com.example.buzz
+  appAttestAppId: TEAMID.com.example.colmenis
+  apnsTopic: com.example.colmenis
   apnsEnvironment: production
   apnsCert:
-    secretName: buzz-push-gateway
+    secretName: colmenis-push-gateway
     secretKey: apns-identity.pem
 # Android is off unless enabled. Enabling it needs the package, at least one
 # signing certificate digest and the Firebase project and service account.
 android:
   enabled: false
   # Exact application package the attestation must name.
-  packageName: com.example.buzz
+  packageName: com.example.colmenis
   # SHA-256 digests (64 hex characters each) of the app's signing certificates.
   signingCertDigests: []
   # Verified boot keys (SHA-256 digests, 64 hex characters each) accepted when
@@ -54,7 +57,7 @@ android:
   # Identity also needs a region and a NetworkPolicy egress rule to the agent
   # (169.254.170.23/32, TCP 80), which this chart does not add.
   fcmCredentials:
-    secretName: buzz-push-gateway
+    secretName: colmenis-push-gateway
     secretKey: fcm-credentials.json
   # Optional PEM bundle replacing the built-in Google attestation roots, for a
   # reviewed root rollout. Empty secretName keeps the built-in roots.
@@ -66,12 +69,12 @@ signedCallRateLimit:
   windowSeconds: 60
   maxCalls: 30
 appAttestRoot:
-  secretName: buzz-push-gateway
+  secretName: colmenis-push-gateway
   secretKey: app-attest-root.pem
 service:
   port: 8080
 # Optional Deployment metadata, independent of runtime and migration Pods.
-# The chart owns buzz.block.xyz/release-namespace and external-network-policy.
+# The chart owns colmenis.ai/release-namespace and external-network-policy.
 deploymentAnnotations: {}
 podAnnotations: {}
 httpRoute:
@@ -134,7 +137,7 @@ topologySpreadConstraints:
     whenUnsatisfiable: ScheduleAnyway
     labelSelector:
       matchLabels:
-        app.kubernetes.io/name: buzz-push-gateway
+        app.kubernetes.io/name: colmenis-push-gateway
 
 # Runtime-only mesh integration. Migration settings remain separate.
 podLabels: {}

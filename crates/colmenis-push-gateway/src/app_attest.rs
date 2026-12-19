@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn wrong_app_id_is_rejected() {
         let fixture = fixture(GOOD_FIXTURE_JSON);
-        let wrong_app_id = "TEAMID.xyz.buzz.wrong";
+        let wrong_app_id = "TEAMID.xyz.colmenis.wrong";
         assert_eq!(
             verify_proof(
                 &fixture,

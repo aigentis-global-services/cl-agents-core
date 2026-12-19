@@ -1,27 +1,28 @@
 [package]
-name = "buzz-acp"
+name = "colmenis-acp"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "ACP harness that bridges Buzz events to AI agents"
+description = "ACP harness that bridges Colmenis events to AI agents"
 
 [lib]
-name = "buzz_acp"
+name = "colmenis_acp"
 path = "src/lib.rs"
 
 [[bin]]
-name = "buzz-acp"
+name = "colmenis-acp"
 path = "src/main.rs"
 
 [dependencies]
+colmenis-env-compat = { workspace = true }
 # Internal
-buzz-core = { workspace = true }
-buzz-sdk = { workspace = true }
-buzz-persona = { path = "../buzz-persona" }
-# NIP-FI agent grant exchange, shared with the `buzz` CLI
-buzz-cli = { path = "../buzz-cli" }
+colmenis-core = { workspace = true }
+colmenis-sdk = { workspace = true }
+colmenis-persona = { path = "../colmenis-persona" }
+# NIP-FI agent grant exchange, shared with the `colmenis` CLI
+colmenis-cli = { path = "../colmenis-cli" }
 
 # Git multicall helpers and ephemeral key ownership
 git-credential-nostr = { path = "../git-credential-nostr" }

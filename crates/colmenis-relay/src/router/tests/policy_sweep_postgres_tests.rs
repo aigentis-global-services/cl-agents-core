@@ -116,11 +116,11 @@ mod postgres_tests {
         use crate::nip_fi_core::test_support::{
             assertion_verifier, sign_assertion, TEST_COMMUNITY_URI, TEST_ISSUER,
         };
-        use buzz_db::community_auth::{PolicyOutcome, PolicyRequest, UpgradeRequest};
+        use colmenis_db::community_auth::{PolicyOutcome, PolicyRequest, UpgradeRequest};
         let base = real_db_state().await.unwrap();
         let mut configured = (*base).clone();
         let config = Arc::make_mut(&mut configured.config);
-        config.nip_fi.mode = buzz_auth::NipFiMode::Shadow;
+        config.nip_fi.mode = colmenis_auth::NipFiMode::Shadow;
         config.nip_fi_changes = false;
         config.nip_fi.max_connection_lifetime_secs = 3600;
         config.nip_fi.communities = crate::nip_fi_config::NipFiCommunities::for_test_any_host(
@@ -128,18 +128,19 @@ mod postgres_tests {
             &[TEST_ISSUER],
         );
         configured.nip_fi_verifier = Some(Arc::new(assertion_verifier(
-            buzz_auth::TokenClass::DedicatedNipFi,
+            colmenis_auth::TokenClass::DedicatedNipFi,
         )));
-        configured.nip_fi_deny_map = Some(Arc::new(buzz_auth::NipFiDenyMap::new(
+        configured.nip_fi_deny_map = Some(Arc::new(colmenis_auth::NipFiDenyMap::new(
             16,
-            vec![buzz_auth::IssuerCapacity {
+            vec![colmenis_auth::IssuerCapacity {
                 issuer: TEST_ISSUER.into(),
                 capacity: 16,
             }],
         )));
-        let redis = buzz_pubsub::redis_connection(&std::env::var("REDIS_URL").unwrap()).unwrap();
+        let redis =
+            colmenis_pubsub::redis_connection(&std::env::var("REDIS_URL").unwrap()).unwrap();
         configured.admission_rate_limiter =
-            Arc::new(buzz_pubsub::rate_limiter::RedisRateLimiter::new(redis));
+            Arc::new(colmenis_pubsub::rate_limiter::RedisRateLimiter::new(redis));
         let state = Arc::new(configured);
         let key = nostr::Keys::generate();
         let owner = key.public_key().to_hex();
@@ -154,11 +155,11 @@ mod postgres_tests {
             )
             .await
             .unwrap();
-        let buzz_db::CreateCommunityWithOwnerResult::Created(row) = created.outcome else {
+        let colmenis_db::CreateCommunityWithOwnerResult::Created(row) = created.outcome else {
             panic!("target")
         };
         let free_host = format!("dark-free-{}.example", uuid::Uuid::new_v4());
-        let buzz_db::CreateCommunityWithOwnerResult::Created(free_row) = state
+        let colmenis_db::CreateCommunityWithOwnerResult::Created(free_row) = state
             .db
             .create_community_with_owner(&free_host, &owner, &key)
             .await
@@ -179,8 +180,8 @@ mod postgres_tests {
                 row.id,
                 channel,
                 "dark-audio",
-                buzz_db::channel::ChannelType::Stream,
-                buzz_db::channel::ChannelVisibility::Open,
+                colmenis_db::channel::ChannelType::Stream,
+                colmenis_db::channel::ChannelVisibility::Open,
                 None,
                 &key.public_key().to_bytes(),
                 None,
@@ -269,8 +270,8 @@ mod postgres_tests {
                 row.id,
                 next_channel,
                 "fi-audio",
-                buzz_db::channel::ChannelType::Stream,
-                buzz_db::channel::ChannelVisibility::Open,
+                colmenis_db::channel::ChannelType::Stream,
+                colmenis_db::channel::ChannelVisibility::Open,
                 None,
                 &key.public_key().to_bytes(),
                 None,
@@ -290,8 +291,8 @@ mod postgres_tests {
         .await;
         // Explicit Off and repair mode retain lifecycle-only sweep behavior.
         for mode in [
-            buzz_auth::NipFiMode::Off,
-            buzz_auth::NipFiMode::DenyProtected,
+            colmenis_auth::NipFiMode::Off,
+            colmenis_auth::NipFiMode::DenyProtected,
         ] {
             let mut bypass = (*state).clone();
             Arc::make_mut(&mut bypass.config).nip_fi.mode = mode;
@@ -329,7 +330,7 @@ mod postgres_tests {
         let mut free = authenticated_socket(addr, &free_host, "/", &key, None, false).await;
         // Global Enforce also closes an optional community's legacy socket.
         let mut enforce = (*state).clone();
-        Arc::make_mut(&mut enforce.config).nip_fi.mode = buzz_auth::NipFiMode::Enforce;
+        Arc::make_mut(&mut enforce.config).nip_fi.mode = colmenis_auth::NipFiMode::Enforce;
         assert_eq!(enforce.revalidate_live_communities().await, 1);
         policy_close(&mut free).await;
         for client in [&mut compliant, &mut compliant_audio] {

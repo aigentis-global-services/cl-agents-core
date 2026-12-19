@@ -698,7 +698,7 @@ pub(super) mod tests {
             let event: Event = serde_json::from_slice(body).unwrap();
             let mut known = known.lock().unwrap();
             let id = event.id.to_hex();
-            let placed = match buzz_core::nip10::parse_thread_markers(&event.tags).resolve() {
+            let placed = match colmenis_core::nip10::parse_thread_markers(&event.tags).resolve() {
                 None => Some((id.clone(), 0)),
                 Some((root, parent)) => known
                     .get(&parent)
@@ -1193,7 +1193,7 @@ hold_secs = 1
             let (_, event) = post
                 .build(&scenario, None, &known, previous.as_deref())
                 .expect("reply builds once its parent is known");
-            let markers = buzz_core::nip10::parse_thread_markers(&event.tags);
+            let markers = colmenis_core::nip10::parse_thread_markers(&event.tags);
             assert_eq!(markers.root.as_deref(), Some(root_id.as_str()), "reply {k}");
             let parent = previous.as_deref().unwrap_or(&root_id);
             assert_eq!(markers.reply.as_deref(), Some(parent), "reply {k}");

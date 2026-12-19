@@ -17,7 +17,7 @@
 //! appliers. The *rule* is defined once in [`is_sole_owner`]; only the wording
 //! differs per call site.
 
-use buzz_db::channel::{
+use colmenis_db::channel::{
     decide_member_put, ChannelJoinRole, MemberPut, MemberPutDenial, MemberRecord, MemberRole,
 };
 

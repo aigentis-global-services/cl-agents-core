@@ -1,7 +1,7 @@
 //! User stage rules and recovery of community progress; no SQL.
-use buzz_db::entity_deletion::{EntityRequest, EntityStage};
-use buzz_db::user_deletion::UserDeletionInventory as Inventory;
-use buzz_db::{DbError, Result};
+use colmenis_db::entity_deletion::{EntityRequest, EntityStage};
+use colmenis_db::user_deletion::UserDeletionInventory as Inventory;
+use colmenis_db::{DbError, Result};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};

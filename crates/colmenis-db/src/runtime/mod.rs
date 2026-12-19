@@ -16,14 +16,14 @@ pub(crate) use connection_observability::{
 };
 
 use crate::{deletion, event, DbError, EventQuery, Result};
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, QueryBuilder};
 use std::time::Duration;
 use uuid::Uuid;
 
-use buzz_core::{CommunityId, StoredEvent};
+use colmenis_core::{CommunityId, StoredEvent};
 
 /// Extract p-tag mentions from an event and insert into the `event_mentions` table.
 ///
@@ -67,7 +67,7 @@ pub(crate) async fn insert_mentions_in_transaction(
             let tag_vec = tag.as_slice();
             if tag_vec.len() >= 2
                 && tag_vec[0] == "p"
-                && !buzz_core::filter::is_workflow_owner_attribution(event, tag)
+                && !colmenis_core::filter::is_workflow_owner_attribution(event, tag)
             {
                 Some(tag_vec[1].as_str())
             } else {
@@ -372,10 +372,10 @@ impl ReadSession {
                             error = %e,
                             "replica session query failed mid-request; degrading to writer"
                         );
-                        // Deliberately not a `buzz_db_route_decision` event:
+                        // Deliberately not a `colmenis_db_route_decision` event:
                         // the page's route was already recorded, and the
                         // offload metric must stay one-event-per-request.
-                        metrics::counter!("buzz_db_read_session_degraded").increment(1);
+                        metrics::counter!("colmenis_db_read_session_degraded").increment(1);
                         writer.clone()
                     }
                 }
@@ -401,7 +401,7 @@ pub(crate) enum RouteDecision {
     /// `&'static str` is the metric reason (`covered`/`fresh`); the caller
     /// records the route only once the page is actually served from the
     /// replica, so a post-verification writer re-run or a mid-query replica
-    /// failure emits exactly one `buzz_db_route_decision` event per request
+    /// failure emits exactly one `colmenis_db_route_decision` event per request
     /// (the offload percentage is read straight off `decision="replica"`).
     ///
     /// A history read's transaction carries its [`history_reads`] permit, so
@@ -548,7 +548,7 @@ impl RoutePredicate {
     /// sound predicate from the query shape. Never produces a covered arm
     /// without both a channel-scope proof AND a real upper bound.
     ///
-    /// `routing_enabled` is whether `BUZZ_REPLICA_READ_MAX_AGE_MS` is set
+    /// `routing_enabled` is whether `COLMENIS_REPLICA_READ_MAX_AGE_MS` is set
     /// (non-zero). When it is NOT, this returns `Bounded` — which the zero
     /// budget then fails closed — so the new seams are genuinely dark at
     /// the deploy default even for channel-pinned queries carrying `until`.
@@ -570,7 +570,7 @@ impl RoutePredicate {
     }
 }
 
-/// Map the configured read budget (`BUZZ_REPLICA_READ_MAX_AGE_MS`) to the
+/// Map the configured read budget (`COLMENIS_REPLICA_READ_MAX_AGE_MS`) to the
 /// runtime gate: `0` disables bounded-staleness routing; anything above the
 /// fence staleness gate is clamped to it (an entry older than the staleness
 /// gate never routes anyway, so a larger budget would only misrepresent the
@@ -675,7 +675,7 @@ pub enum DbReadinessOutcome {
 #[derive(Debug, Clone)]
 pub struct DbConfig {
     /// Enable push producers on every writer connection. Defaults to false.
-    /// Relay startup copies `BUZZ_PUSH_ENABLED`; auxiliary writers stay off.
+    /// Relay startup copies `COLMENIS_PUSH_ENABLED`; auxiliary writers stay off.
     pub push_enabled: bool,
     /// Postgres connection URL (usually sourced from `DATABASE_URL`).
     pub database_url: String,
@@ -686,7 +686,7 @@ pub struct DbConfig {
     /// Maximum number of connections in the pool.
     pub max_connections: u32,
     /// Maximum connections in the read-replica pool (env
-    /// `BUZZ_DB_READ_POOL_SIZE`). `None` inherits [`Self::max_connections`].
+    /// `COLMENIS_DB_READ_POOL_SIZE`). `None` inherits [`Self::max_connections`].
     pub read_max_connections: Option<u32>,
     /// Minimum number of idle connections to maintain.
     pub min_connections: u32,
@@ -697,14 +697,14 @@ pub struct DbConfig {
     /// Seconds a connection may sit idle before being closed.
     pub idle_timeout_secs: u64,
     /// Replica read budget `B` in milliseconds (bounded arm, env
-    /// `BUZZ_REPLICA_READ_MAX_AGE_MS`). `0` disables bounded-staleness
+    /// `COLMENIS_REPLICA_READ_MAX_AGE_MS`). `0` disables bounded-staleness
     /// routing — the rollout default. Values above
     /// [`replica_fence::FENCE_STALENESS`] are clamped to it: an entry older
     /// than the staleness gate never routes anyway, so a larger budget
     /// would only misrepresent the config.
     pub replica_read_max_age_ms: u64,
     /// Replica fence heartbeat interval in milliseconds (env
-    /// `BUZZ_REPLICA_FENCE_PROBE_INTERVAL_MS`). `0` selects
+    /// `COLMENIS_REPLICA_FENCE_PROBE_INTERVAL_MS`). `0` selects
     /// [`replica_fence::DEFAULT_PROBE_INTERVAL`]; other values are clamped
     /// to [`replica_fence::MIN_PROBE_INTERVAL`]..=
     /// [`replica_fence::MAX_PROBE_INTERVAL`]. Only used when a read pool is
@@ -712,13 +712,13 @@ pub struct DbConfig {
     /// [`replica_fence::min_read_budget`] of this interval.
     pub replica_fence_probe_interval_ms: u64,
     /// Session `lock_timeout` in milliseconds for writer connections (env
-    /// `BUZZ_DB_LOCK_TIMEOUT_MS`). `0` disables the timeout.
+    /// `COLMENIS_DB_LOCK_TIMEOUT_MS`). `0` disables the timeout.
     pub lock_timeout_ms: u64,
     /// Session `idle_in_transaction_session_timeout` in milliseconds for
-    /// writer connections (env `BUZZ_DB_IDLE_TXN_TIMEOUT_MS`). `0` disables.
+    /// writer connections (env `COLMENIS_DB_IDLE_TXN_TIMEOUT_MS`). `0` disables.
     pub idle_txn_timeout_ms: u64,
     /// Session `statement_timeout` in milliseconds for writer connections
-    /// (env `BUZZ_DB_STATEMENT_TIMEOUT_MS`). Defaults to
+    /// (env `COLMENIS_DB_STATEMENT_TIMEOUT_MS`). Defaults to
     /// [`DEFAULT_STATEMENT_TIMEOUT_MS`]. Every writer session is bounded:
     /// `0` or a value above [`MAX_STATEMENT_TIMEOUT_MS`] installs the maximum
     /// (see [`Self::effective_statement_timeout_ms`]). Migration and
@@ -737,7 +737,7 @@ impl Default for DbConfig {
     fn default() -> Self {
         Self {
             push_enabled: false,
-            database_url: "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string(), // sadscan:disable np.postgres.1
+            database_url: "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string(), // sadscan:disable np.postgres.1
             read_database_url: None,
             max_connections: 20,
             read_max_connections: None,
@@ -781,13 +781,13 @@ impl DbConfig {
         }
     }
 
-    /// Overlay writer session timeouts from the shared `BUZZ_DB_*_TIMEOUT_MS`
+    /// Overlay writer session timeouts from the shared `COLMENIS_DB_*_TIMEOUT_MS`
     /// environment variables. Missing or invalid values retain the existing
     /// configuration; explicit zeroes pass through to disable the lock and
     /// idle timeouts, while the statement timeout is still clamped at connect
     /// time (see [`Self::effective_statement_timeout_ms`]).
     ///
-    /// This belongs in `buzz-db` so relay, admin, deletion, and audit writers
+    /// This belongs in `colmenis-db` so relay, admin, deletion, and audit writers
     /// share one policy. The separately deployed push gateway owns its own
     /// database and session policy.
     pub fn with_session_timeouts_from_env(mut self) -> Self {
@@ -797,13 +797,13 @@ impl DbConfig {
                 .and_then(|value| value.parse::<u64>().ok())
         }
 
-        if let Some(value) = parse("BUZZ_DB_LOCK_TIMEOUT_MS") {
+        if let Some(value) = parse("COLMENIS_DB_LOCK_TIMEOUT_MS") {
             self.lock_timeout_ms = value;
         }
-        if let Some(value) = parse("BUZZ_DB_IDLE_TXN_TIMEOUT_MS") {
+        if let Some(value) = parse("COLMENIS_DB_IDLE_TXN_TIMEOUT_MS") {
             self.idle_txn_timeout_ms = value;
         }
-        if let Some(value) = parse("BUZZ_DB_STATEMENT_TIMEOUT_MS") {
+        if let Some(value) = parse("COLMENIS_DB_STATEMENT_TIMEOUT_MS") {
             self.statement_timeout_ms = value;
         }
         self
@@ -834,7 +834,7 @@ impl Db {
                 budget_ms = budget.as_millis() as u64,
                 probe_interval_ms = fence_probe_interval.as_millis() as u64,
                 recommended_min_ms = min_read_budget.as_millis() as u64,
-                "BUZZ_REPLICA_READ_MAX_AGE_MS cannot absorb one fence heartbeat that waits out \
+                "COLMENIS_REPLICA_READ_MAX_AGE_MS cannot absorb one fence heartbeat that waits out \
                  its lock timeout; bounded replica reads will spill to the writer whenever \
                  a beat is late"
             );
@@ -891,7 +891,7 @@ impl Db {
                 configured_ms = config.statement_timeout_ms,
                 installed_ms = statement_timeout_ms,
                 "writer statement_timeout cannot be disabled or exceed the maximum; \
-                 installing the maximum (BUZZ_DB_STATEMENT_TIMEOUT_MS)"
+                 installing the maximum (COLMENIS_DB_STATEMENT_TIMEOUT_MS)"
             );
         }
         let default_transaction_read_only = config.default_transaction_read_only;
@@ -1116,7 +1116,7 @@ impl Db {
 
     /// The reader pool's release check (see [`Db::read_pool_options`]):
     /// `Ok(true)` returns the connection to the pool; anything else closes it
-    /// and counts the close in `buzz_db_reader_release_closed_total` by
+    /// and counts the close in `colmenis_db_reader_release_closed_total` by
     /// `reason`. A rise in `timeout` means reader sockets stopped answering.
     async fn reader_release_check(
         conn: &mut sqlx::PgConnection,
@@ -1139,7 +1139,8 @@ impl Db {
                     ))),
                 ),
             };
-        metrics::counter!("buzz_db_reader_release_closed_total", "reason" => reason).increment(1);
+        metrics::counter!("colmenis_db_reader_release_closed_total", "reason" => reason)
+            .increment(1);
         closed
     }
 
@@ -1256,9 +1257,9 @@ impl Db {
     /// no backoff and no second pass.
     ///
     /// Uses plain `acquire`, not the instrumented reader acquire: warm
-    /// misses must not inflate the `buzz_db_reader_*` acquire-timeout
+    /// misses must not inflate the `colmenis_db_reader_*` acquire-timeout
     /// signal that the fallback alerts watch. The pool gauges
-    /// (`buzz_db_read_pool_*`) show the result.
+    /// (`colmenis_db_read_pool_*`) show the result.
     ///
     /// Holding connections briefly lowers the capacity left for routed
     /// reads: until the pass ends it holds every reader connection,
@@ -1548,7 +1549,7 @@ impl Db {
                 // The acquire miss gets its own reason code: the reader pool's
                 // short acquire timeout (READER_ACQUIRE_TIMEOUT) makes this the
                 // fast fail-closed path under load, and
-                // `buzz_db_route_decision{decision="writer",reason="reader_acquire_timeout"}`
+                // `colmenis_db_route_decision{decision="writer",reason="reader_acquire_timeout"}`
                 // is the operator's alert signal for a struggling reader pool.
                 //
                 // The reason deliberately names the mechanism, not a diagnosis:
@@ -1560,11 +1561,11 @@ impl Db {
                 // nor `size >= max` recovers the missing causal bit (in-flight
                 // dials hold a size slot, and a cold burst can push
                 // `active = size - idle` toward max with zero busy connections).
-                // Runbook: correlate with `buzz_db_read_pool_active` / `_max`
+                // Runbook: correlate with `colmenis_db_read_pool_active` / `_max`
                 // and reader connection health/latency; high active suggests
                 // contention, but this metric alone does not distinguish
                 // contention from slow connects. Note the gauge is a coarse
-                // sample (BUZZ_POOL_METRICS_INTERVAL_SECS, default 10s) while
+                // sample (COLMENIS_POOL_METRICS_INTERVAL_SECS, default 10s) while
                 // the event it explains lasts ~150ms — a short burst may fall
                 // between samples entirely, so absence of elevated active is
                 // NOT evidence of a cold connect.
@@ -1636,13 +1637,13 @@ impl Db {
     }
 
     /// Count one routed read the replica could have served that the writer
-    /// served instead (`buzz_db_reader_spill_total{path, reason}`).
+    /// served instead (`colmenis_db_reader_spill_total{path, reason}`).
     ///
-    /// A subset of `buzz_db_route_decision{decision="writer"}` that leaves
+    /// A subset of `colmenis_db_route_decision{decision="writer"}` that leaves
     /// out configuration (`disabled`) and splits its ambiguous `stale`
     /// reason by cause. Reasons:
     /// - `heartbeat_stale`: the newest heartbeat is older than the
-    ///   bounded-read budget (`BUZZ_REPLICA_READ_MAX_AGE_MS`) — the probe
+    ///   bounded-read budget (`COLMENIS_REPLICA_READ_MAX_AGE_MS`) — the probe
     ///   is late, not the replica;
     /// - `heartbeat_missing`: no live heartbeat proof at all (the probe has
     ///   not committed one, or none in [`replica_fence::FENCE_STALENESS`]);
@@ -1655,9 +1656,9 @@ impl Db {
     ///   session could not be checked out or could not prove the fence.
     ///
     /// History reads rejected on a saturated reader are not spills; they
-    /// stay `buzz_db_route_decision{decision="rejected"}`.
+    /// stay `colmenis_db_route_decision{decision="rejected"}`.
     fn record_spill(path: &'static str, reason: &'static str) {
-        metrics::counter!("buzz_db_reader_spill_total", "path" => path, "reason" => reason)
+        metrics::counter!("colmenis_db_reader_spill_total", "path" => path, "reason" => reason)
             .increment(1);
     }
 
@@ -1665,7 +1666,7 @@ impl Db {
     /// went, and why.
     pub(crate) fn record_route(path: &'static str, decision: &'static str, reason: &'static str) {
         metrics::counter!(
-            "buzz_db_route_decision",
+            "colmenis_db_route_decision",
             "path" => path,
             "decision" => decision,
             "reason" => reason,
@@ -1753,7 +1754,7 @@ impl Db {
     /// Return a reference to the writer pool.
     ///
     /// Callers that need a pool handle for standalone free functions (e.g.,
-    /// `buzz_db::insert_mentions`) can use this. Prefer the `Db` method
+    /// `colmenis_db::insert_mentions`) can use this. Prefer the `Db` method
     /// equivalents when they exist; use `pool()` only for functions that have
     /// no `Db` wrapper yet.
     pub fn pool(&self) -> &PgPool {
@@ -1772,8 +1773,8 @@ impl Db {
     /// Pool utilisation stats for the read-replica pool, when configured.
     ///
     /// `max` is the **reader's** ceiling ([`Db::read_max_connections`]), not
-    /// the writer's: `buzz_db_read_pool_active / buzz_db_read_pool_max` is
-    /// the operator's utilisation signal for tuning `BUZZ_DB_READ_POOL_SIZE`,
+    /// the writer's: `colmenis_db_read_pool_active / colmenis_db_read_pool_max` is
+    /// the operator's utilisation signal for tuning `COLMENIS_DB_READ_POOL_SIZE`,
     /// and deriving it from the writer's max would misreport saturation by
     /// exactly the ratio of the two pool sizes — in the direction that hides
     /// the problem.
@@ -1838,10 +1839,10 @@ impl Db {
     ) -> Result<(StoredEvent, bool)> {
         let kind_u16 = event.kind.as_u16();
         let kind_u32 = u32::from(kind_u16);
-        if kind_u32 == buzz_core::kind::KIND_AUTH {
+        if kind_u32 == colmenis_core::kind::KIND_AUTH {
             return Err(DbError::AuthEventRejected);
         }
-        if buzz_core::kind::is_ephemeral(kind_u32) {
+        if colmenis_core::kind::is_ephemeral(kind_u32) {
             return Err(DbError::EphemeralEventRejected(kind_u16));
         }
 
@@ -1919,9 +1920,9 @@ impl Db {
         };
         // Precheck helpers against the newest shared entry: if the newest
         // cannot satisfy an arm, no proved (older-or-equal) entry can. Each
-        // failure carries its `buzz_db_route_decision` reason and, when the
+        // failure carries its `colmenis_db_route_decision` reason and, when the
         // read is a spill rather than a configuration choice, its
-        // `buzz_db_reader_spill_total` reason.
+        // `colmenis_db_reader_spill_total` reason.
         type Precheck = std::result::Result<(), (&'static str, Option<&'static str>)>;
         let bounded_precheck = |budget: &Option<Duration>| -> Precheck {
             match budget {

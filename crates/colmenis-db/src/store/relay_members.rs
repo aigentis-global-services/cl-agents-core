@@ -6,9 +6,9 @@
 //! community B (NIP-43 admission confinement). `pubkey` values are 64-char
 //! lowercase hex strings.
 
-use buzz_core::StoredEvent;
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_core::StoredEvent;
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 
@@ -696,7 +696,7 @@ pub const MAX_COMMUNITIES_PER_OWNER: i64 = 50;
 
 /// Effective per-owner community limit for this deployment.
 ///
-/// Reads `BUZZ_MAX_COMMUNITIES_PER_OWNER` once (cached for the process
+/// Reads `COLMENIS_MAX_COMMUNITIES_PER_OWNER` once (cached for the process
 /// lifetime); a missing, unparsable, or non-positive value falls back to
 /// [`MAX_COMMUNITIES_PER_OWNER`]. Lets multi-tenant operators raise the active
 /// cap without a source change while keeping the stock default for everyone
@@ -707,7 +707,7 @@ pub fn max_communities_per_owner() -> i64 {
     static LIMIT: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
         effective_owner_limit(
-            std::env::var("BUZZ_MAX_COMMUNITIES_PER_OWNER")
+            std::env::var("COLMENIS_MAX_COMMUNITIES_PER_OWNER")
                 .ok()
                 .as_deref(),
         )
@@ -738,7 +738,7 @@ pub fn owner_count_advisory_lock_key(pubkey_hex: &str) -> i64 {
 /// Lifetime cap on communities a pubkey may own, counting owner-deleted
 /// communities whose tombstones permanently retain their hosts. Bounds
 /// create-then-delete host squatting. Absolute: it does not scale with
-/// `BUZZ_MAX_COMMUNITIES_PER_OWNER`.
+/// `COLMENIS_MAX_COMMUNITIES_PER_OWNER`.
 pub const MAX_LIFETIME_COMMUNITIES_PER_OWNER: i64 = 50;
 
 /// One owner's quota usage, read inside the admitting transaction.
@@ -1087,7 +1087,7 @@ pub(crate) async fn write_nip43_membership_snapshot(
     use nostr::{EventBuilder, Kind, Tag, Timestamp};
 
     let community_id = tx.community();
-    let kind_i32 = buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32;
+    let kind_i32 = colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32;
     let pubkey_bytes = relay_keypair.public_key().to_bytes();
     let lock_key = replaceable::event_replacement_lock_key(
         community_id,
@@ -1634,7 +1634,7 @@ pub(crate) async fn assert_membership_list_matches(
          AND channel_id IS NULL AND deleted_at IS NULL",
     )
     .bind(community.as_uuid())
-    .bind(buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32)
+    .bind(colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32)
     .bind(relay_keypair.public_key().to_bytes().as_slice())
     .fetch_all(pool)
     .await
@@ -1710,10 +1710,10 @@ mod postgres_tests {
     use super::*;
     use uuid::Uuid;
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1 -- local test-only credentials
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1 -- local test-only credentials
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
         PgPool::connect(&database_url)
@@ -1763,7 +1763,7 @@ mod postgres_tests {
             .expect("write roster");
         tx.commit().await.expect("commit roster");
 
-        let roster_kind = buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST.to_string();
+        let roster_kind = colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST.to_string();
         let acquisitions = snapshotter
             .snapshot()
             .into_vec()
@@ -1775,7 +1775,7 @@ mod postgres_tests {
                         .find(|label| label.key() == name)
                         .map(|label| label.value().to_owned())
                 };
-                key.key().name() == "buzz_db_advisory_lock_acquisitions_total"
+                key.key().name() == "colmenis_db_advisory_lock_acquisitions_total"
                     && label("lock_type").as_deref()
                         == Some(observability::LockType::Membership.as_str())
                     && label("kind") == Some(roster_kind.clone())
@@ -2717,7 +2717,7 @@ mod postgres_tests {
              AND channel_id IS NULL AND deleted_at IS NULL",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32)
+        .bind(colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32)
         .bind(keys.public_key().to_bytes().as_slice())
         .fetch_optional(pool)
         .await
@@ -2821,7 +2821,7 @@ mod postgres_tests {
         let stored: i64 =
             sqlx::query_scalar("SELECT count(*) FROM events WHERE community_id = $1 AND kind = $2")
                 .bind(community.as_uuid())
-                .bind(buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32)
+                .bind(colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32)
                 .fetch_one(&pool)
                 .await
                 .expect("count stored lists");
@@ -2887,7 +2887,7 @@ mod postgres_tests {
              AND deleted_at IS NULL",
         )
         .bind(community.as_uuid())
-        .bind(buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32)
+        .bind(colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32)
         .execute(&pool)
         .await
         .expect("retire the live list");
@@ -2918,7 +2918,7 @@ mod postgres_tests {
         // statement, then cancel that statement to fail the list write.
         let lock_key = replaceable::event_replacement_lock_key(
             community,
-            buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
+            colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
             keys.public_key().to_bytes().as_slice(),
             None,
         );
@@ -3070,7 +3070,7 @@ mod postgres_tests {
             .expect("repair pid");
         let lock_key = replaceable::event_replacement_lock_key(
             community,
-            buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
+            colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
             keys.public_key().to_bytes().as_slice(),
             None,
         );
@@ -3270,7 +3270,7 @@ mod postgres_tests {
         let invite = crate::relay_invite::mint_relay_invite(&pool, community, &owner, 3600, None)
             .await
             .expect("mint invite");
-        let hash = buzz_core::invite::hash_v2_code(&invite.code);
+        let hash = colmenis_core::invite::hash_v2_code(&invite.code);
 
         let mut removal = crate::begin_community_write_transaction(
             &pool,
@@ -3341,7 +3341,7 @@ mod postgres_tests {
         let invite = crate::relay_invite::mint_relay_invite(&pool, community, &owner, 3600, None)
             .await
             .expect("mint invite");
-        let hash = buzz_core::invite::hash_v2_code(&invite.code);
+        let hash = colmenis_core::invite::hash_v2_code(&invite.code);
         let uses = |pool: PgPool| async move {
             sqlx::query_scalar::<_, i32>(
                 "SELECT use_count FROM relay_invites WHERE community_id = $1",

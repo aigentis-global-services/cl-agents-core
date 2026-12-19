@@ -1,6 +1,6 @@
 use uuid::Uuid;
 
-use crate::client::{extract_d_tag, normalize_write_response, BuzzClient};
+use crate::client::{extract_d_tag, normalize_write_response, ColmenisClient};
 use crate::error::CliError;
 use crate::validate::{parse_uuid, sdk_err, validate_hex64};
 
@@ -22,18 +22,18 @@ fn tag_values<'a>(event: &'a serde_json::Value, name: &'a str) -> impl Iterator<
 /// List visible DM conversations: the viewer's DM group metadata (kind:39000
 /// `t=dm`, one `p` per participant), minus the DMs in the viewer's newest
 /// relay-signed visibility snapshot (kind:30622, one `h` per hidden DM).
-pub async fn cmd_list_dms(client: &BuzzClient, limit: Option<u32>) -> Result<(), CliError> {
+pub async fn cmd_list_dms(client: &ColmenisClient, limit: Option<u32>) -> Result<(), CliError> {
     let dms = list_dms(client, limit.unwrap_or(50).min(200)).await?;
     println!("{}", serde_json::Value::Array(dms));
     Ok(())
 }
 
-async fn list_dms(client: &BuzzClient, limit: u32) -> Result<Vec<serde_json::Value>, CliError> {
+async fn list_dms(client: &ColmenisClient, limit: u32) -> Result<Vec<serde_json::Value>, CliError> {
     let my_pk = client.public_key().to_hex();
     let snapshots = client
         .query_paginated(
             serde_json::json!({
-                "kinds": [buzz_sdk::kind::KIND_DM_VISIBILITY],
+                "kinds": [colmenis_sdk::kind::KIND_DM_VISIBILITY],
                 "#p": [my_pk],
             }),
             10,
@@ -72,7 +72,7 @@ async fn list_dms(client: &BuzzClient, limit: u32) -> Result<Vec<serde_json::Val
 }
 
 /// Open a DM with one or more users — sign and submit a kind:41010 event with a d-tag.
-pub async fn cmd_open_dm(client: &BuzzClient, pubkeys: &[String]) -> Result<(), CliError> {
+pub async fn cmd_open_dm(client: &ColmenisClient, pubkeys: &[String]) -> Result<(), CliError> {
     if pubkeys.is_empty() {
         return Err(CliError::Usage(
             "--pubkey: must provide at least 1 pubkey".into(),
@@ -119,14 +119,14 @@ pub async fn cmd_open_dm(client: &BuzzClient, pubkeys: &[String]) -> Result<(), 
 }
 
 /// Hide a DM channel — sign and submit a kind:41012 event with h-tag.
-pub async fn cmd_hide_dm(client: &BuzzClient, channel_id: &str) -> Result<(), CliError> {
+pub async fn cmd_hide_dm(client: &ColmenisClient, channel_id: &str) -> Result<(), CliError> {
     let channel_uuid = parse_uuid(channel_id)?;
 
     use nostr::{EventBuilder, Kind, Tag};
     let tags = vec![Tag::parse(["h", &channel_uuid.to_string()])
         .map_err(|e| CliError::Other(format!("tag error: {e}")))?];
     let builder =
-        EventBuilder::new(Kind::Custom(buzz_sdk::kind::KIND_DM_HIDE as u16), "").tags(tags);
+        EventBuilder::new(Kind::Custom(colmenis_sdk::kind::KIND_DM_HIDE as u16), "").tags(tags);
     let event = client.sign_event(builder).await?;
 
     let resp = client.submit_event(event).await?;
@@ -136,7 +136,7 @@ pub async fn cmd_hide_dm(client: &BuzzClient, channel_id: &str) -> Result<(), Cl
 
 /// Add a member to a DM group — sign and submit a kind:41011 event.
 pub async fn cmd_add_dm_member(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     pubkey: &str,
     include_history: bool,
@@ -144,8 +144,8 @@ pub async fn cmd_add_dm_member(
     let channel_uuid = parse_uuid(channel_id)?;
     validate_hex64(pubkey)?;
 
-    let builder =
-        buzz_sdk::build_dm_add_member(channel_uuid, pubkey, include_history).map_err(sdk_err)?;
+    let builder = colmenis_sdk::build_dm_add_member(channel_uuid, pubkey, include_history)
+        .map_err(sdk_err)?;
     let event = client.sign_event(builder).await?;
 
     let resp = client.submit_event(event).await?;
@@ -153,7 +153,7 @@ pub async fn cmd_add_dm_member(
     Ok(())
 }
 
-pub async fn dispatch(cmd: crate::DmsCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::DmsCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::DmsCmd;
     match cmd {
         DmsCmd::List { limit } => cmd_list_dms(client, limit).await,
@@ -234,7 +234,7 @@ mod tests {
             "id": "f".repeat(64), "kind": 30622, "created_at": 5_000, "tags": hidden,
         }));
         let (base, _) = relay(events).await;
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             base,
             crate::credentials::Credentials::from_keys(nostr::Keys::generate()),
         )
@@ -340,8 +340,8 @@ mod tests {
             .collect()
     }
 
-    fn client(base: String) -> BuzzClient {
-        BuzzClient::new(
+    fn client(base: String) -> ColmenisClient {
+        ColmenisClient::new(
             base,
             crate::credentials::Credentials::from_keys(nostr::Keys::generate()),
         )

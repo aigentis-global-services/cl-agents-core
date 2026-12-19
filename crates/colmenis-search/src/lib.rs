@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
-//! Buzz search — community-scoped message search over Buzz events.
+//! Colmenis search — community-scoped message search over Colmenis events.
 //!
 //! [`SearchService`] answers from one of two backends: Postgres full-text
 //! search, described below, or the [`opensearch`] index, which
@@ -18,7 +18,7 @@
 //! client cannot forge the tsvector out of sync with the content it signed.
 //!
 //! This crate is the **query** side. Indexing is the SQL row insert — owned
-//! by `buzz-db`. The relay refetches canonical events through `buzz-db`'s
+//! by `colmenis-db`. The relay refetches canonical events through `colmenis-db`'s
 //! scoped fetcher and runs access checks per hit; search is never the access
 //! boundary (conformance row 50).
 //!
@@ -47,7 +47,7 @@ pub mod outbox_metrics;
 pub mod query;
 
 pub use backend::{BackendSetting, SEARCH_BACKEND_FLAG};
-pub use buzz_core::CommunityId;
+pub use colmenis_core::CommunityId;
 pub use error::SearchError;
 pub use query::{
     search, search_profile_names, ChannelScope, ScoreParts, ScoredHit, ScoredResult, SearchHit,
@@ -56,18 +56,20 @@ pub use query::{
 
 use std::sync::Arc;
 
-use buzz_feature_flags::FlagEvaluator;
+use colmenis_feature_flags::FlagEvaluator;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 
 /// Options for the pool behind [`SearchService`]: every new connection's
-/// session `statement_timeout` is lowered to buzz-db's event-read deadline
-/// ([`buzz_db::event::READ_STATEMENT_TIMEOUT`]) unless it is already
+/// session `statement_timeout` is lowered to colmenis-db's event-read deadline
+/// ([`colmenis_db::event::READ_STATEMENT_TIMEOUT`]) unless it is already
 /// tighter. Searches cancel their statement when abandoned (see
 /// [`cancel`]); this bounds the ones a cancel cannot reach.
 pub fn pool_options() -> PgPoolOptions {
     PgPoolOptions::new().after_connect(|conn, _meta| {
-        Box::pin(buzz_db::event::tighten_session_read_statement_timeout(conn))
+        Box::pin(colmenis_db::event::tighten_session_read_statement_timeout(
+            conn,
+        ))
     })
 }
 

@@ -1,9 +1,9 @@
 use super::*;
 use crate::community::submit_and_prepare;
 use crate::user::summary::summarize_request;
-use buzz_db::entity_deletion::{inventory_digest, NewEntityStage, NextStage, StageTransition};
-use buzz_db::Db;
-use buzz_media::{MediaConfig, MediaStorage, S3AddressingStyle};
+use colmenis_db::entity_deletion::{inventory_digest, NewEntityStage, NextStage, StageTransition};
+use colmenis_db::Db;
+use colmenis_media::{MediaConfig, MediaStorage, S3AddressingStyle};
 use sqlx::PgPool;
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,7 +19,7 @@ struct Fixture {
 }
 
 async fn fixture() -> Fixture {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap();
     let db = Db::from_pool(PgPool::connect(&url).await.unwrap());
@@ -285,7 +285,7 @@ async fn operator_guidance_distinguishes_blocked_aborted_and_owner_submitted() {
     assert_eq!(
         observed["commands"][1],
         json!([
-            "buzz-admin",
+            "colmenis-admin",
             "deletions",
             "unblock",
             child.id.to_string(),
@@ -300,7 +300,7 @@ async fn operator_guidance_distinguishes_blocked_aborted_and_owner_submitted() {
     assert_eq!(
         observed["commands"][1],
         json!([
-            "buzz-admin",
+            "colmenis-admin",
             "deletions",
             "submit",
             "--host",
@@ -523,7 +523,7 @@ async fn stale_generation_cannot_save_wait_or_execute_handler() {
         .save_stage_waiting(&f.lease, f.row.id, json!({"kind": "test"}))
         .await
         .unwrap_err();
-    assert!(buzz_db::deletion::is_stale_deletion_lease(&error));
+    assert!(colmenis_db::deletion::is_stale_deletion_lease(&error));
     assert!(handle(
         &f.store,
         &f.lease,
@@ -748,8 +748,8 @@ async fn concurrent_cli_and_parent_submission_converge_without_repreparing() {
     match cli {
         Ok(cli) => assert_eq!(cli.id, parent.id),
         Err(error) => assert!(matches!(
-            error.downcast_ref::<buzz_db::DbError>(),
-            Some(buzz_db::DbError::DeletionSafety(_))
+            error.downcast_ref::<colmenis_db::DbError>(),
+            Some(colmenis_db::DbError::DeletionSafety(_))
         )),
     }
     server.await.unwrap(); // Only the creator prepares; three listings total.
@@ -780,7 +780,7 @@ async fn database_failure_is_not_hidden_by_an_existing_child() {
         .fetch_one(&mut *lock)
         .await
         .unwrap();
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap();
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -808,8 +808,8 @@ async fn database_failure_is_not_hidden_by_an_existing_child() {
     .await
     .unwrap_err();
     assert!(matches!(
-        error.downcast_ref::<buzz_db::DbError>(),
-        Some(buzz_db::DbError::Sqlx(_))
+        error.downcast_ref::<colmenis_db::DbError>(),
+        Some(colmenis_db::DbError::Sqlx(_))
     ));
     lock.rollback().await.unwrap();
 }

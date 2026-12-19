@@ -5,7 +5,7 @@ use crate::{
     channel::{ChannelType, ChannelVisibility},
     Db,
 };
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use nostr::{EventBuilder, Keys, Kind, Tag, Timestamp};
 use serde_json::{json, Value};
 use sqlx::PgPool;

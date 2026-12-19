@@ -55,7 +55,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, warn};
 use uuid::Uuid;
 
-use buzz_relay_mesh::{FencedHeader, MeshDatagram, RelayPeerTransport, RuntimeId};
+use colmenis_relay_mesh::{FencedHeader, MeshDatagram, RelayPeerTransport, RuntimeId};
 
 use super::room::AudioRoomManager;
 
@@ -152,7 +152,7 @@ pub enum FenceVerdict {
 
 /// Handles inbound mesh media for huddles on this pod.
 ///
-/// Registered as (part of) the relay's [`buzz_relay_mesh::InboundHandler`].
+/// Registered as (part of) the relay's [`colmenis_relay_mesh::InboundHandler`].
 /// Datagrams are delivered to local room peers; the fence is enforced here so
 /// no stale media reaches a client. The `HuddleControl` stream path (remote
 /// peer registration) is driven from [`super::handler`] on join/leave and is

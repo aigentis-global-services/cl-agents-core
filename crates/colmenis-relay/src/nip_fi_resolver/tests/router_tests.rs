@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use buzz_auth::{
+use colmenis_auth::{
     FederatedAssertionVerifier, FreshnessClass, HttpJwksFetcher, IssuerJwksConfig, IssuerPolicy,
     IssuerRegistry, JwksSourceContract, NipFiMode, ProductionJwksSource, TokenClass,
 };
@@ -102,7 +102,7 @@ fn jwks_contract(issuer: &str) -> JwksSourceContract {
 fn issuer_policy(issuer: &str) -> IssuerPolicy {
     IssuerPolicy::new(
         issuer.to_owned(),
-        vec!["https://communities.buzz.xyz".to_owned()],
+        vec!["https://communities.colmenis.example".to_owned()],
         TokenClass::DedicatedNipFi,
         FreshnessClass::OfflineJwt,
         vec![jsonwebtoken::Algorithm::ES256],
@@ -451,18 +451,19 @@ async fn only_confirmed_unmapped_hosts_are_marked_as_expected_denials() {
 #[tokio::test]
 async fn reserved_apex_is_unavailable_without_a_lookup() {
     let (store, clock) = setup();
-    store
-        .rows
-        .lock()
-        .unwrap()
-        .insert("communities.buzz.xyz".to_owned(), vec![ISS.to_owned()]);
+    store.rows.lock().unwrap().insert(
+        "communities.colmenis.example".to_owned(),
+        vec![ISS.to_owned()],
+    );
     let p = pod(&store, &clock, NipFiMode::Enforce).await;
-    let token = mint(ISS, "communities.buzz.xyz");
+    let token = mint(ISS, "communities.colmenis.example");
     for path in sites() {
-        let outcome = p.send(&path, "communities.buzz.xyz", Some(&token)).await;
+        let outcome = p
+            .send(&path, "communities.colmenis.example", Some(&token))
+            .await;
         assert_eq!(outcome, unavailable(), "{path}");
     }
-    assert_eq!(store.lookups_for("communities.buzz.xyz"), 0);
+    assert_eq!(store.lookups_for("communities.colmenis.example"), 0);
 }
 
 // ── Criterion 7(e): negative cache per pod; creating pod admits at once ─────
@@ -538,7 +539,7 @@ async fn shadow_resolves_through_the_database_lookup_like_enforce() {
         .into_iter()
         .filter(|(key, ..)| {
             let key = key.key();
-            key.name() == "buzz_nip_fi_shadow_total"
+            key.name() == "colmenis_nip_fi_shadow_total"
                 && key
                     .labels()
                     .any(|l| l.key() == "stage" && l.value() == "community")
@@ -559,9 +560,9 @@ async fn key_disconnected_before_its_community_exists_is_denied_there() {
     let (store, clock) = setup();
     let p = pod(&store, &clock, NipFiMode::Enforce).await;
     let mut state = (*p.state).clone();
-    let deny_map = Arc::new(buzz_auth::NipFiDenyMap::new(
+    let deny_map = Arc::new(colmenis_auth::NipFiDenyMap::new(
         16,
-        vec![buzz_auth::IssuerCapacity {
+        vec![colmenis_auth::IssuerCapacity {
             issuer: ISS.to_owned(),
             capacity: 16,
         }],
@@ -577,7 +578,7 @@ async fn key_disconnected_before_its_community_exists_is_denied_there() {
     let (k, control) = (k_keys.public_key(), control_keys.public_key());
     let now = chrono::Utc::now();
     let merged = deny_map.merge_cross_pod_deny(ISS, &k, now + chrono::Duration::hours(1), || now);
-    assert!(matches!(merged, buzz_auth::CrossPodMergeResult::Merged));
+    assert!(matches!(merged, colmenis_auth::CrossPodMergeResult::Merged));
     let h = host("after");
     assert_eq!(
         p.send("/", &h, Some(&mint_for(ISS, &h, &k))).await,
@@ -647,7 +648,7 @@ async fn key_disconnected_before_its_community_exists_is_denied_there() {
         .into_vec()
         .into_iter()
         .filter(|(key, ..)| {
-            key.key().name() == "buzz_auth_failures_total"
+            key.key().name() == "colmenis_auth_failures_total"
                 && key
                     .key()
                     .labels()
@@ -677,10 +678,10 @@ mod postgres_tests {
         fn lookup<'a>(
             &'a self,
             _host: &'a str,
-        ) -> BoxFuture<'a, Result<Option<buzz_db::community_auth::CommunityAuthPolicy>, ()>>
+        ) -> BoxFuture<'a, Result<Option<colmenis_db::community_auth::CommunityAuthPolicy>, ()>>
         {
             async move {
-                Ok(Some(buzz_db::community_auth::CommunityAuthPolicy {
+                Ok(Some(colmenis_db::community_auth::CommunityAuthPolicy {
                     community_id: self.0,
                     requires_nip_fi: false,
                     policy_generation: 0,
@@ -693,16 +694,16 @@ mod postgres_tests {
     /// Delegate real crypto, then cross the binding deadline at the handler's
     /// second verification. The guard's first verification remains fresh.
     struct HandlerVerificationClock {
-        inner: Arc<dyn buzz_auth::VerifyAssertion>,
+        inner: Arc<dyn colmenis_auth::VerifyAssertion>,
         clock: Arc<ManualClock>,
         advance: Arc<Mutex<Option<(u8, Duration)>>>,
     }
-    impl buzz_auth::VerifyAssertion for HandlerVerificationClock {
+    impl colmenis_auth::VerifyAssertion for HandlerVerificationClock {
         fn verify_assertion(
             &self,
             token: &str,
-            community: &buzz_auth::CommunityBinding,
-        ) -> Result<buzz_auth::VerifiedAssertion, buzz_auth::VerifierError> {
+            community: &colmenis_auth::CommunityBinding,
+        ) -> Result<colmenis_auth::VerifiedAssertion, colmenis_auth::VerifierError> {
             let assertion = self.inner.verify_assertion(token, community)?;
             let mut advance = self.advance.lock().unwrap();
             if let Some((count, at)) = advance.as_mut() {
@@ -902,7 +903,7 @@ mod postgres_tests {
         assert_eq!(p.every_site(Some(crossing)).await, vec![unavailable(); 3]);
     }
 
-    /// Each `buzz_nip_fi_shadow_total` increment recorded while `run` ran, as
+    /// Each `colmenis_nip_fi_shadow_total` increment recorded while `run` ran, as
     /// sorted `route/stage/outcome` labels, one entry per count.
     async fn shadow_records<F: std::future::Future>(run: F) -> (F::Output, Vec<String>) {
         let recorder = metrics_util::debugging::DebuggingRecorder::new();
@@ -915,7 +916,7 @@ mod postgres_tests {
             .snapshot()
             .into_vec()
             .into_iter()
-            .filter(|(key, ..)| key.key().name() == "buzz_nip_fi_shadow_total")
+            .filter(|(key, ..)| key.key().name() == "colmenis_nip_fi_shadow_total")
             .flat_map(|(key, _, _, value)| {
                 crate::nip_fi_shadow::tests::assert_shadow_schema(key.key());
                 let label = |name: &str| {

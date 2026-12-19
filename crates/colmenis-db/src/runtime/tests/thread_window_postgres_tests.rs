@@ -1,6 +1,6 @@
 use super::*;
 use crate::thread_window::{AuxQuery, ScanBudget};
-use buzz_core::thread_window::Request;
+use colmenis_core::thread_window::Request;
 use nostr::{EventBuilder, Kind, Tag, Timestamp};
 
 fn request(channel: Uuid, root: &nostr::Event, upper: u64) -> Request {

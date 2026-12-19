@@ -11,12 +11,12 @@
 //! INSERT INTO communities (id, host) VALUES
 //!   ('11111111-1111-4111-8111-111111111111', 'a.localhost:3100'),
 //!   ('22222222-2222-4222-8222-222222222222', 'b.localhost:3100');
-//! # Run one binary, BUZZ_HEALTH_PORT=8180 BUZZ_METRICS_PORT=9202,
-//! # BUZZ_RECONCILE_CHANNELS=false, BUZZ_GIT_CONFORMANCE_PROBE=false
+//! # Run one binary, COLMENIS_HEALTH_PORT=8180 COLMENIS_METRICS_PORT=9202,
+//! # COLMENIS_RECONCILE_CHANNELS=false, COLMENIS_GIT_CONFORMANCE_PROBE=false
 //! ```
 //!
 //! Each test is `#[ignore]` so it only runs explicitly:
-//! `cargo test -p buzz-test-client --test nip42_host_binding_live -- --ignored --test-threads=1`
+//! `cargo test -p colmenis-test-client --test nip42_host_binding_live -- --ignored --test-threads=1`
 
 use std::time::Duration;
 

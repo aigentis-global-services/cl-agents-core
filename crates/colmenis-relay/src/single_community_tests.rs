@@ -7,7 +7,7 @@ use tower::ServiceExt;
 #[tokio::test]
 async fn single_mode_admission_covers_hosts_paths_and_cached_tenants() {
     let mut state = crate::state::tests::test_state_with_unreachable_database_url(
-        "postgres://buzz@127.0.0.1:1/buzz",
+        "postgres://colmenis@127.0.0.1:1/colmenis",
     )
     .await;
     let config = Arc::make_mut(&mut Arc::get_mut(&mut state).expect("exclusive").config);
@@ -22,7 +22,7 @@ async fn single_mode_admission_covers_hosts_paths_and_cached_tenants() {
     state.tenant_host_cache.insert(
         "extra.example".into(),
         (
-            buzz_core::CommunityId::from_uuid(uuid::Uuid::new_v4()),
+            colmenis_core::CommunityId::from_uuid(uuid::Uuid::new_v4()),
             std::time::Instant::now(),
         ),
     );

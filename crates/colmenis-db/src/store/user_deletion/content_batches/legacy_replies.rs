@@ -24,7 +24,7 @@ pub(super) const CANDIDATES_SQL: &str = "SELECT e.id,e.created_at,e.tags
 pub(super) fn ancestors(tags: &Value) -> Result<Vec<String>> {
     let parts: Vec<Vec<String>> = serde_json::from_value(tags.clone())?;
     Ok(
-        buzz_core::nip10::parse_thread_markers_from_parts(parts.iter().map(Vec::as_slice))
+        colmenis_core::nip10::parse_thread_markers_from_parts(parts.iter().map(Vec::as_slice))
             .resolve()
             .map(|(root, parent)| vec![root.to_ascii_lowercase(), parent.to_ascii_lowercase()])
             .unwrap_or_default(),

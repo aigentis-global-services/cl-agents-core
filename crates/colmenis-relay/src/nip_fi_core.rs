@@ -16,7 +16,7 @@ use axum::{
     http::{HeaderMap, Response, StatusCode},
     response::IntoResponse,
 };
-use buzz_auth::{
+use colmenis_auth::{
     CommunityBinding, DenialClass, VerifiedAssertion, VerifierError, VerifyAssertion,
     CLIENT_ATTACHED_HEADER,
 };
@@ -135,7 +135,7 @@ impl AdmissionDeadline {
     }
 }
 
-/// The relay's community source (`BUZZ_NIP_FI_COMMUNITY_SOURCE`): the
+/// The relay's community source (`COLMENIS_NIP_FI_COMMUNITY_SOURCE`): the
 /// static `env` map, or the database resolver.
 #[derive(Clone, Copy)]
 pub(crate) enum Communities<'a> {
@@ -228,7 +228,7 @@ pub(crate) fn assertion_denied(
     assertion: &VerifiedAssertion,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Option<crate::nip_fi_shadow::WouldDeny> {
-    use buzz_auth::DenyStatus;
+    use colmenis_auth::DenyStatus;
     let issuer = assertion.identity().issuer();
     // Each key's verdict is one read; an unavailable one wins over a
     // revoked one, so a restore never reports as a revocation.
@@ -292,7 +292,7 @@ impl NipFiSession {
         issuer: &str,
         proven: &[u8],
         target: &[u8],
-        scope: buzz_auth::DenyScope,
+        scope: colmenis_auth::DenyScope,
     ) -> bool {
         self.issuer == issuer
             && scope.covers(self.issued_at)
@@ -437,9 +437,9 @@ pub(crate) mod test_support {
     /// The real verifier trusting [`assertion_signing_key`] for [`TEST_ISSUER`]
     /// at [`TEST_COMMUNITY_URI`], under `token_class`.
     pub(crate) fn assertion_verifier(
-        token_class: buzz_auth::TokenClass,
-    ) -> buzz_auth::FederatedAssertionVerifier<buzz_auth::StaticIssuerKeySource> {
-        use buzz_auth::{
+        token_class: colmenis_auth::TokenClass,
+    ) -> colmenis_auth::FederatedAssertionVerifier<colmenis_auth::StaticIssuerKeySource> {
+        use colmenis_auth::{
             AssertionKeySet, FederatedAssertionVerifier, FreshnessClass, IssuerPolicy,
             IssuerRegistry, StaticIssuerKeySource,
         };
@@ -449,7 +449,7 @@ pub(crate) mod test_support {
         let hard_deadline = chrono::Utc::now() + chrono::Duration::seconds(3600);
         let key_set = AssertionKeySet::new_for_test(TEST_ISSUER.to_owned(), 1, jwks, hard_deadline)
             .expect("valid test key set");
-        let jwks_contract = buzz_auth::JwksSourceContract::new(
+        let jwks_contract = colmenis_auth::JwksSourceContract::new(
             format!("{TEST_ISSUER}/.well-known/jwks.json"),
             300,
             3600,
@@ -474,13 +474,13 @@ pub(crate) mod test_support {
 
     /// An `at+jwt` token class whose resource-owner subjects carry
     /// `sub_type: "user"`.
-    pub(crate) fn at_jwt_class() -> buzz_auth::TokenClass {
-        buzz_auth::TokenClass::AccessTokenAtJwt {
-            subject_class: buzz_auth::SubjectClassContract::new(
+    pub(crate) fn at_jwt_class() -> colmenis_auth::TokenClass {
+        colmenis_auth::TokenClass::AccessTokenAtJwt {
+            subject_class: colmenis_auth::SubjectClassContract::new(
                 "sub_type".to_owned(),
                 vec!["user".to_owned()],
                 vec!["client".to_owned()],
-                buzz_auth::ClientSubjectPosture::Reject,
+                colmenis_auth::ClientSubjectPosture::Reject,
             )
             .expect("valid subject class"),
         }
@@ -508,7 +508,7 @@ pub(crate) mod test_support {
             "sub_type": "user",
         });
         if let Some(owner) = owner {
-            claims[buzz_auth::NOSTR_OWNER_PUBKEY_CLAIM] = owner;
+            claims[colmenis_auth::NOSTR_OWNER_PUBKEY_CLAIM] = owner;
         }
         let mut header = Header::new(Algorithm::ES256);
         header.kid = Some(TEST_KID.to_owned());
@@ -585,10 +585,10 @@ pub(crate) mod tests {
         .with_owner_for_test(owner)
     }
 
-    fn deny_map_denying(key: &nostr::PublicKey) -> buzz_auth::NipFiDenyMap {
-        let map = buzz_auth::NipFiDenyMap::new(
+    fn deny_map_denying(key: &nostr::PublicKey) -> colmenis_auth::NipFiDenyMap {
+        let map = colmenis_auth::NipFiDenyMap::new(
             16,
-            vec![buzz_auth::IssuerCapacity {
+            vec![colmenis_auth::IssuerCapacity {
                 issuer: "test-issuer".to_owned(),
                 capacity: 16,
             }],
@@ -613,17 +613,20 @@ pub(crate) mod tests {
         let refusal = assertion_denied(&map, &assertion, now).expect("restoring refuses");
         assert_eq!(
             refusal.class,
-            buzz_auth::DenialClass::AuthorizationUnavailable
+            colmenis_auth::DenialClass::AuthorizationUnavailable
         );
         let generation = map.begin_restore();
         assert!(map.finish_restore(generation));
         let refusal = assertion_denied(&map, &assertion, now).expect("active entry refuses");
-        assert_eq!(refusal.class, buzz_auth::DenialClass::AuthorizationDenied);
+        assert_eq!(
+            refusal.class,
+            colmenis_auth::DenialClass::AuthorizationDenied
+        );
     }
 
     /// Starts a restore right after its first lookup: a check that spans a
     /// restore's start.
-    struct RestoresDuringCheck(buzz_auth::NipFiDenyMap);
+    struct RestoresDuringCheck(colmenis_auth::NipFiDenyMap);
 
     impl crate::nip_fi_http::sealed::Sealed for RestoresDuringCheck {}
     impl crate::nip_fi_http::HttpDenyMap for RestoresDuringCheck {
@@ -643,7 +646,7 @@ pub(crate) mod tests {
             pubkey: &nostr::PublicKey,
             issued_at: chrono::DateTime<chrono::Utc>,
             now: chrono::DateTime<chrono::Utc>,
-        ) -> buzz_auth::DenyStatus {
+        ) -> colmenis_auth::DenyStatus {
             let status = self.0.deny_status(issuer, pubkey, issued_at, now);
             self.0.begin_restore();
             status
@@ -663,7 +666,7 @@ pub(crate) mod tests {
             let refusal = assertion_denied(&map, &assertion, now).expect("refused");
             assert_eq!(
                 refusal.class,
-                buzz_auth::DenialClass::AuthorizationUnavailable,
+                colmenis_auth::DenialClass::AuthorizationUnavailable,
                 "never reported as a revocation"
             );
         }
@@ -683,8 +686,8 @@ pub(crate) mod tests {
 
     fn deny_map_with(
         key: &nostr::PublicKey,
-        entry: buzz_auth::DenyEntry,
-    ) -> buzz_auth::NipFiDenyMap {
+        entry: colmenis_auth::DenyEntry,
+    ) -> colmenis_auth::NipFiDenyMap {
         let map = deny_map_denying(&nostr::Keys::generate().public_key());
         map.merge_cross_pod_deny("test-issuer", key, entry, chrono::Utc::now);
         map
@@ -700,9 +703,9 @@ pub(crate) mod tests {
         let c = now.timestamp();
         let map = deny_map_with(
             &agent,
-            buzz_auth::DenyEntry {
+            colmenis_auth::DenyEntry {
                 until: now + chrono::Duration::seconds(60),
-                scope: buzz_auth::DenyScope::IssuedThrough(c),
+                scope: colmenis_auth::DenyScope::IssuedThrough(c),
             },
         );
         let issued = |secs| chrono::DateTime::from_timestamp(secs, 0).unwrap();
@@ -721,14 +724,14 @@ pub(crate) mod tests {
         let now = chrono::Utc::now();
         let map = deny_map_with(
             &owner,
-            buzz_auth::DenyEntry::whole_key(now + chrono::Duration::seconds(60)),
+            colmenis_auth::DenyEntry::whole_key(now + chrono::Duration::seconds(60)),
         );
         map.merge_cross_pod_deny(
             "test-issuer",
             &agent,
-            buzz_auth::DenyEntry {
+            colmenis_auth::DenyEntry {
                 until: now + chrono::Duration::seconds(60),
-                scope: buzz_auth::DenyScope::IssuedThrough(now.timestamp() - 10),
+                scope: colmenis_auth::DenyScope::IssuedThrough(now.timestamp() - 10),
             },
             || now,
         );
@@ -745,7 +748,7 @@ pub(crate) mod tests {
         let issued = |secs| chrono::DateTime::from_timestamp(secs, 0).unwrap();
         let old = NipFiSession::issued_at("test-issuer", Some(owner), issued(100));
         let fresh = NipFiSession::issued_at("test-issuer", Some(owner), issued(101));
-        let scope = buzz_auth::DenyScope::IssuedThrough(100);
+        let scope = colmenis_auth::DenyScope::IssuedThrough(100);
         for target in [agent, owner] {
             assert!(old.matches("test-issuer", &agent, &target, scope));
             assert!(!fresh.matches("test-issuer", &agent, &target, scope));
@@ -753,7 +756,7 @@ pub(crate) mod tests {
                 "test-issuer",
                 &agent,
                 &target,
-                buzz_auth::DenyScope::WholeKey
+                colmenis_auth::DenyScope::WholeKey
             ));
         }
     }
@@ -779,32 +782,32 @@ pub(crate) mod tests {
             "test-issuer",
             &agent,
             &agent,
-            buzz_auth::DenyScope::WholeKey
+            colmenis_auth::DenyScope::WholeKey
         ));
         assert!(session.matches(
             "test-issuer",
             &agent,
             &owner,
-            buzz_auth::DenyScope::WholeKey
+            colmenis_auth::DenyScope::WholeKey
         ));
         assert!(!session.matches(
             "test-issuer",
             &agent,
             &other,
-            buzz_auth::DenyScope::WholeKey
+            colmenis_auth::DenyScope::WholeKey
         ));
         assert!(!session.matches(
             "other-issuer",
             &agent,
             &owner,
-            buzz_auth::DenyScope::WholeKey
+            colmenis_auth::DenyScope::WholeKey
         ));
         let human = NipFiSession::new("test-issuer", None);
         assert!(!human.matches(
             "test-issuer",
             &agent,
             &owner,
-            buzz_auth::DenyScope::WholeKey
+            colmenis_auth::DenyScope::WholeKey
         ));
     }
 

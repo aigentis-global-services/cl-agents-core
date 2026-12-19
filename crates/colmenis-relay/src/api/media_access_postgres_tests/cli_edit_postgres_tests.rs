@@ -4,7 +4,7 @@ use super::*;
 // Keep the large ingest future off the enclosing test thread's stack.
 async fn publish(
     state: &Arc<AppState>,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     keys: &Keys,
     event: nostr::Event,
 ) -> Result<crate::handlers::ingest::IngestResult, crate::handlers::ingest::IngestError> {
@@ -55,7 +55,7 @@ async fn lookup(
 
 async fn cli_edit(url: &str, keys: &Keys, id: nostr::EventId, clear: bool, content: &str) {
     let mut args = vec![
-        "buzz".to_owned(),
+        "colmenis".to_owned(),
         "--relay".into(),
         url.into(),
         "--private-key".into(),
@@ -71,7 +71,7 @@ async fn cli_edit(url: &str, keys: &Keys, id: nostr::EventId, clear: bool, conte
         args.push("--clear-attachments".into());
     }
     assert_eq!(
-        Box::pin(buzz_cli::run_from_args(args)).await,
+        Box::pin(colmenis_cli::run_from_args(args)).await,
         0,
         "CLI edit failed"
     );
@@ -234,7 +234,7 @@ async fn cli_successive_edits_preserve_and_revoke_attachments() {
     // Model a desktop/SDK edit removing just the second file. Keep its URL in
     // the body to prove text cannot grant access or revive removed imeta.
     let body = format!("retained one, removed URL {}", media[1][1]);
-    let partial = buzz_sdk::build_edit_with_media(channel, original.id, &body, &media[..1])
+    let partial = colmenis_sdk::build_edit_with_media(channel, original.id, &body, &media[..1])
         .unwrap()
         .custom_created_at(Timestamp::from(Timestamp::now().as_secs() + 5))
         .sign_with_keys(&owner)
@@ -256,7 +256,7 @@ async fn cli_successive_edits_preserve_and_revoke_attachments() {
     // A newer edit that restores both files is then deleted. Resolve the
     // latest live edit, not this deleted replacement or the original.
     let deleted =
-        buzz_sdk::build_edit_with_media(channel, original.id, "deleted replacement", &media)
+        colmenis_sdk::build_edit_with_media(channel, original.id, "deleted replacement", &media)
             .unwrap()
             .custom_created_at(Timestamp::from(Timestamp::now().as_secs() + 20))
             .sign_with_keys(&owner)
@@ -305,7 +305,7 @@ async fn cli_successive_edits_preserve_and_revoke_attachments() {
     publish(&state, &tenant, &owner, second.clone())
         .await
         .unwrap();
-    let restored = buzz_sdk::build_edit_with_media(channel, original.id, "both", &media)
+    let restored = colmenis_sdk::build_edit_with_media(channel, original.id, "both", &media)
         .unwrap()
         .custom_created_at(Timestamp::from(Timestamp::now().as_secs() + 30))
         .sign_with_keys(&owner)
@@ -393,7 +393,7 @@ async fn cli_successive_edits_preserve_and_revoke_attachments() {
         .await
         .unwrap();
     let owner_edit =
-        buzz_sdk::build_edit_with_media(channel, original.id, "owner edit", &media[1..])
+        colmenis_sdk::build_edit_with_media(channel, original.id, "owner edit", &media[1..])
             .unwrap()
             .sign_with_keys(&outsider)
             .unwrap();
@@ -406,8 +406,8 @@ async fn cli_successive_edits_preserve_and_revoke_attachments() {
         "{error:?}"
     );
     assert_ne!(
-        Box::pin(buzz_cli::run_from_args(vec![
-            "buzz".to_string(),
+        Box::pin(colmenis_cli::run_from_args(vec![
+            "colmenis".to_string(),
             "--relay".into(),
             url.clone(),
             "--private-key".into(),
@@ -446,7 +446,7 @@ async fn cli_successive_edits_preserve_and_revoke_attachments() {
     publish(&state, &tenant, &outsider, harmless.clone())
         .await
         .unwrap();
-    let copied = buzz_sdk::build_edit_with_media(open, harmless.id, "stolen", &media)
+    let copied = colmenis_sdk::build_edit_with_media(open, harmless.id, "stolen", &media)
         .unwrap()
         .sign_with_keys(&outsider)
         .unwrap();
@@ -527,7 +527,7 @@ async fn cli_successive_edits_preserve_and_revoke_attachments() {
 #[allow(clippy::too_many_arguments)]
 async fn governed_kinds_journey(
     state: &Arc<AppState>,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     host: &str,
     url: &str,
     channel: Uuid,
@@ -598,11 +598,15 @@ async fn governed_kinds_journey(
         .await;
         assert_eq!(denied, absent, "kind {kind} leaks private state");
         assert_eq!(denied.0, StatusCode::NOT_FOUND);
-        let retaining =
-            buzz_sdk::build_edit_with_media(channel, source.id, "unauthorized owner", &tags[..1])
-                .unwrap()
-                .sign_with_keys(outsider)
-                .unwrap();
+        let retaining = colmenis_sdk::build_edit_with_media(
+            channel,
+            source.id,
+            "unauthorized owner",
+            &tags[..1],
+        )
+        .unwrap()
+        .sign_with_keys(outsider)
+        .unwrap();
         let Err(error) = publish(state, tenant, outsider, retaining).await else {
             panic!("owner gained media access for kind {kind}")
         };
@@ -619,7 +623,7 @@ async fn governed_kinds_journey(
         )
         .await;
         let replacement =
-            buzz_sdk::build_edit_with_media(channel, source.id, "replace A with B", &tags[1..])
+            colmenis_sdk::build_edit_with_media(channel, source.id, "replace A with B", &tags[1..])
                 .unwrap()
                 .custom_created_at(Timestamp::from(Timestamp::now().as_secs() - 1))
                 .sign_with_keys(owner)
@@ -692,7 +696,7 @@ async fn governed_kinds_journey(
             cli_edit(url, owner, preview.id, false, "keep forum preview").await;
             readable(state, host, &hashes[..1], &[member], &[StatusCode::OK]).await;
             let suppressed =
-                buzz_sdk::build_edit_with_media(channel, preview.id, "hide preview", &[])
+                colmenis_sdk::build_edit_with_media(channel, preview.id, "hide preview", &[])
                     .unwrap()
                     .tags([Tag::parse(["link-preview", "none"]).unwrap()])
                     .sign_with_keys(owner)

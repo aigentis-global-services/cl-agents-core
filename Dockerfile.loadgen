@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
-# Relay load generator image — published as ghcr.io/block/buzz-loadgen.
-# Runs `buzz-loadgen` (crates/buzz-test-client, see perf/LOADGEN.md), for
+# Relay load generator image — published as registry.example/colmenis-loadgen.
+# Runs `colmenis-loadgen` (crates/colmenis-test-client, see perf/LOADGEN.md), for
 # example as a Kubernetes Indexed Job with one `run --shard i/n` per pod.
 #
 # Multi-arch is produced by building this file on native amd64 and arm64
@@ -18,20 +18,20 @@ RUN apk add --no-cache \
 WORKDIR /build
 COPY . .
 # --help proves the stripped binary starts on each native architecture.
-RUN cargo build --locked --release -p buzz-test-client --bin buzz-loadgen \
-    && strip target/release/buzz-loadgen \
-    && target/release/buzz-loadgen --help >/dev/null
+RUN cargo build --locked --release -p colmenis-test-client --bin colmenis-loadgen \
+    && strip target/release/colmenis-loadgen \
+    && target/release/colmenis-loadgen --help >/dev/null
 
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 
-LABEL org.opencontainers.image.source="https://github.com/block/buzz"
+LABEL org.opencontainers.image.source="https://github.com/aigentis-global-services/cl-agents-core"
 
 # Numeric UID/GID so Kubernetes runAsNonRoot can verify the user.
 RUN apk add --no-cache ca-certificates \
     && addgroup -g 10001 loadgen \
     && adduser -D -H -u 10001 -G loadgen loadgen
 
-COPY --from=builder --chmod=0755 /build/target/release/buzz-loadgen /usr/local/bin/buzz-loadgen
+COPY --from=builder --chmod=0755 /build/target/release/colmenis-loadgen /usr/local/bin/colmenis-loadgen
 
 USER 10001:10001
-ENTRYPOINT ["/usr/local/bin/buzz-loadgen"]
+ENTRYPOINT ["/usr/local/bin/colmenis-loadgen"]

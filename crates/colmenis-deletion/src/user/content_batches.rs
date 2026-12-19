@@ -1,6 +1,6 @@
 //! CLI arguments and connection setup for the shared content handler.
 use anyhow::{ensure, Result};
-use buzz_db::{
+use colmenis_db::{
     user_deletion::{content_batches::ContentBatchOptions, ExecutionMode},
     Db,
 };
@@ -33,7 +33,8 @@ pub struct Args {
 }
 
 pub(super) fn parse_pubkey(input: &str) -> std::result::Result<String, String> {
-    buzz_db::user_deletion::normalize_user_deletion_pubkey(input).map_err(|error| error.to_string())
+    colmenis_db::user_deletion::normalize_user_deletion_pubkey(input)
+        .map_err(|error| error.to_string())
 }
 
 pub(super) async fn run_command(args: Args) -> Result<i32> {
@@ -42,12 +43,12 @@ pub(super) async fn run_command(args: Args) -> Result<i32> {
         "select one execution mode"
     );
     let db = Db::connect_cold_start(
-        buzz_db::DbConfig {
+        colmenis_db::DbConfig {
             database_url: crate::required_env("DATABASE_URL")?,
             max_connections: 1,
             min_connections: 0,
             default_transaction_read_only: !args.delete,
-            ..buzz_db::DbConfig::default()
+            ..colmenis_db::DbConfig::default()
         },
         "user_content_batches",
     )

@@ -1,6 +1,6 @@
-//! End-to-end acceptance tests for Buzz shared compute.
+//! End-to-end acceptance tests for Colmenis shared compute.
 //!
-//! These tests require a membership-gated buzz-relay and a mesh-enabled desktop
+//! These tests require a membership-gated colmenis-relay and a mesh-enabled desktop
 //! publishing its client-signed discovery note. Live-inference rows additionally
 //! require two desktop mesh nodes (serve + client).
 //! All tests are `#[ignore]` by default — they need infra CI does not host
@@ -34,18 +34,18 @@
 //! | 2 | non-member REQ for kind:30003 returns nothing | `trust_nonmember_read_denied` | relay membership tests |
 //! | 3 | untrusted Mesh owner cannot infer with a leaked join token | hardware harness | `mesh_admission_smoke` |
 //! | 4 | B's agent completes a chat against A's model over mesh | `live_agent_completes_chat_over_mesh` | runbook |
-//! | 5 | dropped member → typed auth failure reaches lastError | runbook (desktop harness) | buzz-agent `-32001` unit |
+//! | 5 | dropped member → typed auth failure reaches lastError | runbook (desktop harness) | colmenis-agent `-32001` unit |
 //! | 6 | split: model too big → 2 serve nodes → chat completes | `live_split_model_completes` | runbook |
 
 use std::time::Duration;
 
-use buzz_test_client::BuzzTestClient;
+use colmenis_test_client::ColmenisTestClient;
 use nostr::{Alphabet, Filter, Keys, Kind, SingleLetterTag};
 
 /// NIP-51 bookmark set used for client-owned Mesh discovery notes.
-const KIND_BUZZ_MESH_MEMBER_STATUS: u16 = 30003;
+const KIND_COLMENIS_MESH_MEMBER_STATUS: u16 = 30003;
 const MESH_STATUS_D_TAG_PREFIX: &str = "buzz-mesh-member-status:";
-const MESH_STATUS_TYPE: &str = "buzz-mesh-status";
+const MESH_STATUS_TYPE: &str = colmenis_core::wire::MESH_STATUS_TAG;
 
 fn relay_url() -> String {
     std::env::var("RELAY_URL").unwrap_or_else(|_| "ws://localhost:3000".to_string())
@@ -81,7 +81,7 @@ fn sub_id(name: &str) -> String {
 
 fn mesh_status_filter() -> Filter {
     Filter::new()
-        .kind(Kind::Custom(KIND_BUZZ_MESH_MEMBER_STATUS))
+        .kind(Kind::Custom(KIND_COLMENIS_MESH_MEMBER_STATUS))
         .custom_tag(SingleLetterTag::lowercase(Alphabet::K), MESH_STATUS_TYPE)
 }
 
@@ -97,7 +97,7 @@ async fn trust_member_reads_mesh_status() {
     let Some(member) = keys_from_env("MEMBER_NSEC") else {
         return;
     };
-    let mut client = BuzzTestClient::connect(&url, &member)
+    let mut client = ColmenisTestClient::connect(&url, &member)
         .await
         .expect("member connect+auth");
 
@@ -114,7 +114,8 @@ async fn trust_member_reads_mesh_status() {
     let status = events
         .iter()
         .find(|e| {
-            e.kind == Kind::Custom(KIND_BUZZ_MESH_MEMBER_STATUS) && e.pubkey == member.public_key()
+            e.kind == Kind::Custom(KIND_COLMENIS_MESH_MEMBER_STATUS)
+                && e.pubkey == member.public_key()
         })
         .expect("the publishing member must see its kind:30003 mesh status event");
 
@@ -175,7 +176,7 @@ async fn trust_member_reads_mesh_status() {
 /// Assertion 2: a valid Nostr identity that is NOT a relay member gets nothing
 /// back for a kind:30003 mesh-status REQ — membership gates the read.
 ///
-/// Requires a relay with `BUZZ_REQUIRE_RELAY_MEMBERSHIP=true` and a published
+/// Requires a relay with `COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true` and a published
 /// status event that members can see (paired with assertion 1).
 #[tokio::test]
 #[ignore]
@@ -184,7 +185,7 @@ async fn trust_nonmember_read_denied() {
     let Some(stranger) = keys_from_env("STRANGER_NSEC") else {
         return;
     };
-    let mut client = match BuzzTestClient::connect(&url, &stranger).await {
+    let mut client = match ColmenisTestClient::connect(&url, &stranger).await {
         Ok(c) => c,
         // A closed relay may refuse NIP-42 auth for a non-member outright —
         // that is also a valid "denied" outcome.
@@ -203,7 +204,7 @@ async fn trust_nonmember_read_denied() {
 
     let leaked = events
         .iter()
-        .any(|e| e.kind == Kind::Custom(KIND_BUZZ_MESH_MEMBER_STATUS));
+        .any(|e| e.kind == Kind::Custom(KIND_COLMENIS_MESH_MEMBER_STATUS));
     assert!(
         !leaked,
         "non-member must NOT receive kind:30003 mesh status"
@@ -213,7 +214,7 @@ async fn trust_nonmember_read_denied() {
 }
 
 /// Assertion 4 (the headline demo): with desktop A serving a model and desktop
-/// B running a mesh client + a launched buzz-agent pointed at B's local
+/// B running a mesh client + a launched colmenis-agent pointed at B's local
 /// `:9337/v1`, a chat completion returns a non-empty response routed over the
 /// mesh to A's GPU.
 ///
@@ -277,7 +278,7 @@ async fn live_agent_completes_chat_over_mesh() {
 
 /// Assertion 6 (split): a model too large for one node + two serve nodes in the
 /// same mesh → mesh auto-splits → the same chat (assertion 4) completes via the
-/// split route. Auto-split is mesh runtime behavior (no Buzz code); this row
+/// split route. Auto-split is mesh runtime behavior (no Colmenis code); this row
 /// only verifies two serve desktops in one mesh produce a working split.
 ///
 /// Runbook only — needs a known too-large-for-one-node fixture + 2 serve nodes.

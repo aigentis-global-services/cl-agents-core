@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use buzz_core::tenant::TenantContext;
-use buzz_pubsub::EventTopic;
+use colmenis_core::tenant::TenantContext;
+use colmenis_pubsub::EventTopic;
 
 use tracing::debug;
 

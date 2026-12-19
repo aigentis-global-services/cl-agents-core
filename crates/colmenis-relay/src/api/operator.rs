@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-use buzz_core::{CommunityId, TenantContext};
+use colmenis_core::{CommunityId, TenantContext};
 
 use crate::handlers::community_provisioning::{
     normalize_candidate_host, validate_pubkey_hex, ProvisionCommunityRequest,
@@ -168,7 +168,7 @@ fn verify_registration_proof(
     url: &str,
     now: u64,
 ) -> Result<Vec<u8>, &'static str> {
-    if u32::from(proof.kind.as_u16()) != buzz_core::kind::KIND_OPERATOR_LISTENER_REGISTRATION {
+    if u32::from(proof.kind.as_u16()) != colmenis_core::kind::KIND_OPERATOR_LISTENER_REGISTRATION {
         return Err("registration proof has the wrong kind");
     }
     if proof.verify().is_err() {
@@ -355,7 +355,7 @@ async fn check_operator_replay(
         .try_mark_in_scope(
             OPERATOR_REPLAY_SCOPE,
             &event_id,
-            buzz_auth::DEFAULT_REPLAY_TTL_SECS,
+            colmenis_auth::DEFAULT_REPLAY_TTL_SECS,
         )
         .await
     {
@@ -390,7 +390,7 @@ async fn check_operator_replay(
 /// `RELAY_OPERATOR_PUBKEYS`, body:
 ///
 /// ```json
-/// { "host": "acme.communities.buzz.xyz", "initial_owner_pubkey": "<hex>" }
+/// { "host": "acme.communities.colmenis.example", "initial_owner_pubkey": "<hex>" }
 /// ```
 ///
 /// The request is authenticated against `RELAY_OPERATOR_API_ORIGIN` and does
@@ -460,7 +460,7 @@ pub async fn provision_community(
             tracing::error!(error = %msg, "operator community persistence failed");
             Err(internal_error("operator community persistence failed"))
         }
-        Err(msg) if msg == buzz_auth::BindRefusal::ReservedHost.to_string() => Err(
+        Err(msg) if msg == colmenis_auth::BindRefusal::ReservedHost.to_string() => Err(
             coded_api_error(StatusCode::BAD_REQUEST, "reserved_host", &msg),
         ),
         Err(msg) => Err(api_error(StatusCode::BAD_REQUEST, &msg)),
@@ -501,7 +501,7 @@ pub async fn archive_community(
     })?;
     let normalized_host = normalize_candidate_host(&request.host)
         .map_err(|msg| api_error(StatusCode::BAD_REQUEST, &msg))?;
-    let deployment_host = buzz_core::tenant::relay_url_authority(&state.config.relay_url);
+    let deployment_host = colmenis_core::tenant::relay_url_authority(&state.config.relay_url);
     if normalized_host == deployment_host {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -580,15 +580,15 @@ pub async fn unarchive_community(
         .await
         .map_err(|e| internal_error(&format!("unarchive community: {e}")))?;
     let record = match result {
-        buzz_db::UnarchiveCommunityResult::Unarchived(record) => record,
-        buzz_db::UnarchiveCommunityResult::DeletionPending => {
+        colmenis_db::UnarchiveCommunityResult::Unarchived(record) => record,
+        colmenis_db::UnarchiveCommunityResult::DeletionPending => {
             return Err(coded_api_error(
                 StatusCode::CONFLICT,
                 "deletion_lifecycle_conflict",
                 "community deletion is pending",
             ));
         }
-        buzz_db::UnarchiveCommunityResult::NotFound => {
+        colmenis_db::UnarchiveCommunityResult::NotFound => {
             return Err(api_error(StatusCode::NOT_FOUND, "community not found"));
         }
     };
@@ -666,7 +666,7 @@ pub async fn delete_community(
             "host must use its exact canonical authority spelling",
         ));
     }
-    let deployment_host = buzz_core::tenant::relay_url_authority(&state.config.relay_url);
+    let deployment_host = colmenis_core::tenant::relay_url_authority(&state.config.relay_url);
     if normalized_host == deployment_host {
         return Err(coded_api_error(
             StatusCode::CONFLICT,
@@ -696,43 +696,43 @@ pub async fn delete_community(
         .await
         .map_err(|error| internal_error(&format!("admit owner deletion request: {error}")))?;
     let accepted = match admission {
-        buzz_db::deletion::OwnerDeletionAdmission::Accepted(request) => request,
-        buzz_db::deletion::OwnerDeletionAdmission::NotFoundOrNotOwner => {
+        colmenis_db::deletion::OwnerDeletionAdmission::Accepted(request) => request,
+        colmenis_db::deletion::OwnerDeletionAdmission::NotFoundOrNotOwner => {
             return Err(coded_api_error(
                 StatusCode::NOT_FOUND,
                 "community_not_found",
                 "community not found",
             ));
         }
-        buzz_db::deletion::OwnerDeletionAdmission::NotArchived => {
+        colmenis_db::deletion::OwnerDeletionAdmission::NotArchived => {
             return Err(coded_api_error(
                 StatusCode::CONFLICT,
                 "community_not_archived",
                 "community must be archived before deletion",
             ));
         }
-        buzz_db::deletion::OwnerDeletionAdmission::LifecycleConflict => {
+        colmenis_db::deletion::OwnerDeletionAdmission::LifecycleConflict => {
             return Err(coded_api_error(
                 StatusCode::CONFLICT,
                 "deletion_lifecycle_conflict",
                 "community deletion lifecycle is already active",
             ));
         }
-        buzz_db::deletion::OwnerDeletionAdmission::CommunityIdMismatch => {
+        colmenis_db::deletion::OwnerDeletionAdmission::CommunityIdMismatch => {
             return Err(coded_api_error(
                 StatusCode::CONFLICT,
                 "community_id_mismatch",
                 "community_id does not match the community resolved for host",
             ));
         }
-        buzz_db::deletion::OwnerDeletionAdmission::RequestConflict => {
+        colmenis_db::deletion::OwnerDeletionAdmission::RequestConflict => {
             return Err(coded_api_error(
                 StatusCode::CONFLICT,
                 "deletion_request_conflict",
                 "deletion request conflicts with existing intent",
             ));
         }
-        buzz_db::deletion::OwnerDeletionAdmission::UnsupportedAcknowledgementVersion => {
+        colmenis_db::deletion::OwnerDeletionAdmission::UnsupportedAcknowledgementVersion => {
             return Err(coded_api_error(
                 StatusCode::BAD_REQUEST,
                 "unsupported_acknowledgement_version",
@@ -931,36 +931,36 @@ pub async fn transfer_community(
     }
 
     let (status, previous_owner) = match write.outcome {
-        buzz_db::relay_members::TransferResult::Transferred { previous_owner } => {
+        colmenis_db::relay_members::TransferResult::Transferred { previous_owner } => {
             ("transferred", previous_owner)
         }
-        buzz_db::relay_members::TransferResult::AlreadyOwner => ("already_owner", None),
-        buzz_db::relay_members::TransferResult::NoOwner => {
+        colmenis_db::relay_members::TransferResult::AlreadyOwner => ("already_owner", None),
+        colmenis_db::relay_members::TransferResult::NoOwner => {
             return Err(api_error(
                 StatusCode::NOT_FOUND,
                 "community has no owner to transfer from",
             ));
         }
-        buzz_db::relay_members::TransferResult::OwnerConflict => {
+        colmenis_db::relay_members::TransferResult::OwnerConflict => {
             return Err(api_error(
                 StatusCode::CONFLICT,
                 "owner_conflict: the current owner no longer matches expected_owner_pubkey",
             ));
         }
-        buzz_db::relay_members::TransferResult::LifecycleConflict => {
+        colmenis_db::relay_members::TransferResult::LifecycleConflict => {
             return Err(api_error(
                 StatusCode::CONFLICT,
                 "community must be active to transfer ownership",
             ));
         }
-        buzz_db::relay_members::TransferResult::DeletionPending => {
+        colmenis_db::relay_members::TransferResult::DeletionPending => {
             return Err(coded_api_error(
                 StatusCode::CONFLICT,
                 "deletion_lifecycle_conflict",
                 "community deletion is pending",
             ));
         }
-        buzz_db::relay_members::TransferResult::LimitReached => {
+        colmenis_db::relay_members::TransferResult::LimitReached => {
             return Err(coded_api_error(
                 StatusCode::CONFLICT,
                 "limit_reached",
@@ -1037,7 +1037,7 @@ pub struct CommunityNipFiBindingQuery {
 /// Read a community's NIP-FI issuer binding from the database. Only issuers
 /// that could authorize are reported: none unless the host is bindable under
 /// the provisioning policy (one label under the suffix, not reserved), and
-/// only issuers configured in `BUZZ_NIP_FI_ISSUERS`.
+/// only issuers configured in `COLMENIS_NIP_FI_ISSUERS`.
 ///
 /// Contract relied on by kgoose:
 /// - `host` is the host stored on the community row, not the queried text.
@@ -1110,7 +1110,7 @@ mod tests {
         ]
     }
 
-    const PROOF_KIND: u16 = buzz_core::kind::KIND_OPERATOR_LISTENER_REGISTRATION as u16;
+    const PROOF_KIND: u16 = colmenis_core::kind::KIND_OPERATOR_LISTENER_REGISTRATION as u16;
 
     #[test]
     fn registration_proof_returns_signing_target() {
@@ -1282,22 +1282,26 @@ mod postgres_tests {
     use tower::ServiceExt;
     use uuid::Uuid;
 
-    use buzz_core::{kind::KIND_NIP43_MEMBERSHIP_LIST, CommunityId};
-    use buzz_db::event::EventQuery;
+    use colmenis_core::{kind::KIND_NIP43_MEMBERSHIP_LIST, CommunityId};
+    use colmenis_db::event::EventQuery;
 
     use crate::router::build_router;
     use crate::state::AppState;
 
     struct AlwaysFreshReplayGuard;
 
-    impl buzz_auth::Nip98ReplayGuard for AlwaysFreshReplayGuard {
+    impl colmenis_auth::Nip98ReplayGuard for AlwaysFreshReplayGuard {
         fn try_mark_in_scope<'a>(
             &'a self,
             _scope: &'a str,
             _event_id: &'a nostr::EventId,
             _ttl_secs: u64,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>> + Send + 'a>,
+            Box<
+                dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
+                    + Send
+                    + 'a,
+            >,
         > {
             Box::pin(async { Ok(true) })
         }
@@ -1305,14 +1309,18 @@ mod postgres_tests {
 
     struct SeenOnceReplayGuard(Mutex<HashSet<[u8; 32]>>);
 
-    impl buzz_auth::Nip98ReplayGuard for SeenOnceReplayGuard {
+    impl colmenis_auth::Nip98ReplayGuard for SeenOnceReplayGuard {
         fn try_mark_in_scope<'a>(
             &'a self,
             _scope: &'a str,
             event_id: &'a nostr::EventId,
             _ttl_secs: u64,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>> + Send + 'a>,
+            Box<
+                dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
+                    + Send
+                    + 'a,
+            >,
         > {
             let inserted = self
                 .0
@@ -1363,7 +1371,7 @@ mod postgres_tests {
 
     async fn operator_test_state_with_policy(
         operator_keys: &[Keys],
-        nip_fi_provision_binding: Option<buzz_auth::ProvisionBindingPolicy>,
+        nip_fi_provision_binding: Option<colmenis_auth::ProvisionBindingPolicy>,
     ) -> Option<Arc<AppState>> {
         operator_test_state_with_policy_and_redis(
             operator_keys,
@@ -1375,7 +1383,7 @@ mod postgres_tests {
 
     async fn operator_test_state_with_policy_and_redis(
         operator_keys: &[Keys],
-        nip_fi_provision_binding: Option<buzz_auth::ProvisionBindingPolicy>,
+        nip_fi_provision_binding: Option<colmenis_auth::ProvisionBindingPolicy>,
         redis_url: &str,
     ) -> Option<Arc<AppState>> {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
@@ -1393,22 +1401,22 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
             .await
             .ok()?;
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
 
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).ok()?;
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .ok()?,
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).ok()?;
+        let media_storage = colmenis_media::MediaStorage::new(&config.media).ok()?;
         let (mut state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -1498,7 +1506,7 @@ mod postgres_tests {
     async fn assert_no_persisted_request(state: &AppState, request_id: Uuid, case: &str) {
         let found = state.db.deletion_store().get(request_id).await;
         assert!(
-            matches!(found, Err(buzz_db::DbError::NotFound(_))),
+            matches!(found, Err(colmenis_db::DbError::NotFound(_))),
             "{case}: rejected request must not persist deletion intent"
         );
     }
@@ -1524,7 +1532,7 @@ mod postgres_tests {
             .archive_community_owned_by(
                 host,
                 &owner.public_key().to_hex(),
-                &buzz_core::tenant::relay_url_authority(&state.config.relay_url),
+                &colmenis_core::tenant::relay_url_authority(&state.config.relay_url),
             )
             .await
             .expect("archive community")
@@ -1676,7 +1684,10 @@ mod postgres_tests {
             .get(request_id)
             .await
             .expect("persisted deletion request");
-        assert_eq!(request.stage, buzz_db::deletion::DeletionStage::Submitted);
+        assert_eq!(
+            request.stage,
+            colmenis_db::deletion::DeletionStage::Submitted
+        );
         assert!(request.inventory_manifest.is_none());
         assert!(request.inventory_digest.is_none());
         assert_eq!(
@@ -1948,7 +1959,7 @@ mod postgres_tests {
                 .await
                 .expect("legacy request")
                 .stage,
-            buzz_db::deletion::DeletionStage::Submitted
+            colmenis_db::deletion::DeletionStage::Submitted
         );
     }
 
@@ -2175,7 +2186,7 @@ mod postgres_tests {
         let Some(state) = operator_test_state(std::slice::from_ref(&operator)).await else {
             return;
         };
-        let protected_host = buzz_core::tenant::relay_url_authority(&state.config.relay_url);
+        let protected_host = colmenis_core::tenant::relay_url_authority(&state.config.relay_url);
         let protected = signed_operator_request(
             Arc::clone(&state),
             &operator,
@@ -2698,7 +2709,7 @@ mod postgres_tests {
             .collect::<Vec<_>>();
         let registration_proof = |target: &Keys, listener: &Keys| {
             EventBuilder::new(
-                Kind::Custom(buzz_core::kind::KIND_OPERATOR_LISTENER_REGISTRATION as u16),
+                Kind::Custom(colmenis_core::kind::KIND_OPERATOR_LISTENER_REGISTRATION as u16),
                 "",
             )
             .tags([
@@ -2965,10 +2976,10 @@ mod postgres_tests {
     /// A provisioning policy under a fresh suffix whose `cmd.<suffix>` host is
     /// a command audience. Returns the policy, the reserved host and a normal
     /// one-label control host.
-    fn reserved_host_policy() -> (buzz_auth::ProvisionBindingPolicy, String, String) {
+    fn reserved_host_policy() -> (colmenis_auth::ProvisionBindingPolicy, String, String) {
         let suffix = format!("{}.example", Uuid::new_v4().simple());
         let reserved = format!("cmd.{suffix}");
-        let policy = buzz_auth::ProvisionBindingPolicy::parse(
+        let policy = colmenis_auth::ProvisionBindingPolicy::parse(
             &serde_json::json!({"host_suffix": suffix, "authorized_issuers": [NIP_FI_ISSUER]})
                 .to_string(),
             &serde_json::json!([{
@@ -3084,7 +3095,7 @@ mod postgres_tests {
         let Ok(pool) = sqlx::PgPool::connect(&crate::test_support::database_url()).await else {
             return;
         };
-        let db = buzz_db::Db::from_pool(pool);
+        let db = colmenis_db::Db::from_pool(pool);
         for start in 0..2 {
             for (host, bound) in [(&reserved, false), (&control, true)] {
                 let record = crate::handlers::community_provisioning::ensure_deployment_community(
@@ -3160,7 +3171,7 @@ mod postgres_tests {
         assert!(
             refusal
                 .to_string()
-                .contains("buzz-admin nip-fi unbind --host"),
+                .contains("colmenis-admin nip-fi unbind --host"),
             "{refusal}"
         );
         let lookup = nip_fi_lookup(Arc::clone(&state), &operator, &reserved).await;
@@ -3312,7 +3323,7 @@ mod postgres_tests {
             Some(CommunityDisconnectReason::CommunityArchived)
         );
 
-        // Fenced deletion: this is the state `buzz-deletion` publishes the bare
+        // Fenced deletion: this is the state `colmenis-deletion` publishes the bare
         // command from, so it must close with the deletion reason even though
         // the row is also archived.
         drop(active_guard);
@@ -3487,7 +3498,7 @@ mod postgres_tests {
     #[ignore = "requires Postgres"]
     async fn conn_control_consumer_does_not_queue_pubkey_disconnects_behind_a_locked_archive() {
         use crate::state::{CommunityConnectionControl, CommunityDisconnectReason};
-        use buzz_pubsub::conn_control::{ConnControl, ScopedConnControl};
+        use colmenis_pubsub::conn_control::{ConnControl, ScopedConnControl};
         use std::time::Duration;
         use tokio_util::sync::CancellationToken;
 
@@ -4026,7 +4037,7 @@ mod postgres_tests {
             return;
         };
 
-        for _ in 0..buzz_db::relay_members::MAX_COMMUNITIES_PER_OWNER {
+        for _ in 0..colmenis_db::relay_members::MAX_COMMUNITIES_PER_OWNER {
             let host = format!("community-{}.example", Uuid::new_v4().simple());
             assert_eq!(
                 provision_community(state.clone(), &operator, &host, &owner)
@@ -4151,7 +4162,7 @@ mod postgres_tests {
             return;
         };
 
-        for _ in 0..buzz_db::relay_members::MAX_COMMUNITIES_PER_OWNER {
+        for _ in 0..colmenis_db::relay_members::MAX_COMMUNITIES_PER_OWNER {
             let host = format!("community-{}.example", Uuid::new_v4().simple());
             assert_eq!(
                 provision_community(state.clone(), &operator, &host, &transferee)
@@ -4417,21 +4428,22 @@ mod postgres_tests {
         config.relay_operator_api_origin = None;
 
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = AppState::new(
             config,
             db,

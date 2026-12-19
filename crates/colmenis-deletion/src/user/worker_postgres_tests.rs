@@ -1,5 +1,5 @@
 use super::*;
-use buzz_db::Db;
+use colmenis_db::Db;
 
 #[path = "worker_postgres_tests/agent_owners.rs"]
 mod agent_owners_postgres_tests;
@@ -220,7 +220,7 @@ async fn read_only_run_writes_selected_keys_and_preserves_source_rows() {
         .unwrap();
     assert_ne!(preview.id, ordinary.id);
     assert_eq!(preview.inventory_manifest, ordinary.inventory_manifest);
-    let path = std::env::temp_dir().join(format!("buzz-rows-{}.ndjson", Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("colmenis-rows-{}.ndjson", Uuid::new_v4()));
     let mut options = f.options();
     options.delete = false;
     options.row_ids = Some(path.clone());

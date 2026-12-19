@@ -78,7 +78,7 @@ impl Rotation {
 pub(super) async fn switch(
     next: Connection,
     ws: &mut WsStream,
-    event_tx: &mpsc::Sender<Option<BuzzEvent>>,
+    event_tx: &mpsc::Sender<Option<ColmenisEvent>>,
     observer_control_tx: &mpsc::Sender<Event>,
     cmd_rx: &mut mpsc::Receiver<RelayCommand>,
     state: &mut BgState,

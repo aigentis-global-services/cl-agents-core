@@ -1,8 +1,8 @@
 //! Channel media policy, separate from Blossom proof/community admission.
 use super::media::MediaDenial;
 use crate::state::AppState;
-use buzz_core::TenantContext;
-use buzz_media::{auth::BlossomStrictness, MediaError};
+use colmenis_core::TenantContext;
+use colmenis_media::{auth::BlossomStrictness, MediaError};
 
 /// Startup-selected rollout policy. Off preserves the current community gate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -22,7 +22,7 @@ impl std::str::FromStr for MediaReadMode {
             "off" => Ok(Self::Off),
             "shadow" => Ok(Self::Shadow),
             "enforce" => Ok(Self::Enforce),
-            _ => Err("BUZZ_MEDIA_READ_MODE must be off, shadow, or enforce".into()),
+            _ => Err("COLMENIS_MEDIA_READ_MODE must be off, shadow, or enforce".into()),
         }
     }
 }
@@ -57,7 +57,7 @@ pub(super) async fn enforce_read(
         Ok(meta) => meta,
         Err(error) => {
             let missing = matches!(&error, MediaError::NotFound);
-            metrics::counter!("buzz_media_read_access_total","mode"=>mode.label(),"reason"=>if missing {"no_ref"} else {"lookup_error"}).increment(1);
+            metrics::counter!("colmenis_media_read_access_total","mode"=>mode.label(),"reason"=>if missing {"no_ref"} else {"lookup_error"}).increment(1);
             if mode == MediaReadMode::Shadow {
                 return Ok(());
             }
@@ -85,15 +85,18 @@ pub(super) async fn enforce_read(
         )
         .await;
     let (reason, error) = match result {
-        Ok(buzz_db::media::MediaAccess::Allowed | buzz_db::media::MediaAccess::UploaderPreview) => {
-            ("allow", None)
+        Ok(
+            colmenis_db::media::MediaAccess::Allowed
+            | colmenis_db::media::MediaAccess::UploaderPreview,
+        ) => ("allow", None),
+        Ok(colmenis_db::media::MediaAccess::NoReference) => ("no_ref", Some(MediaError::NotFound)),
+        Ok(colmenis_db::media::MediaAccess::Restricted) => {
+            ("not_member", Some(MediaError::NotFound))
         }
-        Ok(buzz_db::media::MediaAccess::NoReference) => ("no_ref", Some(MediaError::NotFound)),
-        Ok(buzz_db::media::MediaAccess::Restricted) => ("not_member", Some(MediaError::NotFound)),
         Err(error) => {
             tracing::warn!(error_kind = %error.kind(), "media authorization lookup failed");
             (
-                if matches!(error, buzz_db::DbError::MediaAuthorizationCapacity) {
+                if matches!(error, colmenis_db::DbError::MediaAuthorizationCapacity) {
                     "capacity"
                 } else {
                     "lookup_error"
@@ -102,7 +105,7 @@ pub(super) async fn enforce_read(
             )
         }
     };
-    metrics::counter!("buzz_media_read_access_total", "mode" => mode.label(), "reason" => reason)
+    metrics::counter!("colmenis_media_read_access_total", "mode" => mode.label(), "reason" => reason)
         .increment(1);
     if mode == MediaReadMode::Enforce {
         if let Some(error) = error {

@@ -4,7 +4,7 @@
 //! check failed, and 2 when the probe itself could not run or report.
 //!
 //! Usage:
-//!   buzz-acceptance --relay-url wss://relay.example
+//!   colmenis-acceptance --relay-url wss://relay.example
 //!       [--connect-addr relay.internal:80]
 //!       [--private-key <key> | --private-key-file <path>] [--assertion-file <path>]
 //!       [--statsd-addr 127.0.0.1:8125] [--tag env:staging]...
@@ -14,8 +14,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use buzz_test_client::acceptance::{self, metrics, Config};
 use clap::Parser;
+use colmenis_test_client::acceptance::{self, metrics, Config};
 use nostr::Keys;
 
 /// The largest key file the probe reads. An nsec is 63 bytes.
@@ -26,39 +26,43 @@ const METRICS_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Parser)]
 #[command(
-    name = "buzz-acceptance",
-    about = "Check a Buzz relay's core jobs once and report each one"
+    name = "colmenis-acceptance",
+    about = "Check a Colmenis relay's core jobs once and report each one"
 )]
 struct Cli {
     /// The relay's WebSocket URL.
-    #[arg(long, env = "BUZZ_RELAY_URL")]
+    #[arg(long, env = "COLMENIS_RELAY_URL")]
     relay_url: String,
     /// Plaintext `host:port` to dial instead of the relay URL's host, such as
     /// the relay's in-cluster service. The URL still sets the `Host` header
     /// and the NIP-42 relay tag.
-    #[arg(long, env = "BUZZ_ACCEPTANCE_CONNECT_ADDR")]
+    #[arg(long, env = "COLMENIS_ACCEPTANCE_CONNECT_ADDR")]
     connect_addr: Option<String>,
     /// Secret key (hex or nsec) to authenticate and sign as. Without this or
     /// a key file the probe uses a new key, which works only on a relay that
     /// admits any key.
-    #[arg(long, env = "BUZZ_PRIVATE_KEY", hide_env_values = true)]
+    #[arg(long, env = "COLMENIS_PRIVATE_KEY", hide_env_values = true)]
     private_key: Option<String>,
     /// File holding the secret key (hex or nsec), for a key another process
     /// writes, such as one minted with its NIP-FI assertion before the run.
-    #[arg(long, env = "BUZZ_PRIVATE_KEY_FILE", conflicts_with = "private_key")]
+    #[arg(
+        long,
+        env = "COLMENIS_PRIVATE_KEY_FILE",
+        conflicts_with = "private_key"
+    )]
     private_key_file: Option<PathBuf>,
     /// File holding a NIP-FI assertion for the key, read before every
     /// connection. Keep it fresh from another process.
-    #[arg(long, env = "BUZZ_ACCEPTANCE_ASSERTION_FILE")]
+    #[arg(long, env = "COLMENIS_ACCEPTANCE_ASSERTION_FILE")]
     assertion_file: Option<PathBuf>,
     /// The longest any one stage may take, in seconds.
     #[arg(long, default_value_t = 10)]
     stage_timeout_secs: u64,
     /// DogStatsD address (`host:port`) to send metrics to.
-    #[arg(long, env = "BUZZ_ACCEPTANCE_STATSD_ADDR")]
+    #[arg(long, env = "COLMENIS_ACCEPTANCE_STATSD_ADDR")]
     statsd_addr: Option<String>,
     /// Metric name prefix.
-    #[arg(long, default_value = "buzz.acceptance")]
+    #[arg(long, default_value = "colmenis.acceptance")]
     metric_prefix: String,
     /// A `key:value` tag for every metric. Repeat for more.
     #[arg(long = "tag")]
@@ -66,6 +70,7 @@ struct Cli {
 }
 
 fn main() -> ExitCode {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     let _ = rustls::crypto::CryptoProvider::install_default(
         rustls::crypto::aws_lc_rs::default_provider(),
     );
@@ -78,7 +83,7 @@ fn main() -> ExitCode {
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(e) => {
-            eprintln!("buzz-acceptance: start runtime: {e}");
+            eprintln!("colmenis-acceptance: start runtime: {e}");
             return ExitCode::from(2);
         }
     };
@@ -90,7 +95,7 @@ fn main() -> ExitCode {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
         Err(e) => {
-            eprintln!("buzz-acceptance: {e:#}");
+            eprintln!("colmenis-acceptance: {e:#}");
             ExitCode::from(2)
         }
     }

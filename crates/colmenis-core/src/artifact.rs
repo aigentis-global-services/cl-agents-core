@@ -174,7 +174,7 @@ mod tests {
             vec!["ar".into(), "1".into()],
             vec!["d".into(), Uuid::new_v4().to_string()],
             vec!["h".into(), Uuid::new_v4().to_string()],
-            vec!["type".into(), "buzz.task".into()],
+            vec!["type".into(), crate::wire::TASK_ARTIFACT_TYPE.into()],
             vec!["op".into(), op.into()],
         ];
         if op != "delete" {

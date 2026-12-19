@@ -3,8 +3,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
@@ -51,7 +51,7 @@ impl PushEnqueue {
             .connect_lazy_with(
                 (*writer.connect_options())
                     .clone()
-                    .application_name("buzz-push-enqueue"),
+                    .application_name("colmenis-push-enqueue"),
             );
         let (sender, mut receiver) = mpsc::channel::<Job>(CAPACITY);
         let cancel = CancellationToken::new();
@@ -81,7 +81,7 @@ impl PushEnqueue {
                 };
                 match result {
                     Ok(Ok(())) => {
-                        metrics::counter!("buzz_push_enqueue_total", "result" => "completed")
+                        metrics::counter!("colmenis_push_enqueue_total", "result" => "completed")
                             .increment(1);
                     }
                     Ok(Err(error)) => {
@@ -162,7 +162,7 @@ impl PushEnqueue {
 }
 
 pub(crate) fn record_drop(reason: &'static str) {
-    metrics::counter!("buzz_push_enqueue_total", "result" => reason).increment(1);
+    metrics::counter!("colmenis_push_enqueue_total", "result" => reason).increment(1);
 }
 
 #[cfg(test)]

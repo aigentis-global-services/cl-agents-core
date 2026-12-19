@@ -1,15 +1,15 @@
-use buzz_sdk::kind::{
+use colmenis_sdk::kind::{
     KIND_BOOKMARK_LIST, KIND_BOOKMARK_SET, KIND_FOLLOW_SET, KIND_MUTE_LIST,
     KIND_NIP65_RELAY_LIST_METADATA, KIND_PIN_LIST,
 };
 use nostr::{EventBuilder, Kind, Tag};
 use serde::Deserialize;
 
-use crate::client::{normalize_write_response, BuzzClient};
+use crate::client::{normalize_write_response, ColmenisClient};
 use crate::error::CliError;
 use crate::validate::{parse_event_id, validate_hex64};
 
-/// A single contact entry (CLI-local, not from buzz-sdk).
+/// A single contact entry (CLI-local, not from colmenis-sdk).
 #[derive(Debug, Deserialize)]
 pub struct ContactEntry {
     pub pubkey: String,
@@ -20,7 +20,7 @@ pub struct ContactEntry {
 }
 
 pub async fn cmd_publish_note(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     content: &str,
     reply_to: Option<&str>,
 ) -> Result<(), CliError> {
@@ -30,7 +30,7 @@ pub async fn cmd_publish_note(
 
     let reply_id = reply_to.map(parse_event_id).transpose()?;
 
-    let builder = buzz_sdk::build_note(content, reply_id)
+    let builder = colmenis_sdk::build_note(content, reply_id)
         .map_err(|e| CliError::Other(format!("build error: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -41,7 +41,7 @@ pub async fn cmd_publish_note(
 }
 
 pub async fn cmd_set_contact_list(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     contacts_json: &str,
 ) -> Result<(), CliError> {
     let entries: Vec<ContactEntry> = serde_json::from_str(contacts_json)
@@ -58,7 +58,7 @@ pub async fn cmd_set_contact_list(
         })
         .collect();
 
-    let builder = buzz_sdk::build_contact_list(&contacts)
+    let builder = colmenis_sdk::build_contact_list(&contacts)
         .map_err(|e| CliError::Other(format!("build error: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -69,7 +69,7 @@ pub async fn cmd_set_contact_list(
 }
 
 /// Get a single event by ID via POST /query.
-pub async fn cmd_get_event(client: &BuzzClient, event_id: &str) -> Result<(), CliError> {
+pub async fn cmd_get_event(client: &ColmenisClient, event_id: &str) -> Result<(), CliError> {
     validate_hex64(event_id)?;
     let filter = serde_json::json!({
         "ids": [event_id]
@@ -81,7 +81,7 @@ pub async fn cmd_get_event(client: &BuzzClient, event_id: &str) -> Result<(), Cl
 
 /// Get user notes (kind:1) by author pubkey.
 pub async fn cmd_get_user_notes(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkey: &str,
     limit: Option<u32>,
     before: Option<i64>,
@@ -112,7 +112,7 @@ pub async fn cmd_get_user_notes(
 }
 
 /// Get a user's contact list (kind:3) by pubkey.
-pub async fn cmd_get_contact_list(client: &BuzzClient, pubkey: &str) -> Result<(), CliError> {
+pub async fn cmd_get_contact_list(client: &ColmenisClient, pubkey: &str) -> Result<(), CliError> {
     validate_hex64(pubkey)?;
     let filter = serde_json::json!({
         "kinds": [3],
@@ -160,7 +160,7 @@ fn has_d_tag(tags: &[Tag]) -> bool {
 }
 
 pub async fn cmd_set_list(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     kind: u16,
     tags_json: &str,
     content: &str,
@@ -182,7 +182,7 @@ pub async fn cmd_set_list(
 }
 
 pub async fn cmd_get_list(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkey: &str,
     kind: u32,
     d_tag: Option<&str>,
@@ -208,7 +208,7 @@ pub async fn cmd_get_list(
     Ok(())
 }
 
-pub async fn dispatch(cmd: crate::SocialCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::SocialCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::SocialCmd;
     match cmd {
         SocialCmd::PublishNote { content, reply_to } => {

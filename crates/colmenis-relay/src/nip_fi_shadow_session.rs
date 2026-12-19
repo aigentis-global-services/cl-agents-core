@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-use buzz_auth::{DenialClass, VerifiedAssertion};
+use colmenis_auth::{DenialClass, VerifiedAssertion};
 use nostr::PublicKey;
 use tokio_util::sync::CancellationToken;
 
@@ -53,7 +53,7 @@ impl ShadowSessions {
     /// [`NipFiSession`] matches, at once if admitted or at its admit if still
     /// pending; a session already ended records nothing, so re-sent denies
     /// are idempotent.
-    pub(crate) fn would_close(&self, issuer: &str, pubkey: &[u8], scope: buzz_auth::DenyScope) {
+    pub(crate) fn would_close(&self, issuer: &str, pubkey: &[u8], scope: colmenis_auth::DenyScope) {
         let live: Vec<_> = self
             .registered()
             .values()
@@ -152,7 +152,7 @@ impl ShadowSession {
     pub(crate) async fn observe_owner(
         &self,
         state: &AppState,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         pubkey: PublicKey,
     ) {
         let Some(owner) = self.assertion.owner() else {
@@ -243,7 +243,7 @@ impl ShadowSession {
     fn end(&self, phase: &mut Phase, reason: &'static str) {
         *phase = Phase::Ended;
         metrics::counter!(
-            "buzz_nip_fi_shadow_session_end_total",
+            "colmenis_nip_fi_shadow_session_end_total",
             "route" => self.route,
             "reason" => reason,
             "community" => self.community.clone()
@@ -343,8 +343,8 @@ fn deny_refusal(state: &AppState, assertion: &VerifiedAssertion) -> Option<Would
 pub(crate) mod tests {
     use std::future::Future;
 
-    use buzz_auth::{IssuerCapacity, NipFiDenyMap};
     use chrono::{Duration, Utc};
+    use colmenis_auth::{IssuerCapacity, NipFiDenyMap};
     use metrics_util::debugging::{DebugValue, DebuggingRecorder};
     use nostr::Keys;
 
@@ -391,11 +391,11 @@ pub(crate) mod tests {
                     .map(|l| l.value().to_owned())
             };
             let record = match key.name() {
-                "buzz_nip_fi_shadow_total" => {
+                "colmenis_nip_fi_shadow_total" => {
                     crate::nip_fi_shadow::tests::assert_shadow_schema(key);
                     format!("{}/{}", label("stage").unwrap(), label("outcome").unwrap())
                 }
-                "buzz_nip_fi_shadow_session_end_total" => {
+                "colmenis_nip_fi_shadow_session_end_total" => {
                     format!("end/{}", label("reason").unwrap())
                 }
                 _ => continue,
@@ -474,7 +474,7 @@ pub(crate) mod tests {
         state.nip_fi_shadow_sessions.would_close(
             "test-issuer",
             &key.to_bytes(),
-            buzz_auth::DenyScope::WholeKey,
+            colmenis_auth::DenyScope::WholeKey,
         );
     }
 
@@ -492,7 +492,7 @@ pub(crate) mod tests {
             state.nip_fi_shadow_sessions.would_close(
                 "other-issuer",
                 &key.to_bytes(),
-                buzz_auth::DenyScope::WholeKey,
+                colmenis_auth::DenyScope::WholeKey,
             );
             revoke(&state, &key);
             revoke(&state, &key);
@@ -527,7 +527,7 @@ pub(crate) mod tests {
             state.nip_fi_shadow_sessions.would_close(
                 "test-issuer",
                 &key.to_bytes(),
-                buzz_auth::DenyScope::IssuedThrough(c),
+                colmenis_auth::DenyScope::IssuedThrough(c),
             );
             let ended = |s: &ShadowSession| matches!(*s.phase.lock().unwrap(), Phase::Ended);
             assert!(ended(&live[0]), "the session issued at C ends");
@@ -591,8 +591,8 @@ pub(crate) mod tests {
     }
 
     /// Delivers a real cross-pod disconnect for `key` to a shadow pod.
-    pub(crate) fn deliver(state: &AppState, key: &PublicKey) -> buzz_auth::CrossPodMergeResult {
-        let msg = buzz_pubsub::NipFiDisconnect {
+    pub(crate) fn deliver(state: &AppState, key: &PublicKey) -> colmenis_auth::CrossPodMergeResult {
+        let msg = colmenis_pubsub::NipFiDisconnect {
             issuer: "test-issuer".to_owned(),
             pubkey_bytes: key.to_bytes().to_vec(),
             until_unix: (Utc::now() + Duration::minutes(5)).timestamp(),
@@ -699,7 +699,7 @@ pub(crate) mod tests {
                 agent.to_bytes().to_vec(),
                 Some(NipFiSession::from_assertion(&owned_assertion(agent, owner))),
             );
-            let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
             let _guard =
                 state
                     .community_connections
@@ -718,7 +718,7 @@ pub(crate) mod tests {
             state.nip_fi_shadow_sessions.would_close(
                 "other-issuer",
                 &owner.to_bytes(),
-                buzz_auth::DenyScope::WholeKey,
+                colmenis_auth::DenyScope::WholeKey,
             );
             for s in &admitted {
                 assert!(matches!(*s.phase.lock().unwrap(), Phase::Admitted));
@@ -780,8 +780,8 @@ pub(crate) mod tests {
     pub(crate) async fn pod(capacity: usize) -> AppState {
         let mut state = shadow_state(None).await;
         let mut config = (*state.config).clone();
-        config.nip_fi.mode = buzz_auth::NipFiMode::Shadow;
-        use buzz_auth::{FreshnessClass, IssuerPolicy, JwksSourceContract, TokenClass};
+        config.nip_fi.mode = colmenis_auth::NipFiMode::Shadow;
+        use colmenis_auth::{FreshnessClass, IssuerPolicy, JwksSourceContract, TokenClass};
         let jwks = JwksSourceContract::new("https://idp.test/jwks.json".into(), 300, 86400);
         let policy = IssuerPolicy::new(
             "test-issuer".to_owned(),
@@ -824,7 +824,7 @@ pub(crate) mod tests {
                 s.observe_deny_set(&state);
                 let merged = deliver(&state, &key);
                 assert_eq!(
-                    merged == buzz_auth::CrossPodMergeResult::Merged,
+                    merged == colmenis_auth::CrossPodMergeResult::Merged,
                     capacity == 8
                 );
                 s.expire();

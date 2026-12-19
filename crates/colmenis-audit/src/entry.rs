@@ -1,5 +1,5 @@
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

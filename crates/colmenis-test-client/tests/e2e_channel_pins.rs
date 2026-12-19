@@ -7,12 +7,12 @@
 //! Start the relay, then run:
 //!
 //! ```text
-//! RELAY_URL=ws://localhost:3000 cargo test -p buzz-test-client --test e2e_channel_pins -- --ignored
+//! RELAY_URL=ws://localhost:3000 cargo test -p colmenis-test-client --test e2e_channel_pins -- --ignored
 //! ```
 
 use std::time::Duration;
 
-use buzz_test_client::{BuzzTestClient, RelayMessage};
+use colmenis_test_client::{ColmenisTestClient, RelayMessage};
 use nostr::{Event, EventBuilder, Filter, Keys, Kind, Tag};
 use serde_json::{json, Value};
 
@@ -33,7 +33,7 @@ fn sign(keys: &Keys, kind: u16, content: &str, tags: &[&[&str]]) -> Event {
 }
 
 /// Send `event` and return the message of its `OK true`.
-async fn accept(client: &mut BuzzTestClient, event: Event) -> String {
+async fn accept(client: &mut ColmenisTestClient, event: Event) -> String {
     let kind = event.kind;
     let ok = client.send_event(event).await.expect("OK");
     assert!(ok.accepted, "kind:{kind} refused: {}", ok.message);
@@ -54,7 +54,7 @@ fn pinned(list: &Event) -> Vec<String> {
 }
 
 /// The next pin list the relay sends on the live subscription.
-async fn next_list(reader: &mut BuzzTestClient, relay: &str) -> Vec<String> {
+async fn next_list(reader: &mut ColmenisTestClient, relay: &str) -> Vec<String> {
     loop {
         if let RelayMessage::Event { event, .. } = reader.recv_event(WAIT).await.expect("live list")
         {
@@ -84,7 +84,9 @@ async fn test_channel_pins_wire() {
     let relay = info["self"].as_str().expect("relay pubkey").to_owned();
 
     let (owner, member) = (Keys::generate(), Keys::generate());
-    let mut owner_ws = BuzzTestClient::connect(&url, &owner).await.expect("owner");
+    let mut owner_ws = ColmenisTestClient::connect(&url, &owner)
+        .await
+        .expect("owner");
     let channel = uuid::Uuid::new_v4().to_string();
     let create = sign(
         &owner,
@@ -106,7 +108,7 @@ async fn test_channel_pins_wire() {
     }
     let (first, second) = (messages[0].clone(), messages[1].clone());
 
-    let mut reader = BuzzTestClient::connect(&url, &member)
+    let mut reader = ColmenisTestClient::connect(&url, &member)
         .await
         .expect("member");
     reader
@@ -125,7 +127,7 @@ async fn test_channel_pins_wire() {
     assert_eq!(accept(&mut owner_ws, pin).await, "duplicate:");
 
     // Any member who may post can pin.
-    let mut member_ws = BuzzTestClient::connect(&url, &member)
+    let mut member_ws = ColmenisTestClient::connect(&url, &member)
         .await
         .expect("member");
     let pin = sign(&member, 40010, "", &[&["h", &channel], &["e", &second]]);
@@ -135,7 +137,7 @@ async fn test_channel_pins_wire() {
         [second.clone(), first.clone()]
     );
 
-    let mut fresh = BuzzTestClient::connect(&url, &member)
+    let mut fresh = ColmenisTestClient::connect(&url, &member)
         .await
         .expect("member");
     fresh

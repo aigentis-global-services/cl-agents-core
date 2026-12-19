@@ -16,13 +16,13 @@
 
 use std::time::Duration;
 
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 
 use crate::fenced_cache::FencedCache;
 
 /// How long a pod serves a cached community lifecycle answer after the
 /// database read that produced it began, at its connection checkout (see
-/// [`buzz_db::ReadAt`]). Archive and deletion on this pod drop the entry
+/// [`colmenis_db::ReadAt`]). Archive and deletion on this pod drop the entry
 /// before closing sockets; a pod that misses that notification admits sockets
 /// for at most this long, and lifecycle revalidation closes them.
 pub(crate) const COMMUNITY_ACTIVE_MAX_AGE: Duration = Duration::from_secs(1);
@@ -38,8 +38,8 @@ pub(crate) fn new_cache(shared_read_wait: Duration) -> CommunityActiveCache {
         COMMUNITY_ACTIVE_MAX_AGE,
         shared_read_wait,
         (
-            "buzz_community_active_cache_hits_total",
-            "buzz_community_active_cache_misses_total",
+            "colmenis_community_active_cache_hits_total",
+            "colmenis_community_active_cache_misses_total",
         ),
     )
 }

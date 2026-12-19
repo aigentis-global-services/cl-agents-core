@@ -1,11 +1,11 @@
 //! Reversible whole-community lifecycle commands.
 
 use anyhow::{Context, Result};
-use buzz_core::tenant::{normalize_host, relay_url_authority, TenantContext, MAX_HOST_LEN};
-use buzz_db::{ArchivedCommunityRecord, UnarchivedCommunityRecord};
-use buzz_pubsub::conn_control::ConnControl;
-use buzz_pubsub::PubSubManager;
 use clap::Subcommand;
+use colmenis_core::tenant::{normalize_host, relay_url_authority, TenantContext, MAX_HOST_LEN};
+use colmenis_db::{ArchivedCommunityRecord, UnarchivedCommunityRecord};
+use colmenis_pubsub::conn_control::ConnControl;
+use colmenis_pubsub::PubSubManager;
 use serde_json::{json, Value};
 use url::{Host, Url};
 
@@ -138,11 +138,11 @@ async fn unarchive(
         .unarchive_community_owned_by(&host, &owner_pubkey)
         .await?
     {
-        buzz_db::UnarchiveCommunityResult::Unarchived(record) => record,
-        buzz_db::UnarchiveCommunityResult::DeletionPending => {
+        colmenis_db::UnarchiveCommunityResult::Unarchived(record) => record,
+        colmenis_db::UnarchiveCommunityResult::DeletionPending => {
             anyhow::bail!("community deletion is pending; unarchive is refused")
         }
-        buzz_db::UnarchiveCommunityResult::NotFound => anyhow::bail!(
+        colmenis_db::UnarchiveCommunityResult::NotFound => anyhow::bail!(
             "no active-deletion-state community matched both the hostname and current owner pubkey"
         ),
     };
@@ -153,7 +153,7 @@ async fn unarchive(
 async fn publish_disconnect(tenant: &TenantContext, command: &ConnControl) -> Result<i64> {
     let redis_url = std::env::var("REDIS_URL").context("REDIS_URL is required")?;
     let redis_pool =
-        buzz_pubsub::redis_connection(&redis_url).context("Redis connection setup failed")?;
+        colmenis_pubsub::redis_connection(&redis_url).context("Redis connection setup failed")?;
     let pubsub = PubSubManager::new(&redis_url, redis_pool)
         .await
         .context("PubSub init failed")?;
@@ -349,8 +349,8 @@ mod tests {
     #[test]
     fn normalizes_bare_host_authority() {
         assert_eq!(
-            normalize_host_authority("EXAMPLE.COMMUNITIES.BUZZ.XYZ.:443").unwrap(),
-            "example.communities.buzz.xyz"
+            normalize_host_authority("EXAMPLE.COMMUNITIES.COLMENIS.EXAMPLE.:443").unwrap(),
+            "example.communities.colmenis.example"
         );
         assert_eq!(
             normalize_host_authority("Relay.Example:8443").unwrap(),
@@ -399,9 +399,9 @@ mod tests {
         }
     }
 
-    fn archived_record() -> buzz_db::ArchivedCommunityRecord {
-        buzz_db::ArchivedCommunityRecord {
-            id: buzz_core::CommunityId::from_uuid(uuid::Uuid::from_u128(1)),
+    fn archived_record() -> colmenis_db::ArchivedCommunityRecord {
+        colmenis_db::ArchivedCommunityRecord {
+            id: colmenis_core::CommunityId::from_uuid(uuid::Uuid::from_u128(1)),
             host: "relay.example".to_string(),
             archived_at: "2026-08-31T12:00:00Z".parse().unwrap(),
         }
@@ -472,8 +472,8 @@ mod tests {
 
     #[test]
     fn unarchive_evidence_records_operator_reason_without_disconnect() {
-        let record = buzz_db::UnarchivedCommunityRecord {
-            id: buzz_core::CommunityId::from_uuid(uuid::Uuid::from_u128(2)),
+        let record = colmenis_db::UnarchivedCommunityRecord {
+            id: colmenis_core::CommunityId::from_uuid(uuid::Uuid::from_u128(2)),
             host: "relay.example".to_string(),
         };
         let evidence = unarchive_evidence(&record, "operator@example", "rollback");

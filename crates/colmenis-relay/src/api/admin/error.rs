@@ -117,8 +117,8 @@ impl IntoResponse for ApiError {
     }
 }
 
-impl From<buzz_db::DbError> for ApiError {
-    fn from(err: buzz_db::DbError) -> Self {
+impl From<colmenis_db::DbError> for ApiError {
+    fn from(err: colmenis_db::DbError) -> Self {
         tracing::error!(error = %err, "admin API database error");
         Self::internal()
     }

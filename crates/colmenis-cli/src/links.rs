@@ -1,9 +1,9 @@
-//! Canonical `buzz://` deep links for Buzz entities.
+//! Canonical `colmenis://` deep links for Colmenis entities.
 //!
-//! Buzz Desktop renders these links as rich preview cards in chat and
+//! Colmenis Desktop renders these links as rich preview cards in chat and
 //! navigates in-app when they are clicked. The desktop parser lives in
-//! `desktop/src/shared/lib/entityLink.ts` for git entities and
-//! `desktop/src/features/messages/lib/messageLink.ts` for messages. The
+//! cl-agents-desktop (`src/shared/lib/entityLink.ts` for git entities and
+//! `src/features/messages/lib/messageLink.ts` for messages). The
 //! implementations must stay format-compatible.
 //!
 //! Callers are expected to validate inputs first (`validate_hex64`,
@@ -17,7 +17,13 @@
 
 use crate::error::CliError;
 
-/// A validated `buzz://message` deep link.
+/// Scheme of the links this CLI emits.
+pub const SCHEME: &str = "colmenis";
+/// Scheme of links shared before the rename, still accepted when parsing.
+// TODO(rename-cleanup): stop accepting the legacy scheme.
+pub const LEGACY_SCHEME: &str = "buzz";
+
+/// A validated `colmenis://message` deep link.
 #[derive(Debug, PartialEq, Eq)]
 pub struct MessageLink {
     pub channel_id: String,
@@ -25,15 +31,16 @@ pub struct MessageLink {
     pub thread_root_id: Option<String>,
 }
 
-/// Parse a `buzz://message?channel=<uuid>&id=<event>[&thread=<root>]` link.
+/// Parse a `colmenis://message?channel=<uuid>&id=<event>[&thread=<root>]` link
+/// (or the same link with the legacy `buzz://` scheme).
 ///
 /// The link chooses only the channel and event within the relay already
 /// configured for this CLI process. It cannot override the relay or identity.
 pub fn parse_message_link(input: &str) -> Result<MessageLink, CliError> {
     let url = url::Url::parse(input.trim())
-        .map_err(|_| CliError::Usage("invalid Buzz message link".into()))?;
+        .map_err(|_| CliError::Usage("invalid Colmenis message link".into()))?;
 
-    if url.scheme() != "buzz"
+    if !matches!(url.scheme(), SCHEME | LEGACY_SCHEME)
         || url.host_str() != Some("message")
         || !matches!(url.path(), "" | "/")
         || !url.username().is_empty()
@@ -41,7 +48,7 @@ pub fn parse_message_link(input: &str) -> Result<MessageLink, CliError> {
         || url.fragment().is_some()
     {
         return Err(CliError::Usage(
-            "expected a buzz://message link without credentials or a fragment".into(),
+            "expected a colmenis://message link without credentials or a fragment".into(),
         ));
     }
 
@@ -55,31 +62,33 @@ pub fn parse_message_link(input: &str) -> Result<MessageLink, CliError> {
             "thread" => &mut thread,
             _ => {
                 return Err(CliError::Usage(
-                    "Buzz message link contains an unsupported query parameter".into(),
+                    "Colmenis message link contains an unsupported query parameter".into(),
                 ))
             }
         };
         if slot.replace(value.into_owned()).is_some() {
             return Err(CliError::Usage(format!(
-                "Buzz message link contains more than one {key} parameter"
+                "Colmenis message link contains more than one {key} parameter"
             )));
         }
     }
 
     let channel = channel
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| CliError::Usage("Buzz message link is missing channel".into()))?;
+        .ok_or_else(|| CliError::Usage("Colmenis message link is missing channel".into()))?;
     let message = message
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| CliError::Usage("Buzz message link is missing id".into()))?;
+        .ok_or_else(|| CliError::Usage("Colmenis message link is missing id".into()))?;
     if thread.as_deref() == Some("") {
         return Err(CliError::Usage(
-            "Buzz message link contains an empty thread parameter".into(),
+            "Colmenis message link contains an empty thread parameter".into(),
         ));
     }
 
     let channel_id = uuid::Uuid::parse_str(&channel)
-        .map_err(|_| CliError::Usage("Buzz message link contains an invalid channel UUID".into()))?
+        .map_err(|_| {
+            CliError::Usage("Colmenis message link contains an invalid channel UUID".into())
+        })?
         .to_string();
     let message_id = canonical_event_id(&message, "id")?;
     let thread_root_id = thread
@@ -97,13 +106,13 @@ pub fn parse_message_link(input: &str) -> Result<MessageLink, CliError> {
 fn canonical_event_id(value: &str, parameter: &str) -> Result<String, CliError> {
     if value.len() != 64 || !value.chars().all(|character| character.is_ascii_hexdigit()) {
         return Err(CliError::Usage(format!(
-            "Buzz message link contains an invalid {parameter} event ID"
+            "Colmenis message link contains an invalid {parameter} event ID"
         )));
     }
     Ok(value.to_ascii_lowercase())
 }
 
-/// Whether a d-tag can be expressed in a `buzz://` link.
+/// Whether a d-tag can be expressed in a `colmenis://` link.
 ///
 /// Project slugs accept up to 1024 bytes of arbitrary UTF-8, but the link
 /// format is restricted to `[a-zA-Z0-9._-]{1,64}` (no leading dot, no `..`)
@@ -121,24 +130,24 @@ pub fn is_linkable_dtag(dtag: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_' || c == '-')
 }
 
-/// Build a `buzz://repo` link for a repository announcement (kind 30617).
+/// Build a `colmenis://repo` link for a repository announcement (kind 30617).
 pub fn repo_link(owner: &str, repo_id: &str) -> String {
-    format!("buzz://repo?owner={owner}&d={repo_id}")
+    format!("colmenis://repo?owner={owner}&d={repo_id}")
 }
 
-/// Build a `buzz://project` link for a project announcement (kind 30621).
+/// Build a `colmenis://project` link for a project announcement (kind 30621).
 pub fn project_link(owner: &str, project_id: &str) -> String {
-    format!("buzz://project?owner={owner}&d={project_id}")
+    format!("colmenis://project?owner={owner}&d={project_id}")
 }
 
-/// Build a `buzz://pr` link for a pull request event (kind 1618).
+/// Build a `colmenis://pr` link for a pull request event (kind 1618).
 pub fn pull_request_link(event_id: &str, owner: &str, repo_id: &str) -> String {
-    format!("buzz://pr?id={event_id}&owner={owner}&d={repo_id}")
+    format!("colmenis://pr?id={event_id}&owner={owner}&d={repo_id}")
 }
 
-/// Build a `buzz://issue` link for an issue event (kind 1621).
+/// Build a `colmenis://issue` link for an issue event (kind 1621).
 pub fn issue_link(event_id: &str, owner: &str, repo_id: &str) -> String {
-    format!("buzz://issue?id={event_id}&owner={owner}&d={repo_id}")
+    format!("colmenis://issue?id={event_id}&owner={owner}&d={repo_id}")
 }
 
 #[cfg(test)]
@@ -197,7 +206,7 @@ mod tests {
     #[test]
     fn parses_message_link_with_thread_root() {
         let parsed = parse_message_link(&format!(
-            "buzz://message?channel={CHANNEL}&id={MESSAGE}&thread={THREAD}"
+            "colmenis://message?channel={CHANNEL}&id={MESSAGE}&thread={THREAD}"
         ))
         .unwrap();
 
@@ -213,15 +222,32 @@ mod tests {
 
     #[test]
     fn parses_message_link_without_thread_root() {
+        let parsed = parse_message_link(&format!(
+            "colmenis://message?channel={CHANNEL}&id={MESSAGE}"
+        ))
+        .unwrap();
+        assert_eq!(parsed.thread_root_id, None);
+    }
+
+    #[test]
+    fn parses_message_link_with_the_legacy_scheme() {
         let parsed =
             parse_message_link(&format!("buzz://message?channel={CHANNEL}&id={MESSAGE}")).unwrap();
-        assert_eq!(parsed.thread_root_id, None);
+        assert_eq!(parsed.channel_id, CHANNEL);
+        assert_eq!(parsed.message_id, MESSAGE);
+    }
+
+    #[test]
+    fn rejects_message_link_with_another_scheme() {
+        assert!(
+            parse_message_link(&format!("https://message?channel={CHANNEL}&id={MESSAGE}")).is_err()
+        );
     }
 
     #[test]
     fn normalizes_message_link_identifiers() {
         let parsed = parse_message_link(&format!(
-            "buzz://message?channel={}&id={}",
+            "colmenis://message?channel={}&id={}",
             CHANNEL.to_ascii_uppercase(),
             MESSAGE.to_ascii_uppercase()
         ))
@@ -234,9 +260,9 @@ mod tests {
     #[test]
     fn rejects_message_link_that_could_change_connection_context() {
         for link in [
-            format!("buzz://message?channel={CHANNEL}&id={MESSAGE}&relay=other"),
-            format!("buzz://user:secret@message?channel={CHANNEL}&id={MESSAGE}"),
-            format!("buzz://message?channel={CHANNEL}&id={MESSAGE}#fragment"),
+            format!("colmenis://message?channel={CHANNEL}&id={MESSAGE}&relay=other"),
+            format!("colmenis://user:secret@message?channel={CHANNEL}&id={MESSAGE}"),
+            format!("colmenis://message?channel={CHANNEL}&id={MESSAGE}#fragment"),
         ] {
             assert!(parse_message_link(&link).is_err(), "accepted {link}");
         }
@@ -245,10 +271,10 @@ mod tests {
     #[test]
     fn rejects_duplicate_or_malformed_message_link_identifiers() {
         for link in [
-            format!("buzz://message?channel={CHANNEL}&channel={CHANNEL}&id={MESSAGE}"),
-            format!("buzz://message?channel=not-a-uuid&id={MESSAGE}"),
-            format!("buzz://message?channel={CHANNEL}&id=not-an-event"),
-            format!("buzz://message?channel={CHANNEL}&id={MESSAGE}&thread="),
+            format!("colmenis://message?channel={CHANNEL}&channel={CHANNEL}&id={MESSAGE}"),
+            format!("colmenis://message?channel=not-a-uuid&id={MESSAGE}"),
+            format!("colmenis://message?channel={CHANNEL}&id=not-an-event"),
+            format!("colmenis://message?channel={CHANNEL}&id={MESSAGE}&thread="),
         ] {
             assert!(parse_message_link(&link).is_err(), "accepted {link}");
         }

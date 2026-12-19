@@ -1,5 +1,5 @@
 // Capture the current desktop's production create call, without a relay write.
-// Usage: node --experimental-transform-types scripts/contracts/capture-solo-creation.mjs /path/to/buzz-app
+// Usage: node --experimental-transform-types scripts/contracts/capture-solo-creation.mjs /path/to/colmenis-app
 import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
@@ -49,7 +49,7 @@ assert.ok(
 console.log(
   JSON.stringify(
     {
-      producer: "https://github.com/block/buzz-app",
+      producer: "https://github.com/aigentis-global-services/cl-agents-desktop",
       revision: execFileSync("git", ["-C", root, "rev-parse", "HEAD"], {
         encoding: "utf8",
       }).trim(),

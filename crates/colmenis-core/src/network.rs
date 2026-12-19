@@ -1,4 +1,4 @@
-//! Network utility functions for Buzz.
+//! Network utility functions for Colmenis.
 //!
 //! Provides shared helpers used across crates for SSRF protection and
 //! IP address classification.
@@ -45,7 +45,7 @@ fn embedded_ipv4(v6: &std::net::Ipv6Addr, prefix: &[u8; 12]) -> Option<std::net:
 ///
 /// Compatibility alias: `is_private_ip` (see below).
 ///
-/// Callers: `buzz-auth` JWKS boundary, `buzz-workflow` webhook SSRF check,
+/// Callers: `colmenis-auth` JWKS boundary, `colmenis-workflow` webhook SSRF check,
 ///          desktop `link_preview` SSRF check.
 pub fn is_not_global_unicast(ip: &std::net::IpAddr) -> bool {
     match ip {

@@ -1,15 +1,17 @@
-export const BUZZ_RELEASES_URL = "https://github.com/block/buzz-app/releases";
+export const COLMENIS_RELEASES_URL =
+  "https://github.com/aigentis-global-services/cl-agents-desktop/releases";
 /** Official iOS download destination. */
-export const BUZZ_IOS_APP_STORE_URL = "https://apps.apple.com/app/id6779728271";
+export const COLMENIS_IOS_APP_STORE_URL =
+  "https://apps.apple.com/app/id6779728271";
 /** Official Android download destination. */
-export const BUZZ_ANDROID_PLAY_STORE_URL =
-  "https://play.google.com/store/apps/details?id=xyz.block.buzz.mobile";
-const BUZZ_RELEASES_API_URL =
-  "https://api.github.com/repos/block/buzz-app/releases?per_page=10";
-const CACHE_KEY = "buzz.latestDownload.v2";
+export const COLMENIS_ANDROID_PLAY_STORE_URL =
+  "https://play.google.com/store/apps/details?id=com.colmenis.mobile";
+const COLMENIS_RELEASES_API_URL =
+  "https://api.github.com/repos/aigentis-global-services/cl-agents-desktop/releases?per_page=10";
+const CACHE_KEY = "colmenis.latestDownload.v2";
 const CACHE_TTL_MS = 60 * 60 * 1000;
 
-export type BuzzDownloadPlatform = {
+export type ColmenisDownloadPlatform = {
   operatingSystem:
     | "linux"
     | "macos"
@@ -37,7 +39,7 @@ type UserAgentData = {
 function normalizeOperatingSystem(
   navigatorValue: Navigator,
   userAgentData?: UserAgentData,
-): BuzzDownloadPlatform["operatingSystem"] {
+): ColmenisDownloadPlatform["operatingSystem"] {
   const userAgent = navigatorValue.userAgent.toLowerCase();
   const platform = (
     userAgentData?.platform ??
@@ -85,16 +87,16 @@ function normalizeOperatingSystem(
 
 function normalizeArchitecture(
   value: string,
-): BuzzDownloadPlatform["architecture"] {
+): ColmenisDownloadPlatform["architecture"] {
   const normalized = value.toLowerCase();
   if (/arm|aarch64/.test(normalized)) return "arm64";
   if (/x86|x64|amd64|64/.test(normalized)) return "x64";
   return "unknown";
 }
 
-export async function detectBuzzDownloadPlatform(
+export async function detectColmenisDownloadPlatform(
   navigatorValue: Navigator,
-): Promise<BuzzDownloadPlatform> {
+): Promise<ColmenisDownloadPlatform> {
   const userAgentData = (
     navigatorValue as Navigator & { userAgentData?: UserAgentData }
   ).userAgentData;
@@ -125,7 +127,7 @@ export async function detectBuzzDownloadPlatform(
   return { operatingSystem, architecture };
 }
 
-function assetPattern(platform: BuzzDownloadPlatform): RegExp | undefined {
+function assetPattern(platform: ColmenisDownloadPlatform): RegExp | undefined {
   switch (platform.operatingSystem) {
     case "macos":
       if (platform.architecture === "arm64") return /_aarch64\.dmg$/i;
@@ -141,9 +143,9 @@ function assetPattern(platform: BuzzDownloadPlatform): RegExp | undefined {
   }
 }
 
-export function selectBuzzDownloadUrl(
+export function selectColmenisDownloadUrl(
   releases: GitHubRelease[],
-  platform: BuzzDownloadPlatform,
+  platform: ColmenisDownloadPlatform,
 ): string | undefined {
   const pattern = assetPattern(platform);
   if (!pattern) return undefined;
@@ -156,17 +158,17 @@ export function selectBuzzDownloadUrl(
   return undefined;
 }
 
-export async function resolveBuzzDownloadUrlForPlatform(
-  platform: BuzzDownloadPlatform,
+export async function resolveColmenisDownloadUrlForPlatform(
+  platform: ColmenisDownloadPlatform,
 ): Promise<string> {
-  if (platform.operatingSystem === "ios") return BUZZ_IOS_APP_STORE_URL;
+  if (platform.operatingSystem === "ios") return COLMENIS_IOS_APP_STORE_URL;
   if (platform.operatingSystem === "android")
-    return BUZZ_ANDROID_PLAY_STORE_URL;
+    return COLMENIS_ANDROID_PLAY_STORE_URL;
 
   try {
     const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) ?? "null") as {
       expiresAt: number;
-      platform: BuzzDownloadPlatform;
+      platform: ColmenisDownloadPlatform;
       url: string;
     } | null;
     if (
@@ -182,15 +184,15 @@ export async function resolveBuzzDownloadUrlForPlatform(
   }
 
   try {
-    const response = await fetch(BUZZ_RELEASES_API_URL, {
+    const response = await fetch(COLMENIS_RELEASES_API_URL, {
       headers: { Accept: "application/vnd.github+json" },
     });
-    if (!response.ok) return BUZZ_RELEASES_URL;
-    const url = selectBuzzDownloadUrl(
+    if (!response.ok) return COLMENIS_RELEASES_URL;
+    const url = selectColmenisDownloadUrl(
       (await response.json()) as GitHubRelease[],
       platform,
     );
-    if (!url) return BUZZ_RELEASES_URL;
+    if (!url) return COLMENIS_RELEASES_URL;
     try {
       sessionStorage.setItem(
         CACHE_KEY,
@@ -205,12 +207,12 @@ export async function resolveBuzzDownloadUrlForPlatform(
     }
     return url;
   } catch {
-    return BUZZ_RELEASES_URL;
+    return COLMENIS_RELEASES_URL;
   }
 }
 
-export async function resolveBuzzDownloadUrl(): Promise<string> {
-  return resolveBuzzDownloadUrlForPlatform(
-    await detectBuzzDownloadPlatform(navigator),
+export async function resolveColmenisDownloadUrl(): Promise<string> {
+  return resolveColmenisDownloadUrlForPlatform(
+    await detectColmenisDownloadPlatform(navigator),
   );
 }

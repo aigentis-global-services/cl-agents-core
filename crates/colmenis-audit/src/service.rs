@@ -3,8 +3,8 @@ use sqlx::{PgPool, Row};
 use tracing::{debug, warn};
 use uuid::Uuid;
 
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 
 use crate::{
     action::AuditAction,
@@ -53,7 +53,7 @@ impl AuditService {
     )]
     pub async fn log(&self, entry: NewAuditEntry) -> Result<AuditEntry, AuditError> {
         let mut tx = self.pool.begin().await?;
-        buzz_db::deletion::guard_community_write(&mut tx, entry.community_id).await?;
+        colmenis_db::deletion::guard_community_write(&mut tx, entry.community_id).await?;
         let lock_key = format!("{AUDIT_LOCK_NAMESPACE}{}", entry.community_id);
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(&lock_key)
@@ -259,7 +259,7 @@ mod postgres_tests {
 
     async fn test_pool() -> Option<PgPool> {
         let url = std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".into()); // sadscan:disable np.postgres.1 -- local test fixture
+            .unwrap_or_else(|_| "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".into()); // sadscan:disable np.postgres.1 -- local test fixture
         PgPool::connect(&url).await.ok()
     }
 
@@ -331,7 +331,7 @@ mod postgres_tests {
                 .await
                 .expect_err("fenced audit append must reject before chain lock");
             assert!(
-                matches!(error, AuditError::Admission(buzz_db::DbError::AccessDenied(message)) if message.contains("write-fenced")),
+                matches!(error, AuditError::Admission(colmenis_db::DbError::AccessDenied(message)) if message.contains("write-fenced")),
                 "expected application admission failure"
             );
         }

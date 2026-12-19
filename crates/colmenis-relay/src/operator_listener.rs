@@ -110,8 +110,8 @@ trait DeliveryTransport: Sync {
 trait DeliveryStore: Sync {
     async fn load(
         &self,
-        delivery: &buzz_db::operator_listener::ClaimedDelivery,
-    ) -> Result<Option<buzz_core::StoredEvent>, String>;
+        delivery: &colmenis_db::operator_listener::ClaimedDelivery,
+    ) -> Result<Option<colmenis_core::StoredEvent>, String>;
     async fn release(&self, id: Uuid, claim_id: Uuid, next: DateTime<Utc>) -> Result<bool, String>;
     async fn complete(&self, id: Uuid, claim_id: Uuid) -> Result<bool, String>;
     async fn retry(&self, id: Uuid, claim_id: Uuid, next: DateTime<Utc>) -> Result<bool, String>;
@@ -119,16 +119,16 @@ trait DeliveryStore: Sync {
 }
 
 struct DbDeliveryStore<'a> {
-    db: &'a buzz_db::Db,
-    admission: buzz_db::operator_listener::DeliveryAdmission,
+    db: &'a colmenis_db::Db,
+    admission: colmenis_db::operator_listener::DeliveryAdmission,
 }
 
 #[async_trait::async_trait]
 impl DeliveryStore for DbDeliveryStore<'_> {
     async fn load(
         &self,
-        delivery: &buzz_db::operator_listener::ClaimedDelivery,
-    ) -> Result<Option<buzz_core::StoredEvent>, String> {
+        delivery: &colmenis_db::operator_listener::ClaimedDelivery,
+    ) -> Result<Option<colmenis_core::StoredEvent>, String> {
         self.db
             .load_operator_listener_delivery_event(delivery, self.admission)
             .await
@@ -211,7 +211,7 @@ async fn run_delivery_once_with_transport<T: DeliveryTransport>(
     }
     let store = DbDeliveryStore {
         db: &state.db,
-        admission: buzz_db::operator_listener::DeliveryAdmission {
+        admission: colmenis_db::operator_listener::DeliveryAdmission {
             require_membership: state.config.require_relay_membership,
             allow_owner_membership: state.config.allow_nip_oa_auth,
             require_allowlist: state.config.pubkey_allowlist_enabled,
@@ -235,7 +235,7 @@ async fn deliver_one<T: DeliveryTransport, S: DeliveryStore>(
     relay_keypair: &nostr::Keys,
     store: &S,
     transport: &T,
-    delivery: buzz_db::operator_listener::ClaimedDelivery,
+    delivery: colmenis_db::operator_listener::ClaimedDelivery,
 ) {
     let listener_hex = hex::encode(&delivery.listener_pubkey);
     let Some(url) = routes.get(&listener_hex) else {
@@ -254,7 +254,7 @@ async fn deliver_one<T: DeliveryTransport, S: DeliveryStore>(
         {
             error!(%error, delivery=%delivery.id, "failed to release unroutable operator-listener delivery");
         }
-        metrics::counter!("buzz_operator_listener_deliveries_total", "outcome" => "unroutable")
+        metrics::counter!("colmenis_operator_listener_deliveries_total", "outcome" => "unroutable")
             .increment(1);
         return;
     };
@@ -320,7 +320,7 @@ async fn deliver_one<T: DeliveryTransport, S: DeliveryStore>(
                     "failed to persist operator-listener delivery completion"
                 ),
             }
-            metrics::counter!("buzz_operator_listener_deliveries_total", "outcome" => "accepted")
+            metrics::counter!("colmenis_operator_listener_deliveries_total", "outcome" => "accepted")
                 .increment(1);
         }
         Ok(status)
@@ -339,23 +339,23 @@ async fn deliver_one<T: DeliveryTransport, S: DeliveryStore>(
 
 async fn fail_permanently<S: DeliveryStore>(
     store: &S,
-    delivery: &buzz_db::operator_listener::ClaimedDelivery,
+    delivery: &colmenis_db::operator_listener::ClaimedDelivery,
     reason: &str,
 ) {
     error!(delivery=%delivery.id, %reason, "operator-listener delivery failed permanently");
     if let Err(error) = store.fail(delivery.id, delivery.claim_id).await {
         error!(delivery=%delivery.id, %error, "failed to delete terminal operator-listener delivery");
     }
-    metrics::counter!("buzz_operator_listener_deliveries_total", "outcome" => "failed")
+    metrics::counter!("colmenis_operator_listener_deliveries_total", "outcome" => "failed")
         .increment(1);
 }
 
 async fn retry_or_fail<S: DeliveryStore>(
     store: &S,
-    delivery: &buzz_db::operator_listener::ClaimedDelivery,
+    delivery: &colmenis_db::operator_listener::ClaimedDelivery,
     reason: String,
 ) {
-    if delivery.attempt >= buzz_db::operator_listener::MAX_DELIVERY_ATTEMPTS {
+    if delivery.attempt >= colmenis_db::operator_listener::MAX_DELIVERY_ATTEMPTS {
         fail_permanently(store, delivery, &format!("retries exhausted: {reason}")).await;
         return;
     }
@@ -377,7 +377,8 @@ async fn retry_or_fail<S: DeliveryStore>(
     {
         error!(delivery=%delivery.id, %error, "failed to persist operator-listener retry");
     }
-    metrics::counter!("buzz_operator_listener_deliveries_total", "outcome" => "retry").increment(1);
+    metrics::counter!("colmenis_operator_listener_deliveries_total", "outcome" => "retry")
+        .increment(1);
 }
 
 #[cfg(test)]
@@ -390,7 +391,7 @@ mod tests {
     };
 
     use super::*;
-    use buzz_core::tenant::CommunityId;
+    use colmenis_core::tenant::CommunityId;
     use nostr::{EventBuilder, Keys, Kind};
 
     #[test]
@@ -412,7 +413,7 @@ mod tests {
 
     struct MockStore {
         calls: Mutex<Vec<StoreCall>>,
-        loaded: Result<Option<buzz_core::StoredEvent>, String>,
+        loaded: Result<Option<colmenis_core::StoredEvent>, String>,
     }
 
     impl Default for MockStore {
@@ -422,7 +423,7 @@ mod tests {
     }
 
     impl MockStore {
-        fn loading(loaded: Result<Option<buzz_core::StoredEvent>, String>) -> Self {
+        fn loading(loaded: Result<Option<colmenis_core::StoredEvent>, String>) -> Self {
             Self {
                 calls: Mutex::default(),
                 loaded,
@@ -434,19 +435,19 @@ mod tests {
         }
     }
 
-    fn stored_event(kind: Kind) -> buzz_core::StoredEvent {
+    fn stored_event(kind: Kind) -> colmenis_core::StoredEvent {
         let event = EventBuilder::new(kind, "hello agent")
             .sign_with_keys(&Keys::generate())
             .expect("sign test event");
-        buzz_core::StoredEvent::new(event, None)
+        colmenis_core::StoredEvent::new(event, None)
     }
 
     #[async_trait::async_trait]
     impl DeliveryStore for MockStore {
         async fn load(
             &self,
-            _delivery: &buzz_db::operator_listener::ClaimedDelivery,
-        ) -> Result<Option<buzz_core::StoredEvent>, String> {
+            _delivery: &colmenis_db::operator_listener::ClaimedDelivery,
+        ) -> Result<Option<colmenis_core::StoredEvent>, String> {
             self.loaded.clone()
         }
 
@@ -556,7 +557,7 @@ mod tests {
     ) -> (
         HashMap<String, url::Url>,
         Keys,
-        buzz_db::operator_listener::ClaimedDelivery,
+        colmenis_db::operator_listener::ClaimedDelivery,
     ) {
         let listener = Keys::generate();
         let listener_pubkey = listener.public_key().to_bytes().to_vec();
@@ -565,7 +566,7 @@ mod tests {
         (
             routes,
             Keys::generate(),
-            buzz_db::operator_listener::ClaimedDelivery {
+            colmenis_db::operator_listener::ClaimedDelivery {
                 id: Uuid::new_v4(),
                 claim_id: Uuid::new_v4(),
                 listener_pubkey,
@@ -659,7 +660,7 @@ mod tests {
         for loaded in [None, Some(stored_event(Kind::Custom(30300)))] {
             for (attempt, expect_retry) in [
                 (1, true),
-                (buzz_db::operator_listener::MAX_DELIVERY_ATTEMPTS, false),
+                (colmenis_db::operator_listener::MAX_DELIVERY_ATTEMPTS, false),
             ] {
                 let (routes, relay_keypair, delivery) = delivery_fixture(attempt);
                 let store = MockStore::loading(Ok(loaded.clone()));
@@ -950,7 +951,7 @@ mod tests {
     #[tokio::test]
     async fn exhausted_delivery_attempts_fail_permanently() {
         let (routes, relay_keypair, delivery) =
-            delivery_fixture(buzz_db::operator_listener::MAX_DELIVERY_ATTEMPTS);
+            delivery_fixture(colmenis_db::operator_listener::MAX_DELIVERY_ATTEMPTS);
         let store = MockStore::default();
         let transport = MockTransport::new(Err("connection reset".to_owned()));
 

@@ -241,7 +241,7 @@ async fn cancelled_child_still_requires_intervention_after_a_transfer() {
             .unwrap(),
         3
     );
-    let community = buzz_core::CommunityId::from_uuid(Uuid::from_u128(11));
+    let community = colmenis_core::CommunityId::from_uuid(Uuid::from_u128(11));
     let children = options.db.deletion_store();
     let id = children
         .find_for_community(community)

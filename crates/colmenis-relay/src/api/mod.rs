@@ -2,7 +2,7 @@
 
 pub mod admin;
 pub mod bridge;
-pub mod buzz_v1;
+pub mod colmenis_v1;
 pub mod events;
 pub mod gifs;
 pub mod git;
@@ -47,7 +47,7 @@ pub(crate) const DATABASE_UNAVAILABLE: &str = "database unavailable";
 /// `database unavailable`; anything else stays a generic 500.
 pub(crate) fn db_read_error(
     context: &str,
-    e: &buzz_db::DbError,
+    e: &colmenis_db::DbError,
 ) -> (StatusCode, Json<serde_json::Value>) {
     if e.is_connection_unavailable() {
         tracing::warn!(error_kind = %e.kind(), "{context}");
@@ -61,7 +61,7 @@ pub(crate) fn db_read_error(
 /// `query timed out`.
 pub(crate) fn search_read_error(
     context: &str,
-    e: &buzz_search::SearchError,
+    e: &colmenis_search::SearchError,
 ) -> (StatusCode, Json<serde_json::Value>) {
     read_error(context, e.is_timeout(), e.kind())
 }
@@ -115,8 +115,8 @@ pub mod relay_members {
         http::{HeaderMap, StatusCode},
         response::{IntoResponse, Json, Response},
     };
-    use buzz_auth::DenialClass;
-    use buzz_core::{tenant::CommunityId, TenantContext};
+    use colmenis_auth::DenialClass;
+    use colmenis_core::{tenant::CommunityId, TenantContext};
     use tracing::{debug, info};
 
     use crate::access::AuthReason;
@@ -249,7 +249,7 @@ pub mod relay_members {
         community: CommunityId,
         pubkey_hex: &str,
         writer: bool,
-    ) -> buzz_db::Result<bool> {
+    ) -> colmenis_db::Result<bool> {
         if writer {
             state.db.is_relay_member_writer(community, pubkey_hex).await
         } else {
@@ -301,7 +301,7 @@ pub mod relay_members {
                     return Ok(MembershipDecision::Denied);
                 };
 
-                match buzz_sdk::nip_oa::verify_auth_tag_for_auth_event(
+                match colmenis_sdk::nip_oa::verify_auth_tag_for_auth_event(
                     tag_json,
                     &agent_pubkey,
                     auth_created_at,
@@ -554,7 +554,7 @@ pub mod relay_members {
         let tag_json = auth_tag_header?;
         let auth_created_at = signed_auth_created_at?;
         let agent_pubkey = nostr::PublicKey::from_slice(pubkey_bytes).ok()?;
-        match buzz_sdk::nip_oa::verify_auth_tag_for_auth_event(
+        match colmenis_sdk::nip_oa::verify_auth_tag_for_auth_event(
             tag_json,
             &agent_pubkey,
             auth_created_at,
@@ -676,7 +676,7 @@ pub mod relay_members {
             {
                 Ok(true) => {
                     metrics::counter!(
-                        "buzz_users_created_total",
+                        "colmenis_users_created_total",
                         "community" => tenant.host().to_owned()
                     )
                     .increment(1);
@@ -719,7 +719,7 @@ pub mod relay_members {
     mod tests {
         use super::*;
         use axum::http::{HeaderMap, HeaderValue};
-        use buzz_sdk::nip_oa::compute_auth_tag;
+        use colmenis_sdk::nip_oa::compute_auth_tag;
         use nostr::Keys;
 
         #[test]
@@ -827,7 +827,7 @@ mod db_read_error_tests {
 
     #[test]
     fn non_cancel_db_error_stays_generic_500() {
-        let (status, body) = db_read_error("ctx", &buzz_db::DbError::NotFound("x".into()));
+        let (status, body) = db_read_error("ctx", &colmenis_db::DbError::NotFound("x".into()));
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body.0["error"], "internal server error");
     }
@@ -839,7 +839,7 @@ mod db_read_error_tests {
             sqlx::Error::PoolClosed,
             sqlx::Error::Io(std::io::Error::from(std::io::ErrorKind::ConnectionReset)),
         ] {
-            let (status, body) = db_read_error("ctx", &buzz_db::DbError::Sqlx(error));
+            let (status, body) = db_read_error("ctx", &colmenis_db::DbError::Sqlx(error));
             assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
             assert_eq!(body.0["error"], DATABASE_UNAVAILABLE);
         }
@@ -849,7 +849,7 @@ mod db_read_error_tests {
     fn non_cancel_search_error_stays_generic_500() {
         let (status, body) = search_read_error(
             "ctx",
-            &buzz_search::SearchError::Db(sqlx::Error::PoolTimedOut),
+            &colmenis_search::SearchError::Db(sqlx::Error::PoolTimedOut),
         );
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(body.0["error"], "internal server error");
@@ -871,7 +871,7 @@ mod postgres_tests {
             .execute(&mut *tx)
             .await
             .expect("set timeout");
-        let err: buzz_db::DbError = sqlx::query("SELECT pg_sleep(1)")
+        let err: colmenis_db::DbError = sqlx::query("SELECT pg_sleep(1)")
             .execute(&mut *tx)
             .await
             .expect_err("statement must be cancelled")

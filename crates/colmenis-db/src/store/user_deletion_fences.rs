@@ -9,8 +9,8 @@
 //! locking humans, then lock the complete agent set. Keep the transaction open
 //! through the protected write/checkpoint; commit or rollback releases the locks.
 
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use nostr::PublicKey;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};

@@ -15,7 +15,7 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, Uri},
     Json,
 };
-use buzz_db::relay_admin_actions::{AdminActionRecord, DirectActionInput, DirectClaim};
+use colmenis_db::relay_admin_actions::{AdminActionRecord, DirectActionInput, DirectClaim};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -156,7 +156,7 @@ async fn direct_action(
     let body: DirectBody = serde_json::from_slice(&body_bytes)
         .map_err(|_| ApiError::bad_request("invalid_body", "invalid JSON body"))?;
     let target = decode_hex_pubkey(&target_hex)?;
-    let host = buzz_core::tenant::validate_community_host(&q.community_host)
+    let host = colmenis_core::tenant::validate_community_host(&q.community_host)
         .map_err(|msg| ApiError::bad_request("invalid_community_host", msg))?;
     let tenant = match crate::tenant::bind_community(&*state, &host).await {
         Ok(t) => t,
@@ -266,7 +266,7 @@ async fn direct_action(
 
 async fn drive(
     state: &Arc<AppState>,
-    tenant: &buzz_core::tenant::TenantContext,
+    tenant: &colmenis_core::tenant::TenantContext,
     claim: DirectClaim,
 ) -> Result<(StatusCode, Json<serde_json::Value>), ApiError> {
     let (rec, replayed): (AdminActionRecord, bool) = match claim {

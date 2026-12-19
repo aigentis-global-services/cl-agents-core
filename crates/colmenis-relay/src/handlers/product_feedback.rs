@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use buzz_core::tenant::TenantContext;
-use buzz_db::product_feedback::NewProductFeedback;
+use colmenis_core::tenant::TenantContext;
+use colmenis_db::product_feedback::NewProductFeedback;
 use nostr::Event;
 
 use crate::state::AppState;
@@ -101,7 +101,7 @@ mod tests {
     use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 
     use super::{parse_category, serialize_tags, validate_body};
-    use buzz_core::kind::KIND_PRODUCT_FEEDBACK;
+    use colmenis_core::kind::KIND_PRODUCT_FEEDBACK;
 
     fn feedback(tags: Vec<Tag>) -> Event {
         EventBuilder::new(

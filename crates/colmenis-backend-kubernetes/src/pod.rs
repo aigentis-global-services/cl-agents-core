@@ -209,8 +209,8 @@ mod tests {
 
     fn provider_config() -> ProviderConfig {
         config::parse(&serde_json::json!({
-            "namespace": "buzz-agents-test",
-            "image": format!("ghcr.io/block/buzz-sprig@sha256:{}", "a".repeat(64)),
+            "namespace": "colmenis-agents-test",
+            "image": format!("registry.example/colmenis-sprig@sha256:{}", "a".repeat(64)),
         }))
         .unwrap()
     }
@@ -221,7 +221,7 @@ mod tests {
             &identity(),
             &cfg,
             "gen00001",
-            &intent_template(&cfg, ["BUZZ_RELAY_URL".to_string()]).fingerprint(),
+            &intent_template(&cfg, ["COLMENIS_RELAY_URL".to_string()]).fingerprint(),
         )
     }
 
@@ -359,7 +359,7 @@ mod tests {
         let pod = build_pod(&id, &cfg, "g", &fp);
         let meta = &pod.metadata;
         assert_eq!(meta.name.as_deref(), Some(id.pod_name().as_str()));
-        assert_eq!(meta.namespace.as_deref(), Some("buzz-agents-test"));
+        assert_eq!(meta.namespace.as_deref(), Some("colmenis-agents-test"));
         assert_eq!(meta.labels.as_ref().unwrap(), &id.labels());
         let ann = meta.annotations.as_ref().unwrap();
         assert_eq!(ann[ANNOTATION_PUBKEY_FULL], id.pubkey_hex());
@@ -374,7 +374,7 @@ mod tests {
     fn secret_is_immutable_marked_and_holds_the_env() {
         let id = identity();
         let env: BTreeMap<String, String> =
-            [("BUZZ_RELAY_URL".to_string(), "wss://r".to_string())].into();
+            [("COLMENIS_RELAY_URL".to_string(), "wss://r".to_string())].into();
         let secret = build_secret(&id, "ns", "gen1", env.clone());
         assert_eq!(secret.immutable, Some(true));
         assert_eq!(secret.string_data.as_ref().unwrap(), &env);
@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn recorded_fingerprint_matches_a_fresh_computation() {
         let cfg = provider_config();
-        let keys = ["BUZZ_RELAY_URL".to_string(), "GOOSE_MODE".to_string()];
+        let keys = ["COLMENIS_RELAY_URL".to_string(), "GOOSE_MODE".to_string()];
         let fp = intent_template(&cfg, keys.clone()).fingerprint();
         let pod = build_pod(&identity(), &cfg, "gen-a", &fp);
         let recorded = Fingerprint::from_annotation(
@@ -423,7 +423,7 @@ mod tests {
     #[test]
     fn generation_does_not_change_the_recorded_fingerprint() {
         let cfg = provider_config();
-        let keys = ["BUZZ_RELAY_URL".to_string()];
+        let keys = ["COLMENIS_RELAY_URL".to_string()];
         let a = intent_template(&cfg, keys.clone()).fingerprint();
         let b = intent_template(&cfg, keys).fingerprint();
         let id = identity();

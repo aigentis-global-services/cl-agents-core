@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use buzz_core::TenantContext;
-use buzz_db::event::EventQuery;
+use colmenis_core::TenantContext;
+use colmenis_db::event::EventQuery;
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use uuid::Uuid;
 
@@ -87,7 +87,7 @@ async fn joined_notices(
     state
         .db
         .query_events(&EventQuery {
-            kinds: Some(vec![buzz_core::kind::KIND_SYSTEM_MESSAGE as i32]),
+            kinds: Some(vec![colmenis_core::kind::KIND_SYSTEM_MESSAGE as i32]),
             channel_id: Some(channel_id),
             ..EventQuery::for_community(tenant.community())
         })
@@ -551,7 +551,7 @@ async fn put_user_events(state: &AppState, tenant: &TenantContext, channel_id: U
     state
         .db
         .query_events(&EventQuery {
-            kinds: Some(vec![buzz_core::kind::KIND_NIP29_PUT_USER as i32]),
+            kinds: Some(vec![colmenis_core::kind::KIND_NIP29_PUT_USER as i32]),
             channel_id: Some(channel_id),
             ..EventQuery::for_community(tenant.community())
         })

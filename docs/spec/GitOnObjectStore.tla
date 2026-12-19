@@ -1,6 +1,6 @@
 -------------------------- MODULE GitOnObjectStore --------------------------
 (***************************************************************************)
-(* Git on object storage: the publication protocol of buzz-relay.          *)
+(* Git on object storage: the publication protocol of colmenis-relay.          *)
 (*                                                                         *)
 (* WHAT IS CHECKED                                                         *)
 (*                                                                         *)

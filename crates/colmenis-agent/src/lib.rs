@@ -28,7 +28,7 @@ pub use types::AgentError;
 #[cfg(windows)]
 pub const WINDOWS_SHELL_RESOLUTION_ENV: &[&str] = &[
     "PATH",
-    "BUZZ_SHELL",
+    "COLMENIS_SHELL",
     "GIT_BASH",
     "SystemRoot",
     "ProgramFiles",
@@ -114,7 +114,7 @@ struct Session {
     /// across `session/prompt` calls until changed.
     effective_model: Option<String>,
     /// Session-cumulative input tokens across all turns. Sent in the
-    /// `_goose/unstable/session/update` usage notification so buzz-acp's
+    /// `_goose/unstable/session/update` usage notification so colmenis-acp's
     /// `UsageTracker` can compute per-turn deltas symmetrically with goose.
     /// `TurnIOState`: `Unseen` before any turn reports; `Exact(n)` while running;
     /// `Poisoned` if any turn's sum overflowed — permanently poisons the session.
@@ -167,7 +167,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Authenticate to Databricks and store credentials under an optional explicit
-/// cache root. `None` preserves buzz-agent's production cache location.
+/// cache root. `None` preserves colmenis-agent's production cache location.
 pub async fn authenticate_databricks_with_cache_dir(
     host: &str,
     cache_dir: Option<&std::path::Path>,
@@ -184,7 +184,7 @@ pub async fn authenticate_databricks(host: &str) -> Result<(), AgentError> {
     authenticate_databricks_with_cache_dir(host, None).await
 }
 
-/// `buzz-agent auth <provider>` — run the interactive auth flow for a
+/// `colmenis-agent auth <provider>` — run the interactive auth flow for a
 /// provider and persist the result, then exit. Today this supports Databricks
 /// OAuth 2.0 PKCE. Reads `DATABRICKS_HOST` from env; needs a browser on the
 /// machine.
@@ -195,11 +195,13 @@ async fn auth_subcommand(args: &[String]) -> Result<(), Box<dyn std::error::Erro
             let host = std::env::var("DATABRICKS_HOST")
                 .map_err(|_| "auth databricks: DATABRICKS_HOST required")?;
             authenticate_databricks(&host).await?;
-            eprintln!("Authenticated. Token cached under ~/.config/buzz-agent/oauth/databricks/.");
+            eprintln!(
+                "Authenticated. Token cached under ~/.config/colmenis-agent/oauth/databricks/."
+            );
             Ok(())
         }
         Some(other) => Err(format!("auth: unknown provider {other:?}").into()),
-        None => Err("auth: provider required (try: buzz-agent auth databricks)".into()),
+        None => Err("auth: provider required (try: colmenis-agent auth databricks)".into()),
     }
 }
 
@@ -378,7 +380,7 @@ async fn initialize(app: &Arc<App>, id: Value, params: Value, wire_tx: &WireSend
                     "promptCapabilities": { "image": false, "audio": false, "embeddedContext": false },
                     "mcpCapabilities": { "http": false, "sse": false },
                 },
-                "agentInfo": { "name": "buzz-agent", "version": env!("CARGO_PKG_VERSION") },
+                "agentInfo": { "name": "colmenis-agent", "version": env!("CARGO_PKG_VERSION") },
             }),
         ),
     )
@@ -847,7 +849,7 @@ async fn run_prompt(app: Arc<App>, id: Value, params: Value, wire_tx: WireSender
         s.last_request_history_bytes = last_request_history_bytes;
     }
     // Update session-cumulative token counters and emit the usage notification
-    // BEFORE sending the session/prompt response. buzz-acp's UsageTracker
+    // BEFORE sending the session/prompt response. colmenis-acp's UsageTracker
     // processes the notification while the turn is still in-flight (i.e. before
     // the response triggers take_turn_usage()), which is required for the
     // begin_turn gate to recognise it as publishable.

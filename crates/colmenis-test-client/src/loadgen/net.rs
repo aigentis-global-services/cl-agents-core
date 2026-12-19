@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use buzz_ws_client::{HeaderMap, NostrWsConnection};
+use colmenis_ws_client::{HeaderMap, NostrWsConnection};
 use nostr::{Event, JsonUtil, Keys, Tag};
 
 use super::identity;

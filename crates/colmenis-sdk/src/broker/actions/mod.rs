@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::SdkError;
-use buzz_core::engram::validate_slug;
+use colmenis_core::engram::validate_slug;
 
 pub mod args;
 pub mod outcomes;

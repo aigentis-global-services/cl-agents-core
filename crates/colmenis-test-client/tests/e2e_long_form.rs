@@ -20,7 +20,7 @@
 
 use std::time::Duration;
 
-use buzz_test_client::BuzzTestClient;
+use colmenis_test_client::ColmenisTestClient;
 use nostr::{Alphabet, EventBuilder, Filter, Keys, Kind, SingleLetterTag, Tag, Timestamp};
 
 const KIND_LONG_FORM: u16 = 30023;
@@ -58,7 +58,9 @@ fn build_long_form_event(
 async fn test_long_form_accepted() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let event = build_long_form_event(
         &keys,
@@ -84,7 +86,9 @@ async fn test_long_form_accepted() {
 async fn test_long_form_retrievable() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let d_tag = format!("retrieve-{}", uuid::Uuid::new_v4().simple());
     let event = build_long_form_event(
@@ -130,7 +134,9 @@ async fn test_long_form_retrievable() {
 async fn test_long_form_stray_h_tag_ignored() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     // Publish with a stray h-tag (a UUID that doesn't correspond to any channel).
     let fake_channel = uuid::Uuid::new_v4().to_string();
@@ -184,7 +190,9 @@ async fn test_long_form_stray_h_tag_ignored() {
 async fn test_long_form_nip33_replacement() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let d_tag = format!("replace-{}", uuid::Uuid::new_v4().simple());
 
@@ -244,7 +252,9 @@ async fn test_long_form_nip33_replacement() {
 async fn test_long_form_stale_write_rejected() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let d_tag = format!("stale-{}", uuid::Uuid::new_v4().simple());
 
@@ -321,7 +331,9 @@ async fn test_long_form_stale_write_rejected() {
 async fn test_long_form_a_tag_deletion() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     // Publish a note.
     let d_tag = format!("a-del-{}", uuid::Uuid::new_v4().simple());
@@ -400,7 +412,9 @@ async fn test_long_form_a_tag_deletion() {
 async fn test_long_form_malformed_e_plus_a_does_not_delete() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let d_tag = format!("mixed-del-{}", uuid::Uuid::new_v4().simple());
     let note = build_long_form_event(&keys, &d_tag, "Survivor", "Body.", vec![]);
@@ -450,18 +464,20 @@ async fn test_long_form_malformed_e_plus_a_does_not_delete() {
 /// `notes set` re-publish preserves the original `published_at` while letting
 /// `created_at` advance. This is the contract that NIP-23 readers rely on to
 /// tell "when the author first wrote this" from "when they last updated it",
-/// and the carry-forward logic in `buzz-cli`'s `build_set_event` (unit-tested
+/// and the carry-forward logic in `colmenis-cli`'s `build_set_event` (unit-tested
 /// there) only works if the relay round-trips the tag faithfully.
 ///
 /// The carry rule is duplicated inline here (rather than reaching into
-/// `buzz-cli`) so this e2e crate stays free of CLI deps; the rule's
+/// `colmenis-cli`) so this e2e crate stays free of CLI deps; the rule's
 /// correctness is unit-tested in `commands::notes::tests`.
 #[tokio::test]
 #[ignore]
 async fn test_long_form_set_twice_preserves_published_at() {
     let url = relay_url();
     let keys = Keys::generate();
-    let mut client = BuzzTestClient::connect(&url, &keys).await.expect("connect");
+    let mut client = ColmenisTestClient::connect(&url, &keys)
+        .await
+        .expect("connect");
 
     let d_tag = format!("preserve-pat-{}", uuid::Uuid::new_v4().simple());
     let original_published_at: u64 = 1_700_000_000;

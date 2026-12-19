@@ -1,9 +1,9 @@
-//! `buzz-test-cli` — Manual testing CLI for the Buzz relay.
+//! `colmenis-test-cli` — Manual testing CLI for the Colmenis relay.
 //!
 //! # Usage
 //!
 //! ```text
-//! buzz-test-cli [OPTIONS]
+//! colmenis-test-cli [OPTIONS]
 //!
 //! Options:
 //!   --url <URL>        Relay WebSocket URL [default: ws://localhost:3000]
@@ -17,25 +17,26 @@
 //!
 //! Send a message:
 //! ```text
-//! buzz-test-cli --channel my-channel --send "Hello, Buzz!"
+//! colmenis-test-cli --channel my-channel --send "Hello, Colmenis!"
 //! ```
 //!
 //! Subscribe and watch events:
 //! ```text
-//! buzz-test-cli --channel my-channel --subscribe
+//! colmenis-test-cli --channel my-channel --subscribe
 //! ```
 
 use std::time::Duration;
 
-use buzz_test_client::{BuzzTestClient, RelayMessage};
+use colmenis_test_client::{ColmenisTestClient, RelayMessage};
 use nostr::{Filter, Keys};
 
 #[tokio::main]
 async fn main() {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     tracing_subscriber::fmt()
         .with_env_filter(
             std::env::var("RUST_LOG")
-                .unwrap_or_else(|_| "buzz_test_client=debug".to_string())
+                .unwrap_or_else(|_| "colmenis_test_client=debug".to_string())
                 .as_str(),
         )
         .init();
@@ -47,8 +48,8 @@ async fn main() {
     let channel = opts.channel.as_deref().unwrap_or("default");
     let kind = opts.kind.unwrap_or(9);
 
-    let keys = match std::env::var("BUZZ_PRIVATE_KEY") {
-        Ok(sk) => Keys::parse(&sk).expect("invalid BUZZ_PRIVATE_KEY"),
+    let keys = match std::env::var("COLMENIS_PRIVATE_KEY") {
+        Ok(sk) => Keys::parse(&sk).expect("invalid COLMENIS_PRIVATE_KEY"),
         Err(_) => Keys::generate(),
     };
     println!("Using pubkey: {}", keys.public_key());
@@ -66,7 +67,7 @@ async fn main() {
 
 async fn run_send(url: &str, keys: &Keys, channel: &str, message: &str, kind: u16) {
     println!("Connecting to {url}...");
-    let mut client = match BuzzTestClient::connect(url, keys).await {
+    let mut client = match ColmenisTestClient::connect(url, keys).await {
         Ok(c) => c,
         Err(e) => {
             eprintln!("Failed to connect: {e}");
@@ -94,7 +95,7 @@ async fn run_send(url: &str, keys: &Keys, channel: &str, message: &str, kind: u1
 
 async fn run_subscribe(url: &str, keys: &Keys, channel: &str, kind: u16) {
     println!("Connecting to {url}...");
-    let mut client = match BuzzTestClient::connect(url, keys).await {
+    let mut client = match ColmenisTestClient::connect(url, keys).await {
         Ok(c) => c,
         Err(e) => {
             eprintln!("Failed to connect: {e}");
@@ -140,7 +141,7 @@ async fn run_subscribe(url: &str, keys: &Keys, channel: &str, kind: u16) {
                 break;
             }
             Ok(_) => {}
-            Err(buzz_test_client::TestClientError::Timeout) => {
+            Err(colmenis_test_client::TestClientError::Timeout) => {
                 // Keep waiting.
             }
             Err(e) => {
@@ -209,10 +210,10 @@ fn parse_args(args: &[String]) -> CliOpts {
 
 fn print_help() {
     println!(
-        r#"buzz-test-cli — Manual testing CLI for the Buzz relay
+        r#"colmenis-test-cli — Manual testing CLI for the Colmenis relay
 
 USAGE:
-    buzz-test-cli [OPTIONS]
+    colmenis-test-cli [OPTIONS]
 
 OPTIONS:
     --url <URL>        Relay WebSocket URL [default: ws://localhost:3000]
@@ -224,13 +225,13 @@ OPTIONS:
 
 EXAMPLES:
     # Send a message to a channel
-    buzz-test-cli --channel my-channel --send "Hello, Buzz!"
+    colmenis-test-cli --channel my-channel --send "Hello, Colmenis!"
 
     # Subscribe and watch live events
-    buzz-test-cli --channel my-channel --subscribe
+    colmenis-test-cli --channel my-channel --subscribe
 
     # Use a different relay URL
-    buzz-test-cli --url ws://relay.example.com --channel test --subscribe
+    colmenis-test-cli --url ws://relay.example.com --channel test --subscribe
 "#
     );
 }

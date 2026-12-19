@@ -9,10 +9,10 @@ use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Duration;
 
 use axum::extract::ws::Message as WsMessage;
-use buzz_auth::Scope;
-use buzz_core::artifact_sync::{ArtifactSyncFilter, MAX_SYNC_EVENTS};
-use buzz_core::StoredEvent;
-use buzz_pubsub::EventTopic;
+use colmenis_auth::Scope;
+use colmenis_core::artifact_sync::{ArtifactSyncFilter, MAX_SYNC_EVENTS};
+use colmenis_core::StoredEvent;
+use colmenis_pubsub::EventTopic;
 use dashmap::DashMap;
 use nostr::{Alphabet, Event, Filter, JsonUtil, Kind, SingleLetterTag};
 use tokio::sync::{Notify, OwnedSemaphorePermit};
@@ -293,7 +293,7 @@ pub async fn watch_link(state: Arc<AppState>) {
 /// 5): order does not matter, because a sync reads the current head.
 pub(crate) async fn publish_reliably(
     state: &Arc<AppState>,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     topic: EventTopic,
     stored: &StoredEvent,
 ) {
@@ -303,7 +303,7 @@ pub(crate) async fn publish_reliably(
     if !LIVE_KINDS.contains(&stored.event.kind.as_u16()) {
         return;
     }
-    metrics::counter!("buzz_artifact_sync_publish_retry_total").increment(1);
+    metrics::counter!("colmenis_artifact_sync_publish_retry_total").increment(1);
     let state = Arc::clone(state);
     let tenant = tenant.clone();
     let event = stored.event.clone();
@@ -323,7 +323,7 @@ pub(crate) async fn publish_reliably(
 /// not fan the event out a second time when Redis echoes it back.
 async fn publish_once(
     state: &AppState,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     topic: EventTopic,
     event: &Event,
 ) -> bool {
@@ -613,7 +613,7 @@ async fn send_initial_set(
         .await
     {
         Ok(Ok(snapshot)) => snapshot,
-        Ok(Err(buzz_db::SnapshotDenied::Restricted)) => return Err(Stop::Close(RESTRICTED)),
+        Ok(Err(colmenis_db::SnapshotDenied::Restricted)) => return Err(Stop::Close(RESTRICTED)),
         Err(e) => {
             warn!(conn_id = %conn.conn_id, error_kind = %e.kind(), "artifact sync snapshot failed");
             return Err(Stop::Close(READ_FAILED));
@@ -995,8 +995,8 @@ mod tests {
     }
 
     fn conn_with_sub(owner: u64) -> (Arc<ConnectionState>, tokio::sync::mpsc::Receiver<WsMessage>) {
-        let tenant = buzz_core::TenantContext::resolved(
-            buzz_core::CommunityId::from_uuid(Uuid::new_v4()),
+        let tenant = colmenis_core::TenantContext::resolved(
+            colmenis_core::CommunityId::from_uuid(Uuid::new_v4()),
             "relay.example",
         );
         let (conn, rx) =

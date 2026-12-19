@@ -3,8 +3,8 @@
 use super::worker::HandlerOptions;
 use crate::RETRY_DELAY;
 use anyhow::{bail, ensure, Context, Result};
-use buzz_db::entity_deletion::{EntityDeletionStore, EntityLease, EntityStage};
-use buzz_db::user_deletion::{
+use colmenis_db::entity_deletion::{EntityDeletionStore, EntityLease, EntityStage};
+use colmenis_db::user_deletion::{
     account_batches::AccountBatchOptions, content_batches::ContentBatchOptions,
     profile_batches::ProfileBatchOptions, UserDeletionInventory,
 };
@@ -43,7 +43,7 @@ async fn execute_and_save(
     if let Some(community) = row.target_community_id {
         if row.stage != "delete_owned_community" || !options.delete {
             let state = store
-                .community_state(buzz_core::CommunityId::from_uuid(community))
+                .community_state(colmenis_core::CommunityId::from_uuid(community))
                 .await?;
             match state.as_str() {
                 "active" => {}
@@ -297,7 +297,7 @@ async fn handle_remaining_stage(
             };
             let mut output = options.batch_output(row);
             let summary = if options.delete {
-                let secret = std::env::var("BUZZ_RELAY_PRIVATE_KEY").ok();
+                let secret = std::env::var("COLMENIS_RELAY_PRIVATE_KEY").ok();
                 profiles
                     .delete_profile_stage(&batch, secret.as_deref(), (lease, row.id), &mut output)
                     .await?

@@ -2,8 +2,8 @@
 use super::api_error;
 use crate::state::AppState;
 use axum::{http::StatusCode, Json};
-use buzz_core::artifact::{route_filter, FilterRoute};
-use buzz_core::TenantContext;
+use colmenis_core::artifact::{route_filter, FilterRoute};
+use colmenis_core::TenantContext;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -67,7 +67,7 @@ async fn execute(
         }
         return super::artifact_sync::query(state, tenant, reader, &filters[0]).await;
     }
-    let query = buzz_core::artifact::parse_query(&filters[0])
+    let query = colmenis_core::artifact::parse_query(&filters[0])
         .map_err(|e| api_error(StatusCode::BAD_REQUEST, e))?;
     // The query's statement_timeout is the enforced execution budget.
     let (events, n) = state

@@ -1,6 +1,6 @@
 //! Standalone profile command. No workflow stages are enabled here.
 use anyhow::Result;
-use buzz_db::user_deletion::profile_batches::ProfileBatchOptions;
+use colmenis_db::user_deletion::profile_batches::ProfileBatchOptions;
 use uuid::Uuid;
 
 /// Scope and limits for offline profile cleanup.
@@ -30,12 +30,12 @@ pub struct Args {
 }
 
 fn parse_key(value: &str) -> std::result::Result<String, String> {
-    buzz_db::user_deletion::normalize_user_deletion_pubkey(value).map_err(|e| e.to_string())
+    colmenis_db::user_deletion::normalize_user_deletion_pubkey(value).map_err(|e| e.to_string())
 }
 
 pub(super) async fn run(args: Args) -> Result<i32> {
-    let db = buzz_db::Db::connect_cold_start(
-        buzz_db::DbConfig {
+    let db = colmenis_db::Db::connect_cold_start(
+        colmenis_db::DbConfig {
             database_url: crate::required_env("DATABASE_URL")?,
             max_connections: 1,
             min_connections: 0,
@@ -47,7 +47,7 @@ pub(super) async fn run(args: Args) -> Result<i32> {
     .await?;
     // Never parse, require or print a private key during preview.
     let secret = if args.delete {
-        std::env::var("BUZZ_RELAY_PRIVATE_KEY").ok()
+        std::env::var("COLMENIS_RELAY_PRIVATE_KEY").ok()
     } else {
         None
     };

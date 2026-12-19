@@ -1,4 +1,4 @@
-use buzz_audio_client::connection::{connect, parse_peers};
+use colmenis_audio_client::connection::{connect, parse_peers};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -192,5 +192,5 @@ async fn request_headers_reach_the_upgrade() {
     assert!(user_agent
         .to_str()
         .unwrap()
-        .starts_with("buzz-audio-client/"));
+        .starts_with("colmenis-audio-client/"));
 }

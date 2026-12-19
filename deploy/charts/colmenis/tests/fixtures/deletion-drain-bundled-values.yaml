@@ -1,4 +1,4 @@
-relayUrl: wss://buzz.example.com
+relayUrl: wss://colmenis.example.com
 ownerPubkey: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"
 postgresql:
   enabled: true

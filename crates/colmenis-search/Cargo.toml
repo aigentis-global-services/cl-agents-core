@@ -1,17 +1,17 @@
 [package]
-name = "buzz-search"
+name = "colmenis-search"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Community-scoped message search for Buzz: Postgres full-text search and OpenSearch"
+description = "Community-scoped message search for Colmenis: Postgres full-text search and OpenSearch"
 
 [dependencies]
-buzz-core   = { workspace = true }
-buzz-db     = { workspace = true }
-buzz-feature-flags = { workspace = true }
-buzz-datastore-tracing = { workspace = true }
+colmenis-core   = { workspace = true }
+colmenis-db     = { workspace = true }
+colmenis-feature-flags = { workspace = true }
+colmenis-datastore-tracing = { workspace = true }
 sqlx        = { workspace = true }
 uuid        = { workspace = true }
 thiserror   = { workspace = true }

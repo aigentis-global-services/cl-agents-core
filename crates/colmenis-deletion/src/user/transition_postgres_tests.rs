@@ -1,5 +1,5 @@
 use super::*;
-use buzz_db::Db;
+use colmenis_db::Db;
 use serde_json::Value;
 use sqlx::PgPool;
 use std::time::Duration;
@@ -42,11 +42,11 @@ impl TestStore {
 }
 fn inventory_digest(value: &Value) -> Result<String> {
     // Use the same public fingerprint operation as request preparation.
-    buzz_db::entity_deletion::inventory_digest(value)
+    colmenis_db::entity_deletion::inventory_digest(value)
 }
 
 async fn fixture() -> (TestStore, Uuid) {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap();
     let pool = PgPool::connect(&url).await.unwrap();
@@ -141,7 +141,7 @@ async fn expired_and_superseded_workers_cannot_change_any_execution_state() {
     sqlx::query("UPDATE entity_deletion_requests SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1")
         .bind(id).execute(&store.pool).await.unwrap();
     // Expiration alone rejects renewal, even before another worker claims.
-    assert!(buzz_db::deletion::is_stale_deletion_lease(
+    assert!(colmenis_db::deletion::is_stale_deletion_lease(
         &store
             .heartbeat(&old, Duration::from_secs(60))
             .await
@@ -173,7 +173,7 @@ async fn expired_and_superseded_workers_cannot_change_any_execution_state() {
             .unwrap_err(),
     ] {
         assert!(
-            buzz_db::deletion::is_stale_deletion_lease(&error),
+            colmenis_db::deletion::is_stale_deletion_lease(&error),
             "{error}"
         );
     }
@@ -213,7 +213,7 @@ async fn heartbeat_checks_authority_after_waiting_for_parent_lock() {
             .is_err()
     );
     blocker.commit().await.unwrap();
-    assert!(buzz_db::deletion::is_stale_deletion_lease(
+    assert!(colmenis_db::deletion::is_stale_deletion_lease(
         &renewal.await.unwrap_err()
     ));
 }

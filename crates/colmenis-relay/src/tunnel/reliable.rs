@@ -10,8 +10,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use buzz_core::CommunityId;
-use buzz_relay_mesh::{
+use colmenis_core::CommunityId;
+use colmenis_relay_mesh::{
     FencedHeader, GoodbyeReason, MeshError, MeshStream, MeshStreamFrame, Profile,
     RelayPeerTransport, RuntimeId, StreamHello, StreamRole,
 };
@@ -25,7 +25,7 @@ use super::directory::{
 
 /// Maximum reliable-stream application chunk per mesh frame.
 ///
-/// The wire cap is 16 MiB (`buzz_relay_mesh::wire::MAX_STREAM_FRAME`), but using
+/// The wire cap is 16 MiB (`colmenis_relay_mesh::wire::MAX_STREAM_FRAME`), but using
 /// 1 MiB chunks keeps per-frame allocations bounded and comfortably supports
 /// goose's 50 MiB HTTP bodies by streaming multiple ordered frames.
 pub const MAX_RELIABLE_PAYLOAD_BYTES: usize = 1024 * 1024;
@@ -663,8 +663,8 @@ fn spawn_lease_renewer_with_interval(
 mod tests {
     use std::sync::Mutex;
 
-    use buzz_relay_mesh::endpoint::MeshEndpoint;
-    use buzz_relay_mesh::{InboundHandler, MeshDatagram, PeerInfo};
+    use colmenis_relay_mesh::endpoint::MeshEndpoint;
+    use colmenis_relay_mesh::{InboundHandler, MeshDatagram, PeerInfo};
 
     use super::*;
 
@@ -676,9 +676,9 @@ mod tests {
         RuntimeId([byte; 32])
     }
 
-    fn pool() -> buzz_pubsub::RedisConnection {
+    fn pool() -> colmenis_pubsub::RedisConnection {
         let url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-        buzz_pubsub::redis_connection(&url).expect("create redis pool")
+        colmenis_pubsub::redis_connection(&url).expect("create redis pool")
     }
 
     async fn redis_directory_if_available() -> Option<SessionDirectory> {
@@ -753,7 +753,7 @@ mod tests {
     }
 
     struct DirectTransport {
-        peer: buzz_relay_mesh::peer::MeshPeer,
+        peer: colmenis_relay_mesh::peer::MeshPeer,
         opened: Mutex<Vec<(RuntimeId, StreamHello)>>,
     }
 
@@ -943,7 +943,7 @@ mod tests {
         let fifty_mib: usize = 50 * 1024 * 1024;
         let chunks = fifty_mib.div_ceil(MAX_RELIABLE_PAYLOAD_BYTES);
         assert_eq!(chunks, 50);
-        assert!(MAX_RELIABLE_PAYLOAD_BYTES < buzz_relay_mesh::wire::MAX_STREAM_FRAME as usize);
+        assert!(MAX_RELIABLE_PAYLOAD_BYTES < colmenis_relay_mesh::wire::MAX_STREAM_FRAME as usize);
     }
 
     #[allow(dead_code)]

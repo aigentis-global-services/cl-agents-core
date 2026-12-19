@@ -9,15 +9,15 @@
 //!   P3 context-fit regression — an oversized output budget (150k tokens)
 //!      must FAIL with the router's context error (proves the router's fit
 //!      gate — the failure mode the 1024 preset cap protects against).
-//!   P4 agentic tool use     — agent + buzz-dev-mcp writes a file on disk.
+//!   P4 agentic tool use     — agent + colmenis-dev-mcp writes a file on disk.
 //!
 //! The serve node is the same `mesh_llm_sdk::serve` path Share-compute uses
 //! (publish off, mdns, loopback). The agent legs spawn the real
-//! `buzz-agent` binary with the exact env vars the relay-mesh preset ships.
+//! `colmenis-agent` binary with the exact env vars the relay-mesh preset ships.
 //!
 //! Hardware-gated, not CI. Run:
-//!   cargo build --release -p buzz-agent -p buzz-dev-mcp
-//!   cargo run -p buzz-relay --example mesh_agent_e2e
+//!   cargo build --release -p colmenis-agent -p colmenis-dev-mcp
+//!   cargo run -p colmenis-relay --example mesh_agent_e2e
 //! Env: MESH_E2E_MODEL overrides the served model ref.
 use std::process::Stdio;
 use std::time::Duration;
@@ -138,8 +138,8 @@ async fn run() -> anyhow::Result<()> {
 
     // P3: regression — an output budget no served model's context can hold
     // must be rejected by the router with the context-fit error (the failure
-    // mode that broke relay-mesh agents when buzz-agent's default 32768
-    // budget met a 32k-context model). 150k output: passes buzz-agent's own
+    // mode that broke relay-mesh agents when colmenis-agent's default 32768
+    // budget met a 32k-context model). 150k output: passes colmenis-agent's own
     // config validation (must stay under its 200k max_context_tokens) but
     // with the router's +25% margin overflows even 128k-context models like
     // GLM-4.7-Flash.
@@ -166,18 +166,18 @@ async fn run() -> anyhow::Result<()> {
         }
     }
 
-    // P4: agentic tool use via buzz-dev-mcp — write a real file inside the
+    // P4: agentic tool use via colmenis-dev-mcp — write a real file inside the
     // isolated ACP working directory. The MCP sandbox intentionally rejects
     // nonexistent absolute paths outside that root.
     let marker_name = format!("mesh-e2e-{}.txt", std::process::id());
     let prompt = format!(
-        "Use your developer tools to create {marker_name} in the current working directory containing exactly the text BUZZ_OK (no quotes, no newline commentary). Then confirm."
+        "Use your developer tools to create {marker_name} in the current working directory containing exactly the text COLMENIS_OK (no quotes, no newline commentary). Then confirm."
     );
-    let mcp = vec![("dev".to_string(), repo_bin("buzz-dev-mcp")?)];
+    let mcp = vec![("dev".to_string(), repo_bin("colmenis-dev-mcp")?)];
     let (r, marker) =
         agent_chat_with_marker(&base, "mesh", None, &prompt, &mcp, &marker_name).await;
     let file_ok = std::fs::read_to_string(&marker)
-        .map(|c| c.contains("BUZZ_OK"))
+        .map(|c| c.contains("COLMENIS_OK"))
         .unwrap_or(false);
     match r {
         Ok(text) => record(
@@ -226,7 +226,7 @@ fn repo_bin(name: &str) -> anyhow::Result<String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Spawn the real buzz-agent with relay-mesh preset env and drive one ACP
+/// Spawn the real colmenis-agent with relay-mesh preset env and drive one ACP
 /// session/prompt over stdio. Returns the concatenated agent message text,
 /// or Err carrying the agent's error message.
 async fn agent_chat(
@@ -261,7 +261,7 @@ async fn agent_chat_in_isolated_home(
     prompt: &str,
     mcp_servers: &[(String, String)],
 ) -> (anyhow::Result<String>, std::path::PathBuf) {
-    let agent = match repo_bin("buzz-agent") {
+    let agent = match repo_bin("colmenis-agent") {
         Ok(agent) => agent,
         Err(error) => return (Err(error), std::path::PathBuf::new()),
     };
@@ -277,16 +277,16 @@ async fn agent_chat_in_isolated_home(
         .env("PATH", std::env::var("PATH").unwrap_or_default())
         .env("HOME", &home)
         // The transport subset of apply_relay_mesh_env(): provider, base URL,
-        // model, key, and chat API. Not BUZZ_AGENT_REQUIRE_REPLY, which needs
-        // Buzz's publish tools to mean anything.
-        .env("BUZZ_AGENT_PROVIDER", "openai")
-        .env("BUZZ_AGENT_MODEL", model)
+        // model, key, and chat API. Not COLMENIS_AGENT_REQUIRE_REPLY, which needs
+        // Colmenis's publish tools to mean anything.
+        .env("COLMENIS_AGENT_PROVIDER", "openai")
+        .env("COLMENIS_AGENT_MODEL", model)
         .env("OPENAI_COMPAT_BASE_URL", base)
         .env("OPENAI_COMPAT_MODEL", model)
-        .env("OPENAI_COMPAT_API_KEY", "buzz-mesh-local")
+        .env("OPENAI_COMPAT_API_KEY", "colmenis-mesh-local")
         .env("OPENAI_COMPAT_API", "chat")
-        .env("BUZZ_AGENT_MAX_OUTPUT_TOKENS", "4096")
-        // No BUZZ_AGENT_THINKING_EFFORT: apply_relay_mesh_env() deliberately
+        .env("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", "4096")
+        // No COLMENIS_AGENT_THINKING_EFFORT: apply_relay_mesh_env() deliberately
         // leaves it unset so each model's chat template picks its own default.
         // Pinning a value here would test a config the product does not ship.
         .stdin(Stdio::piped())
@@ -296,7 +296,7 @@ async fn agent_chat_in_isolated_home(
     // router's context-fit rejection. Normal and tool turns leave it unset,
     // matching the desktop provider path.
     if let Some(value) = max_output_tokens {
-        command.env("BUZZ_AGENT_MAX_OUTPUT_TOKENS", value);
+        command.env("COLMENIS_AGENT_MAX_OUTPUT_TOKENS", value);
     }
     let mut child = match command.spawn() {
         Ok(child) => child,

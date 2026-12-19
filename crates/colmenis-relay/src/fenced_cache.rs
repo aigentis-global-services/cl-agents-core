@@ -2,7 +2,7 @@
 //! invalidation.
 //!
 //! An entry is served for the cache's `max_age` after the read that produced
-//! it checked out its connection (see [`buzz_db::ReadAt`]), and concurrent
+//! it checked out its connection (see [`colmenis_db::ReadAt`]), and concurrent
 //! misses for one key share one read through [`SharedReads`].
 //!
 //! A read that began before an invalidation must not refill the entry the
@@ -94,10 +94,10 @@ where
         &self,
         key: K,
         read: Read,
-    ) -> Result<V, buzz_db::DbError>
+    ) -> Result<V, colmenis_db::DbError>
     where
         Read: FnOnce() -> ReadFuture,
-        ReadFuture: Future<Output = Result<buzz_db::ReadAt<V>, buzz_db::DbError>>,
+        ReadFuture: Future<Output = Result<colmenis_db::ReadAt<V>, colmenis_db::DbError>>,
     {
         if let Some(value) = self.fresh(&key) {
             metrics::counter!(self.hits).increment(1);
@@ -200,8 +200,8 @@ mod tests {
         ))
     }
 
-    fn read_at(value: bool) -> Result<buzz_db::ReadAt<bool>, buzz_db::DbError> {
-        Ok(buzz_db::ReadAt {
+    fn read_at(value: bool) -> Result<colmenis_db::ReadAt<bool>, colmenis_db::DbError> {
+        Ok(colmenis_db::ReadAt {
             value,
             read_at: Instant::now(),
         })
@@ -361,7 +361,7 @@ mod tests {
     async fn errors_are_not_cached() {
         let cache = cache();
         let failed = cache
-            .get(1, || async { Err(buzz_db::DbError::AuthEventRejected) })
+            .get(1, || async { Err(colmenis_db::DbError::AuthEventRejected) })
             .await;
         assert!(failed.is_err());
         assert!(cache.entry(&1).is_none());

@@ -4,7 +4,7 @@
 //! nostr message in the DB, authored by the relay moderation key:
 //!
 //! 1. Create/reuse the two-party DM channel `{relay mod key, user}` via the
-//!    participant-hash-idempotent DM model (`buzz-db/src/dm.rs`).
+//!    participant-hash-idempotent DM model (`colmenis-db/src/dm.rs`).
 //! 2. Emit kind:39000 discovery with `hidden`, `t=dm`, and `p` tags.
 //! 3. Insert a relay-signed kind:9 with `h=<dm_channel_id>`.
 //! 4. Publish a relay kind:0 profile named "{Community} Moderation".
@@ -25,8 +25,8 @@ use nostr::{EventBuilder, Kind, Tag};
 use tracing::warn;
 use uuid::Uuid;
 
-use buzz_core::kind::{event_kind_u32, KIND_MEMBER_ADDED_NOTIFICATION, KIND_STREAM_MESSAGE};
-use buzz_core::tenant::TenantContext;
+use colmenis_core::kind::{event_kind_u32, KIND_MEMBER_ADDED_NOTIFICATION, KIND_STREAM_MESSAGE};
+use colmenis_core::tenant::TenantContext;
 
 use super::event::dispatch_persistent_event;
 use super::side_effects::{
@@ -133,7 +133,7 @@ pub async fn send_moderation_notice(
     // gate on was_created (see comment at step 2).
     if was_created {
         metrics::counter!(
-            "buzz_channels_created_total",
+            "colmenis_channels_created_total",
             "community" => tenant.host().to_owned(),
             "type" => "dm"
         )
@@ -323,7 +323,7 @@ mod tests {
 
     fn tenant() -> TenantContext {
         TenantContext::resolved(
-            buzz_core::CommunityId::from_uuid(Uuid::new_v4()),
+            colmenis_core::CommunityId::from_uuid(Uuid::new_v4()),
             "example.org",
         )
     }

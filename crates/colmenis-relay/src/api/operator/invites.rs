@@ -99,7 +99,7 @@ pub async fn mint_community_invite(
         .mint_relay_invite_as_admin(community, &actor, ttl, max_uses)
         .await
         .map_err(|error| match error {
-            buzz_db::DbError::InviteIssuerNotAdmin => {
+            colmenis_db::DbError::InviteIssuerNotAdmin => {
                 slot.finish(AuthResult::Denied(AuthReason::NotRelayAdmin));
                 coded_api_error(
                     StatusCode::FORBIDDEN,
@@ -107,7 +107,7 @@ pub async fn mint_community_invite(
                     "only relay owners and admins can create invites",
                 )
             }
-            buzz_db::DbError::InviteRestricted => {
+            colmenis_db::DbError::InviteRestricted => {
                 slot.finish(AuthResult::Denied(AuthReason::Restricted));
                 with_code(map_mint_error(error), "restricted")
             }

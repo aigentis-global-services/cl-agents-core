@@ -12,8 +12,8 @@ use std::fmt;
 use std::str::FromStr;
 use std::time::Duration;
 
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Row, Transaction};
@@ -42,7 +42,7 @@ pub const OWNER_DELETION_ACKNOWLEDGEMENT_VERSION: i32 = 1;
 /// its entire run; destructive catalog validation, purge, and final logical
 /// verification hold the shared transaction-scoped counterpart. Exact catalog
 /// equality is therefore stable for the whole destructive interval, not just
-/// the instant it is checked. The value is arbitrary (ASCII `buzzdel1`) but
+/// the instant it is checked. The value is arbitrary (ASCII `colmenisdel1`) but
 /// permanently stable: changing it silently drops the exclusion contract
 /// against replicas still holding the old key during a rolling deploy.
 pub const SCHEMA_DESTRUCTION_LOCK_KEY: i64 = 0x62757a7a64656c31;
@@ -139,7 +139,7 @@ pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
 /// one present or absent; when present, the purge deletes its rows and
 /// verification proves it empty. That keeps community deletion working before
 /// the drop, after it, in a mixed fleet, and for a request approved before the
-/// drop and executed after it: `validate_approved_schema` in `buzz-deletion`
+/// drop and executed after it: `validate_approved_schema` in `colmenis-deletion`
 /// accepts a frozen table from this list that is no longer live, and no other.
 ///
 /// The list is separate from [`PENDING_SCOPED_TABLES`] because the two
@@ -174,7 +174,7 @@ pub const PENDING_SCOPED_TABLES: &[&str] = &[
 ///
 /// An approved catalog is otherwise exact: the executor rejects a frozen table
 /// that is gone and any table added after approval that is not listed here
-/// (`validate_approved_schema` in `buzz-deletion`). Each entry must be one
+/// (`validate_approved_schema` in `colmenis-deletion`). Each entry must be one
 /// this release purges and verifies, in [`EXPECTED_SCOPED_TABLES`] or
 /// [`PENDING_SCOPED_TABLES`]. A table stays here after it moves out of
 /// `PENDING_SCOPED_TABLES`, so a request approved before its migration still
@@ -911,7 +911,7 @@ impl DeletionStore {
 
     /// Check deletion control-plane/schema connectivity.
     ///
-    /// Probe the deployed catalog rather than SQLx's migration ledger. Buzz also
+    /// Probe the deployed catalog rather than SQLx's migration ledger. Colmenis also
     /// supports desired-state schema application through `pgschema`, which creates
     /// the same deletion objects without creating `_sqlx_migrations`.
     pub async fn ping(&self) -> bool {
@@ -3592,7 +3592,7 @@ async fn transition_community(
 /// be `active` and not tombstoned. Refusal is [`DbError::AccessDenied`];
 /// a lock timeout surfaces as the underlying `55P03` database error. The
 /// lock is transaction-scoped, so commit, rollback, or a dropped transaction
-/// releases it. Crates outside `buzz-db` that own their own transactions
+/// releases it. Crates outside `colmenis-db` that own their own transactions
 /// (the audit chain) admit through this function.
 pub async fn guard_community_write(
     tx: &mut Transaction<'_, Postgres>,
@@ -4803,7 +4803,7 @@ pub(crate) mod postgres_tests {
         })
         .await
         .expect("connect deletion test DB");
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             db.migrate().await.expect("migrate deletion test DB");
         }
         let store = db.deletion_store();
@@ -5926,9 +5926,11 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
     }
 
     async fn contender_db(application_name: &str) -> Db {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1 -- local test-only credentials
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            }); // sadscan:disable np.postgres.1 -- local test-only credentials
         let options = PgConnectOptions::from_str(&database_url)
             .expect("parse test database URL")
             .application_name(application_name);
@@ -8000,18 +8002,18 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
             .block_preclaim_setup(
                 request.id,
                 "pre_claim:service_setup",
-                "BUZZ_S3_ENDPOINT is required",
+                "COLMENIS_S3_ENDPOINT is required",
             )
             .await
             .expect("record setup failure");
         assert_eq!(blocked.stage, DeletionStage::Approved);
         assert_eq!(
             blocked.blocked_reason.as_deref(),
-            Some("BUZZ_S3_ENDPOINT is required")
+            Some("COLMENIS_S3_ENDPOINT is required")
         );
         assert_eq!(
             blocked.last_error.as_deref(),
-            Some("BUZZ_S3_ENDPOINT is required")
+            Some("COLMENIS_S3_ENDPOINT is required")
         );
         assert!(blocked.lease_owner.is_none());
         let inspection = store.inspect(request.id).await.expect("inspect failure");
@@ -8023,7 +8025,7 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         assert_eq!(checkpoint.status, "failed");
         assert_eq!(
             checkpoint.error.as_deref(),
-            Some("BUZZ_S3_ENDPOINT is required")
+            Some("COLMENIS_S3_ENDPOINT is required")
         );
         assert_eq!(checkpoint.attempts, 1);
         assert!(checkpoint.completed_at.is_none());
@@ -8036,17 +8038,17 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
             .block_preclaim_setup(
                 request.id,
                 "pre_claim:service_setup",
-                "BUZZ_REDIS_URL is required",
+                "COLMENIS_REDIS_URL is required",
             )
             .await
             .expect("record repeated setup failure");
         assert_eq!(
             blocked_again.blocked_reason.as_deref(),
-            Some("BUZZ_REDIS_URL is required")
+            Some("COLMENIS_REDIS_URL is required")
         );
         assert_eq!(
             blocked_again.last_error.as_deref(),
-            Some("BUZZ_REDIS_URL is required")
+            Some("COLMENIS_REDIS_URL is required")
         );
         let repeated = store
             .inspect(request.id)
@@ -8061,14 +8063,14 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         assert_eq!(checkpoint.attempts, 2);
         assert_eq!(
             checkpoint.error.as_deref(),
-            Some("BUZZ_REDIS_URL is required")
+            Some("COLMENIS_REDIS_URL is required")
         );
         assert_eq!(
             checkpoint
                 .detail
                 .get("error")
                 .and_then(|value| value.as_str()),
-            Some("BUZZ_REDIS_URL is required")
+            Some("COLMENIS_REDIS_URL is required")
         );
         assert!(checkpoint.completed_at.is_none());
     }
@@ -8454,9 +8456,11 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
     /// disturb the shared test database. Returns the admin pool and the
     /// scratch database guard, which drops the database.
     async fn scratch_desired_state_database(prefix: &str) -> (PgPool, ScratchDb) {
-        let base_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let base_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string());
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            });
         let admin = PgPool::connect(&base_url)
             .await
             .expect("connect admin database");
@@ -8528,7 +8532,7 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn deletion_whole_tenant_stages_outlive_the_writer_statement_timeout() {
-        let (admin, probe_db) = scratch_desired_state_database("buzz_deletion_cap").await;
+        let (admin, probe_db) = scratch_desired_state_database("colmenis_deletion_cap").await;
         let db = Db::new(&DbConfig {
             database_url: probe_db.url().to_owned(),
             max_connections: 5,
@@ -9409,10 +9413,12 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         // scenario in a dedicated database so concurrent purge/verify tests
         // never observe the drifted surface; advisory locks are also
         // per-database, so the parked migration lock cannot stall them.
-        let base_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let base_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string());
-        let probe_db = ScratchDb::create(&base_url, "buzz_lock_probe").await;
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            });
+        let probe_db = ScratchDb::create(&base_url, "colmenis_lock_probe").await;
         let db = Db::new(&DbConfig {
             database_url: probe_db.url().to_owned(),
             max_connections: 5,
@@ -10280,7 +10286,7 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn desired_state_schema_bootstrap_progresses_beyond_fencing() {
-        let (_, probe_db) = scratch_desired_state_database("buzz_desired_state").await;
+        let (_, probe_db) = scratch_desired_state_database("colmenis_desired_state").await;
 
         let db = Db::new(&DbConfig {
             database_url: probe_db.url().to_owned(),

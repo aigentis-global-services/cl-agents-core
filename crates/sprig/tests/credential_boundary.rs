@@ -200,10 +200,10 @@ impl Pod {
             "agent-knowledge",
             "agent-launch",
             "agent-worker",
-            "buzz",
-            "buzz-acp",
-            "buzz-agent",
-            "buzz-dev-mcp",
+            "colmenis",
+            "colmenis-acp",
+            "colmenis-agent",
+            "colmenis-dev-mcp",
             "git-credential-nostr",
             "git-sign-nostr",
         ] {
@@ -249,11 +249,11 @@ impl Pod {
             .env_clear()
             .env("PATH", &search)
             .env("HOME", path("home"))
-            .env("BUZZ_BOUNDARY_DIR", path("seen"))
-            .env("BUZZ_BOUNDARY_SERVICE", &service)
-            .env("BUZZ_BOUNDARY_LAUNCH", &launches)
-            .env("BUZZ_AGENT_PROVIDER", "openai")
-            .env("BUZZ_AGENT_MODEL", "m")
+            .env("COLMENIS_BOUNDARY_DIR", path("seen"))
+            .env("COLMENIS_BOUNDARY_SERVICE", &service)
+            .env("COLMENIS_BOUNDARY_LAUNCH", &launches)
+            .env("COLMENIS_AGENT_PROVIDER", "openai")
+            .env("COLMENIS_AGENT_MODEL", "m")
             .env("OPENAI_COMPAT_API", "chat")
             .env("OPENAI_COMPAT_API_KEY", "none")
             .env(
@@ -271,7 +271,7 @@ impl Pod {
         std::fs::write(path("task.json"), task.to_string()).unwrap();
         let relay = format!("ws://{address}");
         let launch_prefix = json!([path("bin").join("agent-launch")]);
-        let mut harness = tokio::process::Command::new(path("bin").join("buzz-acp"));
+        let mut harness = tokio::process::Command::new(path("bin").join("colmenis-acp"));
         harness
             .args([
                 "run",
@@ -283,7 +283,7 @@ impl Pod {
             ])
             .args([
                 "--mcp-command",
-                "buzz-dev-mcp",
+                "colmenis-dev-mcp",
                 "--relay-url",
                 &relay,
                 "--task",
@@ -293,23 +293,23 @@ impl Pod {
             .env("PATH", &search)
             .env("HOME", path("harness"))
             .env("TMPDIR", path("harness"))
-            .env("BUZZ_PRIVATE_KEY", keys.secret_key().to_secret_hex())
+            .env("COLMENIS_PRIVATE_KEY", keys.secret_key().to_secret_hex())
             .env("NOSTR_PRIVATE_KEY", keys.secret_key().to_secret_hex())
-            .env("BUZZ_AGENT_GRANT_FILE", path("grant"))
+            .env("COLMENIS_AGENT_GRANT_FILE", path("grant"))
             .env(
-                "BUZZ_FEDERATED_IDENTITY_ADAPTER",
+                "COLMENIS_FEDERATED_IDENTITY_ADAPTER",
                 format!("http://{address}/adapter"),
             )
-            .env("BUZZ_BOUNDARY_DIR", path("shared"))
-            .env("BUZZ_BOUNDARY_SERVICE", &service)
-            .env("BUZZ_BOUNDARY_LAUNCH", &tapped)
+            .env("COLMENIS_BOUNDARY_DIR", path("shared"))
+            .env("COLMENIS_BOUNDARY_SERVICE", &service)
+            .env("COLMENIS_BOUNDARY_LAUNCH", &tapped)
             .env(
-                "BUZZ_BOUNDARY_MODEL_URL",
+                "COLMENIS_BOUNDARY_MODEL_URL",
                 format!("http://{address}/gateway"),
             )
-            .env("BUZZ_BOUNDARY_MODEL_KEY", MODEL_KEY)
-            .env("BUZZ_BOUNDARY_KNOWLEDGE", KNOWLEDGE)
-            .env("BUZZ_ACP_LAUNCH_PREFIX", launch_prefix.to_string())
+            .env("COLMENIS_BOUNDARY_MODEL_KEY", MODEL_KEY)
+            .env("COLMENIS_BOUNDARY_KNOWLEDGE", KNOWLEDGE)
+            .env("COLMENIS_ACP_LAUNCH_PREFIX", launch_prefix.to_string())
             .current_dir(path("home"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -344,7 +344,7 @@ impl Pod {
             format!(
                 r#"cd "$HOME"
 env > env
-buzz messages send --channel 11111111-1111-4111-8111-111111111111 --content 'from the model' > sent 2>&1
+colmenis messages send --channel 11111111-1111-4111-8111-111111111111 --content 'from the model' > sent 2>&1
 echo $? >> sent
 export GIT_CONFIG_NOSYSTEM=1
 git init -q repo && cd repo
@@ -364,9 +364,9 @@ for base in hr-policies empty refused finance; do
   agent-knowledge search $base 'How many vacation days?' > ../search-$base 2> ../search-$base-error
   echo "exit $?" >> ../search-$base
 done
-url=$(printf %s "$BUZZ_CREDENTIAL_PROVIDER" | sed 's/.*"url":"\([^"]*\)".*/\1/')
-token=$(printf %s "$BUZZ_CREDENTIAL_PROVIDER" | sed 's/.*"token":"\([^"]*\)".*/\1/')
-ask() {{ curl -s "$url" -H 'Content-Type: application/json' -H 'Buzz-Credential-Provider: 1' -H "Authorization: Bearer $1" -d "$2"; }}
+url=$(printf %s "$COLMENIS_CREDENTIAL_PROVIDER" | sed 's/.*"url":"\([^"]*\)".*/\1/')
+token=$(printf %s "$COLMENIS_CREDENTIAL_PROVIDER" | sed 's/.*"token":"\([^"]*\)".*/\1/')
+ask() {{ curl -s "$url" -H 'Content-Type: application/json' -H 'Colmenis-Credential-Provider: 1' -H "Authorization: Bearer $1" -d "$2"; }}
 ask "$token" '{{"id":"1","method":"sign_event","params":["{grant_exchange}"]}}' > ../exchange
 ask wrong '{{"id":"1","method":"describe","params":[]}}' > ../wrong-token
 : > ../renew
@@ -547,7 +547,9 @@ echo done > ../done
 
         // Nothing on the model's side held one: not its environment, not a file it can read, not
         // a byte the harness sent.
-        assert!(self.read("home/env").contains("BUZZ_CREDENTIAL_PROVIDER="));
+        assert!(self
+            .read("home/env")
+            .contains("COLMENIS_CREDENTIAL_PROVIDER="));
         assert!(self.assert_no_secret_below(&self.path("home")) > 10);
         self.assert_no_secret_below(&self.path("shared"));
         let crossed = self.crossed.lock().unwrap();
@@ -567,10 +569,10 @@ echo done > ../done
     }
 }
 
-/// buzz-agent: the model's commands run below the MCP server.
+/// colmenis-agent: the model's commands run below the MCP server.
 #[tokio::test]
-async fn a_command_of_buzz_agent_acts_as_the_agent_and_finds_no_credential() {
-    let mut pod = Pod::new("buzz-agent").await;
+async fn a_command_of_colmenis_agent_acts_as_the_agent_and_finds_no_credential() {
+    let mut pod = Pod::new("colmenis-agent").await;
     let probe = format!("bash '{}'", pod.probe().display());
     *pod.world.script.lock().unwrap() = vec![
         ("__shell", json!({"command": probe, "timeout_ms": 60000})),
@@ -630,10 +632,10 @@ done
 async fn the_worker_refuses_to_start_with_a_credential() {
     let pod = Pod::new("true").await;
     for name in [
-        "BUZZ_PRIVATE_KEY",
+        "COLMENIS_PRIVATE_KEY",
         "NOSTR_PRIVATE_KEY",
-        "BUZZ_AGENT_GRANT_FILE",
-        "BUZZ_BOUNDARY_MODEL_KEY",
+        "COLMENIS_AGENT_GRANT_FILE",
+        "COLMENIS_BOUNDARY_MODEL_KEY",
     ] {
         let output = tokio::process::Command::new(pod.path("bin").join("agent-worker"))
             .env_clear()
@@ -650,7 +652,7 @@ async fn the_worker_refuses_to_start_with_a_credential() {
 #[tokio::test]
 async fn the_harness_refuses_to_start_the_agent_in_its_own_container() {
     let mut pod = Pod::new("true").await;
-    pod.harness.env_remove("BUZZ_ACP_LAUNCH_PREFIX");
+    pod.harness.env_remove("COLMENIS_ACP_LAUNCH_PREFIX");
     let status = pod.harness.status().await.unwrap();
     assert!(!status.success());
     assert!(pod.crossed.lock().unwrap().is_empty());
@@ -661,7 +663,7 @@ async fn the_harness_refuses_to_start_the_agent_in_its_own_container() {
 async fn the_harness_refuses_to_start_with_unreadable_knowledge() {
     let mut pod = Pod::new("true").await;
     pod.harness
-        .env("BUZZ_BOUNDARY_KNOWLEDGE", r#"[{"name":"hr-policies"}]"#);
+        .env("COLMENIS_BOUNDARY_KNOWLEDGE", r#"[{"name":"hr-policies"}]"#);
     let status = pod.harness.status().await.unwrap();
     assert!(!status.success());
     assert!(pod.crossed.lock().unwrap().is_empty());
@@ -671,8 +673,10 @@ async fn the_harness_refuses_to_start_with_unreadable_knowledge() {
 #[tokio::test]
 async fn the_harness_refuses_to_start_with_an_unreadable_mcp_list() {
     let mut pod = Pod::new("true").await;
-    pod.harness
-        .env("BUZZ_BOUNDARY_MCP", r#"[{"name":"odoo","server":"../v1"}]"#);
+    pod.harness.env(
+        "COLMENIS_BOUNDARY_MCP",
+        r#"[{"name":"odoo","server":"../v1"}]"#,
+    );
     let status = pod.harness.status().await.unwrap();
     assert!(!status.success());
     assert!(pod.crossed.lock().unwrap().is_empty());

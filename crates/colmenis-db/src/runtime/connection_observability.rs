@@ -159,7 +159,7 @@ pub(crate) struct DbConnectionStepAttempt {
 impl DbConnectionStepAttempt {
     pub(crate) fn start(pool_role: DbPoolRole, step: DbConnectionStep) -> Self {
         metrics::counter!(
-            "buzz_db_connection_step_started_total",
+            "colmenis_db_connection_step_started_total",
             "pool_role" => pool_role.as_str(),
             "step" => step.as_str(),
         )
@@ -226,7 +226,7 @@ fn record_terminal(
     elapsed: Option<Duration>,
 ) {
     metrics::counter!(
-        "buzz_db_connection_step_attempts_total",
+        "colmenis_db_connection_step_attempts_total",
         "pool_role" => pool_role.as_str(),
         "step" => step.as_str(),
         "outcome" => outcome.as_str(),
@@ -234,7 +234,7 @@ fn record_terminal(
     .increment(1);
     if let Some(elapsed) = elapsed {
         metrics::histogram!(
-            "buzz_db_connection_step_duration_seconds",
+            "colmenis_db_connection_step_duration_seconds",
             "pool_role" => pool_role.as_str(),
             "step" => step.as_str(),
         )
@@ -294,7 +294,7 @@ mod tests {
             match value {
                 DebugValue::Counter(value) => {
                     assert_eq!(value, 1);
-                    if key.key().name() == "buzz_db_connection_step_attempts_total" {
+                    if key.key().name() == "colmenis_db_connection_step_attempts_total" {
                         assert_eq!(labels.get("outcome"), Some(&"cancelled"));
                     }
                 }

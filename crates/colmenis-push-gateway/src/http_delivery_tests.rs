@@ -119,7 +119,7 @@ async fn fixture_with_store(
         application: Arc::new(ApplicationRuntime {
             app_attest: Arc::new(
                 AppAttestVerifier::new(
-                    "TEAMID.com.example.buzz".into(),
+                    "TEAMID.com.example.colmenis".into(),
                     include_bytes!("../tests/fixtures/apple-app-attestation-root.pem").to_vec(),
                 )
                 .unwrap(),
@@ -136,6 +136,7 @@ async fn fixture_with_store(
         )),
         now,
         accepting: Arc::new(AtomicBool::new(true)),
+        audiences: Arc::default(),
     });
     let body = serde_json::to_vec(&serde_json::json!({
         "v": 1, "endpoint_grant": grant, "request_id": Uuid::new_v4(), "expires_at": now() + 60,

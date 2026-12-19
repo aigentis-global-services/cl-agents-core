@@ -3,8 +3,8 @@
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use buzz_core::CommunityId;
-use buzz_db::community_auth::{CommunityAuthPolicy, POLICY_LEASE_MAX_AGE};
+use colmenis_core::CommunityId;
+use colmenis_db::community_auth::{CommunityAuthPolicy, POLICY_LEASE_MAX_AGE};
 
 #[derive(Clone, Copy)]
 struct Entry {

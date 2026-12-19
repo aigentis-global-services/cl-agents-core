@@ -18,12 +18,12 @@ use axum::{
     Json,
 };
 use base64::Engine;
-use buzz_audit::{AuditAction, NewAuditEntry};
-use buzz_auth::DenialClass;
-use buzz_core::tenant::TenantContext;
-use buzz_media::auth::BlossomStrictness;
-use buzz_media::thumbnail::{Thumb, JPEG};
-use buzz_media::{
+use colmenis_audit::{AuditAction, NewAuditEntry};
+use colmenis_auth::DenialClass;
+use colmenis_core::tenant::TenantContext;
+use colmenis_media::auth::BlossomStrictness;
+use colmenis_media::thumbnail::{Thumb, JPEG};
+use colmenis_media::{
     BlobDescriptor, BlossomDenialKind, MediaError, UploadAttribution, UploadNetworkInfo,
 };
 
@@ -163,7 +163,7 @@ impl From<MediaError> for MediaDenial {
 
 fn should_stream_as_video(sniff: &[u8]) -> bool {
     infer::get(sniff).is_some_and(|kind| kind.mime_type() == "video/mp4")
-        || buzz_media::looks_like_iso_bmff(sniff)
+        || colmenis_media::looks_like_iso_bmff(sniff)
 }
 
 fn upload_route_mode(path: &str) -> Result<UploadRouteMode, MediaError> {
@@ -198,7 +198,7 @@ impl Drop for UploadPermit {
 
 fn upload_rate_limited(
     state: &AppState,
-    community_id: buzz_core::CommunityId,
+    community_id: colmenis_core::CommunityId,
     pubkey: &nostr::PublicKey,
 ) -> bool {
     let key = (community_id, pubkey.to_bytes());
@@ -223,7 +223,7 @@ fn upload_rate_limited(
 
 fn acquire_upload_permit(
     state: &AppState,
-    community_id: buzz_core::CommunityId,
+    community_id: colmenis_core::CommunityId,
     pubkey: &nostr::PublicKey,
 ) -> Result<UploadPermit, MediaError> {
     let global = state
@@ -248,13 +248,13 @@ fn acquire_upload_permit(
 }
 
 /// Build per-event upload attribution when upload records are enabled
-/// (`BUZZ_MEDIA_UPLOAD_RECORDS`). Returns `None` when the feature is off —
+/// (`COLMENIS_MEDIA_UPLOAD_RECORDS`). Returns `None` when the feature is off —
 /// the upload pipeline then writes no `_uploads/` record at all.
 ///
 /// - `uploader_name` is the uploader's current display name in the bound
 ///   community (best-effort label; lookup failure degrades to absent).
 /// - `net.ip` is read from the operator-configured trusted edge header
-///   (`BUZZ_MEDIA_UPLOAD_IP_HEADER`) and validated as a public IP —
+///   (`COLMENIS_MEDIA_UPLOAD_IP_HEADER`) and validated as a public IP —
 ///   fail-empty: missing/malformed/non-public values record nothing. The
 ///   socket address is never used; behind a sidecar it is meaningless, and a
 ///   wrong address is worse than none.
@@ -284,8 +284,8 @@ async fn upload_attribution(
             .and_then(|h| headers.get(h))
             .and_then(|v| v.to_str().ok())
     };
-    let ip = header_value(&cfg.upload_ip_header).and_then(buzz_media::parse_public_ip);
-    let port = ip.and(header_value(&cfg.upload_port_header).and_then(buzz_media::parse_port));
+    let ip = header_value(&cfg.upload_ip_header).and_then(colmenis_media::parse_public_ip);
+    let port = ip.and(header_value(&cfg.upload_port_header).and_then(colmenis_media::parse_port));
 
     Some(UploadAttribution {
         uploader_name,
@@ -294,7 +294,7 @@ async fn upload_attribution(
 }
 
 fn serving_write_error(error: anyhow::Error) -> MediaError {
-    if buzz_deletion::ServingWriteGuard::acquisition_is_fenced(&error) {
+    if colmenis_deletion::ServingWriteGuard::acquisition_is_fenced(&error) {
         MediaError::CommunityWriteFenced
     } else {
         MediaError::ServiceUnavailable
@@ -346,7 +346,7 @@ pub(crate) async fn upload_blob(
     crate::nip_fi_shadow::observe_strict_proof(&state, &headers, "blossom", || {
         let event = extract_blossom_auth(&headers).map_err(drop)?;
         let strict = BlossomStrictness::Strict;
-        buzz_media::auth::verify_blossom_auth_event(&event, Some(&tenant_host), strict)
+        colmenis_media::auth::verify_blossom_auth_event(&event, Some(&tenant_host), strict)
             .map_err(drop)
     })
     .await;
@@ -366,7 +366,7 @@ pub(crate) async fn upload_blob(
                     .map_err(|e| (e, None))
                     .and_then(|auth_event| {
                         let claimed = auth_event.pubkey;
-                        buzz_media::auth::verify_blossom_auth_event(
+                        colmenis_media::auth::verify_blossom_auth_event(
                             &auth_event,
                             Some(&tenant_host),
                             strictness,
@@ -434,7 +434,7 @@ pub(crate) async fn upload_blob(
 
     // Post-admission: rate limit and concurrency permit.
     if upload_rate_limited(&state, ctx.tenant.community(), &auth_event.pubkey) {
-        metrics::counter!("buzz_media_upload_rejections_total", "reason" => "rate_limit")
+        metrics::counter!("colmenis_media_upload_rejections_total", "reason" => "rate_limit")
             .increment(1);
         slot.finish(AuthResult::Denied(crate::access::AuthReason::QuotaExceeded));
         return MediaError::UploadRateLimitExceeded.into_response();
@@ -445,7 +445,7 @@ pub(crate) async fn upload_blob(
         &auth_event.pubkey,
     )
     .inspect_err(|_| {
-        metrics::counter!("buzz_media_upload_rejections_total", "reason" => "concurrency")
+        metrics::counter!("colmenis_media_upload_rejections_total", "reason" => "concurrency")
             .increment(1);
     }) {
         Ok(p) => p,
@@ -489,7 +489,7 @@ async fn upload_blob_result(
     let strictness = auth.strictness;
     let attribution = upload_attribution(&state, &auth, &headers).await;
 
-    let serving_write = buzz_deletion::acquire_media_upload(
+    let serving_write = colmenis_deletion::acquire_media_upload(
         &state.db,
         auth.tenant.community(),
         &auth.auth_event.pubkey,
@@ -499,7 +499,7 @@ async fn upload_blob_result(
     .map_err(|e| media_denial(e, strictness))?;
 
     if auth.route_mode == UploadRouteMode::LegacyMedia {
-        metrics::counter!("buzz_media_legacy_upload_route_total").increment(1);
+        metrics::counter!("colmenis_media_legacy_upload_route_total").increment(1);
     }
 
     // Probe actual bytes without trusting Content-Type. Keep the chunks used
@@ -539,7 +539,7 @@ async fn upload_blob_result(
                     .get("content-length")
                     .and_then(|v| v.to_str().ok())
                     .and_then(|v| v.parse::<u64>().ok());
-                buzz_media::process_video_upload(
+                colmenis_media::process_video_upload(
                     &state.media_storage,
                     &state.config.media,
                     &auth.tenant,
@@ -571,7 +571,7 @@ async fn upload_blob_result(
                 );
 
                 if is_image {
-                    buzz_media::process_upload(
+                    colmenis_media::process_upload(
                         &state.media_storage,
                         &state.config.media,
                         &auth.tenant,
@@ -586,7 +586,7 @@ async fn upload_blob_result(
                         .unwrap_or_else(|| "application/octet-stream".to_string());
                     return Err(MediaError::DisallowedContentType(mime));
                 } else {
-                    buzz_media::process_file_upload(
+                    colmenis_media::process_file_upload(
                         &state.media_storage,
                         &state.config.media,
                         &auth.tenant,
@@ -600,7 +600,7 @@ async fn upload_blob_result(
         })
         .await
         .map_err(|error| {
-            if buzz_deletion::ServingWriteGuard::is_lease_lost(&error) {
+            if colmenis_deletion::ServingWriteGuard::is_lease_lost(&error) {
                 serving_lease_lost(error)
             } else {
                 match error.downcast::<MediaError>() {
@@ -643,14 +643,15 @@ async fn upload_blob_result(
                 )
                 .await
                 .map_err(|error| {
-                    if matches!(error, buzz_db::DbError::MediaAuthorizationCapacity) {
+                    if matches!(error, colmenis_db::DbError::MediaAuthorizationCapacity) {
                         recording_reason = "capacity";
                     }
                     media_denial(MediaError::AuthorizationUnavailable, strictness)
                 })?;
             if matches!(
                 existing,
-                buzz_db::media::MediaAccess::Allowed | buzz_db::media::MediaAccess::Restricted
+                colmenis_db::media::MediaAccess::Allowed
+                    | colmenis_db::media::MediaAccess::Restricted
             ) {
                 state
                     .db
@@ -674,7 +675,7 @@ async fn upload_blob_result(
         }
         .await;
         if let Err(error) = recording {
-            metrics::counter!("buzz_media_upload_access_total", "mode" => state.config.media_read_mode.label(), "reason" => recording_reason).increment(1);
+            metrics::counter!("colmenis_media_upload_access_total", "mode" => state.config.media_read_mode.label(), "reason" => recording_reason).increment(1);
             if state.config.media_read_mode == super::media_access::MediaReadMode::Enforce {
                 return Err(error);
             }
@@ -695,7 +696,7 @@ async fn upload_blob_result(
         _ => "other",
     };
     metrics::counter!(
-        "buzz_media_uploads_total",
+        "colmenis_media_uploads_total",
         "mime" => mime_label.to_owned(),
         "community" => auth.tenant.host().to_owned()
     )
@@ -719,7 +720,7 @@ async fn upload_blob_result(
             .await
         {
             tracing::error!("Media audit channel closed — entry lost: {e}");
-            metrics::counter!("buzz_audit_send_errors_total").increment(1);
+            metrics::counter!("colmenis_audit_send_errors_total").increment(1);
         }
     }
 
@@ -789,7 +790,12 @@ fn extract_blossom_read_proof(
     strictness: BlossomStrictness,
 ) -> Result<crate::nip_fi_http::Nip98Proof<nostr::Event>, MediaError> {
     let auth_event = extract_blossom_auth(headers)?;
-    buzz_media::auth::verify_blossom_get_auth(&auth_event, sha256, Some(tenant_host), strictness)?;
+    colmenis_media::auth::verify_blossom_get_auth(
+        &auth_event,
+        sha256,
+        Some(tenant_host),
+        strictness,
+    )?;
     let pubkey = auth_event.pubkey;
     Ok(crate::nip_fi_http::Nip98Proof::new(pubkey, auth_event))
 }
@@ -849,7 +855,7 @@ pub(crate) fn is_safe_ext(ext: &str) -> bool {
 /// Accepted forms (max 3 segments):
 ///   - `{sha256}`                   — bare 64-char lowercase hex
 ///   - `{sha256}.{ext}`             — hash + extension
-///   - `{sha256}.thumb.{webp,jpg}`   — hash + thumb variant (see [`buzz_media::thumbnail::THUMBS`])
+///   - `{sha256}.thumb.{webp,jpg}`   — hash + thumb variant (see [`colmenis_media::thumbnail::THUMBS`])
 ///
 /// `{ext}` must be a safe token (see [`is_safe_ext`]); the sidecar comparison
 /// downstream enforces the actual canonical extension.
@@ -1041,7 +1047,7 @@ pub(crate) async fn serve_blob_for_tenant(
     // primary defence for non-previewable types — combined with `nosniff` and
     // `CSP: default-src 'none'`, an attachment disposition prevents an uploaded
     // file from ever executing or rendering as active content in the client.
-    let disposition = if buzz_media::serve_inline(&content_type) {
+    let disposition = if colmenis_media::serve_inline(&content_type) {
         "inline"
     } else {
         "attachment"
@@ -1378,7 +1384,7 @@ async fn head_or_regenerate_thumb(
     tenant: &TenantContext,
     sha256_ext: &str,
     key: &str,
-) -> Result<Option<buzz_media::BlobHeadMeta>, MediaError> {
+) -> Result<Option<colmenis_media::BlobHeadMeta>, MediaError> {
     let head = state.media_storage.head_with_metadata(key).await?;
     let Some((sha256, _)) = Thumb::parse(sha256_ext).filter(|_| head.is_none()) else {
         return Ok(head);
@@ -1418,7 +1424,7 @@ async fn regenerate_thumbs(
         return Ok(false);
     };
     let body = bytes::Bytes::from(storage.get(&key).await?);
-    buzz_media::upload::store_image_thumbnails(
+    colmenis_media::upload::store_image_thumbnails(
         storage,
         &state.config.media,
         sha256,
@@ -1438,7 +1444,7 @@ async fn regenerate_thumbs(
 /// Sidecar-derived extensions are validated as safe tokens to prevent
 /// object-key confusion if sidecar data is ever tampered with.
 async fn resolve_s3_key(
-    storage: &buzz_media::MediaStorage,
+    storage: &colmenis_media::MediaStorage,
     tenant: &TenantContext,
     sha256_ext: &str,
 ) -> Result<String, MediaError> {
@@ -1774,12 +1780,12 @@ mod tests {
 
     #[test]
     fn serving_write_error_taxonomy_separates_fence_from_backend_failure() {
-        let fenced = anyhow::Error::from(buzz_db::DbError::AccessDenied("fenced".to_string()));
+        let fenced = anyhow::Error::from(colmenis_db::DbError::AccessDenied("fenced".to_string()));
         assert!(matches!(
             serving_write_error(fenced),
             MediaError::CommunityWriteFenced
         ));
-        let backend = anyhow::Error::from(buzz_db::DbError::Sqlx(sqlx::Error::PoolTimedOut));
+        let backend = anyhow::Error::from(colmenis_db::DbError::Sqlx(sqlx::Error::PoolTimedOut));
         assert!(matches!(
             serving_write_error(backend),
             MediaError::ServiceUnavailable
@@ -2167,7 +2173,7 @@ mod tests {
 
         use axum::body::{to_bytes, Body};
         use axum::http::{Request, StatusCode};
-        use buzz_auth::NipFiMode;
+        use colmenis_auth::NipFiMode;
         use nostr::{EventBuilder, Keys, Kind, Tag};
         use tower::ServiceExt;
 
@@ -2175,7 +2181,7 @@ mod tests {
 
         /// Always-fresh replay guard (no Redis needed) — same pattern as bridge tests.
         struct AlwaysFreshReplayGuard;
-        impl buzz_auth::Nip98ReplayGuard for AlwaysFreshReplayGuard {
+        impl colmenis_auth::Nip98ReplayGuard for AlwaysFreshReplayGuard {
             fn try_mark_in_scope<'a>(
                 &'a self,
                 _scope: &'a str,
@@ -2183,7 +2189,7 @@ mod tests {
                 _ttl_secs: u64,
             ) -> std::pin::Pin<
                 Box<
-                    dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>>
+                    dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
                         + Send
                         + 'a,
                 >,
@@ -2200,7 +2206,7 @@ mod tests {
 
         /// Build an AppState with NIP-FI Enforce and a real injected P-256 verifier.
         async fn media_enforce_test_state() -> Option<Arc<AppState>> {
-            use buzz_auth::{
+            use colmenis_auth::{
                 AssertionKeySet, FederatedAssertionVerifier, FreshnessClass, IssuerPolicy,
                 IssuerRegistry, StaticIssuerKeySource, TokenClass, VerifyAssertion,
             };
@@ -2220,21 +2226,21 @@ mod tests {
             let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
                 .await
                 .ok()?;
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).ok()?;
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .ok()?,
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
-            let media_storage = buzz_media::MediaStorage::new(&config.media).ok()?;
+            let media_storage = colmenis_media::MediaStorage::new(&config.media).ok()?;
             let (mut state, _) = crate::state::AppState::new(
                 config,
                 db,
@@ -2263,7 +2269,7 @@ mod tests {
             let key_set =
                 AssertionKeySet::new_for_test(TEST_ISSUER.to_owned(), 1, jwks, hard_deadline)
                     .expect("valid test key set");
-            let jwks_contract = buzz_auth::JwksSourceContract::new(
+            let jwks_contract = colmenis_auth::JwksSourceContract::new(
                 format!("{TEST_ISSUER}/.well-known/jwks.json"),
                 300,
                 3600,
@@ -2305,21 +2311,21 @@ mod tests {
             let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
                 .await
                 .ok()?;
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).ok()?;
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .ok()?,
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
-            let media_storage = buzz_media::MediaStorage::new(&config.media).ok()?;
+            let media_storage = colmenis_media::MediaStorage::new(&config.media).ok()?;
             let (mut state, _) = crate::state::AppState::new(
                 config,
                 db,
@@ -2450,7 +2456,7 @@ mod tests {
         /// any storage call: the ID3 magic sniffs as `audio/mpeg`, which
         /// `validate_file_content` refuses on `/upload` and `upload_blob_result`
         /// refuses as `DisallowedContentType` on `/media/upload`.  Both map to
-        /// 415 JSON (`buzz-media/src/error.rs`), after admission, the serving
+        /// 415 JSON (`colmenis-media/src/error.rs`), after admission, the serving
         /// lease, and the body read, but before any storage call.
         const AUDIO_BODY: &[u8] = b"ID3\x04\x00\x00\x00\x00\x00\x00";
         const AUDIO_REJECTION: &[u8] = br#"{"error":"disallowed content type: audio/mpeg"}"#;
@@ -2538,7 +2544,7 @@ mod tests {
             }
             if let Some(assertion) = assertion {
                 headers.insert(
-                    buzz_auth::CLIENT_ATTACHED_HEADER,
+                    colmenis_auth::CLIENT_ATTACHED_HEADER,
                     format!("Bearer {assertion}").parse().expect("valid header"),
                 );
             }
@@ -2788,7 +2794,7 @@ mod tests {
                     "Nostr !!!bad!!!".parse().expect("valid header bytes"),
                 );
                 headers.insert(
-                    buzz_auth::CLIENT_ATTACHED_HEADER,
+                    colmenis_auth::CLIENT_ATTACHED_HEADER,
                     format!(
                         "Bearer {}",
                         signed_assertion(&Keys::generate().public_key().to_hex())
@@ -2977,7 +2983,7 @@ mod tests {
             // Assertion present but NO Blossom Authorization header.
             let mut headers = axum::http::HeaderMap::new();
             headers.insert(
-                buzz_auth::CLIENT_ATTACHED_HEADER,
+                colmenis_auth::CLIENT_ATTACHED_HEADER,
                 format!("Bearer {assertion}").parse().expect("valid header"),
             );
 
@@ -3222,7 +3228,7 @@ mod tests {
         // valid-first/malformed-second pair both pass the legacy extractor and
         // reach `serve_blob_for_tenant` / `head_blob`, whose sidecar gate
         // returns `MediaError::NotFound` for the unstored blob → 404
-        // `{"error":"not found"}` JSON (`buzz-media/src/error.rs`).  With no
+        // `{"error":"not found"}` JSON (`colmenis-media/src/error.rs`).  With no
         // Authorization at all the legacy extractor returns 401
         // `{"error":"authentication failed"}` JSON.  HEAD carries the same
         // status and headers with the body stripped by axum.
@@ -3332,7 +3338,7 @@ mod tests {
 
             let mut headers = axum::http::HeaderMap::new();
             headers.insert(
-                buzz_auth::CLIENT_ATTACHED_HEADER,
+                colmenis_auth::CLIENT_ATTACHED_HEADER,
                 format!("Bearer {assertion}").parse().expect("valid header"),
             );
 
@@ -3485,7 +3491,7 @@ mod tests {
                 "Nostr !!!bad!!!".parse().expect("valid header bytes"),
             );
             headers.insert(
-                buzz_auth::CLIENT_ATTACHED_HEADER,
+                colmenis_auth::CLIENT_ATTACHED_HEADER,
                 format!(
                     "Bearer {}",
                     signed_assertion(&Keys::generate().public_key().to_hex())
@@ -3584,7 +3590,7 @@ mod tests {
                 blossom_val.parse().expect("valid header"),
             );
             headers.insert(
-                buzz_auth::CLIENT_ATTACHED_HEADER,
+                colmenis_auth::CLIENT_ATTACHED_HEADER,
                 format!("Bearer {assertion}").parse().expect("valid header"),
             );
 
@@ -3661,7 +3667,7 @@ mod tests {
                 blossom_val.parse().expect("valid blossom header"),
             );
             headers.insert(
-                buzz_auth::CLIENT_ATTACHED_HEADER,
+                colmenis_auth::CLIENT_ATTACHED_HEADER,
                 format!("Bearer {assertion}")
                     .parse()
                     .expect("valid assertion header"),
@@ -3715,7 +3721,7 @@ mod tests {
                 "Nostr !!!bad!!!".parse().expect("valid header bytes"),
             );
             headers.insert(
-                buzz_auth::CLIENT_ATTACHED_HEADER,
+                colmenis_auth::CLIENT_ATTACHED_HEADER,
                 format!(
                     "Bearer {}",
                     signed_assertion(&Keys::generate().public_key().to_hex())
@@ -3793,7 +3799,7 @@ mod tests {
                 blossom_val.parse().expect("valid header"),
             );
             headers.insert(
-                buzz_auth::CLIENT_ATTACHED_HEADER,
+                colmenis_auth::CLIENT_ATTACHED_HEADER,
                 format!("Bearer {assertion}").parse().expect("valid header"),
             );
 
@@ -3868,7 +3874,7 @@ mod tests {
                 blossom_token.parse().expect("valid header"),
             );
             headers.insert(
-                buzz_auth::CLIENT_ATTACHED_HEADER,
+                colmenis_auth::CLIENT_ATTACHED_HEADER,
                 format!("Bearer {assertion}").parse().expect("valid header"),
             );
 
@@ -3917,7 +3923,7 @@ mod tests {
         // - Admitted controls (assertion for `key_b`, same proof) show the
         //   resource boundaries are reachable: with permits held → exact 429
         //   `upload concurrency limit reached` (`acquire_upload_permit` →
-        //   `buzz-media/src/error.rs`); with permits free → body polled and
+        //   `colmenis-media/src/error.rs`); with permits free → body polled and
         //   exact 415 `AUDIO_REJECTION`.
         #[test]
         #[ignore = "requires Postgres"]
@@ -3982,7 +3988,7 @@ mod tests {
                     .header("authorization", &proof_b)
                     .header("x-sha-256", &sha256)
                     .header(
-                        buzz_auth::CLIENT_ATTACHED_HEADER,
+                        colmenis_auth::CLIENT_ATTACHED_HEADER,
                         format!("Bearer {assertion}"),
                     )
                     .body(Body::new(CountingBody {
@@ -4116,7 +4122,7 @@ mod tests {
             );
             if let Some(assertion) = assertion {
                 headers.insert(
-                    buzz_auth::CLIENT_ATTACHED_HEADER,
+                    colmenis_auth::CLIENT_ATTACHED_HEADER,
                     format!("Bearer {assertion}").parse().expect("valid header"),
                 );
             }
@@ -4404,7 +4410,7 @@ mod tests {
             let (rt, mut state, host) = media_fixture(media_off_test_state());
             mutate_state(&mut state, |c| c.nip_fi.mode = NipFiMode::DenyProtected);
             let keys = Keys::generate();
-            let class = buzz_auth::DenialClass::AuthorizationUnavailable;
+            let class = colmenis_auth::DenialClass::AuthorizationUnavailable;
             let upload_proof = blossom_upload_auth_value(&keys, &host, &sha256_hex(AUDIO_BODY));
             let read_proof = blossom_get_auth_value(&keys, &host, &"a".repeat(64));
             for (response, context) in [
@@ -4629,25 +4635,26 @@ mod tests {
             config.media_max_concurrent_uploads_per_pubkey = 1;
 
             let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-            let db = buzz_db::Db::from_pool(pool.clone());
+            let db = colmenis_db::Db::from_pool(pool.clone());
             db.ensure_configured_community("relay.example")
                 .await
                 .expect("seed relay.example community for host-bound media tests");
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+            let redis_pool =
+                colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .expect("pubsub manager"),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
             let media_storage =
-                buzz_media::MediaStorage::new(&config.media).expect("media storage");
+                colmenis_media::MediaStorage::new(&config.media).expect("media storage");
             let (state, _audit_shutdown) = AppState::new(
                 config,
                 db,
@@ -4803,8 +4810,8 @@ mod tests {
         async fn upload_rate_limiter_is_scoped_by_community() {
             let state = test_state().await;
             let pubkey = nostr::Keys::generate().public_key();
-            let community_a = buzz_core::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
-            let community_b = buzz_core::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
+            let community_a = colmenis_core::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
+            let community_b = colmenis_core::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
 
             assert!(!upload_rate_limited(&state, community_a, &pubkey));
             assert!(upload_rate_limited(&state, community_a, &pubkey));
@@ -4819,8 +4826,8 @@ mod tests {
         async fn upload_concurrency_limit_is_scoped_by_community() {
             let state = test_state().await;
             let pubkey = nostr::Keys::generate().public_key();
-            let community_a = buzz_core::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
-            let community_b = buzz_core::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
+            let community_a = colmenis_core::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
+            let community_b = colmenis_core::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
 
             let permit_a = acquire_upload_permit(&state, community_a, &pubkey)
                 .expect("first A upload allowed");
@@ -4926,7 +4933,7 @@ mod tests {
                             .put(&format!("{sha}.{ext}"), bytes, mime)
                             .await
                             .expect("put blob");
-                        let meta = buzz_media::BlobMeta {
+                        let meta = colmenis_media::BlobMeta {
                             ext: ext.into(),
                             mime_type: mime.into(),
                             size: bytes.len() as u64,

@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     KIND_CHANNEL_PINS, KIND_DM_OPEN, KIND_PIN_MESSAGE, KIND_SYSTEM_MESSAGE, KIND_UNPIN_MESSAGE,
 };
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use serde_json::{json, Value};
 use uuid::Uuid;

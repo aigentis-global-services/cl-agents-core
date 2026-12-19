@@ -73,14 +73,14 @@ mod tests {
     fn sync_filter_requires_channels_and_rejects_paging() {
         let a = Uuid::new_v4().to_string();
         let parsed = parse_sync(
-            &json!({"artifact":"current","#h":[a, a],"#type":["buzz.task"],"kinds":[45010]}),
+            &json!({"artifact":"current","#h":[a, a],"#type":[crate::wire::TASK_ARTIFACT_TYPE],"kinds":[45010]}),
         )
         .unwrap();
         assert_eq!(parsed.channels.len(), 1);
         assert_eq!(parsed.tags.len(), 2);
         for invalid in [
             json!({"artifact":"current"}),
-            json!({"artifact":"current","#type":["buzz.task"]}),
+            json!({"artifact":"current","#type":[crate::wire::TASK_ARTIFACT_TYPE]}),
             json!({"artifact":"current","#h":[a],"limit":10}),
             json!({"artifact":"current","#h":[a],"offset":0}),
             json!({"artifact":"current","#h":[a],"kinds":[45011]}),

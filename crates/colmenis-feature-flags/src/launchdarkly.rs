@@ -300,7 +300,7 @@ fn launchdarkly_context(context: &EvaluationContext) -> Result<Context, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::{CommunityId, PublicKey};
+    use colmenis_core::{CommunityId, PublicKey};
     use launchdarkly_server_sdk::{
         Config, Flag, FlagBuilder, FlagValue, Kind, NullEventProcessorBuilder, TestData,
     };

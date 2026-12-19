@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use buzz_auth::{DenialClass, ProvisionBindingPolicy};
-use buzz_db::RowCapExceeded;
+use colmenis_auth::{DenialClass, ProvisionBindingPolicy};
+use colmenis_db::RowCapExceeded;
 use futures_util::future::{BoxFuture, FutureExt};
 
 use super::hooks::{BUILD_START, MISS_AFTER_READ, PUBLISH_BEFORE_WRITE, REFRESH_BEFORE_PUBLISH};
@@ -17,10 +17,10 @@ const UNAVAILABLE: Result<(), DenialClass> = Err(DenialClass::AuthorizationUnava
 
 fn policy() -> ProvisionBindingPolicy {
     ProvisionBindingPolicy::parse(
-        &serde_json::json!({"host_suffix": "communities.buzz.xyz", "authorized_issuers": [ISS]})
+        &serde_json::json!({"host_suffix": "communities.colmenis.example", "authorized_issuers": [ISS]})
             .to_string(),
         &serde_json::json!([
-            {"issuer": ISS, "command_audiences": ["https://communities.buzz.xyz"], "token_class": "nip-fi+jwt"}
+            {"issuer": ISS, "command_audiences": ["https://communities.colmenis.example"], "token_class": "nip-fi+jwt"}
         ])
         .to_string(),
     )
@@ -28,7 +28,7 @@ fn policy() -> ProvisionBindingPolicy {
 }
 
 fn host(label: &str) -> String {
-    format!("{label}.communities.buzz.xyz")
+    format!("{label}.communities.colmenis.example")
 }
 
 #[derive(Default)]
@@ -735,7 +735,7 @@ async fn removal_during_a_slow_refresh_is_published_within_forty_seconds() {
 // the series absent after a failed first attempt.
 #[tokio::test]
 async fn freshness_gauge_is_written_on_every_attempt() {
-    const GAUGE: &str = "buzz_nip_fi_binding_snapshot_loaded_timestamp_seconds";
+    const GAUGE: &str = "colmenis_nip_fi_binding_snapshot_loaded_timestamp_seconds";
     let gauge = |recorder: &metrics_util::debugging::DebuggingRecorder| {
         recorder
             .snapshotter()
@@ -972,7 +972,7 @@ async fn old_snapshot_maps_are_dropped_while_admissions_keep_their_bindings() {
     }
     assert!(held
         .iter()
-        .all(|b| b.0.expected_aud() == "https://a.communities.buzz.xyz"));
+        .all(|b| b.0.expected_aud() == "https://a.communities.colmenis.example"));
 }
 
 // ── Pre-filter ──────────────────────────────────────────────────────────────
@@ -982,10 +982,10 @@ async fn non_suffix_reserved_and_multi_label_hosts_never_reach_the_store() {
     let f = fixture(&["a"]);
     f.resolver.refresh().await.unwrap();
     for raw in [
-        "communities.buzz.xyz",
-        "a.b.communities.buzz.xyz",
+        "communities.colmenis.example",
+        "a.b.communities.colmenis.example",
         "evil.example",
-        "a.communities.buzz.xyz:8443",
+        "a.communities.colmenis.example:8443",
     ] {
         assert!(f.resolver.resolve(raw).await.is_err(), "{raw}");
     }
@@ -999,10 +999,10 @@ async fn non_suffix_reserved_and_multi_label_hosts_never_reach_the_store() {
 #[test]
 fn resolver_bounds_from_env_defaults_overrides_clamps_and_rejects() {
     const VARS: [&str; 4] = [
-        "BUZZ_NIP_FI_RESOLVER_NEGATIVE_CACHE_MAX",
-        "BUZZ_NIP_FI_RESOLVER_MAX_INFLIGHT",
-        "BUZZ_NIP_FI_SNAPSHOT_MAX_ROWS",
-        "BUZZ_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS",
+        "COLMENIS_NIP_FI_RESOLVER_NEGATIVE_CACHE_MAX",
+        "COLMENIS_NIP_FI_RESOLVER_MAX_INFLIGHT",
+        "COLMENIS_NIP_FI_SNAPSHOT_MAX_ROWS",
+        "COLMENIS_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS",
     ];
     struct Clear;
     impl Drop for Clear {
@@ -1027,23 +1027,23 @@ fn resolver_bounds_from_env_defaults_overrides_clamps_and_rejects() {
     assert_eq!(ResolverBounds::from_env(4).unwrap().max_inflight, 3);
     assert_eq!(ResolverBounds::from_env(1).unwrap().max_inflight, 1);
 
-    std::env::set_var("BUZZ_NIP_FI_SNAPSHOT_MAX_ROWS", "250");
-    std::env::set_var("BUZZ_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS", "29999");
-    std::env::set_var("BUZZ_NIP_FI_RESOLVER_MAX_INFLIGHT", " ");
+    std::env::set_var("COLMENIS_NIP_FI_SNAPSHOT_MAX_ROWS", "250");
+    std::env::set_var("COLMENIS_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS", "29999");
+    std::env::set_var("COLMENIS_NIP_FI_RESOLVER_MAX_INFLIGHT", " ");
     let bounds = ResolverBounds::from_env(50).unwrap();
     assert_eq!(bounds.snapshot_max_rows, 250);
     assert_eq!(bounds.refresh_timeout, Duration::from_millis(29_999));
     assert_eq!(bounds.max_inflight, ResolverBounds::default().max_inflight);
-    std::env::set_var("BUZZ_NIP_FI_RESOLVER_MAX_INFLIGHT", "40");
+    std::env::set_var("COLMENIS_NIP_FI_RESOLVER_MAX_INFLIGHT", "40");
     assert_eq!(ResolverBounds::from_env(50).unwrap().max_inflight, 40);
     assert_eq!(ResolverBounds::from_env(10).unwrap().max_inflight, 9);
 
     for (var, bad) in [
-        ("BUZZ_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS", "30000"),
-        ("BUZZ_NIP_FI_RESOLVER_MAX_INFLIGHT", "0"),
-        ("BUZZ_NIP_FI_SNAPSHOT_MAX_ROWS", "lots"),
-        ("BUZZ_NIP_FI_SNAPSHOT_MAX_ROWS", "10000001"),
-        ("BUZZ_NIP_FI_RESOLVER_NEGATIVE_CACHE_MAX", "1000001"),
+        ("COLMENIS_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS", "30000"),
+        ("COLMENIS_NIP_FI_RESOLVER_MAX_INFLIGHT", "0"),
+        ("COLMENIS_NIP_FI_SNAPSHOT_MAX_ROWS", "lots"),
+        ("COLMENIS_NIP_FI_SNAPSHOT_MAX_ROWS", "10000001"),
+        ("COLMENIS_NIP_FI_RESOLVER_NEGATIVE_CACHE_MAX", "1000001"),
     ] {
         let prior = std::env::var(var).ok();
         std::env::set_var(var, bad);

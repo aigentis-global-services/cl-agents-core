@@ -79,19 +79,19 @@ const SILENT_TURN_TOKEN_THRESHOLD: u64 = 12;
 /// Not a real MCP server. It rides the same tool-result path as `_Stop` hook
 /// output, so the model sees `{hook, server, text}` attribution naming the
 /// in-process guard rather than an MCP server that could be impersonated.
-const REPLY_GUARD_SERVER: &str = "buzz-agent";
+const REPLY_GUARD_SERVER: &str = "colmenis-agent";
 
 /// Reminder text emitted when a turn is about to end with nothing published.
 ///
 /// Explicitly licenses silence. The base prompt tells agents that publishing is
 /// optional and "silence is usually correct"; a reminder that argued otherwise
 /// would fight that instruction and make agents chattier.
-const REPLY_GUARD_NAG: &str = "You are about to end this turn without calling `buzz messages send`. \
+const REPLY_GUARD_NAG: &str = "You are about to end this turn without calling `colmenis messages send`. \
 Your assistant text and reasoning are never shown to anyone — if you did work, found an answer, \
 or hit a blocker that someone is waiting on, it exists only if you publish it. \
 If you already posted, or if silence is genuinely correct for this turn, ignore this and end your turn.";
 
-/// Whether `call` is a recognized attempt to publish a reply to Buzz.
+/// Whether `call` is a recognized attempt to publish a reply to Colmenis.
 ///
 /// Recognizes an *attempt*, not a successful publish: the command text is
 /// inspected, never the exit status. That is deliberate — a send that fails
@@ -103,13 +103,13 @@ If you already posted, or if silence is genuinely correct for this turn, ignore 
 /// and never executed — cannot disarm the guard. They must stay *before*
 /// [`is_reply_shaped`]: together with them, and only with them, the `__shell`
 /// suffix is exactly equivalent to "the bare tool name is `shell`".
-fn is_buzz_reply_call(call: &ToolCall, mcp: &McpRegistry) -> bool {
+fn is_colmenis_reply_call(call: &ToolCall, mcp: &McpRegistry) -> bool {
     mcp.has(&call.name) && !mcp.is_hook(&call.name) && is_reply_shaped(&call.name, &call.arguments)
 }
 
-/// Whether a tool name and arguments have the shape of a Buzz publish command.
+/// Whether a tool name and arguments have the shape of a Colmenis publish command.
 ///
-/// Split from [`is_buzz_reply_call`] only so the matcher is testable without a
+/// Split from [`is_colmenis_reply_call`] only so the matcher is testable without a
 /// live [`McpRegistry`]; callers must apply the registry checks first.
 ///
 /// On the name: `ends_with("__shell")` is exact rather than approximate *given*
@@ -124,7 +124,7 @@ fn is_buzz_reply_call(call: &ToolCall, mcp: &McpRegistry) -> bool {
 /// cannot suppress the guard, and a non-string `command` is rejected rather than
 /// coerced. Known limits, both accepted: a command assembled at runtime (`$CMD`)
 /// or hidden in a wrapper script is missed, and text that merely quotes a send
-/// (`echo "buzz messages send"`) matches. Missing a real post is the expensive
+/// (`echo "colmenis messages send"`) matches. Missing a real post is the expensive
 /// direction, and substring matching is the more forgiving one there.
 fn is_reply_shaped(name: &str, arguments: &serde_json::Value) -> bool {
     name.ends_with("__shell")
@@ -335,7 +335,7 @@ impl RunCtx<'_> {
         *self.turn_pricing_identity = None;
         *self.turn_total_state = TurnTotalState::Unseen;
         // Per-turn handoff-attempt counter. Scoped here (not persisted in the
-        // session) so `BUZZ_AGENT_MAX_HANDOFFS` bounds compactions per
+        // session) so `COLMENIS_AGENT_MAX_HANDOFFS` bounds compactions per
         // `session/prompt` turn rather than per session lifetime. A
         // long-lived session legitimately needs unbounded handoffs across
         // prompts; the cap only exists to stop runaway within a single turn.
@@ -353,13 +353,13 @@ impl RunCtx<'_> {
         // `stop_rejections` above.
         //
         // Named for what it proves: a *recognized attempt* to publish, not a
-        // successful publish. See `is_buzz_reply_call`.
+        // successful publish. See `is_colmenis_reply_call`.
         // Tracks whether a publish-shaped tool call was seen this turn, updated
         // unconditionally (not gated on `require_reply`) so the silent-turn
         // diagnostic has a turn-level view regardless of config.  A turn that
         // ran read-only tools and then died at 3 tokens IS a silent death;
         // only a genuine publish should suppress the WARN.
-        let mut buzz_reply_call_seen = false;
+        let mut colmenis_reply_call_seen = false;
         let mut reply_nags = 0u32;
         // Per-`run()` reactive context-recovery budget. Per-turn, not
         // per-session: a fresh prompt deserves a fresh chance to recover, and
@@ -614,7 +614,7 @@ impl RunCtx<'_> {
                 // the loss to the single request in flight.
                 //
                 // Emitting more than one `usage_update` per turn is expected by
-                // the consumer: buzz-acp's UsageTracker advances its committed
+                // the consumer: colmenis-acp's UsageTracker advances its committed
                 // baseline only when the turn's metric is published, so every
                 // notification within a turn measures from the same frozen
                 // baseline and the last one seen is the turn's true total.
@@ -718,7 +718,7 @@ impl RunCtx<'_> {
                 // Diagnostic: warn when no publish was seen across the whole
                 // turn, the final response has no visible text, and the
                 // token count looks silent.  Two independent gates:
-                //   1. `!buzz_reply_call_seen` — no publish attempt in any
+                //   1. `!colmenis_reply_call_seen` — no publish attempt in any
                 //      round (read-only tool calls do NOT suppress: a turn
                 //      that ran tools but never published then died at 3
                 //      tokens is still a silent death).
@@ -729,7 +729,7 @@ impl RunCtx<'_> {
                 // the log even if the hook rejects the stop and the loop
                 // continues.  Does not alter control flow.
                 warn_if_silent_turn(
-                    buzz_reply_call_seen,
+                    colmenis_reply_call_seen,
                     text_is_empty,
                     response.output_tokens,
                     response.stop,
@@ -752,7 +752,7 @@ impl RunCtx<'_> {
                     // carrying both a hook objection and a reply reminder costs
                     // one rejection and delivers both texts.
                     if self.cfg.require_reply
-                        && !buzz_reply_call_seen
+                        && !colmenis_reply_call_seen
                         && reply_nags < MAX_REPLY_NAGS
                     {
                         reply_nags += 1;
@@ -781,8 +781,9 @@ impl RunCtx<'_> {
             // Updated unconditionally (not gated on `require_reply`) so the
             // silent-turn diagnostic has a publish-aware turn-level signal
             // regardless of config.
-            if !buzz_reply_call_seen {
-                buzz_reply_call_seen = calls.iter().any(|c| is_buzz_reply_call(c, self.mcp));
+            if !colmenis_reply_call_seen {
+                colmenis_reply_call_seen =
+                    calls.iter().any(|c| is_colmenis_reply_call(c, self.mcp));
             }
             self.history.push(HistoryItem::Assistant {
                 text: response.text,
@@ -1224,7 +1225,7 @@ fn format_hook_output_body(hook: &str, server: &str, text: &str) -> String {
 /// be unique per pair so the LLM wire format (which keys tool results by
 /// id) stays valid across multiple objections in one session.
 fn synthetic_hook_id(hook: &str, server: &str, ordinal: u64) -> String {
-    format!("buzz_hook_{hook}_{server}_{ordinal}")
+    format!("colmenis_hook_{hook}_{server}_{ordinal}")
 }
 
 /// Append a synthetic Assistant tool-call + ToolResult pair for each hook
@@ -1337,8 +1338,8 @@ fn is_silent_turn(output_tokens: u64) -> bool {
 /// Emits the silent-turn diagnostic WARN when the turn produced no publish,
 /// no visible text, and either near-zero or absent output tokens.
 ///
-/// `buzz_reply_call_seen` is the publish-aware gate (from
-/// `is_buzz_reply_call`), updated unconditionally regardless of
+/// `colmenis_reply_call_seen` is the publish-aware gate (from
+/// `is_colmenis_reply_call`), updated unconditionally regardless of
 /// `require_reply`.  Read-only tool calls do NOT suppress the WARN — a turn
 /// that ran tools but never published and then died at 3 tokens is a silent
 /// death.
@@ -1351,12 +1352,12 @@ fn is_silent_turn(output_tokens: u64) -> bool {
 /// Extracted as a free function so the WARN seam can be exercised by a
 /// scoped tracing subscriber without standing up the full async run loop.
 fn warn_if_silent_turn(
-    buzz_reply_call_seen: bool,
+    colmenis_reply_call_seen: bool,
     text_is_empty: bool,
     output_tokens: Option<u64>,
     stop: ProviderStop,
 ) {
-    if buzz_reply_call_seen || !text_is_empty {
+    if colmenis_reply_call_seen || !text_is_empty {
         return;
     }
     match output_tokens {
@@ -1450,14 +1451,14 @@ mod tests {
     #[test]
     fn reply_shape_matches_documented_send_forms() {
         for cmd in [
-            "buzz messages send --channel X --content Y",
-            "buzz --relay wss://r messages send --channel X --content Y",
-            "/abs/path/buzz messages send",
-            "printf 'hi' | buzz messages send --content -",
-            "buzz messages send-diff --diff -",
-            "buzz reactions add --event E --emoji +",
+            "colmenis messages send --channel X --content Y",
+            "colmenis --relay wss://r messages send --channel X --content Y",
+            "/abs/path/colmenis messages send",
+            "printf 'hi' | colmenis messages send --content -",
+            "colmenis messages send-diff --diff -",
+            "colmenis reactions add --event E --emoji +",
             // Assembled through another shell: rev 3's tokenizer missed this.
-            r#"sh -c "buzz messages send --channel X""#,
+            r#"sh -c "colmenis messages send --channel X""#,
         ] {
             assert!(
                 is_reply_shaped("dev__shell", &json!({ "command": cmd })),
@@ -1471,13 +1472,13 @@ mod tests {
     #[test]
     fn reply_shape_rejects_non_reply_commands() {
         for cmd in [
-            "buzz messages get --channel X",
-            "buzz channels list",
-            "buzz reactions remove --event E",
-            "buzz pr open --title T",
-            "buzz social publish --content hi",
-            "buzz notes set --name n",
-            "cargo test -p buzz-agent",
+            "colmenis messages get --channel X",
+            "colmenis channels list",
+            "colmenis reactions remove --event E",
+            "colmenis pr open --title T",
+            "colmenis social publish --content hi",
+            "colmenis notes set --name n",
+            "cargo test -p colmenis-agent",
         ] {
             assert!(
                 !is_reply_shaped("dev__shell", &json!({ "command": cmd })),
@@ -1491,7 +1492,7 @@ mod tests {
     /// `has()` proves registration, not the bare name.
     #[test]
     fn reply_shape_requires_the_qname_separator() {
-        let args = json!({ "command": "buzz messages send --channel X" });
+        let args = json!({ "command": "colmenis messages send --channel X" });
         for name in [
             "dev__powershell",
             "dev__noshell",
@@ -1504,7 +1505,7 @@ mod tests {
             );
         }
         assert!(is_reply_shaped("dev__shell", &args));
-        assert!(is_reply_shaped("buzz-dev-mcp__shell", &args));
+        assert!(is_reply_shaped("colmenis-dev-mcp__shell", &args));
     }
 
     /// Only the field that carries the executable command counts. Searching
@@ -1514,11 +1515,11 @@ mod tests {
     fn reply_shape_reads_only_the_command_field() {
         assert!(!is_reply_shaped(
             "dev__shell",
-            &json!({ "description": "buzz messages send --channel X" })
+            &json!({ "description": "colmenis messages send --channel X" })
         ));
         assert!(!is_reply_shaped(
             "dev__shell",
-            &json!({ "workdir": "buzz messages send" })
+            &json!({ "workdir": "colmenis messages send" })
         ));
         // Malformed `command` is rejected, not coerced — and must not panic.
         assert!(!is_reply_shaped("dev__shell", &json!({ "command": 42 })));
@@ -1734,7 +1735,7 @@ mod tests {
 
     /// Counts WARN events emitted by `warn_if_silent_turn` calls inside `f`.
     ///
-    /// Identifies silent-turn WARNs by target (`buzz_agent::agent`) + WARN
+    /// Identifies silent-turn WARNs by target (`colmenis_agent::agent`) + WARN
     /// level + presence of the `stop` field, which is unique to these two
     /// WARNs in this module.  Using the target avoids parsing message strings,
     /// which are routed through `record_debug` as `Display`-formatted values
@@ -1763,7 +1764,7 @@ mod tests {
                 if *event.metadata().level() != tracing::Level::WARN {
                     return;
                 }
-                if event.metadata().target() != "buzz_agent::agent" {
+                if event.metadata().target() != "colmenis_agent::agent" {
                     return;
                 }
                 let mut v = Visitor { saw_stop: false };
@@ -1809,7 +1810,7 @@ mod tests {
 
     /// The canonical silent-death signature — no publish, no text, ≤12 tokens
     /// — must emit exactly one WARN.  Deleting the WARN call, weakening the
-    /// token check, or hardcoding `buzz_reply_call_seen = true` are all caught.
+    /// token check, or hardcoding `colmenis_reply_call_seen = true` are all caught.
     #[test]
     fn warn_if_silent_turn_fires_for_canonical_signature() {
         let n = count_silent_turn_warnings(|| {
@@ -1839,9 +1840,9 @@ mod tests {
         assert_eq!(n, 0, "a turn with non-empty assistant text must not WARN");
     }
 
-    /// A turn that published (buzz_reply_call_seen = true) then ended with a
+    /// A turn that published (colmenis_reply_call_seen = true) then ended with a
     /// short final completion must not trigger the WARN.  This is the normal
-    /// publish-then-wrap pattern.  Deleting the `buzz_reply_call_seen` gate
+    /// publish-then-wrap pattern.  Deleting the `colmenis_reply_call_seen` gate
     /// would cause this to fail.
     #[test]
     fn warn_if_silent_turn_silent_after_publish() {

@@ -7,7 +7,7 @@ use axum::{
     body::to_bytes,
     http::{header, HeaderValue, Request},
 };
-use buzz_auth::{VerifierError, CLIENT_ATTACHED_HEADER};
+use colmenis_auth::{VerifierError, CLIENT_ATTACHED_HEADER};
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc,
@@ -75,7 +75,7 @@ async fn fixture(
     let key = nostr::Keys::generate().public_key();
     let verifier = Arc::new(ScriptedVerifier::new(Ok(Some(key))));
     state.nip_fi_verifier = Some(verifier.clone());
-    state.nip_fi_deny_map = Some(Arc::new(buzz_auth::NipFiDenyMap::new(100, vec![])));
+    state.nip_fi_deny_map = Some(Arc::new(colmenis_auth::NipFiDenyMap::new(100, vec![])));
     let source = Arc::new(Source {
         required: AtomicBool::new(true),
         calls: AtomicUsize::new(0),
@@ -86,7 +86,7 @@ async fn fixture(
         state.tenant_host_cache.insert(
             host.into(),
             (
-                buzz_core::CommunityId::from_uuid(uuid::Uuid::nil()),
+                colmenis_core::CommunityId::from_uuid(uuid::Uuid::nil()),
                 std::time::Instant::now(),
             ),
         );
@@ -290,7 +290,7 @@ async fn protected_routes_cannot_bypass_required_rows() {
             "/query",
             "/count",
             "/events",
-            "/buzz/v1/sync",
+            "/colmenis/v1/sync",
             "/git/o/r.git/info/refs?service=git-upload-pack",
             "/upload",
         ] {
@@ -346,7 +346,7 @@ async fn off_routes_ignore_stored_policy_and_unavailable_fi_dependencies() {
         ("POST", "/query"),
         ("POST", "/count"),
         ("POST", "/events"),
-        ("GET", "/buzz/v1/sync"),
+        ("GET", "/colmenis/v1/sync"),
         ("GET", "/git/o/r.git/info/refs?service=git-upload-pack"),
         ("PUT", "/upload"),
         ("GET", "/info"),
@@ -383,7 +383,7 @@ async fn off_upgrade_uses_cached_tenant_without_fi_reads_and_rejects_long_hosts(
     state.tenant_host_cache.insert(
         "cached.example".into(),
         (
-            buzz_core::CommunityId::from_uuid(tenant_id),
+            colmenis_core::CommunityId::from_uuid(tenant_id),
             std::time::Instant::now(),
         ),
     );
@@ -393,11 +393,11 @@ async fn off_upgrade_uses_cached_tenant_without_fi_reads_and_rejects_long_hosts(
     assert_eq!(*tenant.community().as_uuid(), tenant_id);
     assert!(mode.is_off());
     assert_eq!(source.calls.load(Ordering::SeqCst), 0);
-    let long_host = "x".repeat(buzz_core::tenant::MAX_HOST_LEN + 1);
+    let long_host = "x".repeat(colmenis_core::tenant::MAX_HOST_LEN + 1);
     state.tenant_host_cache.insert(
         long_host.clone(),
         (
-            buzz_core::CommunityId::from_uuid(tenant_id),
+            colmenis_core::CommunityId::from_uuid(tenant_id),
             std::time::Instant::now(),
         ),
     );
@@ -639,8 +639,8 @@ async fn concurrent_fills_share_one_read_and_a_drop_fences_publication_only() {
         }
         if let Some(invalidated_host) = invalidated_host {
             state.apply_cache_invalidation(
-                buzz_core::CommunityId::from_uuid(uuid::Uuid::nil()),
-                buzz_pubsub::cache_invalidation::CacheInvalidation::CommunityHost {
+                colmenis_core::CommunityId::from_uuid(uuid::Uuid::nil()),
+                colmenis_pubsub::cache_invalidation::CacheInvalidation::CommunityHost {
                     host: invalidated_host.into(),
                 },
             );
@@ -694,7 +694,7 @@ async fn unmapped_legacy_rejection_scope_never_yields_an_admission_proof() {
         state.tenant_host_cache.insert(
             "unknown.example".into(),
             (
-                buzz_core::CommunityId::from_uuid(uuid::Uuid::new_v4()),
+                colmenis_core::CommunityId::from_uuid(uuid::Uuid::new_v4()),
                 std::time::Instant::now(),
             ),
         );

@@ -24,23 +24,23 @@
 //!
 //! | Series | Labels | One increment per |
 //! |---|---|---|
-//! | `buzz_nip_fi_shadow_total` | `route` (`http`, `ws`, `audio`), `stage`, `outcome`, `community` | NIP-FI decision enforce would make: one per HTTP request that reaches admission, one per WebSocket upgrade enforce would refuse, and one per observed session: at the AUTH where enforce would admit or deny it, or `deadline` when its deadline passes first. A request or upgrade whose community binding goes stale before enforce's final re-check also records `deadline`. An agent assertion enforce would refuse for its token owner, banned or not the agent's stored owner, records `owner` |
-//! | `buzz_nip_fi_enforce_total` | as `buzz_nip_fi_shadow_total` | NIP-FI decision enforce made, the same unit: one per HTTP request admitted or denied (an agent token's at its owner step), one per refused upgrade, and one verdict per session: its admission, its NIP-FI refusal (pairing, deny set, `owner`, `deadline`), or none when refused for a non-NIP-FI reason. A denial's line is `nip-fi enforce deny` on target `buzz_relay::nip_fi_enforce`, written at once; an admit writes none |
-//! | `buzz_nip_fi_enforce_session_end_total` | as `buzz_nip_fi_shadow_session_end_total` | admitted enforce session ended once, `expired` by its deadline or `revoked` by a disconnect (local or cross-pod, however often delivered). Its line is `nip-fi enforce session end` on target `buzz_relay::nip_fi_enforce`, with the admitted key |
-//! | `buzz_nip_fi_enforce_strict_proof_total` | as `buzz_nip_fi_shadow_strict_proof_total` | strict NIP-98 proof enforce checked on a bridge or Blossom route, recorded from the deciding check; a rejection is the route's 403, or 401 when the proof is missing |
-//! | `buzz_nip_fi_shadow_strict_proof_total` | `route` (`bridge`, `blossom`), `outcome` (`pass`, `rejected`), `community` | strict NIP-98 side check on a route whose proof is stricter in enforce (payload tag, Blossom proof); not every request runs one |
-//! | `buzz_nip_fi_shadow_session_end_total` | `route` (`ws`, `audio`), `reason` (`expired`, `revoked`), `community` | admitted shadow session enforce would have ended; a session never admitted records none |
-//! | `buzz_nip_fi_shadow_disconnect_total` | `route` (`admin`, `cross_pod`), `outcome` | disconnect-path event that moves a real disconnect counter in enforce: an accepted admin command, a capacity rejection, a subscriber lag, or a cross-pod capacity or poison failsafe. An admin command refused for its header, body, proof, replay, or a dependency error records nothing |
+//! | `colmenis_nip_fi_shadow_total` | `route` (`http`, `ws`, `audio`), `stage`, `outcome`, `community` | NIP-FI decision enforce would make: one per HTTP request that reaches admission, one per WebSocket upgrade enforce would refuse, and one per observed session: at the AUTH where enforce would admit or deny it, or `deadline` when its deadline passes first. A request or upgrade whose community binding goes stale before enforce's final re-check also records `deadline`. An agent assertion enforce would refuse for its token owner, banned or not the agent's stored owner, records `owner` |
+//! | `colmenis_nip_fi_enforce_total` | as `colmenis_nip_fi_shadow_total` | NIP-FI decision enforce made, the same unit: one per HTTP request admitted or denied (an agent token's at its owner step), one per refused upgrade, and one verdict per session: its admission, its NIP-FI refusal (pairing, deny set, `owner`, `deadline`), or none when refused for a non-NIP-FI reason. A denial's line is `nip-fi enforce deny` on target `colmenis_relay::nip_fi_enforce`, written at once; an admit writes none |
+//! | `colmenis_nip_fi_enforce_session_end_total` | as `colmenis_nip_fi_shadow_session_end_total` | admitted enforce session ended once, `expired` by its deadline or `revoked` by a disconnect (local or cross-pod, however often delivered). Its line is `nip-fi enforce session end` on target `colmenis_relay::nip_fi_enforce`, with the admitted key |
+//! | `colmenis_nip_fi_enforce_strict_proof_total` | as `colmenis_nip_fi_shadow_strict_proof_total` | strict NIP-98 proof enforce checked on a bridge or Blossom route, recorded from the deciding check; a rejection is the route's 403, or 401 when the proof is missing |
+//! | `colmenis_nip_fi_shadow_strict_proof_total` | `route` (`bridge`, `blossom`), `outcome` (`pass`, `rejected`), `community` | strict NIP-98 side check on a route whose proof is stricter in enforce (payload tag, Blossom proof); not every request runs one |
+//! | `colmenis_nip_fi_shadow_session_end_total` | `route` (`ws`, `audio`), `reason` (`expired`, `revoked`), `community` | admitted shadow session enforce would have ended; a session never admitted records none |
+//! | `colmenis_nip_fi_shadow_disconnect_total` | `route` (`admin`, `cross_pod`), `outcome` | disconnect-path event that moves a real disconnect counter in enforce: an accepted admin command, a capacity rejection, a subscriber lag, or a cross-pod capacity or poison failsafe. An admin command refused for its header, body, proof, replay, or a dependency error records nothing |
 //!
 //! Denominators differ. A would-deny rate is the non-`admit` share of
-//! `buzz_nip_fi_shadow_total` for a route. A strict-proof rejection rate is
+//! `colmenis_nip_fi_shadow_total` for a route. A strict-proof rejection rate is
 //! `rejected` over `pass + rejected` of its own series, never over
-//! `buzz_nip_fi_shadow_total`: the side check runs once per proof, not once
+//! `colmenis_nip_fi_shadow_total`: the side check runs once per proof, not once
 //! per admission verdict. A session-end rate divides by the `admit` count of
-//! `buzz_nip_fi_shadow_total` for the same `ws` or `audio` route.
+//! `colmenis_nip_fi_shadow_total` for the same `ws` or `audio` route.
 
 use axum::http::HeaderMap;
-use buzz_auth::DenialClass;
+use colmenis_auth::DenialClass;
 
 use metrics::SharedString;
 use nostr::PublicKey;
@@ -175,7 +175,7 @@ pub(crate) fn record_pending(
         Err(deny) => (deny.stage.label(), class_label(deny.class)),
     };
     metrics::counter!(
-        "buzz_nip_fi_shadow_total",
+        "colmenis_nip_fi_shadow_total",
         "route" => route,
         "stage" => stage,
         "outcome" => outcome,
@@ -191,8 +191,8 @@ pub(crate) fn record_pending(
     ))
 }
 
-/// Record one denial enforce actually returned on `buzz_nip_fi_enforce_total`,
-/// the enforce twin of `buzz_nip_fi_shadow_total`, and write its line at once
+/// Record one denial enforce actually returned on `colmenis_nip_fi_enforce_total`,
+/// the enforce twin of `colmenis_nip_fi_shadow_total`, and write its line at once
 /// with the key `deny` names, else `absent`. A refused upgrade or guarded
 /// request ends before any later proof, so nothing waits for one.
 pub(crate) fn record_denial(route: &'static str, community: SharedString, deny: WouldDeny) {
@@ -218,7 +218,7 @@ fn count_enforce(
     community: &SharedString,
 ) {
     metrics::counter!(
-        "buzz_nip_fi_enforce_total",
+        "colmenis_nip_fi_enforce_total",
         "route" => route,
         "stage" => stage,
         "outcome" => outcome,
@@ -230,7 +230,7 @@ fn count_enforce(
 /// The key-pairing refusal of `pubkey`, the NIP-42 key proven against
 /// `assertion`, with shadow's reason.
 pub(crate) fn pairing_denial(
-    assertion: &buzz_auth::VerifiedAssertion,
+    assertion: &colmenis_auth::VerifiedAssertion,
     pubkey: PublicKey,
 ) -> WouldDeny {
     let reason = if assertion.asserted_key().is_some() {
@@ -334,14 +334,14 @@ impl EnforceSession {
             if let EnforcePhase::Admitted(pubkey) = *phase {
                 *phase = EnforcePhase::Ended;
                 metrics::counter!(
-                    "buzz_nip_fi_enforce_session_end_total",
+                    "colmenis_nip_fi_enforce_session_end_total",
                     "route" => self.route,
                     "reason" => reason,
                     "community" => self.community.clone()
                 )
                 .increment(1);
                 tracing::info!(
-                    target: "buzz_relay::nip_fi_enforce",
+                    target: "colmenis_relay::nip_fi_enforce",
                     mode = "enforce",
                     route = self.route,
                     reason,
@@ -422,7 +422,7 @@ impl PendingLine {
             return;
         }
         // The shadow line stays on this module's target; the enforce line has
-        // its own, `buzz_relay::nip_fi_enforce`, so a filter can keep real
+        // its own, `colmenis_relay::nip_fi_enforce`, so a filter can keep real
         // denials while suppressing would-deny volume.
         match self.mode {
             Mode::Shadow => tracing::info!(
@@ -436,7 +436,7 @@ impl PendingLine {
                 "nip-fi shadow would-deny"
             ),
             Mode::Enforce => tracing::info!(
-                target: "buzz_relay::nip_fi_enforce",
+                target: "colmenis_relay::nip_fi_enforce",
                 mode = "enforce",
                 route = self.route,
                 stage = self.stage,
@@ -522,7 +522,7 @@ pub(crate) async fn observe_strict_proof<E>(
         let outcome = strict().map_or(class_label(DenialClass::EvidenceRejected), |()| "pass");
         let community = label(&resolution(state, headers).await);
         metrics::counter!(
-            "buzz_nip_fi_shadow_strict_proof_total",
+            "colmenis_nip_fi_shadow_strict_proof_total",
             "route" => route,
             "outcome" => outcome,
             "community" => community
@@ -565,7 +565,7 @@ impl EnforcedProof {
                 class_label(DenialClass::EvidenceRejected)
             };
             metrics::counter!(
-                "buzz_nip_fi_enforce_strict_proof_total",
+                "colmenis_nip_fi_enforce_strict_proof_total",
                 "route" => *route,
                 "outcome" => outcome,
                 "community" => community.clone()
@@ -582,7 +582,7 @@ impl EnforcedProof {
 pub(crate) async fn bind_tenant(
     state: &crate::state::AppState,
     headers: &HeaderMap,
-) -> Option<buzz_core::TenantContext> {
+) -> Option<colmenis_core::TenantContext> {
     let raw_host = headers
         .get(axum::http::header::HOST)
         .and_then(|v| v.to_str().ok())
@@ -620,14 +620,14 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use axum::http::{header::HOST, HeaderValue};
-    use buzz_auth::{DenialClass, NipFiMode};
+    use colmenis_auth::{DenialClass, NipFiMode};
     use metrics_util::debugging::{DebugValue, DebuggingRecorder};
 
     use crate::nip_fi_core::test_support::{communities, TEST_COMMUNITY_URI, TEST_HOST};
 
     /// `(community, stage, outcome)` labels of every shadow counter increment.
     fn shadow_counts(recorder: &DebuggingRecorder) -> Vec<(String, String, String)> {
-        counts_of(recorder, "buzz_nip_fi_shadow_total")
+        counts_of(recorder, "colmenis_nip_fi_shadow_total")
     }
 
     /// `(community, stage, outcome)` of every increment of `metric`; a
@@ -639,7 +639,7 @@ pub(crate) mod tests {
             if key.name() != metric {
                 continue;
             }
-            if metric == "buzz_nip_fi_shadow_total" {
+            if metric == "colmenis_nip_fi_shadow_total" {
                 assert_shadow_schema(key);
             }
             let label = |name| {
@@ -689,14 +689,18 @@ pub(crate) mod tests {
 
     struct CountingReplayGuard(AtomicUsize);
 
-    impl buzz_auth::Nip98ReplayGuard for CountingReplayGuard {
+    impl colmenis_auth::Nip98ReplayGuard for CountingReplayGuard {
         fn try_mark_in_scope<'a>(
             &'a self,
             _scope: &'a str,
             _event_id: &'a nostr::EventId,
             _ttl_secs: u64,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>> + Send + 'a>,
+            Box<
+                dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
+                    + Send
+                    + 'a,
+            >,
         > {
             self.0.fetch_add(1, Ordering::SeqCst);
             Box::pin(async { Ok(true) })
@@ -709,7 +713,7 @@ pub(crate) mod tests {
     // the admission counter → RED.
     #[tokio::test(flavor = "current_thread")]
     async fn strict_proof_side_check_records_only_in_shadow_and_spares_replay() {
-        const STRICT: &str = "buzz_nip_fi_shadow_strict_proof_total";
+        const STRICT: &str = "colmenis_nip_fi_shadow_strict_proof_total";
         use base64::Engine as _;
         let url = "https://relay.example/api/bridge";
         let event = nostr::EventBuilder::new(nostr::Kind::HttpAuth, "")
@@ -857,7 +861,7 @@ pub(crate) mod tests {
         pub(crate) fn enforce_lines(&self) -> Vec<String> {
             let lines = self.lines_of("nip-fi enforce deny");
             for line in &lines {
-                assert!(line.contains(" buzz_relay::nip_fi_enforce: "), "{line}");
+                assert!(line.contains(" colmenis_relay::nip_fi_enforce: "), "{line}");
             }
             lines
         }
@@ -873,7 +877,7 @@ pub(crate) mod tests {
 
     /// What enforce recorded while running `body`: its denial lines and the
     /// `(route, stage, outcome, community)` of every
-    /// `buzz_nip_fi_enforce_total` increment. Fails if `body` touched
+    /// `colmenis_nip_fi_enforce_total` increment. Fails if `body` touched
     /// the shadow counter.
     pub(crate) async fn enforce_records<F: std::future::Future>(
         body: F,
@@ -889,10 +893,10 @@ pub(crate) mod tests {
             let key = key.key();
             assert_ne!(
                 key.name(),
-                "buzz_nip_fi_shadow_total",
+                "colmenis_nip_fi_shadow_total",
                 "enforce counted as shadow"
             );
-            if key.name() != "buzz_nip_fi_enforce_total" {
+            if key.name() != "colmenis_nip_fi_enforce_total" {
                 continue;
             }
             assert_shadow_schema(key);
@@ -918,13 +922,13 @@ pub(crate) mod tests {
         labels.map(str::to_owned)
     }
 
-    // Mutations: counting on `buzz_nip_fi_shadow_total`, logging the shadow
+    // Mutations: counting on `colmenis_nip_fi_shadow_total`, logging the shadow
     // message or `mode`, skipping the immediate write, or logging below info
     // → RED.
     #[tokio::test(flavor = "current_thread")]
     async fn enforce_denial_counts_its_own_series_and_logs_once_at_info() {
         use super::{Stage, WouldDeny};
-        use buzz_auth::DenialClass;
+        use colmenis_auth::DenialClass;
         let key = nostr::Keys::generate().public_key();
         let ((), lines, counts) = enforce_records(async {
             let pairing = WouldDeny::new(
@@ -966,8 +970,8 @@ pub(crate) mod tests {
     fn pairing_denial_reason_follows_the_assertion() {
         let key = nostr::Keys::generate().public_key();
         let other =
-            buzz_auth::VerifiedAssertion::new_for_test(nostr::Keys::generate().public_key());
-        let claimless = buzz_auth::VerifiedAssertion::for_test(None, vec![chrono::Utc::now()]);
+            colmenis_auth::VerifiedAssertion::new_for_test(nostr::Keys::generate().public_key());
+        let claimless = colmenis_auth::VerifiedAssertion::for_test(None, vec![chrono::Utc::now()]);
         let denied = |reason| {
             super::WouldDeny::new(
                 super::Stage::Pairing,
@@ -1022,13 +1026,15 @@ pub(crate) mod tests {
                 continue;
             };
             let record = match key.name() {
-                "buzz_nip_fi_enforce_total" => {
+                "colmenis_nip_fi_enforce_total" => {
                     format!("{} {}/{}", label("route"), label("stage"), label("outcome"))
                 }
-                "buzz_nip_fi_enforce_session_end_total" => {
+                "colmenis_nip_fi_enforce_session_end_total" => {
                     format!("{} end/{}", label("route"), label("reason"))
                 }
-                "buzz_db_pool_acquire_attempts_total" if label("operation") == "authorization" => {
+                "colmenis_db_pool_acquire_attempts_total"
+                    if label("operation") == "authorization" =>
+                {
                     reads += n;
                     continue;
                 }
@@ -1054,7 +1060,7 @@ pub(crate) mod tests {
         (output, enforce_records_of(&recorder).0, log.enforce_lines())
     }
 
-    /// Every `buzz_nip_fi_enforce*` series `body` touched, as
+    /// Every `colmenis_nip_fi_enforce*` series `body` touched, as
     /// `name labels=value` lines, sorted, with the enforce lines it wrote.
     fn enforce_series(body: impl FnOnce()) -> (Vec<String>, Vec<String>) {
         let recorder = DebuggingRecorder::new();
@@ -1066,7 +1072,7 @@ pub(crate) mod tests {
         let mut names = Vec::new();
         for (key, _, _, value) in recorder.snapshotter().snapshot().into_vec() {
             let key = key.key();
-            if !key.name().starts_with("buzz_nip_fi_enforce") {
+            if !key.name().starts_with("colmenis_nip_fi_enforce") {
                 continue;
             }
             let labels: Vec<_> = key
@@ -1103,7 +1109,7 @@ pub(crate) mod tests {
         });
         assert_eq!(
             refusal_first,
-            ["buzz_nip_fi_enforce_total route=ws,stage=pairing,outcome=denied,community=c =1"]
+            ["colmenis_nip_fi_enforce_total route=ws,stage=pairing,outcome=denied,community=c =1"]
         );
         assert_eq!(lines.len(), 1, "{lines:?}");
         let (deadline_first, lines) = enforce_series(|| {
@@ -1114,7 +1120,7 @@ pub(crate) mod tests {
         });
         assert_eq!(
             deadline_first,
-            ["buzz_nip_fi_enforce_total route=audio,stage=deadline,outcome=rejected,community=c =1"]
+            ["colmenis_nip_fi_enforce_total route=audio,stage=deadline,outcome=rejected,community=c =1"]
         );
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(
@@ -1161,9 +1167,9 @@ pub(crate) mod tests {
         assert_eq!(
             series,
             [
-                "buzz_nip_fi_enforce_session_end_total route=ws,reason=revoked,community=c =1",
-                "buzz_nip_fi_enforce_total route=audio,stage=deny_set,outcome=denied,community=c =1",
-                "buzz_nip_fi_enforce_total route=ws,stage=admit,outcome=admit,community=c =1",
+                "colmenis_nip_fi_enforce_session_end_total route=ws,reason=revoked,community=c =1",
+                "colmenis_nip_fi_enforce_total route=audio,stage=deny_set,outcome=denied,community=c =1",
+                "colmenis_nip_fi_enforce_total route=ws,stage=admit,outcome=admit,community=c =1",
             ]
         );
         assert_eq!(lines.len(), 2, "{lines:?}");
@@ -1174,14 +1180,14 @@ pub(crate) mod tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn enforce_session_end_survives_silenced_shadow_target() {
-        let log = WouldDenyLog::capture_filtered("info,buzz_relay::nip_fi_shadow=off");
+        let log = WouldDenyLog::capture_filtered("info,colmenis_relay::nip_fi_shadow=off");
         let session = super::EnforceSession::new("ws", "c".into(), None);
         session.admit(nostr::Keys::generate().public_key());
         session.expire();
         let ends = log.lines_of("nip-fi enforce session end");
         assert_eq!(ends.len(), 1, "{ends:?}");
         assert!(
-            ends[0].contains(" buzz_relay::nip_fi_enforce: "),
+            ends[0].contains(" colmenis_relay::nip_fi_enforce: "),
             "{ends:?}"
         );
     }
@@ -1220,9 +1226,9 @@ pub(crate) mod tests {
         assert_eq!(
             names,
             [
-                "buzz_nip_fi_enforce_session_end_total route=audio,reason=expired,community=c",
-                "buzz_nip_fi_enforce_total route=audio,stage=admit,outcome=admit,community=c",
-                "buzz_nip_fi_enforce_total route=ws,stage=deadline,outcome=rejected,community=c",
+                "colmenis_nip_fi_enforce_session_end_total route=audio,reason=expired,community=c",
+                "colmenis_nip_fi_enforce_total route=audio,stage=admit,outcome=admit,community=c",
+                "colmenis_nip_fi_enforce_total route=ws,stage=deadline,outcome=rejected,community=c",
             ]
         );
     }
@@ -1231,13 +1237,13 @@ pub(crate) mod tests {
     /// assertion, as `check_nip_fi_at_upgrade` hands it to the connection.
     pub(crate) fn upgrade_line(route: &'static str) -> Arc<super::PendingLine> {
         let missing = crate::nip_fi_core::AssertionRejection::Transport(
-            buzz_auth::DenialClass::MissingEvidence,
+            colmenis_auth::DenialClass::MissingEvidence,
         );
         let verdict = Err(super::WouldDeny::assertion(missing));
         Arc::new(super::record_pending(route, super::BOUND.into(), verdict).unwrap())
     }
 
-    /// Fail unless a `buzz_nip_fi_shadow_total` key carries exactly the
+    /// Fail unless a `colmenis_nip_fi_shadow_total` key carries exactly the
     /// bounded label set, with a known `route`.
     pub(crate) fn assert_shadow_schema(key: &metrics::Key) {
         let mut names: Vec<&str> = key.labels().map(|l| l.key()).collect();
@@ -1267,7 +1273,7 @@ pub(crate) mod tests {
     #[test]
     fn would_deny_logs_reason_and_pubkey_at_info_off_the_metric() {
         use super::{Stage, WouldDeny};
-        use buzz_auth::DenialClass;
+        use colmenis_auth::DenialClass;
         let key = nostr::Keys::generate().public_key();
         let (lines, counts) = record_logged(vec![
             Err(WouldDeny::new(
@@ -1312,7 +1318,7 @@ pub(crate) mod tests {
     #[test]
     fn assertion_reason_is_the_verifier_code_unprefixed() {
         use crate::nip_fi_core::AssertionRejection;
-        use buzz_auth::DenialClass;
+        use colmenis_auth::DenialClass;
         let deny = super::WouldDeny::assertion(AssertionRejection::Transport(
             DenialClass::MissingEvidence,
         ));
@@ -1327,7 +1333,7 @@ pub(crate) mod tests {
             )
         );
         let deny = super::WouldDeny::assertion(AssertionRejection::Verifier(
-            buzz_auth::VerifierError::Expired,
+            colmenis_auth::VerifierError::Expired,
         ));
         assert_eq!(deny.reason, "expired");
     }
@@ -1338,8 +1344,8 @@ pub(crate) mod tests {
     #[test]
     fn nip_fi_mode_is_inspected_only_through_predicates() {
         const ALLOWED: [&str; 2] = [
-            "buzz-auth/src/nip_fi/startup/mod.rs",
-            "buzz-relay/src/nip_fi_config.rs",
+            "colmenis-auth/src/nip_fi/startup/mod.rs",
+            "colmenis-relay/src/nip_fi_config.rs",
         ];
         let crates = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
         let mut offenders = Vec::new();

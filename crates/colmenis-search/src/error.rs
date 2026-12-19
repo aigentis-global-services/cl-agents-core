@@ -46,7 +46,7 @@ impl SearchError {
     /// which can repeat the search text.
     pub fn kind(&self) -> String {
         match self {
-            SearchError::Db(e) => buzz_db::error::sqlx_error_kind(e),
+            SearchError::Db(e) => colmenis_db::error::sqlx_error_kind(e),
             SearchError::Engine(description) => format!("opensearch: {description}"),
             SearchError::Rejected(description) => format!("opensearch rejected: {description}"),
             SearchError::Timeout(description) => format!("opensearch: {description}"),

@@ -1,4 +1,4 @@
-//! `buzz projects` commands — NIP-MP kind:30621 write path.
+//! `colmenis projects` commands — NIP-MP kind:30621 write path.
 //!
 //! All mutations follow a read-modify-write pattern:
 //!   1. Fetch the caller's own live head via `kinds:[30621] + authors:[self] + #d:[slug]`.
@@ -16,15 +16,15 @@
 //!   - Deletion durability against later arrival (watermark follow-up) is
 //!     not in scope.
 
-use buzz_core::kind::KIND_PROJECT;
-use buzz_sdk::{
+use colmenis_core::kind::KIND_PROJECT;
+use colmenis_sdk::{
     build_delete_addressable, build_project, build_project_with_tags, ProjectMemberCoord,
     PROJECT_D_MAX_LEN,
 };
 use nostr::{Event, EventBuilder, PublicKey, Tag, Timestamp};
 
 use crate::agent_management::{build_project_channel, CreateProjectChannelDraft};
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::commands::parse_write_response;
 use crate::commands::project_channel::{
     repo_id_from_project_slug, require_repo_channel_binding, truncate_repo_name,
@@ -33,7 +33,7 @@ use crate::commands::repos::{build_create_announcement, fetch_own_repo_announcem
 use crate::error::CliError;
 
 async fn cmd_add_channel_draft(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     home_channel: String,
     name: String,
     description: Option<String>,
@@ -41,9 +41,9 @@ async fn cmd_add_channel_draft(
     ttl_seconds: Option<u64>,
     template_name: Option<String>,
 ) -> Result<(), CliError> {
-    let owner_hex = client
-        .auth_tag_owner_hex()
-        .ok_or_else(|| CliError::Auth("project channel requests require BUZZ_AUTH_TAG".into()))?;
+    let owner_hex = client.auth_tag_owner_hex().ok_or_else(|| {
+        CliError::Auth("project channel requests require COLMENIS_AUTH_TAG".into())
+    })?;
     let owner = PublicKey::parse(&owner_hex)
         .map_err(|error| CliError::Auth(format!("invalid owner attestation: {error}")))?;
     let built = build_project_channel(
@@ -68,7 +68,7 @@ async fn cmd_add_channel_draft(
         object.insert("saved".into(), false.into());
         object.insert(
             "message".into(),
-            "Project channel draft sent to Buzz Desktop for owner review. The channel is not created until the owner approves it."
+            "Project channel draft sent to Colmenis Desktop for owner review. The channel is not created until the owner approves it."
                 .into(),
         );
     }
@@ -76,9 +76,9 @@ async fn cmd_add_channel_draft(
     Ok(())
 }
 
-// ── Buzz repo-ID grammar (bare --repo shorthand) ─────────────────────────────
+// ── Colmenis repo-ID grammar (bare --repo shorthand) ─────────────────────────────
 
-/// Pattern for a Buzz-hosted repo identifier (bare `--repo` shorthand).
+/// Pattern for a Colmenis-hosted repo identifier (bare `--repo` shorthand).
 /// `[a-zA-Z0-9._-]{1,64}` — no colons, so guaranteed collision-free with
 /// `30617:<owner>:<d>` full coordinates.
 fn is_bare_repo_id(s: &str) -> bool {
@@ -114,21 +114,22 @@ fn parse_events(json: &str) -> Result<Vec<Event>, CliError> {
 
 /// Fetch listed kind:30621 heads whose `buzz-channel` is `channel`.
 fn project_tags_match_channel<'a>(tags: impl IntoIterator<Item = &'a Tag>, channel: &str) -> bool {
-    tags.into_iter()
-        .any(|tag| tag_name(tag) == Some("buzz-channel") && tag_value(tag) == Some(channel))
+    tags.into_iter().any(|tag| {
+        tag_name(tag) == Some(colmenis_core::wire::CHANNEL_TAG) && tag_value(tag) == Some(channel)
+    })
 }
 
 pub(crate) const PROJECT_QUERY_EVENT_BOUND: u32 = 10_000;
 
 pub(crate) async fn fetch_projects_for_channel(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &str,
 ) -> Result<Vec<Event>, CliError> {
     fetch_projects_for_channel_bounded(client, channel, PROJECT_QUERY_EVENT_BOUND).await
 }
 
 async fn fetch_projects_for_channel_bounded(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &str,
     max_events: u32,
 ) -> Result<Vec<Event>, CliError> {
@@ -155,7 +156,7 @@ fn project_is_unlisted(event: &Event) -> bool {
     event.tags.iter().any(|tag| {
         matches!(
             tag.as_slice(),
-            [name, value, ..] if name == "buzz-visibility" && value == "unlisted"
+            [name, value, ..] if name == colmenis_core::wire::VISIBILITY_TAG && value == "unlisted"
         )
     })
 }
@@ -169,7 +170,7 @@ fn project_slug(event: &Event) -> Option<String> {
 
 /// Add repos to a project the caller owns. Returns the relay write JSON.
 pub async fn add_repos_to_own_project(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     slug: &str,
     repos: &[String],
 ) -> Result<String, CliError> {
@@ -229,7 +230,7 @@ pub async fn add_repos_to_own_project(
 
 /// If this channel is already a project the caller owns, attach `repo_id`.
 pub async fn try_add_own_repo_to_channel_project(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &str,
     repo_id: &str,
 ) -> Result<(), CliError> {
@@ -251,7 +252,7 @@ pub async fn try_add_own_repo_to_channel_project(
 
 /// Fetch a project head by slug and optional owner pubkey.
 async fn fetch_project(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     slug: &str,
     owner: Option<&str>,
 ) -> Result<Option<Event>, CliError> {
@@ -275,7 +276,7 @@ async fn fetch_project(
 }
 
 /// Fetch the caller's own live kind:30621 head for `slug`.
-async fn fetch_own_project(client: &BuzzClient, slug: &str) -> Result<Option<Event>, CliError> {
+async fn fetch_own_project(client: &ColmenisClient, slug: &str) -> Result<Option<Event>, CliError> {
     fetch_project(client, slug, None).await
 }
 
@@ -299,11 +300,11 @@ fn make_tag(parts: &[&str]) -> Result<Tag, CliError> {
 /// Submit a project event and print the relay's write response.
 ///
 /// `link_slug` carries the project's d-tag on creates whose slug fits the
-/// `buzz://` link charset; the response then also carries a `link` field,
-/// which renders as a rich preview card in Buzz Desktop when included in a
+/// `colmenis://` link charset; the response then also carries a `link` field,
+/// which renders as a rich preview card in Colmenis Desktop when included in a
 /// chat message — agents announce projects with it (see base_prompt.md).
 async fn submit_project(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     builder: EventBuilder,
     link_slug: Option<&str>,
 ) -> Result<(), CliError> {
@@ -357,9 +358,9 @@ fn rebuild_project(
 
 // ── Command implementations ───────────────────────────────────────────────────
 
-/// `buzz projects create`
+/// `colmenis projects create`
 pub async fn cmd_create(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     slug: &str,
     repos: &[String],
     name: Option<&str>,
@@ -415,7 +416,7 @@ pub async fn cmd_create(
     // ── Network: collision preflight ──────────────────────────────────────
     if fetch_own_project(client, slug).await?.is_some() {
         return Err(CliError::Conflict(format!(
-            "project {slug:?} already exists; use 'buzz projects update' to modify it"
+            "project {slug:?} already exists; use 'colmenis projects update' to modify it"
         )));
     }
     if let Some(channel) = channel {
@@ -459,8 +460,12 @@ pub async fn cmd_create(
     .await
 }
 
-/// `buzz projects get`
-pub async fn cmd_get(client: &BuzzClient, slug: &str, owner: Option<&str>) -> Result<(), CliError> {
+/// `colmenis projects get`
+pub async fn cmd_get(
+    client: &ColmenisClient,
+    slug: &str,
+    owner: Option<&str>,
+) -> Result<(), CliError> {
     validate_project_slug(slug)?;
     let resp = match fetch_project(client, slug, owner).await? {
         Some(event) => serde_json::json!({
@@ -482,9 +487,9 @@ pub async fn cmd_get(client: &BuzzClient, slug: &str, owner: Option<&str>) -> Re
     Ok(())
 }
 
-/// `buzz projects list`
+/// `colmenis projects list`
 pub async fn cmd_list(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     owner: Option<&str>,
     limit: Option<u32>,
 ) -> Result<(), CliError> {
@@ -507,9 +512,9 @@ pub async fn cmd_list(
     Ok(())
 }
 
-/// `buzz projects add-repo`
+/// `colmenis projects add-repo`
 pub async fn cmd_add_repo(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     slug: &str,
     repos: &[String],
 ) -> Result<(), CliError> {
@@ -519,9 +524,9 @@ pub async fn cmd_add_repo(
     Ok(())
 }
 
-/// `buzz projects remove-repo`
+/// `colmenis projects remove-repo`
 pub async fn cmd_remove_repo(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     slug: &str,
     repos: &[String],
 ) -> Result<(), CliError> {
@@ -582,12 +587,12 @@ pub async fn cmd_remove_repo(
     submit_project(client, builder, None).await
 }
 
-/// `buzz projects update`
+/// `colmenis projects update`
 ///
 /// Requires at least one setter or clearer; a no-op call is a usage error.
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_update(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     slug: &str,
     name: Option<&str>,
     clear_name: bool,
@@ -612,7 +617,7 @@ pub async fn cmd_update(
         || clear_visibility;
     if !has_mutation {
         return Err(CliError::Usage(
-            "buzz projects update requires at least one of: \
+            "colmenis projects update requires at least one of: \
              --name, --clear-name, --description, --clear-description, \
              --channel, --clear-channel, --visibility, --clear-visibility"
                 .into(),
@@ -637,7 +642,12 @@ pub async fn cmd_update(
     //   - clear flag set: drop the tag
     //   - neither: keep existing
     // Non-singleton / non-metadata tags (d, a, unknown) are preserved as-is.
-    let singleton_fields = ["name", "description", "buzz-channel", "buzz-visibility"];
+    let singleton_fields = [
+        "name",
+        "description",
+        colmenis_core::wire::CHANNEL_TAG,
+        colmenis_core::wire::VISIBILITY_TAG,
+    ];
     let mut tags: Vec<Tag> = head
         .tags
         .iter()
@@ -651,8 +661,10 @@ pub async fn cmd_update(
                     let clear = match field {
                         "name" => clear_name || name.is_some(),
                         "description" => clear_description || description.is_some(),
-                        "buzz-channel" => clear_channel || channel.is_some(),
-                        "buzz-visibility" => clear_visibility || visibility.is_some(),
+                        colmenis_core::wire::CHANNEL_TAG => clear_channel || channel.is_some(),
+                        colmenis_core::wire::VISIBILITY_TAG => {
+                            clear_visibility || visibility.is_some()
+                        }
                         _ => false,
                     };
                     return !clear;
@@ -671,10 +683,10 @@ pub async fn cmd_update(
         tags.push(make_tag(&["description", d])?);
     }
     if let Some(ch) = channel {
-        tags.push(make_tag(&["buzz-channel", ch])?);
+        tags.push(make_tag(&[colmenis_core::wire::CHANNEL_TAG, ch])?);
     }
     if let Some(vis) = visibility {
-        tags.push(make_tag(&["buzz-visibility", vis])?);
+        tags.push(make_tag(&[colmenis_core::wire::VISIBILITY_TAG, vis])?);
     }
 
     let builder = build_project_with_tags(&head.content, tags)
@@ -683,14 +695,14 @@ pub async fn cmd_update(
     submit_project(client, builder, None).await
 }
 
-/// `buzz projects delete`
+/// `colmenis projects delete`
 ///
 /// Head-based and verified:
 ///   1. Fetch own live head — `NotFound` if absent.
 ///   2. Build tombstone at `max(client_now, head.created_at + 1)`.
 ///   3. Submit.
 ///   4. Re-query the coordinate; if a newer head survived → `Conflict`.
-pub async fn cmd_delete(client: &BuzzClient, slug: &str) -> Result<(), CliError> {
+pub async fn cmd_delete(client: &ColmenisClient, slug: &str) -> Result<(), CliError> {
     validate_project_slug(slug)?;
 
     let head = fetch_own_project(client, slug)
@@ -721,7 +733,7 @@ pub async fn cmd_delete(client: &BuzzClient, slug: &str) -> Result<(), CliError>
 }
 
 async fn ensure_default_create_repo(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     slug: &str,
     name: Option<&str>,
     description: Option<&str>,
@@ -773,7 +785,7 @@ pub(crate) fn verify_default_repo_write(
 // ── Validation helpers ────────────────────────────────────────────────────────
 
 /// Validate a project slug: non-empty, ≤1024 bytes, verbatim.
-/// Does NOT impose the Buzz repo-ID grammar — project slugs are more permissive.
+/// Does NOT impose the Colmenis repo-ID grammar — project slugs are more permissive.
 fn validate_project_slug(slug: &str) -> Result<(), CliError> {
     if slug.is_empty() {
         return Err(CliError::Usage("project slug must not be empty".into()));
@@ -799,7 +811,7 @@ fn validate_visibility(vis: &str) -> Result<(), CliError> {
 
 // ── Dispatch ──────────────────────────────────────────────────────────────────
 
-pub async fn dispatch(cmd: crate::ProjectsCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::ProjectsCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::ProjectsCmd;
     match cmd {
         ProjectsCmd::Create {
@@ -877,7 +889,7 @@ pub async fn dispatch(cmd: crate::ProjectsCmd, client: &BuzzClient) -> Result<()
 
 #[cfg(test)]
 mod tests {
-    use buzz_sdk::{validate_project_envelope, PROJECT_MEMBER_CAP};
+    use colmenis_sdk::{validate_project_envelope, PROJECT_MEMBER_CAP};
     use nostr::Tag;
 
     use super::*;
@@ -930,7 +942,7 @@ mod tests {
                         serde_json::from_str(&request[json_start..]).unwrap();
                     let kind = event["kind"].as_u64().unwrap() as u16;
                     server_kinds.lock().unwrap().push(kind);
-                    if kind == buzz_core::kind::KIND_GIT_REPO_ANNOUNCEMENT as u16 {
+                    if kind == colmenis_core::kind::KIND_GIT_REPO_ANNOUNCEMENT as u16 {
                         (
                             "200 OK",
                             serde_json::json!({
@@ -957,7 +969,7 @@ mod tests {
                 socket.write_all(response.as_bytes()).await.unwrap();
             }
         });
-        let client = crate::client::BuzzClient::new(
+        let client = crate::client::ColmenisClient::new(
             base_url,
             crate::credentials::Credentials::from_keys(keys),
         )
@@ -985,7 +997,7 @@ mod tests {
         assert!(matches!(result, Err(CliError::Conflict(_))));
         assert_eq!(
             posted_kinds,
-            vec![buzz_core::kind::KIND_GIT_REPO_ANNOUNCEMENT as u16],
+            vec![colmenis_core::kind::KIND_GIT_REPO_ANNOUNCEMENT as u16],
             "the command must stop before publishing kind:30621"
         );
     }
@@ -999,8 +1011,8 @@ mod tests {
         assert_eq!(
             posted_kinds,
             vec![
-                buzz_core::kind::KIND_GIT_REPO_ANNOUNCEMENT as u16,
-                buzz_core::kind::KIND_PROJECT as u16,
+                colmenis_core::kind::KIND_GIT_REPO_ANNOUNCEMENT as u16,
+                colmenis_core::kind::KIND_PROJECT as u16,
             ]
         );
     }
@@ -1034,7 +1046,7 @@ mod tests {
                 .await
                 .unwrap();
         });
-        let client = crate::client::BuzzClient::new(
+        let client = crate::client::ColmenisClient::new(
             base_url,
             crate::credentials::Credentials::from_keys(nostr::Keys::generate()),
         )
@@ -1085,7 +1097,7 @@ mod tests {
             );
             socket.write_all(response.as_bytes()).await.unwrap();
         });
-        let client = crate::client::BuzzClient::new(
+        let client = crate::client::ColmenisClient::new(
             base_url,
             crate::credentials::Credentials::from_keys(nostr::Keys::generate()),
         )
@@ -1103,12 +1115,15 @@ mod tests {
     fn project_channel_matching_ignores_unrelated_claims() {
         let expected = "11111111-1111-4111-8111-111111111111";
         let tags = make_head_tags(&[
-            make_test_tag(&["buzz-channel", "22222222-2222-4222-8222-222222222222"]),
+            make_test_tag(&[
+                colmenis_core::wire::CHANNEL_TAG,
+                "22222222-2222-4222-8222-222222222222",
+            ]),
             make_test_tag(&["name", "Unrelated"]),
         ]);
         assert!(!project_tags_match_channel(tags.iter(), expected));
 
-        let tags = make_head_tags(&[make_test_tag(&["buzz-channel", expected])]);
+        let tags = make_head_tags(&[make_test_tag(&[colmenis_core::wire::CHANNEL_TAG, expected])]);
         assert!(project_tags_match_channel(tags.iter(), expected));
     }
 
@@ -1135,7 +1150,8 @@ mod tests {
 
     #[test]
     fn expand_repo_coord_rejects_uppercase_owner() {
-        let upper = "30617:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:buzz";
+        let upper =
+            "30617:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:colmenis";
         assert!(expand_repo_coord(upper, OWNER_HEX).is_err());
     }
 
@@ -1190,7 +1206,7 @@ mod tests {
 
     #[test]
     fn bare_repo_id_accepts_valid() {
-        assert!(is_bare_repo_id("buzz"));
+        assert!(is_bare_repo_id("colmenis"));
         assert!(is_bare_repo_id("my-repo_1.0"));
     }
 
@@ -1222,7 +1238,7 @@ mod tests {
     #[test]
     fn rebuild_project_preserves_hinted_member_tags() {
         // A member 'a' tag with a relay hint must survive RMW untouched.
-        let coord = format!("30617:{OWNER_HEX}:buzz");
+        let coord = format!("30617:{OWNER_HEX}:colmenis");
         let hint = "wss://relay.example.com";
         let tags = vec![
             make_test_tag(&["d", "platform"]),
@@ -1327,7 +1343,12 @@ mod tests {
         clear_visibility: bool,
     ) -> Vec<Tag> {
         // Replicate the tag-mutation logic from cmd_update (sans relay I/O).
-        let singleton_fields = ["name", "description", "buzz-channel", "buzz-visibility"];
+        let singleton_fields = [
+            "name",
+            "description",
+            colmenis_core::wire::CHANNEL_TAG,
+            colmenis_core::wire::VISIBILITY_TAG,
+        ];
         let mut tags: Vec<Tag> = head_tags
             .iter()
             .filter(|t| {
@@ -1339,8 +1360,10 @@ mod tests {
                         let clear = match field {
                             "name" => clear_name || name.is_some(),
                             "description" => clear_description || description.is_some(),
-                            "buzz-channel" => clear_channel || channel.is_some(),
-                            "buzz-visibility" => clear_visibility || visibility.is_some(),
+                            colmenis_core::wire::CHANNEL_TAG => clear_channel || channel.is_some(),
+                            colmenis_core::wire::VISIBILITY_TAG => {
+                                clear_visibility || visibility.is_some()
+                            }
                             _ => false,
                         };
                         return !clear;
@@ -1357,10 +1380,10 @@ mod tests {
             tags.push(make_test_tag(&["description", d]));
         }
         if let Some(ch) = channel {
-            tags.push(make_test_tag(&["buzz-channel", ch]));
+            tags.push(make_test_tag(&[colmenis_core::wire::CHANNEL_TAG, ch]));
         }
         if let Some(vis) = visibility {
-            tags.push(make_test_tag(&["buzz-visibility", vis]));
+            tags.push(make_test_tag(&[colmenis_core::wire::VISIBILITY_TAG, vis]));
         }
         tags
     }
@@ -1399,11 +1422,14 @@ mod tests {
 
     #[test]
     fn update_clear_visibility_drops_tag() {
-        let head = make_head_tags(&[make_test_tag(&["buzz-visibility", "unlisted"])]);
+        let head = make_head_tags(&[make_test_tag(&[
+            colmenis_core::wire::VISIBILITY_TAG,
+            "unlisted",
+        ])]);
         let result = apply_update_tags(head, None, false, None, false, None, false, None, true);
         assert!(!result
             .iter()
-            .any(|t| tag_name(t) == Some("buzz-visibility")));
+            .any(|t| tag_name(t) == Some(colmenis_core::wire::VISIBILITY_TAG)));
     }
 
     #[test]
@@ -1411,7 +1437,7 @@ mod tests {
         // Start with a buzz-channel; replace with a new one; must have exactly one.
         let uuid1 = "3580ca9b-47b4-4af9-b22a-1068778f26c6";
         let uuid2 = "00000000-0000-0000-0000-000000000000";
-        let head = make_head_tags(&[make_test_tag(&["buzz-channel", uuid1])]);
+        let head = make_head_tags(&[make_test_tag(&[colmenis_core::wire::CHANNEL_TAG, uuid1])]);
         let result = apply_update_tags(
             head,
             None,
@@ -1425,7 +1451,7 @@ mod tests {
         );
         let channels: Vec<_> = result
             .iter()
-            .filter(|t| tag_name(t) == Some("buzz-channel"))
+            .filter(|t| tag_name(t) == Some(colmenis_core::wire::CHANNEL_TAG))
             .collect();
         assert_eq!(channels.len(), 1);
         assert_eq!(tag_value(channels[0]), Some(uuid2));
@@ -1435,7 +1461,7 @@ mod tests {
 
     #[test]
     fn duplicate_member_in_foreign_head_fails_rebuild() {
-        let coord = format!("30617:{OWNER_HEX}:buzz");
+        let coord = format!("30617:{OWNER_HEX}:colmenis");
         let tags = vec![
             make_test_tag(&["d", "platform"]),
             make_test_tag(&["a", &coord]),
@@ -1449,7 +1475,7 @@ mod tests {
 
     #[test]
     fn validate_project_envelope_accepts_hinted_member() {
-        let coord = format!("30617:{OWNER_HEX}:buzz");
+        let coord = format!("30617:{OWNER_HEX}:colmenis");
         let tags = vec![
             make_test_tag(&["d", "platform"]),
             Tag::parse(["a", &coord, "wss://relay.example.com"]).unwrap(),
@@ -1459,7 +1485,7 @@ mod tests {
 
     #[test]
     fn validate_project_envelope_rejects_four_element_member() {
-        let coord = format!("30617:{OWNER_HEX}:buzz");
+        let coord = format!("30617:{OWNER_HEX}:colmenis");
         let tags = vec![
             make_test_tag(&["d", "platform"]),
             Tag::parse(["a", &coord, "wss://relay.example.com", "extra"]).unwrap(),
@@ -1473,7 +1499,7 @@ mod tests {
         let keys = nostr::Keys::generate();
         let tags = vec![
             make_test_tag(&["d", "platform"]),
-            make_test_tag(&["a", &format!("30617:{OWNER_HEX}:buzz")]),
+            make_test_tag(&["a", &format!("30617:{OWNER_HEX}:colmenis")]),
         ];
         rebuild_project("", tags, Timestamp::from(created_at))
             .expect("valid head envelope")
@@ -1529,7 +1555,7 @@ mod tests {
         // Port 9 is the discard protocol — any real connect will be refused
         // immediately, but the guard fires before the first await so this
         // never reaches the network.
-        let client = crate::client::BuzzClient::new(
+        let client = crate::client::ColmenisClient::new(
             "http://127.0.0.1:9".into(),
             crate::credentials::Credentials::from_keys(keys),
         )
@@ -1556,9 +1582,9 @@ mod tests {
     // refused immediately, but local validation fires before the first .await
     // so the network is never touched.
 
-    fn discard_client() -> crate::client::BuzzClient {
+    fn discard_client() -> crate::client::ColmenisClient {
         let keys = nostr::Keys::generate();
-        crate::client::BuzzClient::new(
+        crate::client::ColmenisClient::new(
             "http://127.0.0.1:9".into(),
             crate::credentials::Credentials::from_keys(keys),
         )
@@ -1590,7 +1616,7 @@ mod tests {
         let err = cmd_create(
             &client,
             "my-slug",
-            &["buzz".to_string()],
+            &["colmenis".to_string()],
             None,
             None,
             None,
@@ -1612,7 +1638,7 @@ mod tests {
         let err = cmd_create(
             &client,
             "my-slug",
-            &["buzz".to_string()],
+            &["colmenis".to_string()],
             Some(&long_name),
             None,
             None,
@@ -1680,7 +1706,7 @@ mod tests {
     #[tokio::test]
     async fn create_duplicate_repo_returns_usage_before_any_network_call() {
         let client = discard_client();
-        let coord = format!("30617:{OWNER_HEX}:buzz");
+        let coord = format!("30617:{OWNER_HEX}:colmenis");
         let err = cmd_create(
             &client,
             "my-slug",
@@ -1698,7 +1724,7 @@ mod tests {
         );
         // Error message must name the duplicate coordinate.
         assert!(
-            format!("{err}").contains("buzz"),
+            format!("{err}").contains("colmenis"),
             "Usage message must name the duplicate coordinate, got {err:?}"
         );
     }
@@ -1708,7 +1734,7 @@ mod tests {
     #[tokio::test]
     async fn add_repo_duplicate_coord_returns_usage_before_any_network_call() {
         let client = discard_client();
-        let coord = format!("30617:{OWNER_HEX}:buzz");
+        let coord = format!("30617:{OWNER_HEX}:colmenis");
         let err = cmd_add_repo(&client, "my-slug", &[coord.clone(), coord.clone()])
             .await
             .expect_err("duplicate repo must fail");
@@ -1727,6 +1753,6 @@ mod tests {
     // ── add-repo no-op guard ──────────────────────────────────────────────────
 
     // The add-repo no-op Conflict path is pinned by the live transcript
-    // (step 7: buzz already present → exit=5). No relay mock is available
+    // (step 7: colmenis already present → exit=5). No relay mock is available
     // for a unit test; the async no-network tests above cover all pre-await paths.
 }

@@ -1,10 +1,10 @@
-//! Thin `buzz-admin deletions` adapter.
+//! Thin `colmenis-admin deletions` adapter.
 
-pub use buzz_deletion::Command as DeletionsCommand;
+pub use colmenis_deletion::Command as DeletionsCommand;
 
 /// Delegate to the shared durable deletion engine.
 pub async fn run(command: DeletionsCommand) -> anyhow::Result<i32> {
-    buzz_deletion::run(command).await
+    colmenis_deletion::run(command).await
 }
 
 #[cfg(test)]
@@ -13,7 +13,7 @@ mod tests {
 
     #[test]
     fn continuous_worker_command_is_not_exposed() {
-        let command = crate::Cli::try_parse_from(["buzz-admin", "deletions", "worker"]);
+        let command = crate::Cli::try_parse_from(["colmenis-admin", "deletions", "worker"]);
         assert!(command.is_err());
     }
 }

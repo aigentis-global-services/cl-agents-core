@@ -32,7 +32,7 @@ use uuid::Uuid;
 use crate::acp::{
     extract_model_config_options, extract_model_state, extract_thought_level_config_id,
     model_in_catalog, resolve_model_switch_method, AcpClient, AcpError, EnvVar, McpServer,
-    ModelSwitchMethod, StopReason, SystemPromptTransport, BUZZ_PI_ACP_NAME,
+    ModelSwitchMethod, StopReason, SystemPromptTransport, PI_ACP_NAME,
 };
 use crate::config::{compose_scoped_session_title, DedupMode, PermissionMode};
 use crate::observer;
@@ -114,7 +114,7 @@ pub struct AgentModelCapabilities {
 pub struct ChannelDeliveryState {
     /// Whether a legacy user message has successfully carried standing context.
     pub standing_context_sent: bool,
-    /// Buzz event IDs already delivered to this ACP session, either as trigger
+    /// Colmenis event IDs already delivered to this ACP session, either as trigger
     /// events or conversation context.
     pub delivered_event_ids: HashSet<String>,
     /// Canonical thread roots that have completed a successful context fetch in
@@ -288,7 +288,7 @@ pub struct OwnedAgent {
     /// already emits its terminal immediately — so this gate prevents a
     /// double-emit there. Consumed (reset) at apply time.
     pub desired_model_pending_ack: bool,
-    /// Persisted startup effort value from `BUZZ_ACP_EFFORT_LEVEL` (carried from
+    /// Persisted startup effort value from `COLMENIS_ACP_EFFORT_LEVEL` (carried from
     /// the Desktop record via `Config.effort_level`). Held per-worker and applied
     /// once, at the first session creation, by pairing with the adapter's
     /// advertised `thought_level` configId. This is spawn-scoped only — there is
@@ -320,7 +320,7 @@ fn has_system_prompt_support(
 ) -> bool {
     if agent_name == "goose" {
         goose_system_prompt_supported == Some(true)
-    } else if agent_name == BUZZ_PI_ACP_NAME || agent_name == CLAUDE_AGENT_ACP_NAME {
+    } else if agent_name == PI_ACP_NAME || agent_name == CLAUDE_AGENT_ACP_NAME {
         true
     } else {
         protocol_version >= 2
@@ -335,7 +335,7 @@ fn session_new_system_prompt<'a>(
 ) -> Option<SystemPromptTransport<'a>> {
     if is_goose {
         None
-    } else if agent_name == BUZZ_PI_ACP_NAME {
+    } else if agent_name == PI_ACP_NAME {
         prompt.map(SystemPromptTransport::PiMeta)
     } else if protocol_version < 2 && agent_name != CLAUDE_AGENT_ACP_NAME {
         None
@@ -938,10 +938,10 @@ pub struct PromptContext {
     /// the per-session core engram fetch is skipped and `core_sections`
     /// remains empty for every channel, so `format_prompt` renders no
     /// `<core-memory>` section. On by default; disabled via
-    /// `--no-memory` / `BUZZ_ACP_NO_MEMORY`.
+    /// `--no-memory` / `COLMENIS_ACP_NO_MEMORY`.
     pub memory_enabled: bool,
     /// Harness identity string for NIP-AM `harness` field. Derived from the
-    /// configured `agent_command` at startup (e.g. `"goose"`, `"buzz-agent"`).
+    /// configured `agent_command` at startup (e.g. `"goose"`, `"colmenis-agent"`).
     pub harness_name: String,
     /// Relay URL this harness is connected to. Rides in observer payloads that
     /// the desktop keys per (agent, relay) pair, e.g. `session_config_captured`,
@@ -1792,7 +1792,7 @@ async fn create_session_and_apply_model(
     // Apply the worker's spawn-scoped startup effort, if configured and the
     // running model advertises a `thought_level` option. Runs on every session
     // creation (config options are per-session), mirroring the model-switch
-    // application above. The held value comes from `BUZZ_ACP_EFFORT_LEVEL` and
+    // application above. The held value comes from `COLMENIS_ACP_EFFORT_LEVEL` and
     // never mutates — there is no pool-level effort state and no live switching.
     // Reads the post-switch snapshot so the configId is discovered on the model
     // the session is actually running; computed BEFORE the capture emission so
@@ -1925,13 +1925,13 @@ fn mcp_servers_with_git_origin(
     let mut servers = servers.to_vec();
     let origin = match (channel_id, channel_type) {
         (Some(channel_id), Some("stream")) => Some(EnvVar {
-            name: "BUZZ_GIT_ORIGIN_CHANNEL_ID".into(),
+            name: "COLMENIS_GIT_ORIGIN_CHANNEL_ID".into(),
             value: channel_id.to_string(),
         }),
         (Some(_), _) => agent_name
             .filter(|name| !name.trim().is_empty())
             .map(|name| EnvVar {
-                name: "BUZZ_GIT_ORIGIN_AGENT_NAME".into(),
+                name: "COLMENIS_GIT_ORIGIN_AGENT_NAME".into(),
                 value: name.trim().to_string(),
             }),
         (None, _) => None,
@@ -2580,7 +2580,7 @@ pub async fn run_prompt_task(
     // happens when a session is invalidated and recreated (see
     // `SessionState::invalidate_channel`).
     //
-    // Operator opt-out: `--no-memory` / `BUZZ_ACP_NO_MEMORY` skips the fetch.
+    // Operator opt-out: `--no-memory` / `COLMENIS_ACP_NO_MEMORY` skips the fetch.
     if ctx.memory_enabled {
         if let (PromptSource::Channel(scope), Some(owner_pk)) =
             (&source, ctx.agent_owner_pubkey.as_ref())
@@ -2719,7 +2719,7 @@ pub async fn run_prompt_task(
                             .state
                             .deliveries
                             .insert(scope.clone(), ChannelDeliveryState::default());
-                        // Seed a zero usage baseline: buzz-acp spawned this session
+                        // Seed a zero usage baseline: colmenis-acp spawned this session
                         // so prior usage is zero by definition — first turn is reliable.
                         agent.acp.notify_session_spawned(&sid);
                         // Commit canvas only after session creation succeeds (I3).
@@ -2781,7 +2781,7 @@ pub async fn run_prompt_task(
                             agent.index
                         );
                         agent.state.heartbeat_session = Some(sid.clone());
-                        // Seed a zero usage baseline: buzz-acp spawned this session.
+                        // Seed a zero usage baseline: colmenis-acp spawned this session.
                         agent.acp.notify_session_spawned(&sid);
                         (sid, true)
                     }
@@ -3018,7 +3018,7 @@ pub async fn run_prompt_task(
     // When the batch is a single slash-command message (e.g. "@Eva /goal …"),
     // `slash_command` holds the bare command. It is sent as the FIRST prompt
     // content block so ACP connectors' slash-command detection
-    // (`prompt[0].text.startsWith("/")`) fires; the wrapped Buzz context
+    // (`prompt[0].text.startsWith("/")`) fires; the wrapped Colmenis context
     // follows as a second block.
     let mut slash_command: Option<String> = None;
     // Event IDs represented by this prompt. Commit only after ACP reports a
@@ -3289,7 +3289,7 @@ pub async fn run_prompt_task(
                                     observer_channel_id,
                                     &session_id,
                                     &turn_id,
-                                    Some(buzz_core::agent_turn_metric::StopReason::Cancelled),
+                                    Some(colmenis_core::agent_turn_metric::StopReason::Cancelled),
                                 )
                                 .await;
                                 send_prompt_result(
@@ -3325,7 +3325,7 @@ pub async fn run_prompt_task(
                                     observer_channel_id,
                                     &session_id,
                                     &turn_id,
-                                    Some(buzz_core::agent_turn_metric::StopReason::Error),
+                                    Some(colmenis_core::agent_turn_metric::StopReason::Error),
                                 )
                                 .await;
                                 send_prompt_result(
@@ -3391,7 +3391,7 @@ pub async fn run_prompt_task(
                             observer_channel_id,
                             &session_id,
                             &turn_id,
-                            Some(buzz_core::agent_turn_metric::StopReason::EndTurn),
+                            Some(colmenis_core::agent_turn_metric::StopReason::EndTurn),
                         )
                         .await;
                         send_prompt_result(
@@ -3489,7 +3489,7 @@ pub async fn run_prompt_task(
                 observer_channel_id,
                 &session_id,
                 &turn_id,
-                Some(buzz_core::agent_turn_metric::StopReason::Error),
+                Some(colmenis_core::agent_turn_metric::StopReason::Error),
             )
             .await;
             send_prompt_result(
@@ -3521,7 +3521,7 @@ pub async fn run_prompt_task(
                         observer_channel_id,
                         &session_id,
                         &turn_id,
-                        Some(buzz_core::agent_turn_metric::StopReason::Cancelled),
+                        Some(colmenis_core::agent_turn_metric::StopReason::Cancelled),
                     )
                     .await;
                     // Timeout triggers respawn in handle_prompt_result —
@@ -3549,7 +3549,7 @@ pub async fn run_prompt_task(
                         observer_channel_id,
                         &session_id,
                         &turn_id,
-                        Some(buzz_core::agent_turn_metric::StopReason::Error),
+                        Some(colmenis_core::agent_turn_metric::StopReason::Error),
                     )
                     .await;
                     send_prompt_result(
@@ -3574,7 +3574,7 @@ pub async fn run_prompt_task(
                         observer_channel_id,
                         &session_id,
                         &turn_id,
-                        Some(buzz_core::agent_turn_metric::StopReason::Error),
+                        Some(colmenis_core::agent_turn_metric::StopReason::Error),
                     )
                     .await;
                     send_prompt_result(
@@ -3603,7 +3603,7 @@ pub async fn run_prompt_task(
                 observer_channel_id,
                 &session_id,
                 &turn_id,
-                Some(buzz_core::agent_turn_metric::StopReason::Error),
+                Some(colmenis_core::agent_turn_metric::StopReason::Error),
             )
             .await;
             send_prompt_result(
@@ -3630,7 +3630,7 @@ pub async fn run_prompt_task(
                 observer_channel_id,
                 &session_id,
                 &turn_id,
-                Some(buzz_core::agent_turn_metric::StopReason::Error),
+                Some(colmenis_core::agent_turn_metric::StopReason::Error),
             )
             .await;
             send_prompt_result(
@@ -3687,7 +3687,7 @@ async fn fetch_channel_info_once(channel_id: Uuid, rest: &RestClient) -> Option<
     let d_tag = SingleLetterTag::lowercase(Alphabet::D);
     let filter = nostr::Filter::new()
         .kind(nostr::Kind::Custom(
-            buzz_core::kind::KIND_NIP29_GROUP_METADATA as u16,
+            colmenis_core::kind::KIND_NIP29_GROUP_METADATA as u16,
         ))
         .custom_tags(d_tag, [channel_id.to_string()]);
 
@@ -3743,11 +3743,11 @@ pub(crate) async fn fetch_project_home_for_channel(
     let channel = channel_id.to_string();
     let filters = [
         serde_json::json!({
-            "kinds": [buzz_core::kind::KIND_PROJECT],
+            "kinds": [colmenis_core::kind::KIND_PROJECT],
             "#buzz-channel": [channel],
         }),
         serde_json::json!({
-            "kinds": [buzz_core::kind::KIND_GIT_REPO_ANNOUNCEMENT],
+            "kinds": [colmenis_core::kind::KIND_GIT_REPO_ANNOUNCEMENT],
             "#buzz-channel": [channel],
         }),
     ];
@@ -3779,7 +3779,7 @@ pub(crate) async fn fetch_project_home_for_channel(
     }
     let (projects, repos): (Vec<_>, Vec<_>) = events.into_iter().partition(|event| {
         event.get("kind").and_then(serde_json::Value::as_u64)
-            == Some(buzz_core::kind::KIND_PROJECT as u64)
+            == Some(colmenis_core::kind::KIND_PROJECT as u64)
     });
     Ok(pick_authoritative_project_home(
         &projects,
@@ -3803,7 +3803,7 @@ async fn fetch_huddle_instructions(
     let h_tag = SingleLetterTag::lowercase(Alphabet::H);
     let filter = nostr::Filter::new()
         .kind(nostr::Kind::Custom(
-            buzz_core::kind::KIND_HUDDLE_GUIDELINES as u16,
+            colmenis_core::kind::KIND_HUDDLE_GUIDELINES as u16,
         ))
         .author(*owner)
         .custom_tags(h_tag, [channel_id.to_string()])
@@ -3837,7 +3837,7 @@ fn huddle_instructions_from_query_response(
     event.verify().ok()?;
     let channel_id = channel_id.to_string();
     if event.pubkey != *owner
-        || event.kind.as_u16() as u32 != buzz_core::kind::KIND_HUDDLE_GUIDELINES
+        || event.kind.as_u16() as u32 != colmenis_core::kind::KIND_HUDDLE_GUIDELINES
         || !event
             .tags
             .iter()
@@ -3867,7 +3867,7 @@ async fn fetch_canvas_section(channel_id: Uuid, rest: &RestClient) -> Option<Str
 
     let h_tag = SingleLetterTag::lowercase(Alphabet::H);
     let filter = nostr::Filter::new()
-        .kind(nostr::Kind::Custom(buzz_core::kind::KIND_CANVAS as u16))
+        .kind(nostr::Kind::Custom(colmenis_core::kind::KIND_CANVAS as u16))
         .custom_tags(h_tag, [channel_id.to_string()])
         .limit(1);
 
@@ -3955,7 +3955,7 @@ pub(crate) fn canvas_section_from_query_response(
     }
 
     // Validate kind: must be KIND_CANVAS (40100).
-    if event.kind != nostr::Kind::Custom(buzz_core::kind::KIND_CANVAS as u16) {
+    if event.kind != nostr::Kind::Custom(colmenis_core::kind::KIND_CANVAS as u16) {
         tracing::warn!(
             target: "canvas::fetch",
             channel = %channel_uuid,
@@ -4040,7 +4040,7 @@ pub(crate) fn render_canvas_section(event_id: &str, timestamp: &str, channel_uui
         &format!(
             "Canvas revision (event ID): {event_id}\n\
              Last modified: {timestamp}\n\
-             Fetch current content with: buzz canvas get --channel {channel_uuid}"
+             Fetch current content with: colmenis canvas get --channel {channel_uuid}"
         ),
     )
 }
@@ -4059,7 +4059,7 @@ fn conversation_context_event_ids(context: Option<&ConversationContext>) -> Hash
 
 /// Remove events already delivered to this live ACP session. Triggering events
 /// are also excluded because they are rendered separately in `[Event]`.
-/// IDs are compared in Buzz's canonical 64-character lowercase hex form: relay
+/// IDs are compared in Colmenis's canonical 64-character lowercase hex form: relay
 /// context JSON supplies the same form emitted by `EventId::to_hex()`. A
 /// non-canonical or missing ID deliberately fails open and may be re-sent.
 fn conversation_context_delta(
@@ -4445,8 +4445,8 @@ where
     let reply_fetch_limit = thread_reply_fetch_limit(limit, session_delta.overfetch);
     let replies_filter = nostr::Filter::new()
         .kinds([
-            nostr::Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE as u16),
-            nostr::Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE_V2 as u16),
+            nostr::Kind::Custom(colmenis_core::kind::KIND_STREAM_MESSAGE as u16),
+            nostr::Kind::Custom(colmenis_core::kind::KIND_STREAM_MESSAGE_V2 as u16),
         ])
         .custom_tags(e_tag, [root_event_id])
         .custom_tags(h_tag, [ch_str.as_str()])
@@ -4576,8 +4576,8 @@ where
     let ch_str = channel_id.to_string();
     let filter = nostr::Filter::new()
         .kinds([
-            nostr::Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE as u16),
-            nostr::Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE_V2 as u16),
+            nostr::Kind::Custom(colmenis_core::kind::KIND_STREAM_MESSAGE as u16),
+            nostr::Kind::Custom(colmenis_core::kind::KIND_STREAM_MESSAGE_V2 as u16),
         ])
         .custom_tags(h_tag, [ch_str.as_str()])
         .limit(limit as usize);
@@ -5036,7 +5036,7 @@ fn delivery_receipt_line(channel_id: Uuid, event_ids: &HashSet<String>) -> Strin
     let mut event_ids: Vec<&str> = event_ids.iter().map(String::as_str).collect();
     event_ids.sort_unstable();
     format!(
-        "turn delivered Buzz events for channel {channel_id}: {}",
+        "turn delivered Colmenis events for channel {channel_id}: {}",
         event_ids.join(",")
     )
 }
@@ -5284,8 +5284,8 @@ impl Drop for TurnCompletionGuard {
 }
 
 /// Map an ACP `StopReason` to the NIP-AM `StopReason` used in kind 44200 payloads.
-fn acp_stop_to_core(r: &StopReason) -> buzz_core::agent_turn_metric::StopReason {
-    use buzz_core::agent_turn_metric::StopReason as CoreStop;
+fn acp_stop_to_core(r: &StopReason) -> colmenis_core::agent_turn_metric::StopReason {
+    use colmenis_core::agent_turn_metric::StopReason as CoreStop;
     match r {
         StopReason::EndTurn => CoreStop::EndTurn,
         StopReason::Cancelled => CoreStop::Cancelled,
@@ -5311,10 +5311,10 @@ fn acp_stop_to_core(r: &StopReason) -> buzz_core::agent_turn_metric::StopReason 
 pub(crate) fn build_turn_metric_counts(
     usage: &crate::usage::TurnUsage,
 ) -> (
-    Option<buzz_core::agent_turn_metric::TokenCounts>,
-    Option<buzz_core::agent_turn_metric::TokenCounts>,
+    Option<colmenis_core::agent_turn_metric::TokenCounts>,
+    Option<colmenis_core::agent_turn_metric::TokenCounts>,
 ) {
-    use buzz_core::agent_turn_metric::TokenCounts;
+    use colmenis_core::agent_turn_metric::TokenCounts;
 
     let turn_counts = if usage.delta_reliable {
         Some(TokenCounts {
@@ -5347,7 +5347,7 @@ pub(crate) fn build_turn_metric_counts(
         total_tokens: usage.cumulative_total_tokens,
         cost_usd: usage.cumulative_cost_usd,
         // Session-cumulative cache-read tokens; None when the harness never
-        // reported this field (e.g. goose or older buzz-agent sessions).
+        // reported this field (e.g. goose or older colmenis-agent sessions).
         // Passes through directly — do not wrap in Some() as the field already
         // carries provenance (None vs Some(0) are distinct meanings).
         cache_read_tokens: usage.cumulative_cache_read_tokens,
@@ -5370,9 +5370,9 @@ async fn publish_agent_turn_metric(
     channel_id: Option<uuid::Uuid>,
     session_id: &str,
     turn_id: &str,
-    stop_reason: Option<buzz_core::agent_turn_metric::StopReason>,
+    stop_reason: Option<colmenis_core::agent_turn_metric::StopReason>,
 ) {
-    use buzz_core::agent_turn_metric::AgentTurnMetricPayload;
+    use colmenis_core::agent_turn_metric::AgentTurnMetricPayload;
     use nostr::{EventBuilder, Kind, Tag};
 
     let (usage, owner_pk) = match (usage, ctx.agent_owner_pubkey.as_ref()) {
@@ -5396,7 +5396,7 @@ async fn publish_agent_turn_metric(
         stop_reason,
         pricing_identity: usage.pricing_identity.clone(),
     };
-    let ciphertext = match buzz_core::agent_turn_metric::encrypt_agent_turn_metric(
+    let ciphertext = match colmenis_core::agent_turn_metric::encrypt_agent_turn_metric(
         &ctx.agent_keys,
         owner_pk,
         &payload,
@@ -5415,7 +5415,7 @@ async fn publish_agent_turn_metric(
     let agent_hex = ctx.agent_keys.public_key().to_hex();
     let owner_hex = owner_pk.to_hex();
     let event = match EventBuilder::new(
-        Kind::Custom(buzz_core::kind::KIND_AGENT_TURN_METRIC as u16),
+        Kind::Custom(colmenis_core::kind::KIND_AGENT_TURN_METRIC as u16),
         ciphertext,
     )
     .tags([
@@ -5479,7 +5479,7 @@ fn pct_encode(s: &str) -> String {
 
 /// Best-effort: add a reaction via a signed Nostr kind-7 event (NIP-25).
 ///
-/// Builds a reaction event with `buzz_sdk::build_reaction`, signs it with
+/// Builds a reaction event with `colmenis_sdk::build_reaction`, signs it with
 /// the keys already stored in `RestClient`, and submits via `POST /events`.
 /// Returns immediately on timeout or any error — reactions are cosmetic.
 pub(crate) async fn reaction_add(rest: &crate::relay::RestClient, event_id: &str, emoji: &str) {
@@ -5490,7 +5490,7 @@ pub(crate) async fn reaction_add(rest: &crate::relay::RestClient, event_id: &str
             return;
         }
     };
-    let builder = match buzz_sdk::build_reaction(target_id, emoji) {
+    let builder = match colmenis_sdk::build_reaction(target_id, emoji) {
         Ok(b) => b,
         Err(e) => {
             tracing::warn!(event_id, emoji, "reaction add: build failed: {e}");
@@ -5546,12 +5546,12 @@ pub(crate) fn build_failure_notice_event(
             .as_deref()
             .and_then(|p| nostr::EventId::from_hex(p).ok())
             .unwrap_or(root_id);
-        Some(buzz_sdk::ThreadRef {
+        Some(colmenis_sdk::ThreadRef {
             root_event_id: root_id,
             parent_event_id: parent_id,
         })
     });
-    let builder = match buzz_sdk::build_message(
+    let builder = match colmenis_sdk::build_message(
         channel_id,
         content,
         thread_ref.as_ref(),
@@ -5635,7 +5635,7 @@ pub(crate) async fn reaction_remove(rest: &crate::relay::RestClient, event_id: &
             return;
         }
     };
-    let builder = match buzz_sdk::build_remove_reaction(target_id) {
+    let builder = match colmenis_sdk::build_remove_reaction(target_id) {
         Ok(b) => b,
         Err(e) => {
             tracing::warn!(event_id, emoji, "reaction remove: build failed: {e}");
@@ -5705,7 +5705,7 @@ pub(crate) mod tests {
     fn test_mcp_server() -> McpServer {
         McpServer {
             name: "dev".into(),
-            command: "buzz-dev-mcp".into(),
+            command: "colmenis-dev-mcp".into(),
             args: vec![],
             env: vec![],
         }
@@ -5718,7 +5718,7 @@ pub(crate) mod tests {
 
         assert_eq!(
             delivery_receipt_line(channel_id, &event_ids),
-            format!("turn delivered Buzz events for channel {channel_id}: alpha,beta")
+            format!("turn delivered Colmenis events for channel {channel_id}: alpha,beta")
         );
     }
 
@@ -5766,12 +5766,12 @@ pub(crate) mod tests {
             None,
         );
         assert!(servers[0].env.iter().any(|entry| {
-            entry.name == "BUZZ_GIT_ORIGIN_CHANNEL_ID" && entry.value == channel_id.to_string()
+            entry.name == "COLMENIS_GIT_ORIGIN_CHANNEL_ID" && entry.value == channel_id.to_string()
         }));
         assert!(!servers[0]
             .env
             .iter()
-            .any(|entry| entry.name == "BUZZ_GIT_ORIGIN_AGENT_NAME"));
+            .any(|entry| entry.name == "COLMENIS_GIT_ORIGIN_AGENT_NAME"));
     }
 
     #[test]
@@ -5783,12 +5783,12 @@ pub(crate) mod tests {
             Some("Builder"),
         );
         assert!(servers[0].env.iter().any(|entry| {
-            entry.name == "BUZZ_GIT_ORIGIN_AGENT_NAME" && entry.value == "Builder"
+            entry.name == "COLMENIS_GIT_ORIGIN_AGENT_NAME" && entry.value == "Builder"
         }));
         assert!(!servers[0]
             .env
             .iter()
-            .any(|entry| entry.name == "BUZZ_GIT_ORIGIN_CHANNEL_ID"));
+            .any(|entry| entry.name == "COLMENIS_GIT_ORIGIN_CHANNEL_ID"));
     }
 
     // These pin the initial_message dispatch path (run_prompt_task, ~line 855):
@@ -5973,8 +5973,8 @@ pub(crate) mod tests {
     #[test]
     fn test_workspace_section_preserves_windows_cwd() {
         assert_eq!(
-            workspace_section(r"C:\Users\me\buzz"),
-            "<workspace>\nCurrent working directory: C:\\Users\\me\\buzz\n</workspace>"
+            workspace_section(r"C:\Users\me\colmenis"),
+            "<workspace>\nCurrent working directory: C:\\Users\\me\\colmenis\n</workspace>"
         );
     }
 
@@ -7210,7 +7210,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn run_prompt_task_commits_standing_context_only_after_acp_success() {
         let capture = std::env::temp_dir().join(format!(
-            "buzz-acp-standing-lifecycle-{}.ndjson",
+            "colmenis-acp-standing-lifecycle-{}.ndjson",
             Uuid::new_v4()
         ));
         let quoted_capture = capture.to_string_lossy().replace('\'', "'\\''");
@@ -7310,7 +7310,7 @@ done"#
     #[tokio::test]
     async fn channel_prompt_commits_delivery_state_only_after_acp_success() {
         let capture = std::env::temp_dir().join(format!(
-            "buzz-acp-channel-delivery-lifecycle-{}.ndjson",
+            "colmenis-acp-channel-delivery-lifecycle-{}.ndjson",
             Uuid::new_v4()
         ));
         let quoted_capture = capture.to_string_lossy().replace('\'', "'\\''");
@@ -7500,7 +7500,7 @@ done"#
         });
 
         let capture = std::env::temp_dir().join(format!(
-            "buzz-acp-hydrated-thread-wire-{}.ndjson",
+            "colmenis-acp-hydrated-thread-wire-{}.ndjson",
             Uuid::new_v4()
         ));
         let quoted_capture = capture.to_string_lossy().replace('\'', "'\\''");
@@ -7649,7 +7649,7 @@ done"#
         assert!(!wire.contains("agent reply already retained in the provider session"));
         assert!(wire.contains("follow-up mention"));
         assert!(wire.contains("truncated=\"true\""));
-        assert!(wire.contains("buzz messages thread"));
+        assert!(wire.contains("colmenis messages thread"));
     }
 
     #[tokio::test]
@@ -7719,7 +7719,7 @@ done"#
         });
 
         let capture = std::env::temp_dir().join(format!(
-            "buzz-acp-merged-delivery-wire-{}.ndjson",
+            "colmenis-acp-merged-delivery-wire-{}.ndjson",
             Uuid::new_v4()
         ));
         let quoted_capture = capture.to_string_lossy().replace('\'', "'\\''");
@@ -7878,7 +7878,7 @@ done"#
         });
 
         let capture = std::env::temp_dir().join(format!(
-            "buzz-acp-late-steer-wire-{}.ndjson",
+            "colmenis-acp-late-steer-wire-{}.ndjson",
             Uuid::new_v4()
         ));
         let quoted_capture = capture.to_string_lossy().replace('\'', "'\\''");
@@ -10048,7 +10048,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     /// variants without panicking on any input.
     #[test]
     fn test_acp_stop_to_core_maps_all_variants() {
-        use buzz_core::agent_turn_metric::StopReason as CoreStop;
+        use colmenis_core::agent_turn_metric::StopReason as CoreStop;
         assert_eq!(acp_stop_to_core(&StopReason::EndTurn), CoreStop::EndTurn);
         assert_eq!(
             acp_stop_to_core(&StopReason::Cancelled),
@@ -10076,7 +10076,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             None,
             "sess-1",
             "turn-1",
-            Some(buzz_core::agent_turn_metric::StopReason::EndTurn),
+            Some(colmenis_core::agent_turn_metric::StopReason::EndTurn),
         )
         .await;
     }
@@ -10111,7 +10111,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             None,
             "sess-1",
             "turn-1",
-            Some(buzz_core::agent_turn_metric::StopReason::EndTurn),
+            Some(colmenis_core::agent_turn_metric::StopReason::EndTurn),
         )
         .await;
     }
@@ -10150,7 +10150,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             Some(uuid::Uuid::new_v4()),
             "sess-1",
             "turn-1",
-            Some(buzz_core::agent_turn_metric::StopReason::EndTurn),
+            Some(colmenis_core::agent_turn_metric::StopReason::EndTurn),
         )
         .await;
     }
@@ -10190,24 +10190,24 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             Some(uuid::Uuid::new_v4()),
             "sess-cancel",
             "turn-cancel",
-            Some(buzz_core::agent_turn_metric::StopReason::Cancelled),
+            Some(colmenis_core::agent_turn_metric::StopReason::Cancelled),
         )
         .await;
     }
 
     /// `publish_agent_turn_metric` uses `ctx.harness_name` in the payload.
-    /// A buzz-agent-commanded context must not panic — verifies the harness
+    /// A colmenis-agent-commanded context must not panic — verifies the harness
     /// field flows through encrypt/sign without error.
     #[tokio::test]
-    async fn test_publish_agent_turn_metric_buzz_agent_harness_name() {
+    async fn test_publish_agent_turn_metric_colmenis_agent_harness_name() {
         let agent_keys = nostr::Keys::generate();
         let owner_keys = nostr::Keys::generate();
         let mut ctx = make_prompt_context_with_owner(&agent_keys, owner_keys.public_key());
-        ctx.harness_name = "buzz-agent".to_string();
+        ctx.harness_name = "colmenis-agent".to_string();
         let usage = crate::usage::TurnUsage {
             session_id: "sess-ba".to_string(),
             turn_seq: 1,
-            delta_reliable: false, // first turn from buzz-agent
+            delta_reliable: false, // first turn from colmenis-agent
             turn_input_tokens: None,
             turn_output_tokens: None,
             turn_total_tokens: None,
@@ -10230,7 +10230,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             Some(uuid::Uuid::new_v4()),
             "sess-ba",
             "turn-ba",
-            Some(buzz_core::agent_turn_metric::StopReason::EndTurn),
+            Some(colmenis_core::agent_turn_metric::StopReason::EndTurn),
         )
         .await;
     }
@@ -10356,7 +10356,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     /// not hardcoded to None.
     #[test]
     fn test_build_turn_metric_counts_cache_read_tokens_thread_through() {
-        // Wire-parse a buzz-agent payload with cache, run it through the tracker,
+        // Wire-parse a colmenis-agent payload with cache, run it through the tracker,
         // and verify the published TokenCounts carry the cache field.
         let raw1 = serde_json::json!({
             "sessionId": "cache-sess",
@@ -10516,7 +10516,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             let h_tag = Tag::parse(["h", channel_id.as_str()]).unwrap();
             serde_json::to_value(
                 EventBuilder::new(
-                    Kind::Custom(buzz_core::kind::KIND_HUDDLE_GUIDELINES as u16),
+                    Kind::Custom(colmenis_core::kind::KIND_HUDDLE_GUIDELINES as u16),
                     "reply immediately",
                 )
                 .tags([h_tag])
@@ -10562,7 +10562,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             "<channel-canvas>\n\
              Canvas revision (event ID): a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2\n\
              Last modified: 2024-01-15T10:30:00+00:00\n\
-             Fetch current content with: buzz canvas get --channel 00f1ccaf-1506-4dd7-9a0e-fa67e9e486ae\n\
+             Fetch current content with: colmenis canvas get --channel 00f1ccaf-1506-4dd7-9a0e-fa67e9e486ae\n\
              </channel-canvas>"
         );
     }
@@ -10665,10 +10665,13 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
     fn make_canvas_event_value(content: &str) -> serde_json::Value {
         let keys = Keys::generate();
         let h_tag = Tag::parse(["h", CHANNEL_UUID]).expect("h tag");
-        let event = EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_CANVAS as u16), content)
-            .tags([h_tag])
-            .sign_with_keys(&keys)
-            .expect("sign");
+        let event = EventBuilder::new(
+            Kind::Custom(colmenis_core::kind::KIND_CANVAS as u16),
+            content,
+        )
+        .tags([h_tag])
+        .sign_with_keys(&keys)
+        .expect("sign");
         serde_json::to_value(&event).expect("serialise")
     }
 
@@ -10679,7 +10682,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         let result = canvas_section_from_query_response(&[ev], CHANNEL_UUID);
         let section = result.expect("expected Some");
         assert!(section.contains(&id), "section must contain the event id");
-        assert!(section.contains("buzz canvas get --channel"));
+        assert!(section.contains("colmenis canvas get --channel"));
         assert!(section.contains(CHANNEL_UUID));
         assert!(section.starts_with("<channel-canvas>"));
         // Timestamp must use Z suffix, not +00:00
@@ -10732,10 +10735,13 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         let keys = Keys::generate();
         let h_tag = Tag::parse(["h", CHANNEL_UUID]).expect("h tag");
         let mut ev = serde_json::to_value(
-            EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_CANVAS as u16), "content")
-                .tags([h_tag])
-                .sign_with_keys(&keys)
-                .expect("sign"),
+            EventBuilder::new(
+                Kind::Custom(colmenis_core::kind::KIND_CANVAS as u16),
+                "content",
+            )
+            .tags([h_tag])
+            .sign_with_keys(&keys)
+            .expect("sign"),
         )
         .expect("serialise");
         // Corrupt created_at to a string value.
@@ -10754,10 +10760,13 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         let keys = Keys::generate();
         let h_tag = Tag::parse(["h", CHANNEL_UUID]).expect("h tag");
         let mut ev = serde_json::to_value(
-            EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_CANVAS as u16), "content")
-                .tags([h_tag])
-                .sign_with_keys(&keys)
-                .expect("sign"),
+            EventBuilder::new(
+                Kind::Custom(colmenis_core::kind::KIND_CANVAS as u16),
+                "content",
+            )
+            .tags([h_tag])
+            .sign_with_keys(&keys)
+            .expect("sign"),
         )
         .expect("serialise");
         ev.as_object_mut().unwrap().remove("created_at");
@@ -10777,11 +10786,14 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         let keys = Keys::generate();
         let h_tag = Tag::parse(["h", CHANNEL_UUID]).expect("h tag");
         let ev = serde_json::to_value(
-            EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_CANVAS as u16), "content")
-                .tags([h_tag])
-                .custom_created_at(Timestamp::max())
-                .sign_with_keys(&keys)
-                .expect("sign"),
+            EventBuilder::new(
+                Kind::Custom(colmenis_core::kind::KIND_CANVAS as u16),
+                "content",
+            )
+            .tags([h_tag])
+            .custom_created_at(Timestamp::max())
+            .sign_with_keys(&keys)
+            .expect("sign"),
         )
         .expect("serialise");
         let result = canvas_section_from_query_response(&[ev], CHANNEL_UUID);
@@ -10799,7 +10811,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         let h_tag = Tag::parse(["h", CHANNEL_UUID]).expect("h tag");
         let mut ev = serde_json::to_value(
             EventBuilder::new(
-                Kind::Custom(buzz_core::kind::KIND_CANVAS as u16),
+                Kind::Custom(colmenis_core::kind::KIND_CANVAS as u16),
                 "original",
             )
             .tags([h_tag])
@@ -10839,10 +10851,13 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         let keys = Keys::generate();
         let wrong_h = Tag::parse(["h", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"]).expect("h tag");
         let ev = serde_json::to_value(
-            EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_CANVAS as u16), "content")
-                .tags([wrong_h])
-                .sign_with_keys(&keys)
-                .expect("sign"),
+            EventBuilder::new(
+                Kind::Custom(colmenis_core::kind::KIND_CANVAS as u16),
+                "content",
+            )
+            .tags([wrong_h])
+            .sign_with_keys(&keys)
+            .expect("sign"),
         )
         .expect("serialise");
         let result = canvas_section_from_query_response(&[ev], CHANNEL_UUID);
@@ -10931,12 +10946,12 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
             json!([{
                 "kind": 30621,
                 "pubkey": owner,
-                "tags": [["d", "app"], ["buzz-channel", channel], ["a", coordinate]]
+                "tags": [["d", "app"], [colmenis_core::wire::CHANNEL_TAG, channel], ["a", coordinate]]
             }]),
             json!([{
                 "kind": 30617,
                 "pubkey": "a".repeat(64),
-                "tags": [["d", "app"], ["buzz-channel", id.to_string()]]
+                "tags": [["d", "app"], [colmenis_core::wire::CHANNEL_TAG, id.to_string()]]
             }]),
         ];
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -11097,7 +11112,7 @@ printf '%s\n' '{{"jsonrpc":"2.0","id":0,"result":{{"stopReason":"end_turn"}}}}'"
         });
 
         let capture = std::env::temp_dir().join(format!(
-            "buzz-acp-indeterminate-project-wire-{}.ndjson",
+            "colmenis-acp-indeterminate-project-wire-{}.ndjson",
             Uuid::new_v4()
         ));
         let quoted_capture = capture.to_string_lossy().replace('\'', "'\\''");
@@ -11216,7 +11231,7 @@ done"#
                     "created_at": 1_000 - index,
                     "kind": 30621,
                     "pubkey": "b".repeat(64),
-                    "tags": [["d", format!("decoy-{index}")], ["buzz-channel", channel]]
+                    "tags": [["d", format!("decoy-{index}")], [colmenis_core::wire::CHANNEL_TAG, channel]]
                 })
             })
             .collect();
@@ -11225,11 +11240,11 @@ done"#
             serde_json::Value::Array(first_page),
             json!([{
                 "id": "f".repeat(64), "created_at": 1, "kind": 30621, "pubkey": owner,
-                "tags": [["d", "app"], ["buzz-channel", channel], ["a", coordinate]]
+                "tags": [["d", "app"], [colmenis_core::wire::CHANNEL_TAG, channel], ["a", coordinate]]
             }]),
             json!([{
                 "id": "e".repeat(64), "created_at": 1, "kind": 30617, "pubkey": "a".repeat(64),
-                "tags": [["d", "app"], ["buzz-channel", id.to_string()]]
+                "tags": [["d", "app"], [colmenis_core::wire::CHANNEL_TAG, id.to_string()]]
             }]),
         ];
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -11288,14 +11303,14 @@ done"#
         use std::sync::atomic::Ordering;
 
         let id = Uuid::new_v4();
-        let response = channel_metadata_response(id, &[["name", "buzz-dev"], ["t", "stream"]]);
+        let response = channel_metadata_response(id, &[["name", "colmenis-dev"], ["t", "stream"]]);
         let (resolver, requests, server) = counting_resolver(response).await;
 
         let info = resolver.resolve(id).await.expect("project lookup succeeds");
         let (is_dm, title_channel, channel_type) =
             resolve_new_session_channel_context(info.as_ref()).await;
         assert!(!is_dm, "a stream channel is not a DM");
-        assert_eq!(title_channel.as_deref(), Some("buzz-dev"));
+        assert_eq!(title_channel.as_deref(), Some("colmenis-dev"));
         assert_eq!(channel_type.as_deref(), Some("stream"));
         assert_eq!(requests.load(Ordering::SeqCst), 3);
 
@@ -11304,7 +11319,7 @@ done"#
             .await
             .expect("refreshed lookup succeeds");
         let (_, again, _) = resolve_new_session_channel_context(again_info.as_ref()).await;
-        assert_eq!(again.as_deref(), Some("buzz-dev"));
+        assert_eq!(again.as_deref(), Some("colmenis-dev"));
         assert_eq!(
             requests.load(Ordering::SeqCst),
             4,
@@ -11416,7 +11431,7 @@ done"#
     #[tokio::test]
     async fn test_channel_resolver_absent_description_when_no_about_tag() {
         let id = Uuid::new_v4();
-        let response = channel_metadata_response(id, &[["name", "buzz-dev"], ["t", "stream"]]);
+        let response = channel_metadata_response(id, &[["name", "colmenis-dev"], ["t", "stream"]]);
         let (resolver, _requests, server) = counting_resolver(response).await;
 
         let info = resolver

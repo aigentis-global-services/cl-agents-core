@@ -52,20 +52,20 @@ fn drain_counters(
         .collect()
 }
 
-/// `buzz_db_route_decision` counters keyed by `(decision, reason)`.
+/// `colmenis_db_route_decision` counters keyed by `(decision, reason)`.
 fn route_reasons(snapshotter: &Snapshotter) -> std::collections::HashMap<(String, String), u64> {
     drain_counters(snapshotter)
         .into_iter()
-        .filter(|((name, ..), _)| name == "buzz_db_route_decision")
+        .filter(|((name, ..), _)| name == "colmenis_db_route_decision")
         .map(|((_, decision, reason), n)| ((decision, reason), n))
         .collect()
 }
 
-/// `buzz_db_reader_release_closed_total` counters keyed by `reason`.
+/// `colmenis_db_reader_release_closed_total` counters keyed by `reason`.
 fn release_closes(snapshotter: &Snapshotter) -> std::collections::HashMap<String, u64> {
     drain_counters(snapshotter)
         .into_iter()
-        .filter(|((name, ..), _)| name == "buzz_db_reader_release_closed_total")
+        .filter(|((name, ..), _)| name == "colmenis_db_reader_release_closed_total")
         .map(|((_, _, reason), n)| (reason, n))
         .collect()
 }
@@ -473,7 +473,7 @@ async fn stalled_reader_sessions_release_their_slots_for_new_connections() {
         totals
             .iter()
             .filter(|((name, decision, _), _)| {
-                name == "buzz_db_route_decision" && decision == "replica"
+                name == "colmenis_db_route_decision" && decision == "replica"
             })
             .map(|(_, n)| n)
             .sum::<u64>()
@@ -503,7 +503,7 @@ async fn stalled_reader_sessions_release_their_slots_for_new_connections() {
     }
     let timeout_closes = totals
         .get(&(
-            "buzz_db_reader_release_closed_total".to_owned(),
+            "colmenis_db_reader_release_closed_total".to_owned(),
             String::new(),
             "timeout".to_owned(),
         ))
@@ -519,7 +519,7 @@ async fn stalled_reader_sessions_release_their_slots_for_new_connections() {
 
 /// Reads that spill to the writer are counted by cause, so a late fence
 /// heartbeat is distinguishable from a busy or lagging reader, while the
-/// legacy `buzz_db_route_decision` reasons stay as they were.
+/// legacy `colmenis_db_route_decision` reasons stay as they were.
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn reader_spills_are_counted_by_cause() {
@@ -540,10 +540,10 @@ async fn reader_spills_are_counted_by_cause() {
                 continue;
             }
             match name.as_str() {
-                "buzz_db_route_decision" => {
+                "colmenis_db_route_decision" => {
                     routes.insert((decision, reason), n);
                 }
-                "buzz_db_reader_spill_total" => {
+                "colmenis_db_reader_spill_total" => {
                     spills.insert(reason, n);
                 }
                 _ => {}

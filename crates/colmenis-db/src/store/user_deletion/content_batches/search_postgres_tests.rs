@@ -1,6 +1,6 @@
 //! Account deletion queues search index changes in its own process.
 //!
-//! `buzz-admin user-deletions` never calls `search_outbox::enable`, so these
+//! `colmenis-admin user-deletions` never calls `search_outbox::enable`, so these
 //! tests leave it off, as that process does. nextest runs each test in its
 //! own process, so the flag one test turns on does not leak into the other.
 use super::scrub_postgres_tests::{message, options, setup};

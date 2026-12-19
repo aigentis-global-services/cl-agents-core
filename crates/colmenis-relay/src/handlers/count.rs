@@ -273,7 +273,8 @@ pub async fn handle_count(
                 {
                     Ok(stored_events) => {
                         if super::req::count_fallback_exceeded(stored_events.len()) {
-                            metrics::counter!("buzz_count_fallback_rejections_total").increment(1);
+                            metrics::counter!("colmenis_count_fallback_rejections_total")
+                                .increment(1);
                             conn.send(RelayMessage::closed(
                                 &sub_id,
                                 "restricted: count filter requires narrower constraints",
@@ -282,8 +283,10 @@ pub async fn handle_count(
                             return;
                         }
                         for se in stored_events {
-                            if !buzz_core::filter::filters_match(std::slice::from_ref(filter), &se)
-                            {
+                            if !colmenis_core::filter::filters_match(
+                                std::slice::from_ref(filter),
+                                &se,
+                            ) {
                                 continue;
                             }
                             if !event_visible_to_reader(&se.event, &pubkey_bytes) {
@@ -362,7 +365,8 @@ pub async fn handle_count(
                 {
                     Ok(stored_events) => {
                         if super::req::count_fallback_exceeded(stored_events.len()) {
-                            metrics::counter!("buzz_count_fallback_rejections_total").increment(1);
+                            metrics::counter!("colmenis_count_fallback_rejections_total")
+                                .increment(1);
                             conn.send(RelayMessage::closed(
                                 &sub_id,
                                 "restricted: count filter requires narrower constraints",
@@ -371,8 +375,10 @@ pub async fn handle_count(
                             return;
                         }
                         for se in stored_events {
-                            if !buzz_core::filter::filters_match(std::slice::from_ref(filter), &se)
-                            {
+                            if !colmenis_core::filter::filters_match(
+                                std::slice::from_ref(filter),
+                                &se,
+                            ) {
                                 continue;
                             }
                             if !event_visible_to_reader(&se.event, &pubkey_bytes) {
@@ -437,7 +443,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
 
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
 
         let (send_tx, mut send_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
         let (ctrl_tx, _ctrl_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
@@ -446,14 +452,17 @@ mod tests {
         let conn = Arc::new(crate::connection::ConnectionState {
             refusal_budget: Default::default(),
             conn_id: Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                community,
+                "test.local".to_string(),
+            ),
             remote_addr: "127.0.0.1:1234".parse().unwrap(),
             auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                buzz_auth::AuthContext {
+                colmenis_auth::AuthContext {
                     pubkey: keys.public_key(),
                     scopes: vec![],
                     channel_ids: None,
-                    auth_method: buzz_auth::AuthMethod::Nip42,
+                    auth_method: colmenis_auth::AuthMethod::Nip42,
                     agent_owner_pubkey: None,
                 },
             )),

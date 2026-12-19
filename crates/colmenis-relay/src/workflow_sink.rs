@@ -8,10 +8,10 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
 
-use buzz_core::kind::KIND_STREAM_MESSAGE;
-use buzz_core::tenant::CommunityId;
-use buzz_workflow::action_sink::{ActionSink, ActionSinkError, SentMessage};
 use chrono::Utc;
+use colmenis_core::kind::KIND_STREAM_MESSAGE;
+use colmenis_core::tenant::CommunityId;
+use colmenis_workflow::action_sink::{ActionSink, ActionSinkError, SentMessage};
 use nostr::{EventBuilder, Kind, Tag};
 use tracing::info;
 use uuid::Uuid;
@@ -179,7 +179,7 @@ fn append_workflow_mention_tags(
             continue;
         }
         tags.push(
-            Tag::parse(["buzz:workflow-mention", &mentioned])
+            Tag::parse([colmenis_core::wire::WORKFLOW_MENTION_TAG, &mentioned])
                 .map_err(|e| ActionSinkError::EventBuild(format!("workflow mention tag: {e}")))?,
         );
     }
@@ -250,7 +250,7 @@ impl ActionSink for RelayActionSink {
                 .ok_or_else(|| {
                     ActionSinkError::Database("workflow community has no host".into())
                 })?;
-            let tenant = buzz_core::tenant::TenantContext::resolved(community_id, host);
+            let tenant = colmenis_core::tenant::TenantContext::resolved(community_id, host);
             if state
                 .db
                 .get_user(community_id, &recipient)
@@ -275,7 +275,7 @@ impl ActionSink for RelayActionSink {
                 .tags([
                     Tag::parse(["p", &hex::encode(author), "", "owner"])
                         .map_err(|e| ActionSinkError::EventBuild(e.to_string()))?,
-                    Tag::parse(["buzz:workflow", "true"])
+                    Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"])
                         .map_err(|e| ActionSinkError::EventBuild(e.to_string()))?,
                 ])
                 .sign_with_keys(&state.relay_keypair)
@@ -312,7 +312,7 @@ impl ActionSink for RelayActionSink {
                         channel.id,
                         participant,
                         &author,
-                        buzz_core::kind::KIND_MEMBER_ADDED_NOTIFICATION,
+                        colmenis_core::kind::KIND_MEMBER_ADDED_NOTIFICATION,
                     )
                     .await
                     .map_err(|e| ActionSinkError::Database(e.to_string()))?;
@@ -372,7 +372,7 @@ impl ActionSink for RelayActionSink {
                         "workflow run community {community_id} is not mapped to a host"
                     ))
                 })?;
-            let tenant = buzz_core::tenant::TenantContext::resolved(community_id, host);
+            let tenant = colmenis_core::tenant::TenantContext::resolved(community_id, host);
 
             // 1. Validate content is not empty/whitespace-only
             if text.trim().is_empty() {
@@ -389,7 +389,8 @@ impl ActionSink for RelayActionSink {
                 .get_channel_for_event_write(tenant.community(), channel_uuid)
                 .await
                 .map_err(|e| match &e {
-                    buzz_db::DbError::ChannelNotFound(_) | buzz_db::DbError::NotFound(_) => {
+                    colmenis_db::DbError::ChannelNotFound(_)
+                    | colmenis_db::DbError::NotFound(_) => {
                         ActionSinkError::ChannelNotFound(channel_id_canonical.clone())
                     }
                     _ => ActionSinkError::Database(e.to_string()),
@@ -453,9 +454,9 @@ impl ActionSink for RelayActionSink {
                     .map_err(|e| ActionSinkError::EventBuild(format!("p tag: {e}")))?,
                 Tag::parse(["h", &channel_id_canonical])
                     .map_err(|e| ActionSinkError::EventBuild(format!("h tag: {e}")))?,
-                Tag::parse(["buzz:workflow", "true"])
+                Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"])
                     .map_err(|e| ActionSinkError::EventBuild(format!("workflow tag: {e}")))?,
-                Tag::parse(["buzz:workflow-owner", &author_pubkey_hex])
+                Tag::parse([colmenis_core::wire::WORKFLOW_OWNER_TAG, &author_pubkey_hex])
                     .map_err(|e| ActionSinkError::EventBuild(format!("workflow owner tag: {e}")))?,
             ];
 
@@ -480,7 +481,7 @@ impl ActionSink for RelayActionSink {
             // NIP-10 e-tags for the thread. Marked `root`/`reply` so clients and
             // the ingest resolver read the ancestry the same way. A direct reply
             // (parent == root) emits a single `reply` tag; a nested reply emits
-            // the `root` + `reply` pair — matching `buzz_sdk::builders::thread_tags`
+            // the `root` + `reply` pair — matching `colmenis_sdk::builders::thread_tags`
             // so every writer produces one wire shape per reply kind.
             if let Some(ancestry) = &reply_ancestry {
                 let root_hex = ancestry.root_hex();
@@ -573,7 +574,7 @@ impl ActionSink for RelayActionSink {
             });
             let thread_meta = Some(match &thread_meta_owned {
                 Some(owned) => owned.as_params(),
-                None => buzz_db::event::ThreadMetadataParams {
+                None => colmenis_db::event::ThreadMetadataParams {
                     event_id: &event_id_bytes,
                     event_created_at,
                     channel_id: channel_uuid,
@@ -896,7 +897,7 @@ mod tests {
                 .collect()
         };
         assert_eq!(
-            values("buzz:workflow-mention"),
+            values(colmenis_core::wire::WORKFLOW_MENTION_TAG),
             vec![first.as_str(), second.as_str()]
         );
         assert_eq!(tags[0].as_slice(), ["p", owner.as_str(), "", "owner"]);
@@ -930,7 +931,8 @@ mod tests {
         );
         assert!(
             tags.iter()
-                .all(|tag| tag.as_slice() != ["buzz:workflow-mention", agent.as_str()]),
+                .all(|tag| tag.as_slice()
+                    != [colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()]),
             "trigger-controlled substitutions must not borrow workflow-owner authority"
         );
     }
@@ -956,7 +958,8 @@ mod tests {
             vec![
                 attribution,
                 Tag::parse(["p", owner.as_str()]).expect("mention p tag"),
-                Tag::parse(["buzz:workflow-mention", owner.as_str()]).expect("mention tag"),
+                Tag::parse([colmenis_core::wire::WORKFLOW_MENTION_TAG, owner.as_str()])
+                    .expect("mention tag"),
             ],
             "a mention of the owner must stay distinguishable from the attribution"
         );
@@ -1007,43 +1010,44 @@ mod postgres_tests {
     //! still create a legacy `p` tag, but never authority-bearing provenance.
     //!
     //! Postgres-gated like the other DB-backed relay tests. Run with:
-    //!   `cargo test -p buzz-relay --lib workflow_sink -- --ignored`
+    //!   `cargo test -p colmenis-relay --lib workflow_sink -- --ignored`
     use super::*;
-    use buzz_core::channel::{ChannelType, ChannelVisibility, MemberRole};
-    use buzz_db::CreateCommunityWithOwnerResult;
+    use colmenis_core::channel::{ChannelType, ChannelVisibility, MemberRole};
+    use colmenis_db::CreateCommunityWithOwnerResult;
     use std::sync::Arc;
 
     /// Real-PG state mirroring `handlers::event::tests::test_state_with_redis_url`.
     async fn test_state() -> Arc<AppState> {
-        test_state_with_agent_mentions(buzz_workflow::AgentMentions::Any).await
+        test_state_with_agent_mentions(colmenis_workflow::AgentMentions::Any).await
     }
 
     async fn test_state_with_agent_mentions(
-        agent_mentions: buzz_workflow::AgentMentions,
+        agent_mentions: colmenis_workflow::AgentMentions,
     ) -> Arc<AppState> {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
         config.media_read_mode = crate::api::media_access::MediaReadMode::Enforce;
         config.require_relay_membership = false;
         config.redis_url = "redis://127.0.0.1:1".to_string();
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig {
+            colmenis_workflow::WorkflowConfig {
                 agent_mentions,
                 ..Default::default()
             },
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -1085,7 +1089,9 @@ mod postgres_tests {
             owner_pubkey,
             definition,
             trigger_text,
-            Some(&buzz_db::workflow::RunCause::Event(owner_pubkey.to_vec())),
+            Some(&colmenis_db::workflow::RunCause::Event(
+                owner_pubkey.to_vec(),
+            )),
         )
         .await
     }
@@ -1101,12 +1107,12 @@ mod postgres_tests {
         owner_pubkey: &[u8],
         definition: serde_json::Value,
         trigger_text: &str,
-        cause: Option<&buzz_db::workflow::RunCause>,
+        cause: Option<&colmenis_db::workflow::RunCause>,
     ) -> (
         Uuid,
         Uuid,
-        buzz_workflow::executor::TriggerContext,
-        buzz_workflow::WorkflowDef,
+        colmenis_workflow::executor::TriggerContext,
+        colmenis_workflow::WorkflowDef,
     ) {
         let name = definition["name"].as_str().expect("name").to_owned();
         let definition_hash_byte = name.as_bytes().first().copied().unwrap_or_default();
@@ -1122,7 +1128,7 @@ mod postgres_tests {
             )
             .await
             .expect("create workflow");
-        let trigger_ctx = buzz_workflow::executor::TriggerContext {
+        let trigger_ctx = colmenis_workflow::executor::TriggerContext {
             text: trigger_text.to_owned(),
             channel_id: channel_id.to_string(),
             ..Default::default()
@@ -1135,7 +1141,7 @@ mod postgres_tests {
                 workflow_id,
                 None,
                 Some(&trigger_ctx_json),
-                cause.unwrap_or(&buzz_db::workflow::RunCause::Webhook),
+                cause.unwrap_or(&colmenis_db::workflow::RunCause::Webhook),
             )
             .await
             .expect("create workflow run");
@@ -1155,7 +1161,7 @@ mod postgres_tests {
             .get_workflow(community, workflow_id)
             .await
             .expect("load stored workflow");
-        let stored_definition: buzz_workflow::WorkflowDef =
+        let stored_definition: colmenis_workflow::WorkflowDef =
             serde_json::from_value(stored_workflow.definition).expect("parse stored definition");
         (workflow_id, run_id, trigger_ctx, stored_definition)
     }
@@ -1169,7 +1175,7 @@ mod postgres_tests {
         owner_pubkey: &[u8],
         definition: serde_json::Value,
         trigger_text: &str,
-        cause: Option<&buzz_db::workflow::RunCause>,
+        cause: Option<&colmenis_db::workflow::RunCause>,
     ) -> String {
         run_workflow_send_output(
             state,
@@ -1194,7 +1200,7 @@ mod postgres_tests {
         owner_pubkey: &[u8],
         definition: serde_json::Value,
         trigger_text: &str,
-        cause: Option<&buzz_db::workflow::RunCause>,
+        cause: Option<&colmenis_db::workflow::RunCause>,
     ) -> serde_json::Value {
         let (_, run_id, trigger_ctx, definition) = create_run(
             state,
@@ -1206,7 +1212,7 @@ mod postgres_tests {
             cause,
         )
         .await;
-        let result = buzz_workflow::executor::execute_run(
+        let result = colmenis_workflow::executor::execute_run(
             &state.workflow_engine,
             community,
             run_id,
@@ -1219,7 +1225,7 @@ mod postgres_tests {
         result.step_outputs["send"].clone()
     }
 
-    async fn check_workflow_send_dm(mode: buzz_workflow::AgentMentions) {
+    async fn check_workflow_send_dm(mode: colmenis_workflow::AgentMentions) {
         let state = test_state_with_agent_mentions(mode).await;
         let owner = nostr::Keys::generate().public_key();
         let recipient = nostr::Keys::generate().public_key();
@@ -1337,7 +1343,7 @@ mod postgres_tests {
         state
             .workflow_engine
             .set_action_sink(Arc::new(RelayActionSink::new(&state)));
-        let def: buzz_workflow::WorkflowDef = serde_json::from_value(
+        let def: colmenis_workflow::WorkflowDef = serde_json::from_value(
             state
                 .db
                 .get_workflow(community, workflow_id)
@@ -1359,7 +1365,7 @@ mod postgres_tests {
             // first-send notice signed in the same second.
             let mut notices = (text == "second")
                 .then(|| crate::handlers::side_effects::notice_barrier::install(&owner.to_bytes()));
-            let trigger = buzz_workflow::executor::TriggerContext {
+            let trigger = colmenis_workflow::executor::TriggerContext {
                 author: recipient.to_hex(),
                 text: text.into(),
                 ..Default::default()
@@ -1371,11 +1377,11 @@ mod postgres_tests {
                     workflow_id,
                     None,
                     None,
-                    &buzz_db::workflow::RunCause::Webhook,
+                    &colmenis_db::workflow::RunCause::Webhook,
                 )
                 .await
                 .expect("create run");
-            let execution = buzz_workflow::executor::execute_run(
+            let execution = colmenis_workflow::executor::execute_run(
                 &state.workflow_engine,
                 community,
                 run_id,
@@ -1407,14 +1413,14 @@ mod postgres_tests {
             assert_eq!(stored.event.kind, Kind::from(KIND_STREAM_MESSAGE as u16));
             assert_eq!(stored.event.pubkey, state.relay_keypair.public_key());
             stored.event.verify().expect("valid signature");
-            let secure = mode == buzz_workflow::AgentMentions::Owner;
+            let secure = mode == colmenis_workflow::AgentMentions::Owner;
             assert_eq!(
                 stored
                     .event
                     .tags
                     .iter()
                     .any(|tag| tag.as_slice().first().map(String::as_str)
-                        == Some("buzz:workflow-mention")),
+                        == Some(colmenis_core::wire::WORKFLOW_MENTION_TAG)),
                 !secure
             );
             assert_eq!(
@@ -1437,8 +1443,10 @@ mod postgres_tests {
                     "sending must preserve hidden state"
                 );
             }
-            let mut query = buzz_db::event::EventQuery::for_community(community);
-            query.kinds = Some(vec![buzz_core::kind::KIND_MEMBER_ADDED_NOTIFICATION as i32]);
+            let mut query = colmenis_db::event::EventQuery::for_community(community);
+            query.kinds = Some(vec![
+                colmenis_core::kind::KIND_MEMBER_ADDED_NOTIFICATION as i32,
+            ]);
             assert_eq!(
                 state
                     .db
@@ -1468,25 +1476,23 @@ mod postgres_tests {
                 .event
                 .tags
                 .iter()
-                .any(|t| t.as_slice() == ["buzz:workflow", "true"]));
-            assert!(stored
-                .event
-                .tags
-                .iter()
-                .any(|t| t.as_slice() == ["buzz:workflow-owner", &owner.to_hex()]));
+                .any(|t| t.as_slice() == [colmenis_core::wire::WORKFLOW_TAG, "true"]));
+            assert!(stored.event.tags.iter().any(
+                |t| t.as_slice() == [colmenis_core::wire::WORKFLOW_OWNER_TAG, &owner.to_hex()]
+            ));
         }
     }
 
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn workflow_send_dm_resolves_templates_and_reuses_private_channel() {
-        check_workflow_send_dm(buzz_workflow::AgentMentions::Any).await;
+        check_workflow_send_dm(colmenis_workflow::AgentMentions::Any).await;
     }
 
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn workflow_send_dm_respects_owner_only_agent_mentions() {
-        check_workflow_send_dm(buzz_workflow::AgentMentions::Owner).await;
+        check_workflow_send_dm(colmenis_workflow::AgentMentions::Owner).await;
     }
 
     #[tokio::test]
@@ -1599,7 +1605,7 @@ mod postgres_tests {
         let explicit = load_event(&explicit_event_id_hex).await;
         let injected = load_event(&injected_event_id_hex).await;
 
-        let tag_values = |stored: &buzz_core::StoredEvent, name: &str| -> Vec<String> {
+        let tag_values = |stored: &colmenis_core::StoredEvent, name: &str| -> Vec<String> {
             stored
                 .event
                 .tags
@@ -1632,12 +1638,12 @@ mod postgres_tests {
             "mentioned member {agent_hex} must be p-tagged so it wakes; got {p_tag_targets:?}"
         );
         assert_eq!(
-            tag_values(&explicit, "buzz:workflow-owner"),
+            tag_values(&explicit, colmenis_core::wire::WORKFLOW_OWNER_TAG),
             vec![author_hex.clone()],
             "workflow owner must be explicit so consumers never infer it from p-tag order"
         );
         assert_eq!(
-            tag_values(&explicit, "buzz:workflow-mention"),
+            tag_values(&explicit, colmenis_core::wire::WORKFLOW_MENTION_TAG),
             vec![agent_hex.clone()],
             "relay-authenticated workflow mention must identify the explicitly named member"
         );
@@ -1652,7 +1658,7 @@ mod postgres_tests {
             "trigger-rendered mention must preserve legacy mention/feed routing; got {injected_p_tags:?}"
         );
         assert!(
-            tag_values(&injected, "buzz:workflow-mention").is_empty(),
+            tag_values(&injected, colmenis_core::wire::WORKFLOW_MENTION_TAG).is_empty(),
             "a mention introduced solely by trigger data must not receive owner-delegated authority"
         );
     }
@@ -2089,7 +2095,7 @@ mod postgres_tests {
             let target = nostr::Keys::generate().public_key().to_hex();
             insert(
                 keys,
-                buzz_core::kind::KIND_DELETION,
+                colmenis_core::kind::KIND_DELETION,
                 channel.id,
                 vec![
                     Tag::parse(["e", &target]).expect("e tag"),
@@ -2153,7 +2159,7 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn owner_only_agent_mentions_stamp_mentions_only_for_eligible_runs() {
-        use buzz_db::workflow::RunCause;
+        use colmenis_db::workflow::RunCause;
 
         let setup_state = test_state().await;
         let owner = nostr::Keys::generate();
@@ -2359,14 +2365,17 @@ mod postgres_tests {
                     .iter()
                     .any(|tag| tag.as_slice() == [tag_name, agent_hex])
             };
-            (has_tag("p"), has_tag("buzz:workflow-mention"))
+            (
+                has_tag("p"),
+                has_tag(colmenis_core::wire::WORKFLOW_MENTION_TAG),
+            )
         }
 
         for secure in [false, true] {
             let state = test_state_with_agent_mentions(if secure {
-                buzz_workflow::AgentMentions::Owner
+                colmenis_workflow::AgentMentions::Owner
             } else {
-                buzz_workflow::AgentMentions::Any
+                colmenis_workflow::AgentMentions::Any
             })
             .await;
             state
@@ -2472,7 +2481,7 @@ mod postgres_tests {
                 .update_workflow_run(
                     community,
                     run_id,
-                    buzz_db::workflow::RunStatus::WaitingApproval,
+                    colmenis_db::workflow::RunStatus::WaitingApproval,
                     1,
                     &serde_json::json!([
                         {"step_id": "approve", "status": "completed", "output": {"note": "restored"}},

@@ -16,6 +16,11 @@
       "description": "Routing origin for the optional HTTPRoute; not passed to the gateway binary.",
       "pattern": "^(https://[^/?#@:]+/?)?$"
     },
+    "audienceOrigin": {
+      "type": "string",
+      "description": "Origin of the App Attest audiences the app signs; empty keeps the binary default (https://push.colmenis.ai).",
+      "pattern": "^(https://[^/?#@]+)?$"
+    },
     "maxGrantLifetimeSeconds": {
       "type": "integer",
       "minimum": 1,
@@ -25,8 +30,8 @@
     "deploymentAnnotations": {
       "type": "object",
       "properties": {
-        "buzz.block.xyz/release-namespace": false,
-        "buzz.block.xyz/external-network-policy": false
+        "colmenis.ai/release-namespace": false,
+        "colmenis.ai/external-network-policy": false
       },
       "additionalProperties": {
         "type": "string"

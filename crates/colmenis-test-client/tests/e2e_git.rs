@@ -14,14 +14,14 @@
 //! ```text
 //! cargo build --release -p git-credential-nostr
 //! GIT_CREDENTIAL_NOSTR_BIN=$PWD/target/release/git-credential-nostr \
-//!   cargo test -p buzz-test-client --test e2e_git -- --ignored --nocapture
+//!   cargo test -p colmenis-test-client --test e2e_git -- --ignored --nocapture
 //! ```
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use buzz_media::S3AddressingStyle;
+use colmenis_media::S3AddressingStyle;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use s3::creds::Credentials;
 use s3::{Bucket, Region};
@@ -83,7 +83,7 @@ async fn create_test_channel(keys: &Keys) -> String {
     channel_uuid
 }
 
-/// Run `git` with the Buzz credential helper and isolated config.
+/// Run `git` with the Colmenis credential helper and isolated config.
 fn git_status(args: &[&str], cwd: &Path, owner_nsec: &str) -> std::process::Output {
     let helper = credential_helper();
     Command::new("git")
@@ -112,7 +112,7 @@ fn git_status(args: &[&str], cwd: &Path, owner_nsec: &str) -> std::process::Outp
         .expect("spawn git")
 }
 
-/// Run `git` with the Buzz credential helper and isolated config. Asserts the
+/// Run `git` with the Colmenis credential helper and isolated config. Asserts the
 /// command succeeds; returns stdout.
 fn git(args: &[&str], cwd: &Path, owner_nsec: &str) -> String {
     let out = git_status(args, cwd, owner_nsec);
@@ -161,22 +161,22 @@ impl GitS3Probe {
     fn from_env() -> Self {
         // These E2E assertions inspect the relay's backing bucket directly, so
         // they must receive the same provider connection and URL style as the
-        // relay. Unit/live MinIO probes in buzz-relay keep explicit local
+        // relay. Unit/live MinIO probes in colmenis-relay keep explicit local
         // fixtures and do not need provider overrides.
-        let endpoint = std::env::var("BUZZ_S3_ENDPOINT")
+        let endpoint = std::env::var("COLMENIS_S3_ENDPOINT")
             .unwrap_or_else(|_| "http://localhost:9000".to_string());
         let access_key =
-            std::env::var("BUZZ_S3_ACCESS_KEY").unwrap_or_else(|_| "buzz_dev".to_string());
-        let secret_key =
-            std::env::var("BUZZ_S3_SECRET_KEY").unwrap_or_else(|_| "buzz_dev_secret".to_string());
+            std::env::var("COLMENIS_S3_ACCESS_KEY").unwrap_or_else(|_| "colmenis_dev".to_string());
+        let secret_key = std::env::var("COLMENIS_S3_SECRET_KEY")
+            .unwrap_or_else(|_| "colmenis_dev_secret".to_string());
         let bucket_name =
-            std::env::var("BUZZ_S3_BUCKET").unwrap_or_else(|_| "buzz-media".to_string());
+            std::env::var("COLMENIS_S3_BUCKET").unwrap_or_else(|_| "colmenis-media".to_string());
         let region_name =
-            std::env::var("BUZZ_S3_REGION").unwrap_or_else(|_| "us-east-1".to_string());
-        let addressing_style = std::env::var("BUZZ_S3_ADDRESSING_STYLE")
+            std::env::var("COLMENIS_S3_REGION").unwrap_or_else(|_| "us-east-1".to_string());
+        let addressing_style = std::env::var("COLMENIS_S3_ADDRESSING_STYLE")
             .unwrap_or_else(|_| "path".to_string())
             .parse::<S3AddressingStyle>()
-            .expect("BUZZ_S3_ADDRESSING_STYLE must be 'path' or 'virtual'");
+            .expect("COLMENIS_S3_ADDRESSING_STYLE must be 'path' or 'virtual'");
 
         let bucket = Self::bucket(
             endpoint,
@@ -191,7 +191,7 @@ impl GitS3Probe {
 
     fn pointer_key(owner: &str, repo: &str) -> String {
         let repo = repo.strip_suffix(".git").unwrap_or(repo);
-        if let Ok(community) = std::env::var("BUZZ_E2E_GIT_COMMUNITY_ID") {
+        if let Ok(community) = std::env::var("COLMENIS_E2E_GIT_COMMUNITY_ID") {
             return format!("repos/{community}/{owner}/{repo}/pointer");
         }
         format!("repos/{owner}/{repo}/pointer")
@@ -246,23 +246,26 @@ fn git_s3_probe_builds_both_addressing_styles() {
         "https://storage.example".to_string(),
         "access",
         "secret",
-        "buzz-media",
+        "colmenis-media",
         "us-east-1".to_string(),
         S3AddressingStyle::Path,
     );
     assert!(path.is_path_style());
-    assert_eq!(path.url(), "https://storage.example/buzz-media");
+    assert_eq!(path.url(), "https://storage.example/colmenis-media");
 
     let virtual_hosted = GitS3Probe::bucket(
         "https://storage.example".to_string(),
         "access",
         "secret",
-        "buzz-media",
+        "colmenis-media",
         "auto".to_string(),
         S3AddressingStyle::Virtual,
     );
     assert!(virtual_hosted.is_subdomain_style());
-    assert_eq!(virtual_hosted.url(), "https://buzz-media.storage.example");
+    assert_eq!(
+        virtual_hosted.url(),
+        "https://colmenis-media.storage.example"
+    );
 }
 
 #[tokio::test]
@@ -285,7 +288,7 @@ async fn git_clone_push_fetch_force_roundtrip() {
         .tags(vec![
             Tag::parse(["d", &repo]).unwrap(),
             Tag::parse(["name", "e2e git repo"]).unwrap(),
-            Tag::parse(["buzz-channel", &channel]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, &channel]).unwrap(),
         ])
         .sign_with_keys(&owner)
         .unwrap();
@@ -424,14 +427,14 @@ async fn git_concurrent_push_one_wins_and_repo_recovers() {
         .tags(vec![
             Tag::parse(["d", &repo]).unwrap(),
             Tag::parse(["name", "e2e concurrent git repo"]).unwrap(),
-            Tag::parse(["buzz-channel", &channel]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, &channel]).unwrap(),
         ])
         .sign_with_keys(&owner)
         .unwrap();
     post_event(&announce).await;
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
 
-    let tmp = tempdir_named("buzz-e2e-git-concurrent");
+    let tmp = tempdir_named("colmenis-e2e-git-concurrent");
     let url = format!("{}/git/{}/{}", relay_http_url(), owner_hex, repo);
 
     git(&["clone", "--quiet", &url, "seed"], tmp.path(), &owner_nsec);
@@ -550,14 +553,14 @@ async fn git_partial_push_publishes_accepted_refs() {
         .tags(vec![
             Tag::parse(["d", &repo]).unwrap(),
             Tag::parse(["name", "e2e partial push repo"]).unwrap(),
-            Tag::parse(["buzz-channel", &channel]).unwrap(),
+            Tag::parse([colmenis_core::wire::CHANNEL_TAG, &channel]).unwrap(),
         ])
         .sign_with_keys(&owner)
         .unwrap();
     post_event(&announce).await;
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
 
-    let tmp = tempdir_named("buzz-e2e-git-partial");
+    let tmp = tempdir_named("colmenis-e2e-git-partial");
     let url = format!("{}/git/{}/{}", relay_http_url(), owner_hex, repo);
 
     git(&["clone", "--quiet", &url, "work"], tmp.path(), &owner_nsec);
@@ -636,7 +639,7 @@ impl Drop for TempDir {
     }
 }
 fn tempdir() -> TempDir {
-    tempdir_named("buzz-e2e-git")
+    tempdir_named("colmenis-e2e-git")
 }
 
 fn tempdir_named(prefix: &str) -> TempDir {

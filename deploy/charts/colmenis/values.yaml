@@ -1,4 +1,4 @@
-# Default values for buzz.
+# Default values for colmenis.
 #
 # Two supported tiers:
 #
@@ -23,14 +23,14 @@ quickstart: false
 
 # ── Image ────────────────────────────────────────────────────────────────────
 image:
-  repository: ghcr.io/block/buzz
+  repository: ghcr.io/aigentis-global-services/cl-agents-core
   tag: ""                        # empty → .Chart.AppVersion
   digest: ""                     # optional sha256:...; when set, overrides tag
   pullPolicy: IfNotPresent
   pullSecrets: []
 
 # ── Topology ────────────────────────────────────────────────────────────────
-# replicaCount > 1 hard-requires Redis for buzz-pubsub (in-cluster or external).
+# replicaCount > 1 hard-requires Redis for colmenis-pubsub (in-cluster or external).
 # It does NOT require ReadWriteMany git storage: git ref/object state is
 # object-store-backed (each request hydrates an ephemeral repo from S3; writer
 # serialization is the object-store pointer CAS), and repo-name uniqueness lives
@@ -47,7 +47,7 @@ autoscaling:
   maxReplicas: 15
   targetCPUUtilizationPercentage: 65
   websocketMetricEnabled: true
-  websocketMetricName: buzz_ws_connections_active
+  websocketMetricName: colmenis_ws_connections_active
   targetWebsocketConnections: 5000
   behavior:
     scaleUp:
@@ -87,14 +87,14 @@ ownerPubkey: ""
 # Secret falls back to chart-side autogen (only effective at first install).
 #
 # Expected keys (all optional unless required by relay config):
-#   BUZZ_RELAY_PRIVATE_KEY        — 64-char hex; relay identity (rotation = identity change)
-#   BUZZ_GIT_HOOK_HMAC_SECRET     — 32+ chars; required when replicaCount > 1
+#   COLMENIS_RELAY_PRIVATE_KEY        — 64-char hex; relay identity (rotation = identity change)
+#   COLMENIS_GIT_HOOK_HMAC_SECRET     — 32+ chars; required when replicaCount > 1
 #   DATABASE_URL                  — full Postgres URL (preferred over externalPostgresql.url)
 #   READ_DATABASE_URL             — optional Postgres read-replica URL; omit to keep all reads on the writer
 #   REDIS_URL                     — full Redis URL with auth
-#   BUZZ_S3_ACCESS_KEY            — S3 access key
-#   BUZZ_S3_SECRET_KEY            — S3 secret key
-#   BUZZ_KLIPY_API_KEY            — KLIPY GIF search key; omit to disable GIF search
+#   COLMENIS_S3_ACCESS_KEY            — S3 access key
+#   COLMENIS_S3_SECRET_KEY            — S3 secret key
+#   COLMENIS_KLIPY_API_KEY            — KLIPY GIF search key; omit to disable GIF search
 secrets:
   existingSecret: ""
   # Inline overrides (NOT recommended for production; they land in values).
@@ -131,7 +131,7 @@ relay:
   # Per-upload-event records (`_uploads/` moderation side channel). Off by
   # default. Operators hosting communities for other people may have legal
   # obligations (e.g. NCMEC reporting for US-serving providers) that require
-  # recording the network address of an upload; Buzz never collects IPs unless
+  # recording the network address of an upload; Colmenis never collects IPs unless
   # uploadIpHeader is set. When set (e.g. "cf-connecting-ip"), the connecting
   # address reported by YOUR trusted edge is stored in the per-event record
   # only — never served to clients, never in event data. uploadRecords must be
@@ -212,7 +212,7 @@ extraVolumes: []
 
 # ── Device pairing relay ─────────────────────────────────────────────────────
 # Optional, stateless NIP-AB relay. When enabled, the main relay advertises
-# pairingRelay.url in NIP-11 and Buzz clients use it instead of the legacy
+# pairingRelay.url in NIP-11 and Colmenis clients use it instead of the legacy
 # same-host /pair convention.
 pairingRelay:
   enabled: false
@@ -283,7 +283,7 @@ httproute:
 persistence:
   git:
     enabled: true
-    mountPath: /var/lib/buzz/git
+    mountPath: /var/lib/colmenis/git
     storageClass: ""
     accessMode: ReadWriteOnce
     size: 10Gi                    # PVC capacity or emptyDir sizeLimit
@@ -297,9 +297,9 @@ persistence:
 postgresql:
   enabled: false
   auth:
-    database: buzz
-    username: buzz
-    existingSecret: '{{ if contains "buzz" .Release.Name }}{{ .Release.Name }}-relay{{ else }}{{ .Release.Name }}-buzz-relay{{ end }}'
+    database: colmenis
+    username: colmenis
+    existingSecret: '{{ if contains "colmenis" .Release.Name }}{{ .Release.Name }}-relay{{ else }}{{ .Release.Name }}-colmenis-relay{{ end }}'
     secretKeys:
       adminPasswordKey: postgres-password
   persistence:
@@ -315,7 +315,7 @@ externalPostgresql:
 redis:
   enabled: false
   auth:
-    existingSecret: '{{ if contains "buzz" .Release.Name }}{{ .Release.Name }}-relay{{ else }}{{ .Release.Name }}-buzz-relay{{ end }}'
+    existingSecret: '{{ if contains "colmenis" .Release.Name }}{{ .Release.Name }}-relay{{ else }}{{ .Release.Name }}-colmenis-relay{{ end }}'
     existingSecretPasswordKey: redis-password
   persistence:
     enabled: true
@@ -335,20 +335,20 @@ externalRedis:
 #   No row means no storage gauges; a later worker publication is picked up on
 #   the next usage tick without restarting or reconfiguring the relay.
 # - inline is a legacy alias for external in current relay images.
-#   A directly configured BUZZ_STORAGE_METRICS=on also selects the reader.
+#   A directly configured COLMENIS_STORAGE_METRICS=on also selects the reader.
 # - off disables storage metrics in the relay.
 # storageAccounting.enabled controls the CronJob independently of the reader.
 # Only worker scans require `s3:ListBucket` on the bucket ARN itself (bucket-level;
 # distinct from the object-level GetObject/PutObject/DeleteObject permissions
 # already required for media). Without it the scan fails AccessDenied and no
 # other media functionality is affected. External mode emits
-# buzz_storage_snapshot_{age_seconds,duration_seconds,max_objects,
+# colmenis_storage_snapshot_{age_seconds,duration_seconds,max_objects,
 # cap_utilization,load_ok}; it does not infer worker-attempt health from the
 # last successful snapshot. Old totals retain their original age; a missing
 # row stops refreshing all storage series. Monitor snapshot age and CronJob/Job
 # status for worker failures, including deadline expiry and OOM termination.
 #
-# Whole-community deletion (`buzz-admin deletions ...`) permanently removes
+# Whole-community deletion (`colmenis-admin deletions ...`) permanently removes
 # tenant-owned object versions through the v5 deletion path. In addition to the
 # ordinary media permissions, every deployment that enables community deletion
 # needs bucket-level `s3:ListBucketVersions` and object-level
@@ -360,8 +360,8 @@ externalRedis:
 # leader. A read is bounded to five seconds and never falls back to S3.
 s3:
   endpoint: ""
-  bucket: "buzz-media"
-  # SigV4 signing region shared by the relay and `buzz-admin deletions`.
+  bucket: "colmenis-media"
+  # SigV4 signing region shared by the relay and `colmenis-admin deletions`.
   # Keep the MinIO/local default operable; production providers should set
   # their credential region explicitly when it differs.
   region: "us-east-1"
@@ -374,7 +374,7 @@ s3:
 # Isolated S3 accounting worker. Disabled by default. The relay is ready to
 # consume snapshots whenever an operator enables a worker in this environment.
 # To push each new snapshot's per-community totals to a usage endpoint, set
-# BUZZ_STORAGE_USAGE_URL through relay.extraEnv (see .env.example).
+# COLMENIS_STORAGE_USAGE_URL through relay.extraEnv (see .env.example).
 storageAccounting:
   enabled: false
   schedule: "0 3 * * *"
@@ -383,7 +383,7 @@ storageAccounting:
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   relayMode: external            # external | off; inline is a legacy alias
-  serviceAccountName: ""         # defaults to the main Buzz service account
+  serviceAccountName: ""         # defaults to the main Colmenis service account
   # Extra Pod labels, e.g. Datadog unified service tagging. The chart owns
   # `tags.datadoghq.com/version` on every workload (see README "Datadog version
   # label"); a value supplied here for that one key is ignored.
@@ -398,7 +398,7 @@ storageAccounting:
       cpu: "1"
       memory: 20Gi
 
-# Relay acceptance probe: a CronJob that runs `buzz-acceptance` from the relay
+# Relay acceptance probe: a CronJob that runs `colmenis-acceptance` from the relay
 # image, checks the relay's core jobs once per run, and exits (see README
 # "Acceptance probe"). Requires image.tag or image.digest: the chart's default
 # appVersion image does not include the probe.
@@ -424,7 +424,7 @@ acceptance:
   # relay member.
   privateKeySecret:
     name: ""
-    key: BUZZ_PRIVATE_KEY
+    key: COLMENIS_PRIVATE_KEY
   # Key file path in the probe container, for a key an init container writes
   # with its assertion (for example one new identity per run, which needs an
   # agent assertion; see README). Set this or privateKeySecret, not both.
@@ -435,7 +435,7 @@ acceptance:
   # DogStatsD address. `$(HOST_IP)` expands to the node IP, e.g.
   # "$(HOST_IP):8125" for a node-local agent. Empty → no metrics.
   statsdAddr: ""
-  metricPrefix: buzz.acceptance
+  metricPrefix: colmenis.acceptance
   # Extra `key:value` metric tags. Keys are lowercase [a-z0-9_./-], start with
   # a letter, and have no `__` or trailing `_`. The chart always adds
   # `probe_revision:<probe image identity>`. The keys probe_revision,
@@ -501,7 +501,7 @@ minio:
 # ── Git server config ────────────────────────────────────────────────────────
 git:
   maxPackBytes: 524288000        # 500 MiB
-  packCachePath: /var/cache/buzz/git-packs
+  packCachePath: /var/cache/colmenis/git-packs
   packCacheMaxBytes: 5368709120  # 5 GiB
   packCacheMaxConcurrentPopulations: 2
   packCacheVolumeSize: 7Gi       # per-pod emptyDir; includes cold-population staging
@@ -509,7 +509,7 @@ git:
   maxConcurrentOps: 20
 
 # ── Migrations ───────────────────────────────────────────────────────────────
-# Relay runs sqlx migrations at startup via BUZZ_AUTO_MIGRATE=true.
+# Relay runs sqlx migrations at startup via COLMENIS_AUTO_MIGRATE=true.
 migrate:
   autoMigrate: true
   preUpgradeJob:

@@ -9,13 +9,13 @@ use clap::Parser;
 use serde_json::{json, Value};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
-const CHILD: &str = "BUZZ_LAUNCH_TEST_CHILD";
+const CHILD: &str = "COLMENIS_LAUNCH_TEST_CHILD";
 const LITERAL: &str = "policy with spaces, ; $(not-a-shell)";
 
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("buzz launch {}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("colmenis launch {}", uuid::Uuid::new_v4()));
         fs::create_dir(&dir).unwrap();
         let wrapper = dir.join("wrapper.py");
         fs::write(
@@ -46,7 +46,7 @@ for line in sys.stdin:
     result = {'protocolVersion': 1, 'argv': sys.argv[1:],
               'hermes': os.environ.get('HERMES_ACP_SKIP_CONFIGURED_MCP'),
               'codex': os.environ.get('CODEX_CONFIG'),
-              'prefix': os.environ.get('BUZZ_ACP_LAUNCH_PREFIX'),
+              'prefix': os.environ.get('COLMENIS_ACP_LAUNCH_PREFIX'),
               'sessionId': 'ses_test', 'meta': request.get('params', {}).get('_meta')}
     print(json.dumps({'jsonrpc': '2.0', 'id': request['id'], 'result': result}), flush=True)
 "#,
@@ -73,7 +73,7 @@ for line in sys.stdin:
     fn run(&self, mode: &str, prefix: Option<&str>) {
         let mut cmd = Command::new(std::env::current_exe().unwrap());
         for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("BUZZ_") {
+            if name.to_string_lossy().starts_with("COLMENIS_") {
                 cmd.env_remove(name);
             }
         }
@@ -142,7 +142,7 @@ fn invalid_or_unavailable_wrapper_never_falls_back_to_worker() {
         "[\"\"]",
         "[\"relative\"]",
         "[\"/tmp/\\u0000\"]",
-        "[\"/missing-buzz-launcher\"]",
+        "[\"/missing-colmenis-launcher\"]",
     ] {
         f.run("failure", Some(prefix));
         assert!(!f.0.join("worker-started").exists());
@@ -165,7 +165,7 @@ async fn spawn_child() {
         ] {
             let worker = std::env::current_dir().unwrap().join(name);
             let args = CliArgs::try_parse_from([
-                "buzz-acp",
+                "colmenis-acp",
                 "--private-key",
                 "0000000000000000000000000000000000000000000000000000000000000001",
                 "--agent-command",
@@ -189,9 +189,9 @@ async fn spawn_child() {
                     let error = spawned.err().expect("invalid wrapper launched a worker");
                     if std::env::var(PREFIX_ENV)
                         .unwrap()
-                        .contains("/missing-buzz-launcher")
+                        .contains("/missing-colmenis-launcher")
                     {
-                        assert!(error.to_string().contains("/missing-buzz-launcher"));
+                        assert!(error.to_string().contains("/missing-colmenis-launcher"));
                     }
                     return;
                 }

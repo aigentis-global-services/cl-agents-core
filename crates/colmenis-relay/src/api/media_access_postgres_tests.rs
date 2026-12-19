@@ -13,7 +13,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::Engine;
-use buzz_db::channel::{ChannelType, ChannelVisibility, MemberRole};
+use colmenis_db::channel::{ChannelType, ChannelVisibility, MemberRole};
 use nostr::{EventBuilder, JsonUtil, Keys, Kind, Tag, Timestamp};
 use sha2::{Digest, Sha256};
 use std::{
@@ -115,21 +115,21 @@ async fn fixture(endpoint: &str, mode: super::media_access::MediaReadMode) -> Ar
     config.redis_url =
         std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://localhost:6379".into());
     let pool = sqlx::PgPool::connect(&config.database_url).await.unwrap();
-    let db = buzz_db::Db::from_pool(pool.clone());
-    let redis = buzz_pubsub::redis_connection(&config.redis_url).unwrap();
+    let db = colmenis_db::Db::from_pool(pool.clone());
+    let redis = colmenis_pubsub::redis_connection(&config.redis_url).unwrap();
     let pubsub = Arc::new(
-        buzz_pubsub::PubSubManager::new(&config.redis_url, redis.clone())
+        colmenis_pubsub::PubSubManager::new(&config.redis_url, redis.clone())
             .await
             .unwrap(),
     );
-    let audit = buzz_audit::AuditService::new(pool.clone());
-    let auth = buzz_auth::AuthService::new(config.auth.clone());
-    let search = buzz_search::SearchService::new(pool);
-    let workflow = Arc::new(buzz_workflow::WorkflowEngine::new(
+    let audit = colmenis_audit::AuditService::new(pool.clone());
+    let auth = colmenis_auth::AuthService::new(config.auth.clone());
+    let search = colmenis_search::SearchService::new(pool);
+    let workflow = Arc::new(colmenis_workflow::WorkflowEngine::new(
         db.clone(),
-        buzz_workflow::WorkflowConfig::default(),
+        colmenis_workflow::WorkflowConfig::default(),
     ));
-    let media = buzz_media::MediaStorage::new(&config.media).unwrap();
+    let media = colmenis_media::MediaStorage::new(&config.media).unwrap();
     let (state, _) = AppState::new(
         config,
         db,
@@ -155,7 +155,7 @@ fn router(state: Arc<AppState>) -> Router {
 }
 async fn post(
     state: &Arc<AppState>,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     keys: &Keys,
     event: nostr::Event,
 ) -> Result<crate::handlers::ingest::IngestResult, crate::handlers::ingest::IngestError> {
@@ -165,7 +165,7 @@ async fn post(
         event,
         crate::handlers::ingest::IngestAuth::Nip42 {
             pubkey: keys.public_key(),
-            scopes: buzz_auth::Scope::all_known(),
+            scopes: colmenis_auth::Scope::all_known(),
             channel_ids: None,
             conn_id: Uuid::new_v4(),
         },
@@ -702,7 +702,7 @@ async fn private_media_revocation_http_journey() {
         "REST denial: {}",
         String::from_utf8_lossy(&body)
     );
-    use buzz_workflow::action_sink::ActionSink;
+    use colmenis_workflow::action_sink::ActionSink;
     let sink = crate::workflow_sink::RelayActionSink::new(&state);
     let text = serde_json::json!({"picture":url}).to_string();
     let result = sink
@@ -717,7 +717,7 @@ async fn private_media_revocation_http_journey() {
         )
         .await;
     assert!(
-        matches!(result, Err(buzz_workflow::action_sink::ActionSinkError::InvalidInput(ref reason)) if reason.contains("attachment is not accessible")),
+        matches!(result, Err(colmenis_workflow::action_sink::ActionSinkError::InvalidInput(ref reason)) if reason.contains("attachment is not accessible")),
         "workflow copy must be denied"
     );
     // A legitimate readable second share preserves access after one removal.
@@ -812,7 +812,7 @@ async fn private_media_revocation_http_journey() {
                 &tenant,
                 &broken_hash,
                 owner.public_key().as_bytes(),
-                buzz_media::auth::BlossomStrictness::Permissive,
+                colmenis_media::auth::BlossomStrictness::Permissive,
             )
             .await
             .is_ok(),
@@ -823,7 +823,7 @@ async fn private_media_revocation_http_journey() {
             &tenant,
             &broken_hash,
             owner.public_key().as_bytes(),
-            buzz_media::auth::BlossomStrictness::Permissive
+            colmenis_media::auth::BlossomStrictness::Permissive
         )
         .await
         .is_err());

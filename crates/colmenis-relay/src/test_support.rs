@@ -1,4 +1,4 @@
-const DEFAULT_DATABASE_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1 -- local test-only credentials
+const DEFAULT_DATABASE_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1 -- local test-only credentials
 
 /// Serialize lib tests whose assertions depend on which tracing dispatchers
 /// are live: log-capture and callsite-interest tests, and tests that fire the
@@ -17,7 +17,7 @@ pub(crate) fn tracing_dispatch_lock() -> std::sync::MutexGuard<'static, ()> {
 
 /// Resolve the database URL shared by PostgreSQL-backed relay tests.
 pub(crate) fn database_url() -> String {
-    std::env::var("BUZZ_TEST_DATABASE_URL")
+    std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("TEST_DATABASE_URL"))
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap_or_else(|_| DEFAULT_DATABASE_URL.to_owned())
@@ -125,7 +125,7 @@ pub(crate) fn run_exact_test_child(test_name: &str, child_env: &str) {
 /// Loopback TCP proxy that can pause the upstream database. While paused,
 /// every session holds the bytes it receives with both sockets open; on
 /// resume the held bytes are delivered in order and the sessions carry on.
-/// A trimmed copy of buzz-db's test-only `PausingProxy`, which is private to
+/// A trimmed copy of colmenis-db's test-only `PausingProxy`, which is private to
 /// that crate's unit tests.
 #[cfg(test)]
 pub(crate) struct PausingProxy {
@@ -193,7 +193,7 @@ impl PausingProxy {
 /// errors when read, so every other table resolves to `public` as normal.
 /// Returns the handle, an admin pool, and the schema to drop afterwards.
 #[cfg(test)]
-pub(crate) async fn restriction_lookup_failing_db() -> (buzz_db::Db, sqlx::PgPool, String) {
+pub(crate) async fn restriction_lookup_failing_db() -> (colmenis_db::Db, sqlx::PgPool, String) {
     use sqlx::postgres::PgConnectOptions;
     let url = database_url();
     let admin = sqlx::PgPool::connect(&url)
@@ -215,5 +215,5 @@ pub(crate) async fn restriction_lookup_failing_db() -> (buzz_db::Db, sqlx::PgPoo
     let pool = sqlx::PgPool::connect_with(options)
         .await
         .expect("failing restriction pool");
-    (buzz_db::Db::from_pool(pool), admin, schema)
+    (colmenis_db::Db::from_pool(pool), admin, schema)
 }

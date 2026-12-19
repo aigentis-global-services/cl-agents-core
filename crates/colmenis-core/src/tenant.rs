@@ -1,6 +1,6 @@
 //! Tenant identity: the server-resolved community key carried on every scoped path.
 //!
-//! These types live in `buzz-core` (zero I/O deps) so the DB, auth, pub/sub,
+//! These types live in `colmenis-core` (zero I/O deps) so the DB, auth, pub/sub,
 //! search, audit, media, and relay-wiring layers all name a community the same
 //! way without depending on each other.
 //!
@@ -186,7 +186,7 @@ pub fn validate_community_host(raw: &str) -> Result<String, &'static str> {
 ///
 /// Shared by the relay's host-resolution seam (startup community seeding and
 /// the deployment-community bind), the relay's `bind_deployment_community`, and
-/// the `buzz-admin` CLI's tenant resolution. All of these must derive the
+/// the `colmenis-admin` CLI's tenant resolution. All of these must derive the
 /// *byte-identical* authority that live request resolution
 /// ([`crate::tenant::normalize_host`]) produces from an inbound `Host`, or a
 /// bootstrapped/looked-up community lands under a host no request resolves to.
@@ -222,9 +222,9 @@ mod tests {
     #[test]
     fn validate_community_host_accepts_only_bare_host_and_port() {
         for (input, expected) in [
-            ("buzz.example", "buzz.example"),
-            ("Buzz.Example", "buzz.example"),
-            ("buzz.example:443", "buzz.example"),
+            ("colmenis.example", "colmenis.example"),
+            ("Colmenis.Example", "colmenis.example"),
+            ("colmenis.example:443", "colmenis.example"),
             ("localhost:3000", "localhost:3000"),
             ("a-1.b2", "a-1.b2"),
         ] {
@@ -236,21 +236,21 @@ mod tests {
         }
         for input in [
             "",
-            " buzz.example",
-            "https://buzz.example",
-            "buzz.example/path",
-            "buzz.example?x=1",
-            "buzz.example#f",
-            "user@buzz.example",
+            " colmenis.example",
+            "https://colmenis.example",
+            "colmenis.example/path",
+            "colmenis.example?x=1",
+            "colmenis.example#f",
+            "user@colmenis.example",
             "[::1]",
-            "buzz.example:",
-            "buzz.example:0",
-            "buzz.example:65536",
-            "buzz.example:+1",
-            "-buzz.example",
-            "buzz-.example",
-            "buzz..example",
-            "buzz.example.",
+            "colmenis.example:",
+            "colmenis.example:0",
+            "colmenis.example:65536",
+            "colmenis.example:+1",
+            "-colmenis.example",
+            "colmenis-.example",
+            "colmenis..example",
+            "colmenis.example.",
             "bü.example",
             &format!("{}.example", "a".repeat(64)),
         ] {
@@ -320,7 +320,7 @@ mod tests {
     #[test]
     fn relay_url_authority_keeps_explicit_nondefault_port() {
         // The default dev seed: startup, bind_deployment_community, and
-        // buzz-admin must all derive `localhost:3000` (NOT bare `localhost`),
+        // colmenis-admin must all derive `localhost:3000` (NOT bare `localhost`),
         // or the admin lookup misses the community startup seeded.
         assert_eq!(relay_url_authority("ws://localhost:3000"), "localhost:3000");
         assert_eq!(

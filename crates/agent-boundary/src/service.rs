@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{post, Router};
 use axum::Json;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use buzz_cli::desktop_provider::provider_relay_url;
+use colmenis_cli::desktop_provider::provider_relay_url;
 use nostr::nips::nip44;
 use nostr::{JsonUtil, Keys, Kind, PublicKey, Tag, Timestamp, UnsignedEvent};
 use serde::Deserialize;
@@ -100,7 +100,7 @@ pub struct Guard {
 }
 
 impl Guard {
-    /// The value of `BUZZ_CREDENTIAL_PROVIDER` for the agent's processes, which
+    /// The value of `COLMENIS_CREDENTIAL_PROVIDER` for the agent's processes, which
     /// reach the service at the worker's `address`.
     pub fn provider_env(&self, address: &str) -> String {
         json!({"url": format!("http://{address}{PROVIDER_PATH}"), "token": self.token}).to_string()
@@ -191,7 +191,7 @@ async fn answer(
 ) -> Response {
     let header = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
     let bearer = header("authorization").and_then(|value| value.strip_prefix("Bearer "));
-    let result = if header("buzz-credential-provider") != Some(VERSION) {
+    let result = if header("colmenis-credential-provider") != Some(VERSION) {
         Err(("unsupported_version", String::new()))
     } else if bearer != Some(provider.token.as_str()) {
         Err(("revoked", String::new()))
@@ -247,9 +247,10 @@ impl Provider {
                 (self.identity.assertion)().map_err(|why| ("unavailable", why.to_owned()))
             }
             ("engram_d_tag", [with, slug]) => {
-                buzz_core::engram::validate_slug(slug).map_err(|_| invalid("not a memory slug"))?;
-                let key = buzz_core::engram::conversation_key(keys.secret_key(), &peer(with)?);
-                Ok(buzz_core::engram::d_tag(&key, slug))
+                colmenis_core::engram::validate_slug(slug)
+                    .map_err(|_| invalid("not a memory slug"))?;
+                let key = colmenis_core::engram::conversation_key(keys.secret_key(), &peer(with)?);
+                Ok(colmenis_core::engram::d_tag(&key, slug))
             }
             ("sign_git_object", [payload]) => self.sign_git_object(payload),
             _ => Err(invalid("wrong number of params")),
@@ -378,9 +379,9 @@ mod tests {
         );
 
         // The owner derives the same tag from its side.
-        let key = buzz_core::engram::conversation_key(owner.secret_key(), &own);
+        let key = colmenis_core::engram::conversation_key(owner.secret_key(), &own);
         let tag = call(&provider, "engram_d_tag", &[&peer, "core"]).unwrap();
-        assert_eq!(tag, buzz_core::engram::d_tag(&key, "core"));
+        assert_eq!(tag, colmenis_core::engram::d_tag(&key, "core"));
         let oracle = call(&provider, "engram_d_tag", &[&peer, "NOT a slug"]);
         assert_eq!(oracle, Err("invalid_request"));
     }

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use uuid::Uuid;
 
@@ -523,7 +523,7 @@ async fn growing_does_not_reveal_a_dm_the_actor_is_not_in() {
         .await;
 
     assert!(
-        matches!(result, Err(buzz_db::DbError::AccessDenied(_))),
+        matches!(result, Err(colmenis_db::DbError::AccessDenied(_))),
         "{result:?}"
     );
 }
@@ -998,7 +998,7 @@ async fn an_open_that_loses_the_race_still_adds_its_agents() {
     .bind(rival_id)
     .bind(tenant.community().as_uuid())
     .bind(a_pk.as_slice())
-    .bind(buzz_db::dm::compute_participant_hash(&[a_pk.as_slice(), b_pk.as_slice()]).as_slice())
+    .bind(colmenis_db::dm::compute_participant_hash(&[a_pk.as_slice(), b_pk.as_slice()]).as_slice())
     .execute(&mut *rival)
     .await
     .expect("rival DM");
@@ -1640,7 +1640,7 @@ async fn a_new_dm_cannot_start_from_an_archived_dm() {
         )
         .await;
     assert!(
-        matches!(&result, Err(buzz_db::DbError::AccessDenied(m)) if m.contains("archived")),
+        matches!(&result, Err(colmenis_db::DbError::AccessDenied(m)) if m.contains("archived")),
         "{result:?}"
     );
 }

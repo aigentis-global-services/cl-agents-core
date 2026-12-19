@@ -7,8 +7,8 @@ use axum::response::{IntoResponse, Response};
 ///
 /// Callers that know the active [`crate::auth::BlossomStrictness`] use this to
 /// choose the correct HTTP response shape — NIP-FI fixed text/plain in Strict
-/// mode, legacy JSON in Permissive mode — without requiring `buzz-media` to
-/// depend on `buzz-auth`.
+/// mode, legacy JSON in Permissive mode — without requiring `colmenis-media` to
+/// depend on `colmenis-auth`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlossomDenialKind {
     /// `Authorization` header was absent. Maps to HTTP 401 + `WWW-Authenticate: Nostr`.
@@ -196,7 +196,7 @@ impl IntoResponse for MediaError {
             // below — it is an authorization (not authentication) failure and is safe to
             // distinguish because it requires a valid identity first.
             //
-            // Strict mode routes through MediaDenial (buzz-relay) and applies the full
+            // Strict mode routes through MediaDenial (colmenis-relay) and applies the full
             // NIP-FI rejection table (missing_evidence → 401, evidence_rejected → 403)
             // independently of this path.
             Self::MissingAuth
@@ -323,13 +323,13 @@ mod tests {
 
     // ── IntoResponse status code pins ──────────────────────────────────────
     // These pins cover the legacy/Permissive path (MediaError::into_response).
-    // Strict mode overrides this via MediaDenial in buzz-relay [FI-INV-15].
+    // Strict mode overrides this via MediaDenial in colmenis-relay [FI-INV-15].
 
     #[tokio::test]
     async fn all_auth_failures_return_json_401_in_permissive_path() {
         // In the legacy/Permissive path all auth failures collapse to a single
         // JSON 401 to prevent oracle enumeration [FI-INV-15].  Strict mode
-        // (MediaDenial in buzz-relay) applies the NIP-FI 401/403 split instead.
+        // (MediaDenial in colmenis-relay) applies the NIP-FI 401/403 split instead.
         for error in [
             MediaError::MissingAuth,
             MediaError::InvalidAuthScheme,

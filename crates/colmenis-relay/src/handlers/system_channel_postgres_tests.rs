@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use buzz_core::TenantContext;
-use buzz_db::event::EventQuery;
+use colmenis_core::TenantContext;
+use colmenis_db::event::EventQuery;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -462,7 +462,7 @@ impl LaterTypeFixture {
         let pool = sqlx::PgPool::connect(&scratch_url)
             .await
             .expect("connect scratch db");
-        buzz_db::migration::run_migrations(&pool)
+        colmenis_db::migration::run_migrations(&pool)
             .await
             .expect("migrate scratch db");
         sqlx::query("ALTER TYPE channel_type ADD VALUE 'future_type'")
@@ -763,7 +763,7 @@ async fn named_channels_missing_from_the_cache_are_confirmed_together() {
 #[tokio::test]
 #[ignore = "requires Postgres and Redis"]
 async fn membership_notices_reach_only_filters_that_know_their_type() {
-    use buzz_core::kind::{KIND_MEMBER_ADDED_NOTIFICATION, KIND_MEMBER_REMOVED_NOTIFICATION};
+    use colmenis_core::kind::{KIND_MEMBER_ADDED_NOTIFICATION, KIND_MEMBER_REMOVED_NOTIFICATION};
     let f = fixture().await;
     let owner = Keys::generate();
     let member = Keys::generate();
@@ -1051,7 +1051,7 @@ async fn membership_notices_reach_only_filters_that_know_their_type() {
 #[tokio::test]
 #[ignore = "requires Postgres and Redis"]
 async fn the_database_returns_only_legacy_type_notices_by_default() {
-    use buzz_core::kind::KIND_MEMBER_ADDED_NOTIFICATION;
+    use colmenis_core::kind::KIND_MEMBER_ADDED_NOTIFICATION;
     let f = fixture().await;
     let owner = Keys::generate();
     let member = Keys::generate();
@@ -1075,7 +1075,7 @@ async fn the_database_returns_only_legacy_type_notices_by_default() {
         global_only: true,
         ..EventQuery::for_community(f.tenant.community())
     };
-    let channels_of = |events: Vec<buzz_core::StoredEvent>| {
+    let channels_of = |events: Vec<colmenis_core::StoredEvent>| {
         sorted(
             events
                 .into_iter()
@@ -1265,7 +1265,7 @@ async fn system_channels_are_found_by_type_or_creator() {
 /// Mutation: make `opt_in` always true in `get_readable_named_only_channels`,
 /// or ignore it in `NamedOnlyChannels::from_readable` → RED (the sibling of a
 /// filter that names it finds it). The branch that loads it only when named
-/// is covered in buzz-db (`an_unlisted_system_channel_is_read_only_by_name`).
+/// is covered in colmenis-db (`an_unlisted_system_channel_is_read_only_by_name`).
 #[tokio::test]
 #[ignore = "requires Postgres and Redis"]
 async fn unlisted_system_channels_are_found_only_by_name() {
@@ -1569,7 +1569,7 @@ impl LiveReq {
     }
 }
 
-async fn refcount(f: &Fixture, topic: buzz_pubsub::EventTopic) -> usize {
+async fn refcount(f: &Fixture, topic: colmenis_pubsub::EventTopic) -> usize {
     f.state.pubsub.topic_refcount(&f.tenant, topic).await
 }
 
@@ -1587,9 +1587,9 @@ async fn fan_out_from_another_pod(f: &Fixture, channel: Uuid, name: &str) -> Str
     let id = event.id.to_hex();
     crate::handlers::event::fan_out_pubsub_event(
         &f.state,
-        buzz_pubsub::ChannelEvent {
+        colmenis_pubsub::ChannelEvent {
             community_id: f.tenant.community(),
-            topic: buzz_pubsub::EventTopic::Channel(channel),
+            topic: colmenis_pubsub::EventTopic::Channel(channel),
             event,
         },
     )
@@ -1609,7 +1609,7 @@ async fn fan_out_from_another_pod(f: &Fixture, channel: Uuid, name: &str) -> Str
 #[tokio::test]
 #[ignore = "requires Postgres and Redis"]
 async fn group_state_replacements_reach_live_d_subscribers() {
-    use buzz_pubsub::EventTopic;
+    use colmenis_pubsub::EventTopic;
     let f = fixture().await;
     let owner = Keys::generate();
     let outsider = Keys::generate();
@@ -1696,7 +1696,7 @@ async fn group_state_replacements_reach_live_d_subscribers() {
 #[tokio::test]
 #[ignore = "requires Postgres and Redis"]
 async fn named_filters_keep_live_delivery_beside_unnamed_siblings() {
-    use buzz_pubsub::EventTopic;
+    use colmenis_pubsub::EventTopic;
     let later = LaterTypeFixture::new().await;
     let f = &later.f;
     let owner = Keys::generate();
@@ -1773,7 +1773,7 @@ async fn named_filters_keep_live_delivery_beside_unnamed_siblings() {
 #[tokio::test]
 #[ignore = "requires Postgres and Redis"]
 async fn group_state_names_past_the_channel_limit_are_served() {
-    use buzz_pubsub::EventTopic;
+    use colmenis_pubsub::EventTopic;
     let f = fixture().await;
     let reader = Keys::generate();
     let channel = create_channel(&f.state, &f.tenant, &reader, &[&["visibility", "private"]]).await;
@@ -1802,7 +1802,7 @@ async fn group_state_names_past_the_channel_limit_are_served() {
 #[tokio::test]
 #[ignore = "requires Postgres and Redis"]
 async fn named_channels_missing_from_a_stale_cache_still_route_live() {
-    use buzz_pubsub::EventTopic;
+    use colmenis_pubsub::EventTopic;
     let f = fixture().await;
     let reader = Keys::generate();
     let channel = create_channel(&f.state, &f.tenant, &reader, &[&["visibility", "private"]]).await;
@@ -1918,7 +1918,7 @@ async fn a_token_scope_narrows_system_channels_on_both_access_paths() {
 
 /// A strong `POST /query` sees a system channel its caller just created even
 /// when this pod's cached member set predates the create (a peer pod that has
-/// not yet seen the membership invalidation). This is buzz-app's
+/// not yet seen the membership invalidation). This is colmenis-app's
 /// create-then-look-up-by-label sequence.
 /// Mutation: pass the cached access for strong reads in
 /// `query_member_events` → RED.

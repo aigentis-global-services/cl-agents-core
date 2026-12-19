@@ -19,8 +19,8 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use buzz_core::channel::{channel_type_from_group_state_tags, MemberRole};
-use buzz_core::kind::{KIND_NIP29_GROUP_MEMBERS, KIND_PROFILE};
+use colmenis_core::channel::{channel_type_from_group_state_tags, MemberRole};
+use colmenis_core::kind::{KIND_NIP29_GROUP_MEMBERS, KIND_PROFILE};
 use nostr::{Alphabet, Event, Filter, Kind, PublicKey, SingleLetterTag};
 use serde_json::Value;
 use uuid::Uuid;

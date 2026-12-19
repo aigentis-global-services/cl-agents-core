@@ -19,8 +19,8 @@ use std::time::Duration;
 
 use aws_config::Region;
 use aws_credential_types::provider::SharedCredentialsProvider;
-use buzz_core::CommunityId;
-use buzz_db::search_outbox::SearchDocument;
+use colmenis_core::CommunityId;
+use colmenis_db::search_outbox::SearchDocument;
 use opensearch::auth::Credentials;
 use opensearch::http::response::Response;
 use opensearch::http::transport::{SingleNodeConnectionPool, TransportBuilder};
@@ -50,6 +50,8 @@ use crate::{
 pub const MAPPING_VERSION: u32 = 2;
 
 /// Index names used when the configuration sets no prefix.
+///
+/// Data-bearing name, kept for compatibility with indexes created by earlier releases.
 pub const DEFAULT_INDEX_PREFIX: &str = "buzz-";
 
 /// Bound on every request, so a stalled cluster cannot hold an indexer batch
@@ -171,14 +173,14 @@ impl OpenSearchConfig {
         let Some(raw) = set(url) else {
             if username.is_some() || password.is_some() {
                 return Err(
-                    "BUZZ_OPENSEARCH_USERNAME and BUZZ_OPENSEARCH_PASSWORD need BUZZ_OPENSEARCH_URL"
+                    "COLMENIS_OPENSEARCH_USERNAME and COLMENIS_OPENSEARCH_PASSWORD need COLMENIS_OPENSEARCH_URL"
                         .into(),
                 );
             }
             return Ok(None);
         };
         let parsed = Url::parse(raw.trim())
-            .map_err(|e| format!("BUZZ_OPENSEARCH_URL is not a valid URL: {e}"))?;
+            .map_err(|e| format!("COLMENIS_OPENSEARCH_URL is not a valid URL: {e}"))?;
         if !matches!(parsed.scheme(), "http" | "https")
             || parsed.host().is_none()
             || !parsed.username().is_empty()
@@ -186,14 +188,14 @@ impl OpenSearchConfig {
             || parsed.query().is_some()
             || parsed.fragment().is_some()
         {
-            return Err("BUZZ_OPENSEARCH_URL must be an HTTP(S) URL without credentials, query, or fragment; set BUZZ_OPENSEARCH_USERNAME and BUZZ_OPENSEARCH_PASSWORD for basic auth".into());
+            return Err("COLMENIS_OPENSEARCH_URL must be an HTTP(S) URL without credentials, query, or fragment; set COLMENIS_OPENSEARCH_USERNAME and COLMENIS_OPENSEARCH_PASSWORD for basic auth".into());
         }
         let basic_auth = match (username, password) {
             (Some(username), Some(password)) => Some((username, password)),
             (None, None) => None,
             _ => {
                 return Err(
-                    "set both BUZZ_OPENSEARCH_USERNAME and BUZZ_OPENSEARCH_PASSWORD, or neither"
+                    "set both COLMENIS_OPENSEARCH_USERNAME and COLMENIS_OPENSEARCH_PASSWORD, or neither"
                         .into(),
                 );
             }
@@ -207,9 +209,9 @@ impl OpenSearchConfig {
     }
 
     /// Add AWS SigV4 request signing to the OpenSearch settings.
-    /// `BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE` turns it on and names the signing
+    /// `COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE` turns it on and names the signing
     /// service: `es` for a managed domain, `aoss` for a Serverless collection.
-    /// The region is `BUZZ_OPENSEARCH_AWS_REGION`, or else the AWS
+    /// The region is `COLMENIS_OPENSEARCH_AWS_REGION`, or else the AWS
     /// environment's own (`aws_region`). Empty values count as unset.
     ///
     /// Signing replaces basic auth, so the two together are refused, as is
@@ -229,22 +231,25 @@ impl OpenSearchConfig {
         let Some(service) = service else {
             if region.is_some() {
                 return Err(
-                    "BUZZ_OPENSEARCH_AWS_REGION needs BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE".into(),
+                    "COLMENIS_OPENSEARCH_AWS_REGION needs COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE"
+                        .into(),
                 );
             }
             return Ok(opensearch);
         };
         let Some(mut opensearch) = opensearch else {
-            return Err("BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE needs BUZZ_OPENSEARCH_URL".into());
+            return Err(
+                "COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE needs COLMENIS_OPENSEARCH_URL".into(),
+            );
         };
         if !matches!(service.as_str(), "es" | "aoss") {
-            return Err("BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE must be es (a managed domain) or aoss (a Serverless collection)".into());
+            return Err("COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE must be es (a managed domain) or aoss (a Serverless collection)".into());
         }
         if opensearch.basic_auth.is_some() {
-            return Err("set BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE or BUZZ_OPENSEARCH_USERNAME and BUZZ_OPENSEARCH_PASSWORD, not both".into());
+            return Err("set COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE or COLMENIS_OPENSEARCH_USERNAME and COLMENIS_OPENSEARCH_PASSWORD, not both".into());
         }
         let Some(region) = region.or(set(aws_region)) else {
-            return Err("BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE needs a region: set BUZZ_OPENSEARCH_AWS_REGION or AWS_REGION".into());
+            return Err("COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE needs a region: set COLMENIS_OPENSEARCH_AWS_REGION or AWS_REGION".into());
         };
         opensearch.aws_sigv4 = Some(AwsSigV4 { service, region });
         Ok(Some(opensearch))
@@ -252,17 +257,17 @@ impl OpenSearchConfig {
 
     /// Parse OpenSearch connection settings from process environment variables.
     ///
-    /// Reads `BUZZ_OPENSEARCH_URL`, `BUZZ_OPENSEARCH_USERNAME`,
-    /// `BUZZ_OPENSEARCH_PASSWORD`, `BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE`, and
-    /// `BUZZ_OPENSEARCH_AWS_REGION` (falling back to `AWS_REGION`, then
-    /// `AWS_DEFAULT_REGION`). Returns `Ok(None)` when `BUZZ_OPENSEARCH_URL` is
+    /// Reads `COLMENIS_OPENSEARCH_URL`, `COLMENIS_OPENSEARCH_USERNAME`,
+    /// `COLMENIS_OPENSEARCH_PASSWORD`, `COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE`, and
+    /// `COLMENIS_OPENSEARCH_AWS_REGION` (falling back to `AWS_REGION`, then
+    /// `AWS_DEFAULT_REGION`). Returns `Ok(None)` when `COLMENIS_OPENSEARCH_URL` is
     /// unset or empty.
     pub fn from_env() -> Result<Option<Self>, String> {
         let env = |name: &str| std::env::var(name).ok();
         let opensearch = Self::parse_parts(
-            env("BUZZ_OPENSEARCH_URL"),
-            env("BUZZ_OPENSEARCH_USERNAME"),
-            env("BUZZ_OPENSEARCH_PASSWORD"),
+            env("COLMENIS_OPENSEARCH_URL"),
+            env("COLMENIS_OPENSEARCH_USERNAME"),
+            env("COLMENIS_OPENSEARCH_PASSWORD"),
         )?;
         let aws_region = match env("AWS_REGION") {
             Some(region) if !region.trim().is_empty() => Some(region),
@@ -270,8 +275,8 @@ impl OpenSearchConfig {
         };
         Self::with_aws_sigv4(
             opensearch,
-            env("BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE"),
-            env("BUZZ_OPENSEARCH_AWS_REGION"),
+            env("COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE"),
+            env("COLMENIS_OPENSEARCH_AWS_REGION"),
             aws_region,
         )
     }

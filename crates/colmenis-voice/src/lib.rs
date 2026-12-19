@@ -1,4 +1,4 @@
-//! Reusable local voice primitives for Buzz.
+//! Reusable local voice primitives for Colmenis.
 
 pub mod imported;
 pub mod pocket;

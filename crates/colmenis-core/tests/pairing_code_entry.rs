@@ -1,5 +1,5 @@
 //! Public-API interoperability journeys for strict NIP-AB code entry.
-use buzz_core::pairing::{PairingError, PairingSession, PayloadType, SessionState};
+use colmenis_core::pairing::{PairingError, PairingSession, PayloadType, SessionState};
 use nostr::{nips::nip44, Event, EventBuilder, Keys, Kind, Tag, Timestamp};
 use zeroize::Zeroizing;
 
@@ -54,7 +54,7 @@ fn both_devices_bind_authorization_to_the_same_live_exchange() {
 fn cancelled_exchange_cannot_produce_an_authorization_binding() {
     let (mut source, mut target) = setup();
     let abort = source
-        .abort(buzz_core::pairing::AbortReason::UserDenied)
+        .abort(colmenis_core::pairing::AbortReason::UserDenied)
         .unwrap()
         .unwrap();
     target.handle_abort(&abort).unwrap();

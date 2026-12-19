@@ -21,8 +21,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use buzz_core::{media::EDIT_GOVERNED_KINDS, CommunityId};
 use chrono::{DateTime, Utc};
+use colmenis_core::{media::EDIT_GOVERNED_KINDS, CommunityId};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -42,7 +42,7 @@ pub const SEARCHABLE_KINDS: [i32; EDIT_GOVERNED_KINDS.len()] = {
 
 /// A message edit: its content replaces the text of the message its first
 /// valid `e` tag names, in the same channel.
-const KIND_MESSAGE_EDIT: i32 = buzz_core::kind::KIND_STREAM_MESSAGE_EDIT as i32;
+const KIND_MESSAGE_EDIT: i32 = colmenis_core::kind::KIND_STREAM_MESSAGE_EDIT as i32;
 
 /// Communities a claim may pass over because their deletion fenced them
 /// between candidate selection and admission, or another worker is

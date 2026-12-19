@@ -1,7 +1,7 @@
 //! Membership discovery must not cache a snapshot from before invalidation.
 
 use super::*;
-use buzz_db::channel_members::ChannelSet;
+use colmenis_db::channel_members::ChannelSet;
 
 type Key = (CommunityId, Vec<u8>);
 
@@ -70,7 +70,7 @@ fn cached(state: &AppState, key: &Key) -> Option<ChannelSet> {
 async fn held_read(
     released: tokio::sync::oneshot::Receiver<()>,
     set: ChannelSet,
-) -> Result<buzz_db::ReadAt<ChannelSet>, buzz_db::DbError> {
+) -> Result<colmenis_db::ReadAt<ChannelSet>, colmenis_db::DbError> {
     let snapshot = read_now(set);
     released.await.expect("release the read");
     Ok(snapshot)

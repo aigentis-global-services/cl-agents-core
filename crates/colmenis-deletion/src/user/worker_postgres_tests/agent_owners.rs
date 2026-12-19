@@ -97,13 +97,13 @@ async fn agent_owned_communities_are_listed_once_and_need_separate_approval() {
                 .options()
                 .db
                 .deletion_store()
-                .find_for_community(buzz_core::CommunityId::from_uuid(id))
+                .find_for_community(colmenis_core::CommunityId::from_uuid(id))
                 .await
                 .unwrap();
             if delete {
                 assert_eq!(
                     child.unwrap().stage,
-                    buzz_db::deletion::DeletionStage::Inventoried
+                    colmenis_db::deletion::DeletionStage::Inventoried
                 );
             } else {
                 assert!(child.is_none());
@@ -202,7 +202,7 @@ async fn external_co_owner_keeps_the_community_out_of_whole_community_deletion()
     assert!(options
         .db
         .deletion_store()
-        .find_for_community(buzz_core::CommunityId::from_uuid(community))
+        .find_for_community(colmenis_core::CommunityId::from_uuid(community))
         .await
         .unwrap()
         .is_none());

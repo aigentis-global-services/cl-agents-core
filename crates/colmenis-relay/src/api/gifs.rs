@@ -3,7 +3,7 @@
 //! KLIPY requires a provider credential, but desktop applications cannot keep
 //! build-time credentials secret. These narrow endpoints keep the key on the
 //! operator's relay while returning only KLIPY-hosted media URLs and metadata;
-//! GIF bytes are never downloaded, cached, or stored by Buzz.
+//! GIF bytes are never downloaded, cached, or stored by Colmenis.
 //!
 //! Search and share reporting are the only relay endpoints. Sending a selected
 //! GIF is a normal message containing its CDN URL, and clients render that URL
@@ -23,7 +23,7 @@ use serde_json::Value;
 
 use crate::state::AppState;
 
-use buzz_auth::LimitType;
+use colmenis_auth::LimitType;
 
 use super::{api_error, bridge, internal_error};
 
@@ -136,7 +136,7 @@ async fn send_upstream(
 
 async fn enforce_search_admission(
     state: &AppState,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     pubkey: &nostr::PublicKey,
 ) -> Result<(), (StatusCode, Json<Value>)> {
     let limit = state.auth.config().rate_limits.gif_searches_per_min;
@@ -152,7 +152,8 @@ async fn enforce_search_admission(
     {
         Ok(()) => Ok(()),
         Err(crate::admission::AdmissionError::Exceeded { reset_in_secs }) => {
-            metrics::counter!("buzz_gif_search_rejections_total", "reason" => "quota").increment(1);
+            metrics::counter!("colmenis_gif_search_rejections_total", "reason" => "quota")
+                .increment(1);
             Err(api_error(
                 StatusCode::TOO_MANY_REQUESTS,
                 &format!("rate-limited: GIF search quota exceeded; retry in {reset_in_secs}s"),
@@ -365,29 +366,29 @@ mod tests {
         config.redis_url = "redis://127.0.0.1:1".to_string();
 
         let pool = sqlx::postgres::PgPoolOptions::new()
-            .connect_lazy("postgres://buzz:buzz_dev@127.0.0.1:1/buzz") // sadscan:disable np.postgres.1
+            .connect_lazy("postgres://colmenis:colmenis_dev@127.0.0.1:1/colmenis") // sadscan:disable np.postgres.1
             .expect("lazy test database pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
         let redis_pool =
-            buzz_pubsub::redis_connection(&config.redis_url).expect("lazy test Redis pool");
+            colmenis_pubsub::redis_connection(&config.redis_url).expect("lazy test Redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("test pubsub"),
         );
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
         let media_storage =
-            buzz_media::MediaStorage::new(&config.media).expect("test media storage config");
+            colmenis_media::MediaStorage::new(&config.media).expect("test media storage config");
         let (state, _audit_shutdown) = AppState::new(
             config,
             db,
             redis_pool,
-            None::<buzz_audit::AuditService>,
+            None::<colmenis_audit::AuditService>,
             pubsub,
             auth,
             search,

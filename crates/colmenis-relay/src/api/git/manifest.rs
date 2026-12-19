@@ -28,7 +28,7 @@
 
 use std::collections::BTreeMap;
 
-use buzz_core::tenant::CommunityId;
+use colmenis_core::tenant::CommunityId;
 use serde::{Deserialize, Serialize};
 
 /// Current manifest schema version. Bump on incompatible change.
@@ -175,7 +175,7 @@ pub fn is_safe_refname(s: &str) -> bool {
 }
 
 /// Hex-OID predicate. Accepts both SHA-1 (40 chars) and SHA-256 (64 chars) —
-/// buzz pins SHA-1 today but the predicate is forward-looking. Used
+/// colmenis pins SHA-1 today but the predicate is forward-looking. Used
 /// symmetrically by write-side validation and read-side hydration.
 pub fn is_hex_oid(s: &str) -> bool {
     (s.len() == 40 || s.len() == 64) && s.chars().all(|c| c.is_ascii_hexdigit())
@@ -505,10 +505,13 @@ mod tests {
         let community = CommunityId::from_uuid(uuid::Uuid::from_u128(1));
         let owner = "a".repeat(64);
         let key = pointer_key(community, &owner, "repo");
-        let prefixes = buzz_media::tenant_prefixes(*community.as_uuid());
+        let prefixes = colmenis_media::tenant_prefixes(*community.as_uuid());
 
         assert!(prefixes.iter().any(|prefix| key.starts_with(prefix)));
-        assert!(buzz_media::is_tenant_owned_key(*community.as_uuid(), &key));
+        assert!(colmenis_media::is_tenant_owned_key(
+            *community.as_uuid(),
+            &key
+        ));
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! exact `iss` value returned by JWT decoding; a single-issuer deployment is
 //! just a registry of length one.
 //!
-//! Buzz ships the generic OSS contract only: issuer URLs and audiences are
+//! Colmenis ships the generic OSS contract only: issuer URLs and audiences are
 //! deployment configuration. The identity claim names are fixed — `sub` is the
 //! subject coordinate and `nostr_pubkey` the bound key — so no deployment can
 //! promote a mutable attribute into identity.
@@ -319,7 +319,7 @@ impl SubjectClassContract {
 /// fails to compile:
 ///
 /// ```compile_fail
-/// use buzz_auth::TokenClass;
+/// use colmenis_auth::TokenClass;
 /// let _forge = TokenClass::NamedCompatibility {
 ///     required_claims: vec!["client_id".to_owned()],
 ///     forbidden_claims: vec![],
@@ -335,7 +335,7 @@ pub enum TokenClass {
         /// The mutually exclusive resource-owner/client-subject contract.
         subject_class: SubjectClassContract,
     },
-    /// A dedicated Buzz assertion: protected `typ` is exactly `nip-fi+jwt`
+    /// A dedicated Colmenis assertion: protected `typ` is exactly `nip-fi+jwt`
     /// (human; `nostr_owner_pubkey` forbidden) or `nip-fi-agent+jwt` (agent;
     /// `nostr_owner_pubkey` required).
     DedicatedNipFi,

@@ -1,6 +1,6 @@
 //! Redis-backed rate limiter using atomic Lua script (INCR + EXPIRE).
 //!
-//! Implements the [`RateLimiter`] trait from `buzz-auth`.
+//! Implements the [`RateLimiter`] trait from `colmenis-auth`.
 //! Uses a single Lua script to atomically INCR and conditionally EXPIRE,
 //! eliminating the crash window where a key could exist without a TTL.
 //!
@@ -9,11 +9,11 @@
 
 use std::net::IpAddr;
 
-use buzz_auth::{
+use colmenis_auth::{
     error::AuthError,
     rate_limit::{LimitType, RateLimitResult, RateLimiter},
 };
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::PublicKey;
 use redis::Script;
 
@@ -105,7 +105,7 @@ impl RateLimiter for RedisRateLimiter {
         window_secs: u64,
         limit: u64,
     ) -> Result<RateLimitResult, AuthError> {
-        let key = buzz_auth::rate_limit::rate_limit_key(ctx, pubkey, &limit_type);
+        let key = colmenis_auth::rate_limit::rate_limit_key(ctx, pubkey, &limit_type);
         run_rate_limit(&self.pool, &key, window_secs, limit).await
     }
 
@@ -115,7 +115,7 @@ impl RateLimiter for RedisRateLimiter {
         window_secs: u64,
         limit: u64,
     ) -> Result<RateLimitResult, AuthError> {
-        let key = buzz_auth::rate_limit::ip_rate_limit_key(ip);
+        let key = colmenis_auth::rate_limit::ip_rate_limit_key(ip);
         run_rate_limit(&self.pool, &key, window_secs, limit).await
     }
 }

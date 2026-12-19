@@ -1,15 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
-use buzz_core::channel::CHANNEL_CREATED_AT_TAG;
-use buzz_core::kind::{
+use chrono::DateTime;
+use colmenis_core::channel::CHANNEL_CREATED_AT_TAG;
+use colmenis_core::kind::{
     KIND_MANAGED_AGENT, KIND_PRESENCE_SNAPSHOT, KIND_PRESENCE_UPDATE, KIND_TEAM,
 };
-use chrono::DateTime;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::client::{
-    extract_d_tag, extract_p_tags, normalize_write_response, print_create_response, BuzzClient,
+    extract_d_tag, extract_p_tags, normalize_write_response, print_create_response, ColmenisClient,
 };
 use crate::commands::agents::fetch_archived_snapshot;
 use crate::commands::channel_templates::{self, ChannelTemplateRecord, TemplateAgentRoster};
@@ -60,14 +60,14 @@ impl ChannelSummary {
             match key {
                 "d" => summary.channel_id = val.unwrap_or_default().to_string(),
                 "name" => summary.name = val.map(str::to_string),
-                // The first `t` is the channel type, as in buzz-core's
+                // The first `t` is the channel type, as in colmenis-core's
                 // `channel_type_from_group_state_tags`; later `t` tags are labels.
                 "t" if !seen_type => {
                     seen_type = true;
                     summary.channel_type = val.map(str::to_string);
                 }
                 "t" => summary.labels.extend(val.map(str::to_string)),
-                // NIP-29 marks private channels; Buzz adds `public` for open ones.
+                // NIP-29 marks private channels; Colmenis adds `public` for open ones.
                 // The presence of either tag is the source of truth; tag value is unused.
                 "private" => summary.visibility = Some("private".to_string()),
                 "public" => summary.visibility = Some("open".to_string()),
@@ -88,7 +88,7 @@ impl ChannelSummary {
 const MAX_LISTED_MEMBERSHIPS: u32 = 10_000;
 
 pub async fn cmd_list_channels(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     visibility: Option<&str>,
     member: Option<bool>,
     include_archived: bool,
@@ -175,7 +175,7 @@ pub async fn cmd_list_channels(
 /// (private channels they're not a member of), so we just post-filter the
 /// returned events by name and project them into a stable JSON shape.
 pub async fn cmd_search_channels(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     query: &str,
     exact: bool,
     include_archived: bool,
@@ -239,7 +239,7 @@ fn name_matches(name: &str, needle_lower: &str, exact: bool) -> bool {
     }
 }
 
-pub async fn cmd_get_channel(client: &BuzzClient, channel_id: &str) -> Result<(), CliError> {
+pub async fn cmd_get_channel(client: &ColmenisClient, channel_id: &str) -> Result<(), CliError> {
     validate_uuid(channel_id)?;
     let filter = serde_json::json!({
         "kinds": [39000],
@@ -260,7 +260,7 @@ pub async fn cmd_get_channel(client: &BuzzClient, channel_id: &str) -> Result<()
 }
 
 pub async fn cmd_list_channel_members(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
 ) -> Result<(), CliError> {
     validate_uuid(channel_id)?;
@@ -289,7 +289,7 @@ pub async fn cmd_list_channel_members(
 /// pin the relay read to the writer pool. The display path (`get`) leaves it
 /// `false` and stays replica-eligible.
 async fn fetch_canvas_head(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     writer_pinned: bool,
 ) -> Result<Option<serde_json::Value>, CliError> {
@@ -315,7 +315,7 @@ async fn fetch_canvas_head(
 /// An ID-scoped query resolves revisions of any age; scanning a capped stream
 /// would report a retained-but-old revision as absent.
 async fn fetch_canvas_revision(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     revision: &str,
 ) -> Result<Option<serde_json::Value>, CliError> {
@@ -335,7 +335,7 @@ async fn fetch_canvas_revision(
 }
 
 pub async fn cmd_get_canvas(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     revision: Option<&str>,
 ) -> Result<(), CliError> {
@@ -368,7 +368,7 @@ pub async fn cmd_get_canvas(
 /// Ordering is `created_at DESC, id ASC`: revisions sharing a second break the
 /// tie by smallest event id, not by which write arrived last.
 pub async fn cmd_canvas_history(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     limit: u32,
 ) -> Result<(), CliError> {
@@ -400,7 +400,7 @@ pub async fn cmd_canvas_history(
 /// precondition check: a missing target revision or absent head fails here, and
 /// restoring the current head is short-circuited so history never grows a
 /// redundant revision. The republished event is built via
-/// [`buzz_sdk::build_set_canvas_after_head`], which applies writer discipline
+/// [`colmenis_sdk::build_set_canvas_after_head`], which applies writer discipline
 /// (`created_at = max(now, head.created_at + 1)`) so the restore sorts strictly
 /// ahead of the head it read; the `expected-revision` tag it carries is
 /// enforced by the relay as a CAS (compare-and-swap): the relay reads the
@@ -415,7 +415,7 @@ pub async fn cmd_canvas_history(
 /// reported as success (exit 0) with a stderr warning that verification was
 /// unavailable — a failed read must never masquerade as a failed restore.
 pub async fn cmd_restore_canvas(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     revision: &str,
     out: &mut dyn std::io::Write,
@@ -462,7 +462,7 @@ pub async fn cmd_restore_canvas(
     }
 
     let builder =
-        buzz_sdk::build_set_canvas_after_head(channel_uuid, &content, head_id, head_created_at)
+        colmenis_sdk::build_set_canvas_after_head(channel_uuid, &content, head_id, head_created_at)
             .map_err(|e| CliError::Other(format!("build_set_canvas failed: {e}")))?;
     let event = client.sign_event(builder).await?;
     submit_checked_canvas_write(client, channel_id, event, "restore", out).await
@@ -480,7 +480,7 @@ pub async fn cmd_restore_canvas(
 /// (exit 5) naming the persisted revision. A failed verification read reports
 /// the accepted write as success with a stderr warning.
 async fn submit_checked_canvas_write(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     event: nostr::Event,
     action: &str,
@@ -519,11 +519,11 @@ async fn submit_checked_canvas_write(
                 Ok(s) => s,
                 Err(_) => {
                     return Err(CliError::DeliveryUnknown(format!(
-                        "canvas {action} {our_id}: submit returned a conflict and the post-submit ancestry read failed; outcome unknown — check `buzz canvas history` before retrying"
+                        "canvas {action} {our_id}: submit returned a conflict and the post-submit ancestry read failed; outcome unknown — check `colmenis canvas history` before retrying"
                     )));
                 }
             };
-            if buzz_sdk::canvas_write_survived(&our_id, &stream) {
+            if colmenis_sdk::canvas_write_survived(&our_id, &stream) {
                 // A is an ancestor of the live head: it committed and a later
                 // write built on it. This is the same committed state the
                 // normal accepted-submit path treats as success — return
@@ -562,13 +562,13 @@ async fn submit_checked_canvas_write(
                         other => other.to_string(),
                     };
                     return Err(CliError::Conflict(format!(
-                        "canvas {action} was not applied: another write changed the canvas first ({reason}) — read the current head with `buzz canvas history --limit 1` and retry against it"
+                        "canvas {action} was not applied: another write changed the canvas first ({reason}) — read the current head with `colmenis canvas history --limit 1` and retry against it"
                     )));
                 }
                 Err(_) => {
                     // Cannot confirm or deny whether A was stored.
                     return Err(CliError::DeliveryUnknown(format!(
-                        "canvas {action} {our_id}: submit returned a conflict and the post-submit existence check failed; outcome unknown — check `buzz canvas history` before retrying"
+                        "canvas {action} {our_id}: submit returned a conflict and the post-submit existence check failed; outcome unknown — check `colmenis canvas history` before retrying"
                     )));
                 }
             }
@@ -595,13 +595,13 @@ async fn submit_checked_canvas_write(
         Ok(stream) => stream,
         Err(_) => {
             eprintln!(
-                "warning: canvas {action} {our_id} was published but its post-write verification read failed; the write is preserved in history — check `buzz canvas history` if a concurrent edit may have landed"
+                "warning: canvas {action} {our_id} was published but its post-write verification read failed; the write is preserved in history — check `colmenis canvas history` if a concurrent edit may have landed"
             );
             let _ = writeln!(out, "{}", normalize_write_response(&resp));
             return Ok(());
         }
     };
-    if !buzz_sdk::canvas_write_survived(&our_id, &live_stream) {
+    if !colmenis_sdk::canvas_write_survived(&our_id, &live_stream) {
         return Err(CliError::Conflict(format!(
             "canvas {action} {our_id} was superseded by a concurrent write; it is preserved in history — re-run {action} against the current head if you still want it"
         )));
@@ -614,17 +614,17 @@ async fn submit_checked_canvas_write(
 /// Read a recent slice of the canvas revision stream as `(event_id,
 /// expected-revision tag)` pairs, newest first, for the post-write supersession
 /// check. The head is the first element; the rest let
-/// [`buzz_sdk::canvas_write_survived`] walk `expected-revision` links back
+/// [`colmenis_sdk::canvas_write_survived`] walk `expected-revision` links back
 /// through a descendant chain (A→B→C) so a legitimate later write layered on
 /// ours is not misread as a supersession. An empty vec means no canvas exists.
 async fn fetch_canvas_ancestry(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
 ) -> Result<Vec<(String, Option<String>)>, CliError> {
     let filter = serde_json::json!({
         "kinds": [40100],
         "#h": [channel_id],
-        "limit": buzz_sdk::CANVAS_ANCESTRY_WALK_MAX,
+        "limit": colmenis_sdk::CANVAS_ANCESTRY_WALK_MAX,
         // Read-your-writes: this post-write verification read must observe the
         // restore we just published, so it pins to the writer pool.
         "consistency": "strong",
@@ -653,7 +653,7 @@ async fn fetch_canvas_ancestry(
 /// without building an `expected-revision` link to the event being checked,
 /// so a bounded ancestry walk alone cannot confirm presence.
 async fn fetch_canvas_event_exists(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     event_id: &str,
 ) -> Result<bool, CliError> {
@@ -694,13 +694,13 @@ fn extract_head_expected_revision(head: &serde_json::Value) -> Option<String> {
 }
 
 /// The NIP-11 extension a relay advertises when it honors the `unlisted` tag.
-const UNLISTED_EXTENSION: &str = "buzz-unlisted-channels";
+const UNLISTED_EXTENSION: &str = colmenis_core::wire::UNLISTED_CHANNELS_EXTENSION;
 
 /// Refuse to unlist a channel on a relay that does not advertise
 /// [`UNLISTED_EXTENSION`]. Such a relay applies the rest of the event and
 /// ignores `unlisted`, so an open channel would end up listed. Call it before
 /// anything is written.
-async fn require_unlisted_support(client: &BuzzClient) -> Result<(), CliError> {
+async fn require_unlisted_support(client: &ColmenisClient) -> Result<(), CliError> {
     let raw = client.get_public("/info").await?;
     let info: serde_json::Value = serde_json::from_str(&raw)
         .map_err(|e| CliError::Other(format!("invalid NIP-11 response: {e}")))?;
@@ -718,7 +718,7 @@ async fn require_unlisted_support(client: &BuzzClient) -> Result<(), CliError> {
 }
 
 pub async fn cmd_create_channel(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     name: &str,
     channel_type: &str,
     visibility: &str,
@@ -751,16 +751,16 @@ pub async fn cmd_create_channel(
     let channel_uuid = Uuid::new_v4();
 
     let vis = match visibility {
-        "open" => buzz_sdk::Visibility::Open,
-        "private" => buzz_sdk::Visibility::Private,
+        "open" => colmenis_sdk::Visibility::Open,
+        "private" => colmenis_sdk::Visibility::Private,
         _ => unreachable!(),
     };
     let ct = match channel_type {
-        "stream" => buzz_sdk::ChannelKind::Stream,
-        "forum" => buzz_sdk::ChannelKind::Forum,
+        "stream" => colmenis_sdk::ChannelKind::Stream,
+        "forum" => colmenis_sdk::ChannelKind::Forum,
         _ => unreachable!(),
     };
-    let builder = buzz_sdk::build_create_channel(
+    let builder = colmenis_sdk::build_create_channel(
         channel_uuid,
         name,
         Some(vis),
@@ -846,7 +846,7 @@ struct RosterResolution {
 /// set — the CLI reads a single relay snapshot, not a local reconciled
 /// merge, so "unknown" here is indistinguishable from "empty."
 async fn fetch_team_persona_slugs(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     owner: &str,
     team_id: &str,
 ) -> Result<Vec<String>, CliError> {
@@ -887,7 +887,7 @@ async fn fetch_team_persona_slugs(
 /// instance across requests). Returns every event whose `content.persona_id`
 /// is in `slugs`, keyed by the event's `d` tag (the agent pubkey).
 async fn scan_managed_agents_by_owner(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     owner: &str,
     slugs: &HashSet<&str>,
 ) -> Result<Vec<ResolvedAgent>, CliError> {
@@ -948,7 +948,7 @@ struct CandidateHint {
 /// Only called when duplicate candidates have been detected: happy-path
 /// resolutions perform zero hint queries.
 async fn fetch_candidate_hints(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     pubkeys: &[String],
     timeout: std::time::Duration,
 ) -> HashMap<String, CandidateHint> {
@@ -1247,7 +1247,7 @@ fn apply_cardinality_rule(
                 return Err(CliError::Usage(format!(
                     "persona '{slug}' has {} live instances for this owner ({}); \
                      pass a template with a single instance per persona, or resolve \
-                     the duplicate in Buzz Desktop before creating the channel",
+                     the duplicate in Colmenis Desktop before creating the channel",
                     many.len(),
                     candidates.join(", ")
                 )));
@@ -1430,7 +1430,7 @@ where
 /// after archive filtering. Queries run concurrently and are bounded by a
 /// 3-second timeout; on expiry the error prints with bare pubkeys.
 async fn build_roster_resolution(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     owner: &str,
     roster: &TemplateAgentRoster,
 ) -> Result<RosterResolution, CliError> {
@@ -1477,7 +1477,7 @@ async fn build_roster_resolution(
     .await
 }
 
-/// `buzz channels create --template <name>`: load a desktop-local channel
+/// `colmenis channels create --template <name>`: load a desktop-local channel
 /// template, resolve its agent roster against the relay, create the
 /// channel, apply the canvas template, and add resolved agents as members.
 ///
@@ -1488,7 +1488,7 @@ async fn build_roster_resolution(
 /// not fatal.
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_create_channel_from_template(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     name: &str,
     template_name: &str,
     templates_file: Option<&str>,
@@ -1537,17 +1537,17 @@ pub async fn cmd_create_channel_from_template(
 
     let channel_uuid = Uuid::new_v4();
     let vis = match visibility {
-        "open" => buzz_sdk::Visibility::Open,
-        "private" => buzz_sdk::Visibility::Private,
+        "open" => colmenis_sdk::Visibility::Open,
+        "private" => colmenis_sdk::Visibility::Private,
         _ => unreachable!(),
     };
     let ct = match channel_type {
-        "stream" => buzz_sdk::ChannelKind::Stream,
-        "forum" => buzz_sdk::ChannelKind::Forum,
+        "stream" => colmenis_sdk::ChannelKind::Stream,
+        "forum" => colmenis_sdk::ChannelKind::Forum,
         _ => unreachable!(),
     };
     let effective_description = description.or(template.description.as_deref());
-    let builder = buzz_sdk::build_create_channel(
+    let builder = colmenis_sdk::build_create_channel(
         channel_uuid,
         name,
         Some(vis),
@@ -1568,7 +1568,7 @@ pub async fn cmd_create_channel_from_template(
         let canvas_result: Result<(), CliError> = async {
             // Fresh channel: no head can exist yet, so assert the create with
             // `Some("none")` to match the create-assertion convention.
-            let builder = buzz_sdk::build_set_canvas(channel_uuid, &content, Some("none"))
+            let builder = colmenis_sdk::build_set_canvas(channel_uuid, &content, Some("none"))
                 .map_err(|e| CliError::Other(format!("build_set_canvas failed: {e}")))?;
             let event = client.sign_event(builder).await?;
             client.submit_event(event).await?;
@@ -1586,10 +1586,10 @@ pub async fn cmd_create_channel_from_template(
     let mut member_failures: Vec<serde_json::Value> = Vec::new();
     for agent in &resolved.agents {
         let outcome: Result<(), CliError> = async {
-            let builder = buzz_sdk::build_add_member(
+            let builder = colmenis_sdk::build_add_member(
                 channel_uuid,
                 &agent.pubkey,
-                Some(buzz_sdk::MemberRole::Bot),
+                Some(colmenis_sdk::MemberRole::Bot),
             )
             .map_err(|e| CliError::Other(format!("build_add_member failed: {e}")))?;
             let event = client.sign_event(builder).await?;
@@ -1676,7 +1676,7 @@ fn validate_update_channel_fields(
     description: Option<&str>,
     visibility: Option<&str>,
     ttl_change: Option<Option<i32>>,
-    join_role: Option<buzz_sdk::ChannelJoinRole>,
+    join_role: Option<colmenis_sdk::ChannelJoinRole>,
     unlisted: Option<bool>,
     auto_join: Option<bool>,
 ) -> Result<(), CliError> {
@@ -1698,14 +1698,14 @@ fn validate_update_channel_fields(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_update_channel(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     name: Option<&str>,
     description: Option<&str>,
     visibility: Option<&str>,
     ttl: Option<i64>,
     no_ttl: bool,
-    join_role: Option<buzz_sdk::ChannelJoinRole>,
+    join_role: Option<colmenis_sdk::ChannelJoinRole>,
     unlisted: Option<bool>,
     auto_join: Option<bool>,
 ) -> Result<(), CliError> {
@@ -1733,7 +1733,7 @@ pub async fn cmd_update_channel(
         require_unlisted_support(client).await?;
     }
 
-    let builder = buzz_sdk::build_update_channel(
+    let builder = colmenis_sdk::build_update_channel(
         channel_uuid,
         name,
         description,
@@ -1752,13 +1752,13 @@ pub async fn cmd_update_channel(
 }
 
 pub async fn cmd_set_channel_topic(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     topic: &str,
 ) -> Result<(), CliError> {
     let channel_uuid = parse_uuid(channel_id)?;
 
-    let builder = buzz_sdk::build_set_topic(channel_uuid, topic)
+    let builder = colmenis_sdk::build_set_topic(channel_uuid, topic)
         .map_err(|e| CliError::Other(format!("build_set_topic failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -1768,13 +1768,13 @@ pub async fn cmd_set_channel_topic(
 }
 
 pub async fn cmd_set_channel_purpose(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     purpose: &str,
 ) -> Result<(), CliError> {
     let channel_uuid = parse_uuid(channel_id)?;
 
-    let builder = buzz_sdk::build_set_purpose(channel_uuid, purpose)
+    let builder = colmenis_sdk::build_set_purpose(channel_uuid, purpose)
         .map_err(|e| CliError::Other(format!("build_set_purpose failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -1783,10 +1783,10 @@ pub async fn cmd_set_channel_purpose(
     Ok(())
 }
 
-pub async fn cmd_join_channel(client: &BuzzClient, channel_id: &str) -> Result<(), CliError> {
+pub async fn cmd_join_channel(client: &ColmenisClient, channel_id: &str) -> Result<(), CliError> {
     let channel_uuid = parse_uuid(channel_id)?;
 
-    let builder = buzz_sdk::build_join(channel_uuid)
+    let builder = colmenis_sdk::build_join(channel_uuid)
         .map_err(|e| CliError::Other(format!("build_join failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -1795,10 +1795,10 @@ pub async fn cmd_join_channel(client: &BuzzClient, channel_id: &str) -> Result<(
     Ok(())
 }
 
-pub async fn cmd_leave_channel(client: &BuzzClient, channel_id: &str) -> Result<(), CliError> {
+pub async fn cmd_leave_channel(client: &ColmenisClient, channel_id: &str) -> Result<(), CliError> {
     let channel_uuid = parse_uuid(channel_id)?;
 
-    let builder = buzz_sdk::build_leave(channel_uuid)
+    let builder = colmenis_sdk::build_leave(channel_uuid)
         .map_err(|e| CliError::Other(format!("build_leave failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -1807,10 +1807,13 @@ pub async fn cmd_leave_channel(client: &BuzzClient, channel_id: &str) -> Result<
     Ok(())
 }
 
-pub async fn cmd_archive_channel(client: &BuzzClient, channel_id: &str) -> Result<(), CliError> {
+pub async fn cmd_archive_channel(
+    client: &ColmenisClient,
+    channel_id: &str,
+) -> Result<(), CliError> {
     let channel_uuid = parse_uuid(channel_id)?;
 
-    let builder = buzz_sdk::build_archive(channel_uuid)
+    let builder = colmenis_sdk::build_archive(channel_uuid)
         .map_err(|e| CliError::Other(format!("build_archive failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -1819,10 +1822,13 @@ pub async fn cmd_archive_channel(client: &BuzzClient, channel_id: &str) -> Resul
     Ok(())
 }
 
-pub async fn cmd_unarchive_channel(client: &BuzzClient, channel_id: &str) -> Result<(), CliError> {
+pub async fn cmd_unarchive_channel(
+    client: &ColmenisClient,
+    channel_id: &str,
+) -> Result<(), CliError> {
     let channel_uuid = parse_uuid(channel_id)?;
 
-    let builder = buzz_sdk::build_unarchive(channel_uuid)
+    let builder = colmenis_sdk::build_unarchive(channel_uuid)
         .map_err(|e| CliError::Other(format!("build_unarchive failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -1831,10 +1837,10 @@ pub async fn cmd_unarchive_channel(client: &BuzzClient, channel_id: &str) -> Res
     Ok(())
 }
 
-pub async fn cmd_delete_channel(client: &BuzzClient, channel_id: &str) -> Result<(), CliError> {
+pub async fn cmd_delete_channel(client: &ColmenisClient, channel_id: &str) -> Result<(), CliError> {
     let channel_uuid = parse_uuid(channel_id)?;
 
-    let builder = buzz_sdk::build_delete_channel(channel_uuid)
+    let builder = colmenis_sdk::build_delete_channel(channel_uuid)
         .map_err(|e| CliError::Other(format!("build_delete_channel failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -1844,7 +1850,7 @@ pub async fn cmd_delete_channel(client: &BuzzClient, channel_id: &str) -> Result
 }
 
 pub async fn cmd_add_channel_member(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     pubkeys: &[String],
     pubkeys_file: Option<&str>,
@@ -1858,11 +1864,11 @@ pub async fn cmd_add_channel_member(
 
     let typed_role = match role {
         None => None,
-        Some("owner") => Some(buzz_sdk::MemberRole::Owner),
-        Some("admin") => Some(buzz_sdk::MemberRole::Admin),
-        Some("member") => Some(buzz_sdk::MemberRole::Member),
-        Some("guest") => Some(buzz_sdk::MemberRole::Guest),
-        Some("bot") => Some(buzz_sdk::MemberRole::Bot),
+        Some("owner") => Some(colmenis_sdk::MemberRole::Owner),
+        Some("admin") => Some(colmenis_sdk::MemberRole::Admin),
+        Some("member") => Some(colmenis_sdk::MemberRole::Member),
+        Some("guest") => Some(colmenis_sdk::MemberRole::Guest),
+        Some("bot") => Some(colmenis_sdk::MemberRole::Bot),
         Some(other) => {
             return Err(CliError::Usage(format!(
                 "--role must be owner/admin/member/guest/bot (got: {other})"
@@ -1883,11 +1889,11 @@ pub async fn cmd_add_channel_member(
 
     // Chunks go out in order: concurrent kind:9000 writes race on the relay.
     let mut report = AddMembersReport::default();
-    let mut chunks = pubkeys.chunks(buzz_sdk::MAX_MEMBERS_PER_ADD);
+    let mut chunks = pubkeys.chunks(colmenis_sdk::MAX_MEMBERS_PER_ADD);
     while let Some(chunk) = chunks.next() {
         let outcome = send_add_members(client, channel_uuid, chunk, typed_role).await;
         if !report.record(chunk, outcome) {
-            // A relay from before block/buzz#8575 applies only the first
+            // A relay from before upstream #8575 applies only the first
             // person of a chunk, so sending the rest would only add more
             // unknowns.
             report.unknown.extend(chunks.flatten().cloned());
@@ -1905,13 +1911,13 @@ pub async fn cmd_add_channel_member(
 }
 
 async fn send_add_members(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_uuid: Uuid,
     pubkeys: &[String],
-    role: Option<buzz_sdk::MemberRole>,
+    role: Option<colmenis_sdk::MemberRole>,
 ) -> Result<String, CliError> {
     let refs: Vec<&str> = pubkeys.iter().map(String::as_str).collect();
-    let builder = buzz_sdk::build_add_members(channel_uuid, &refs, role)
+    let builder = colmenis_sdk::build_add_members(channel_uuid, &refs, role)
         .map_err(|e| CliError::Other(format!("build_add_members failed: {e}")))?;
     let event = client.sign_event(builder).await?;
     client.submit_event(event).await
@@ -2054,14 +2060,14 @@ impl AddMembersReport {
 }
 
 pub async fn cmd_remove_channel_member(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     pubkey: &str,
 ) -> Result<(), CliError> {
     validate_hex64(pubkey)?;
     let channel_uuid = parse_uuid(channel_id)?;
 
-    let builder = buzz_sdk::build_remove_member(channel_uuid, pubkey)
+    let builder = colmenis_sdk::build_remove_member(channel_uuid, pubkey)
         .map_err(|e| CliError::Other(format!("build_remove_member failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -2071,7 +2077,7 @@ pub async fn cmd_remove_channel_member(
 }
 
 /// Set the channel addition policy — sign and submit a kind:10100 (agent profile) event.
-pub async fn cmd_set_add_policy(client: &BuzzClient, policy: &str) -> Result<(), CliError> {
+pub async fn cmd_set_add_policy(client: &ColmenisClient, policy: &str) -> Result<(), CliError> {
     match policy {
         "anyone" | "owner_only" | "nobody" => {}
         _ => {
@@ -2082,12 +2088,12 @@ pub async fn cmd_set_add_policy(client: &BuzzClient, policy: &str) -> Result<(),
     }
 
     // Check if this policy is allowed by the deployment.
-    // NOTE: This gate covers only the `buzz channels set-add-policy` CLI path.
+    // NOTE: This gate covers only the `colmenis channels set-add-policy` CLI path.
     // A client that submits a kind:10100 event directly to the relay bypasses
     // this check. Full enforcement requires relay-side validation, which is
     // intentionally out of scope for this change (see team decision: no
     // relay-side enforcement of client behavior).
-    if let Ok(allowed_raw) = std::env::var("BUZZ_ACP_ALLOWED_CHANNEL_ADD_POLICIES") {
+    if let Ok(allowed_raw) = std::env::var("COLMENIS_ACP_ALLOWED_CHANNEL_ADD_POLICIES") {
         let allowed: Vec<&str> = allowed_raw
             .split(',')
             .map(str::trim)
@@ -2096,7 +2102,7 @@ pub async fn cmd_set_add_policy(client: &BuzzClient, policy: &str) -> Result<(),
         if !allowed.is_empty() && !allowed.contains(&policy) {
             return Err(CliError::Usage(format!(
                 "channel_add_policy '{policy}' is not permitted on this deployment \
-                 (BUZZ_ACP_ALLOWED_CHANNEL_ADD_POLICIES={allowed_raw})"
+                 (COLMENIS_ACP_ALLOWED_CHANNEL_ADD_POLICIES={allowed_raw})"
             )));
         }
     }
@@ -2104,7 +2110,7 @@ pub async fn cmd_set_add_policy(client: &BuzzClient, policy: &str) -> Result<(),
     let content = serde_json::json!({ "channel_add_policy": policy }).to_string();
     use nostr::{EventBuilder, Kind};
     let builder = EventBuilder::new(
-        Kind::Custom(buzz_sdk::kind::KIND_AGENT_PROFILE as u16),
+        Kind::Custom(colmenis_sdk::kind::KIND_AGENT_PROFILE as u16),
         &content,
     )
     .tags([]);
@@ -2121,7 +2127,7 @@ pub async fn cmd_set_add_policy(client: &BuzzClient, policy: &str) -> Result<(),
 /// [`CliError::Conflict`] (exit 5), checked here, by the relay, and once more
 /// after the write.
 pub async fn cmd_set_canvas(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     content: &str,
     expected: Option<&str>,
@@ -2141,7 +2147,7 @@ pub async fn cmd_set_canvas(
             .and_then(|v| v.as_str());
         let builder = match head_id {
             None if expected == "none" => {
-                buzz_sdk::build_set_canvas(channel_uuid, &content, Some("none"))
+                colmenis_sdk::build_set_canvas(channel_uuid, &content, Some("none"))
             }
             Some(head_id) if head_id.eq_ignore_ascii_case(expected) => {
                 let head_created_at = head
@@ -2149,7 +2155,7 @@ pub async fn cmd_set_canvas(
                     .and_then(|h| h.get("created_at"))
                     .and_then(|v| v.as_u64())
                     .unwrap_or(0);
-                buzz_sdk::build_set_canvas_after_head(
+                colmenis_sdk::build_set_canvas_after_head(
                     channel_uuid,
                     &content,
                     head_id,
@@ -2158,12 +2164,12 @@ pub async fn cmd_set_canvas(
             }
             Some(head_id) if expected == "none" => {
                 return Err(CliError::Conflict(format!(
-                    "the channel already has a canvas (head {head_id}) — read it with `buzz canvas get --revision {head_id}`, merge your change, and retry with --expected {head_id}"
+                    "the channel already has a canvas (head {head_id}) — read it with `colmenis canvas get --revision {head_id}`, merge your change, and retry with --expected {head_id}"
                 )));
             }
             Some(head_id) => {
                 return Err(CliError::Conflict(format!(
-                    "canvas changed since revision {expected}; the head is now {head_id} — read it with `buzz canvas get --revision {head_id}`, merge your change, and retry with --expected {head_id}"
+                    "canvas changed since revision {expected}; the head is now {head_id} — read it with `colmenis canvas get --revision {head_id}`, merge your change, and retry with --expected {head_id}"
                 )));
             }
             None => {
@@ -2193,13 +2199,13 @@ pub async fn cmd_set_canvas(
     let builder = match fetch_canvas_head(client, channel_id, true).await? {
         Some(head) => {
             let head_created_at = head.get("created_at").and_then(|v| v.as_u64()).unwrap_or(0);
-            buzz_sdk::build_set_canvas_unconditional_after_head(
+            colmenis_sdk::build_set_canvas_unconditional_after_head(
                 channel_uuid,
                 &content,
                 head_created_at,
             )
         }
-        None => buzz_sdk::build_set_canvas(channel_uuid, &content, None),
+        None => colmenis_sdk::build_set_canvas(channel_uuid, &content, None),
     }
     .map_err(|e| CliError::Other(format!("build_set_canvas failed: {e}")))?;
 
@@ -2211,7 +2217,7 @@ pub async fn cmd_set_canvas(
 
 pub async fn dispatch(
     cmd: crate::ChannelsCmd,
-    client: &BuzzClient,
+    client: &ColmenisClient,
     format: &crate::OutputFormat,
 ) -> Result<(), CliError> {
     use crate::ChannelsCmd;
@@ -2345,7 +2351,10 @@ pub async fn dispatch(
     }
 }
 
-pub async fn dispatch_canvas(cmd: crate::CanvasCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch_canvas(
+    cmd: crate::CanvasCmd,
+    client: &ColmenisClient,
+) -> Result<(), CliError> {
     use crate::CanvasCmd;
     match cmd {
         CanvasCmd::Get { channel, revision } => {
@@ -2382,7 +2391,7 @@ mod tests {
         validate_update_channel_fields, ArchivedExclusion, CandidateHint, ChannelSummary,
         ResolvedAgent, RosterResolution, SkippedSlug,
     };
-    use crate::client::BuzzClient;
+    use crate::client::ColmenisClient;
     use crate::CliError;
     use serde_json::json;
     use std::collections::HashMap;
@@ -2441,7 +2450,7 @@ mod tests {
         assert_eq!(out["name"], json!("Desktop Solo"));
         assert_eq!(out["channel_type"], json!("stream"));
         assert_eq!(out["visibility"], json!("private"));
-        assert_eq!(out["labels"], json!(["buzz.solo"]));
+        assert_eq!(out["labels"], json!([colmenis_core::wire::SOLO_LABEL]));
         assert_eq!(out["archived"], json!(false));
     }
 
@@ -2451,7 +2460,7 @@ mod tests {
             "created_at": 1_800_000_000,
             "tags": [
                 ["d", "11111111-1111-1111-1111-111111111111"],
-                ["name", "buzz-chat-composer"],
+                ["name", "colmenis-chat-composer"],
                 ["t", "stream"],
                 ["public"],
                 ["about", "About text"],
@@ -2466,7 +2475,7 @@ mod tests {
             out,
             json!({
                 "channel_id": "11111111-1111-1111-1111-111111111111",
-                "name": "buzz-chat-composer",
+                "name": "colmenis-chat-composer",
                 "channel_type": "stream",
                 "visibility": "open",
                 "labels": [],
@@ -2531,9 +2540,13 @@ mod tests {
 
     #[test]
     fn a_valueless_first_t_tag_is_still_the_type_slot() {
-        let s = ChannelSummary::from_event(&event(json!([["t"], ["t", "buzz.solo"], ["public"]])));
+        let s = ChannelSummary::from_event(&event(json!([
+            ["t"],
+            ["t", colmenis_core::wire::SOLO_LABEL],
+            ["public"]
+        ])));
         assert_eq!(s.channel_type, None);
-        assert_eq!(s.labels, vec!["buzz.solo".to_string()]);
+        assert_eq!(s.labels, vec![colmenis_core::wire::SOLO_LABEL.to_string()]);
         assert_eq!(s.visibility.as_deref(), Some("open"));
     }
 
@@ -2624,15 +2637,15 @@ mod tests {
 
     #[test]
     fn name_matches_substring_case_insensitive() {
-        assert!(name_matches("Buzz-Chat-Composer", "composer", false));
-        assert!(name_matches("Buzz-Chat-Composer", "buzz", false));
+        assert!(name_matches("Colmenis-Chat-Composer", "composer", false));
+        assert!(name_matches("Colmenis-Chat-Composer", "colmenis", false));
         assert!(!name_matches("design", "composer", false));
     }
 
     #[test]
     fn name_matches_exact_case_insensitive() {
-        assert!(name_matches("Buzz", "buzz", true));
-        assert!(!name_matches("Buzz-Chat", "buzz", true));
+        assert!(name_matches("Colmenis", "colmenis", true));
+        assert!(!name_matches("Colmenis-Chat", "colmenis", true));
     }
 
     #[test]
@@ -2669,7 +2682,7 @@ mod tests {
         assert!(result.is_ok(), "visibility-only update should be accepted");
     }
 
-    // --- BUZZ_ACP_ALLOWED_CHANNEL_ADD_POLICIES gate ---
+    // --- COLMENIS_ACP_ALLOWED_CHANNEL_ADD_POLICIES gate ---
 
     fn check_allowed_channel_add_policy(allowed_raw: &str, policy: &str) -> Result<(), CliError> {
         let allowed: Vec<&str> = allowed_raw
@@ -2680,7 +2693,7 @@ mod tests {
         if !allowed.is_empty() && !allowed.contains(&policy) {
             return Err(CliError::Usage(format!(
                 "channel_add_policy '{policy}' is not permitted on this deployment \
-                 (BUZZ_ACP_ALLOWED_CHANNEL_ADD_POLICIES={allowed_raw})"
+                 (COLMENIS_ACP_ALLOWED_CHANNEL_ADD_POLICIES={allowed_raw})"
             )));
         }
         Ok(())
@@ -2724,15 +2737,15 @@ mod tests {
     //
     // This test calls cmd_set_add_policy directly with the env var set. The function
     // returns early with an error before any network call, so no relay is needed.
-    // If the BUZZ_ACP_ALLOWED_CHANNEL_ADD_POLICIES check were removed from cmd_set_add_policy,
+    // If the COLMENIS_ACP_ALLOWED_CHANNEL_ADD_POLICIES check were removed from cmd_set_add_policy,
     // this test would fail (it would proceed to sign_event and return a different error).
 
-    fn make_test_client() -> BuzzClient {
+    fn make_test_client() -> ColmenisClient {
         // Scalar = 1 is the smallest valid secp256k1 private key.
         let keys =
             nostr::Keys::parse("0000000000000000000000000000000000000000000000000000000000000001")
                 .expect("valid test key");
-        BuzzClient::new(
+        ColmenisClient::new(
             "ws://localhost:3000".to_string(),
             crate::credentials::Credentials::from_keys(keys),
         )
@@ -2741,10 +2754,13 @@ mod tests {
 
     #[tokio::test]
     async fn set_add_policy_env_gate_rejects_disallowed_via_full_path() {
-        std::env::set_var("BUZZ_ACP_ALLOWED_CHANNEL_ADD_POLICIES", "owner_only,nobody");
+        std::env::set_var(
+            "COLMENIS_ACP_ALLOWED_CHANNEL_ADD_POLICIES",
+            "owner_only,nobody",
+        );
         let client = make_test_client();
         let result = cmd_set_add_policy(&client, "anyone").await;
-        std::env::remove_var("BUZZ_ACP_ALLOWED_CHANNEL_ADD_POLICIES");
+        std::env::remove_var("COLMENIS_ACP_ALLOWED_CHANNEL_ADD_POLICIES");
 
         assert!(
             result.is_err(),
@@ -3489,7 +3505,7 @@ mod tests {
             nostr::Keys::parse("0000000000000000000000000000000000000000000000000000000000000002")
                 .expect("valid relay test key");
         let event = nostr::EventBuilder::new(
-            nostr::Kind::Custom(buzz_core::kind::KIND_PRESENCE_UPDATE as u16),
+            nostr::Kind::Custom(colmenis_core::kind::KIND_PRESENCE_UPDATE as u16),
             status,
         )
         .tags([nostr::Tag::parse(["p", subject]).expect("valid p tag")])
@@ -3510,7 +3526,7 @@ mod tests {
             .map(|s| nostr::Tag::parse(["p", s]).expect("valid p tag"))
             .collect();
         let event = nostr::EventBuilder::new(
-            nostr::Kind::Custom(buzz_core::kind::KIND_PRESENCE_UPDATE as u16),
+            nostr::Kind::Custom(colmenis_core::kind::KIND_PRESENCE_UPDATE as u16),
             status,
         )
         .tags(tags)
@@ -3843,7 +3859,7 @@ mod tests {
         let keys =
             nostr::Keys::parse("0000000000000000000000000000000000000000000000000000000000000001")
                 .expect("valid test key");
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             format!("http://{addr}"),
             crate::credentials::Credentials::from_keys(keys),
         )
@@ -3898,7 +3914,7 @@ mod set_canvas_tests {
     use tokio::net::TcpListener;
 
     use super::cmd_set_canvas;
-    use crate::client::BuzzClient;
+    use crate::client::ColmenisClient;
 
     const CHANNEL: &str = "326d56bc-c96c-4af0-86a1-5e804cd1b467";
 
@@ -3963,8 +3979,8 @@ mod set_canvas_tests {
             .collect()
     }
 
-    fn client(base_url: &str) -> BuzzClient {
-        BuzzClient::new(
+    fn client(base_url: &str) -> ColmenisClient {
+        ColmenisClient::new(
             base_url.to_string(),
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -4203,7 +4219,7 @@ mod restore_canvas_tests {
     use tokio::net::TcpListener;
 
     use super::{cmd_restore_canvas, cmd_set_canvas};
-    use crate::client::BuzzClient;
+    use crate::client::ColmenisClient;
     use crate::CliError;
 
     const CHANNEL: &str = "326d56bc-c96c-4af0-86a1-5e804cd1b467";
@@ -4336,8 +4352,8 @@ mod restore_canvas_tests {
         (format!("http://{addr}"), submitted, query_bodies)
     }
 
-    fn client(base_url: &str) -> BuzzClient {
-        BuzzClient::new(
+    fn client(base_url: &str) -> ColmenisClient {
+        ColmenisClient::new(
             base_url.to_string(),
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -5181,7 +5197,7 @@ mod restore_canvas_already_current_tests {
     use tokio::net::TcpListener;
 
     use super::cmd_restore_canvas;
-    use crate::client::BuzzClient;
+    use crate::client::ColmenisClient;
 
     const CHANNEL: &str = "326d56bc-c96c-4af0-86a1-5e804cd1b467";
     // REVISION == HEAD so the command short-circuits without submitting.
@@ -5228,8 +5244,8 @@ mod restore_canvas_already_current_tests {
         (format!("http://{addr}"), query_bodies)
     }
 
-    fn client(base_url: &str) -> BuzzClient {
-        BuzzClient::new(
+    fn client(base_url: &str) -> ColmenisClient {
+        ColmenisClient::new(
             base_url.to_string(),
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -5285,7 +5301,7 @@ mod unlisted_support_tests {
     use tokio::net::TcpListener;
 
     use super::{cmd_create_channel, cmd_update_channel};
-    use crate::client::BuzzClient;
+    use crate::client::ColmenisClient;
 
     const CHANNEL: &str = "326d56bc-c96c-4af0-86a1-5e804cd1b467";
 
@@ -5320,8 +5336,8 @@ mod unlisted_support_tests {
         (format!("http://{addr}"), submitted)
     }
 
-    fn client(base_url: &str) -> BuzzClient {
-        BuzzClient::new(
+    fn client(base_url: &str) -> ColmenisClient {
+        ColmenisClient::new(
             base_url.to_string(),
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -5344,7 +5360,11 @@ mod unlisted_support_tests {
         let err = cmd_create_channel(&client, "solo", "stream", "open", None, None, true)
             .await
             .unwrap_err();
-        assert!(err.to_string().contains("buzz-unlisted-channels"), "{err}");
+        assert!(
+            err.to_string()
+                .contains(colmenis_core::wire::UNLISTED_CHANNELS_EXTENSION),
+            "{err}"
+        );
 
         let err = cmd_update_channel(
             &client,
@@ -5360,7 +5380,11 @@ mod unlisted_support_tests {
         )
         .await
         .unwrap_err();
-        assert!(err.to_string().contains("buzz-unlisted-channels"), "{err}");
+        assert!(
+            err.to_string()
+                .contains(colmenis_core::wire::UNLISTED_CHANNELS_EXTENSION),
+            "{err}"
+        );
 
         assert!(submitted.lock().unwrap().is_empty(), "nothing is sent");
     }
@@ -5473,7 +5497,7 @@ mod add_members_tests {
         ] {
             let pubkeys: Vec<String> = (0..n).map(pk).collect();
             let sizes: Vec<usize> = pubkeys
-                .chunks(buzz_sdk::MAX_MEMBERS_PER_ADD)
+                .chunks(colmenis_sdk::MAX_MEMBERS_PER_ADD)
                 .map(<[String]>::len)
                 .collect();
             assert_eq!(sizes, want, "{n} people");
@@ -5569,7 +5593,7 @@ mod add_members_tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = crate::client::BuzzClient::new(
+        let client = crate::client::ColmenisClient::new(
             format!("http://{addr}"),
             crate::credentials::Credentials::from_keys(nostr::Keys::generate()),
         )
@@ -5684,7 +5708,7 @@ mod add_members_tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = crate::client::BuzzClient::new(
+        let client = crate::client::ColmenisClient::new(
             format!("http://{addr}"),
             crate::credentials::Credentials::from_keys(nostr::Keys::generate()),
         )

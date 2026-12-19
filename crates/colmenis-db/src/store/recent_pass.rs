@@ -33,14 +33,14 @@
 //! statement, cached generic plans included. They change about once a month,
 //! so the prepared-statement cache keeps one statement per pass and shape.
 
-use buzz_core::kind::{is_parameterized_replaceable, is_replaceable};
 use chrono::{DateTime, Datelike, Duration, TimeZone, Utc};
+use colmenis_core::kind::{is_parameterized_replaceable, is_replaceable};
 
 /// How far ahead of a relay's clock a regular-kind row's `created_at` can be,
 /// with margin.
 ///
 /// Ingest rejects events more than 900 s ahead of the accepting relay's clock
-/// (`MAX_TIMESTAMP_DRIFT_SECS` in `buzz-relay`'s ingest handler), and the
+/// (`MAX_TIMESTAMP_DRIFT_SECS` in `colmenis-relay`'s ingest handler), and the
 /// regular-kind events the relay signs itself are stamped with its clock. The
 /// margin over 900 s covers the clock difference between the relay that wrote
 /// a row and the one reading it. It costs one extra planned partition in the

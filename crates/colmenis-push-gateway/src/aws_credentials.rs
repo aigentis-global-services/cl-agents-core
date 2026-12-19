@@ -23,7 +23,7 @@ use url::{Host, Url};
 
 use crate::fcm::{FcmError, MintFailure};
 
-const ROLE_SESSION_NAME: &str = "buzz-push-gateway";
+const ROLE_SESSION_NAME: &str = "colmenis-push-gateway";
 const STS_API_VERSION: &str = "2011-06-15";
 /// The EKS Pod Identity Agent's link-local addresses.
 const POD_IDENTITY_IPV4: [u8; 4] = [169, 254, 170, 23];

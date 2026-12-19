@@ -178,7 +178,7 @@ async fn retention_free_contract() {
         (
             30003,
             "buzz-mesh-member-status:test",
-            ["k", "buzz-mesh-status"],
+            ["k", colmenis_core::wire::MESH_STATUS_TAG],
         ),
     ] {
         for secs in [JAN, MAY] {

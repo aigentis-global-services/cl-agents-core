@@ -19,10 +19,10 @@
 -- parameters), so the relay's `scripts/reconcile-schema-after-pgschema.sql`
 -- step (root `AGENTS.md` gotcha #7) does not apply to it.
 --
--- `./bin/pgschema apply --file crates/buzz-push-gateway/schema/schema.sql`
+-- `./bin/pgschema apply --file crates/colmenis-push-gateway/schema/schema.sql`
 -- resolves the `\i` includes relative to this file. Raw `psql` resolves `\i`
 -- against the working directory instead, so run it from here:
--- `cd crates/buzz-push-gateway/schema && psql -f schema.sql`.
+-- `cd crates/colmenis-push-gateway/schema && psql -f schema.sql`.
 --
 -- Adding a table: add `tables/public/<table>.sql` and include it below.
 -- This file holds only `\i` lines. The layout

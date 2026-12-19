@@ -6,18 +6,18 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     KIND_AGENT_OBSERVER_FRAME, KIND_DELETION, KIND_GIT_REPO_ANNOUNCEMENT,
     KIND_MEMBER_ADDED_NOTIFICATION, KIND_MEMBER_REMOVED_NOTIFICATION, KIND_NIP29_GROUP_METADATA,
     KIND_PRESENCE_UPDATE, KIND_PROFILE, KIND_PROJECT, KIND_REACTION, KIND_STREAM_MESSAGE,
     KIND_STREAM_MESSAGE_EDIT, KIND_STREAM_MESSAGE_V2, KIND_STREAM_REMINDER, KIND_TYPING_INDICATOR,
     KIND_WORKFLOW_APPROVAL_REQUESTED,
 };
-use buzz_core::observer::{
+use colmenis_core::observer::{
     encrypt_observer_payload, OBSERVER_AGENT_TAG, OBSERVER_FRAME_TAG, OBSERVER_FRAME_TELEMETRY,
 };
-use buzz_ws_client::connection::PUBLISH_OK_TIMEOUT_SECS;
-use buzz_ws_client::{NostrWsConnection, OkResponse, RelayMessage, WsClientError};
+use colmenis_ws_client::connection::PUBLISH_OK_TIMEOUT_SECS;
+use colmenis_ws_client::{NostrWsConnection, OkResponse, RelayMessage, WsClientError};
 use nostr::{
     Alphabet, Event, EventBuilder, Filter, Keys, Kind, PublicKey, SingleLetterTag, Tag, Timestamp,
 };
@@ -1606,7 +1606,7 @@ async fn start_turn(
         .and_then(|events| events.into_iter().max_by_key(|e| e.created_at));
     let root = target
         .as_ref()
-        .and_then(|t| buzz_core::nip10::parse_thread_markers(&t.tags).resolve())
+        .and_then(|t| colmenis_core::nip10::parse_thread_markers(&t.tags).resolve())
         .map(|(root, _)| root);
     if let Some(root) = root {
         thread_context(shared, community, keys, auth, &channel, &root).await;
@@ -1709,7 +1709,7 @@ async fn end_turn(shared: &Shared, community: &Community, keys: &Keys, auth: &Ta
         // its thread's first level, under the root, and a top-level one
         // becomes the root of a new thread. Replies never nest deeper, so
         // agents answering agents can't climb to the relay's depth limit.
-        let root = buzz_core::nip10::parse_thread_markers(&target.tags)
+        let root = colmenis_core::nip10::parse_thread_markers(&target.tags)
             .resolve()
             .map_or_else(|| target.id.to_hex(), |(root, _)| root);
         tags.extend(reply_tags(&root, &root));
@@ -3122,7 +3122,7 @@ hold_secs = 2
         let replies: Vec<&Event> = of(KIND_STREAM_MESSAGE).collect();
         assert!(!replies.is_empty(), "{posted:?}");
         for reply in &replies {
-            let markers = buzz_core::nip10::parse_thread_markers(&reply.tags);
+            let markers = colmenis_core::nip10::parse_thread_markers(&reply.tags);
             assert_eq!(markers.root.as_deref(), Some(root_id.as_str()));
             assert_eq!(markers.reply.as_deref(), Some(root_id.as_str()));
         }
@@ -3420,7 +3420,7 @@ hold_secs = 1
         assert_eq!(report["steps"][0]["hot_authors"], 2, "{report}");
         assert!(!run.posted.is_empty(), "{report}");
         for event in &run.posted {
-            let markers = buzz_core::nip10::parse_thread_markers(&event.tags);
+            let markers = colmenis_core::nip10::parse_thread_markers(&event.tags);
             assert_eq!(markers.root.as_deref(), Some(run.root_id.as_str()));
             assert_eq!(markers.reply.as_deref(), Some(run.root_id.as_str()));
             let h = event

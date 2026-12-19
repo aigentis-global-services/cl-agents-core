@@ -10,7 +10,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     KIND_HUDDLE_ENDED, KIND_HUDDLE_PARTICIPANT_JOINED, KIND_HUDDLE_PARTICIPANT_LEFT,
     KIND_HUDDLE_STARTED,
 };

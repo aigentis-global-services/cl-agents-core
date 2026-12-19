@@ -13,7 +13,7 @@
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Response};
-use buzz_auth::{DenialClass, NipFiMode, VerifiedAssertion, VerifyAssertion};
+use colmenis_auth::{DenialClass, NipFiMode, VerifiedAssertion, VerifyAssertion};
 
 use crate::nip_fi_core::{
     community_denial, evaluate_attached_assertion, http_denial, AdmissionDeadline, Communities,
@@ -211,7 +211,7 @@ mod tests {
     use crate::nip_fi_core::test_support::{communities, host_headers};
     use crate::nip_fi_core::tests::ScriptedVerifier;
     use axum::http::{HeaderValue, StatusCode};
-    use buzz_auth::CLIENT_ATTACHED_HEADER;
+    use colmenis_auth::CLIENT_ATTACHED_HEADER;
 
     fn headers_with(value: &str) -> HeaderMap {
         let mut h = host_headers();
@@ -389,12 +389,12 @@ mod tests {
         use crate::nip_fi_session::{denial_frame, NipFiWsRoute};
         use axum::extract::ws::Message as WsMessage;
 
-        let expected_text = buzz_auth::DenialClass::AuthorizationDenied.nostr_text();
+        let expected_text = colmenis_auth::DenialClass::AuthorizationDenied.nostr_text();
 
         // Root frame: NOTICE JSON, content == nostr_text().
         let root_frame = denial_frame(
             NipFiWsRoute::Root,
-            buzz_auth::DenialClass::AuthorizationDenied,
+            colmenis_auth::DenialClass::AuthorizationDenied,
         );
         match root_frame {
             WsMessage::Text(t) => {
@@ -412,7 +412,7 @@ mod tests {
         // Audio frame: JSON object with type/message fields.
         let audio_frame = denial_frame(
             NipFiWsRoute::Audio,
-            buzz_auth::DenialClass::AuthorizationDenied,
+            colmenis_auth::DenialClass::AuthorizationDenied,
         );
         match audio_frame {
             WsMessage::Text(t) => {
@@ -482,7 +482,7 @@ mod tests {
             &h,
             &communities(),
             None,
-            buzz_auth::NipFiMode::Enforce,
+            colmenis_auth::NipFiMode::Enforce,
         )
         .now_or_never()
         .expect("env resolution never waits");
@@ -505,7 +505,7 @@ mod tests {
             &headers,
             &communities(),
             None,
-            buzz_auth::NipFiMode::Enforce,
+            colmenis_auth::NipFiMode::Enforce,
         )
         .now_or_never()
         .expect("env resolution never waits");
@@ -538,7 +538,7 @@ mod tests {
             &headers,
             &communities(),
             None,
-            buzz_auth::NipFiMode::Off,
+            colmenis_auth::NipFiMode::Off,
         )
         .now_or_never()
         .expect("env resolution never waits");
@@ -571,7 +571,7 @@ mod tests {
                 &headers,
                 &communities(),
                 None,
-                buzz_auth::NipFiMode::DenyProtected,
+                colmenis_auth::NipFiMode::DenyProtected,
             )
             .now_or_never()
             .expect("env resolution never waits");
@@ -593,7 +593,7 @@ mod tests {
             &headers,
             &communities(),
             None,
-            buzz_auth::NipFiMode::DenyProtected,
+            colmenis_auth::NipFiMode::DenyProtected,
         )
         .now_or_never()
         .expect("env resolution never waits");
@@ -637,7 +637,7 @@ mod tests {
         use crate::nip_fi_core::test_support::{
             assertion_verifier, at_jwt_class, communities_for, sign_assertion, TEST_ISSUER,
         };
-        use buzz_auth::TokenClass::DedicatedNipFi;
+        use colmenis_auth::TokenClass::DedicatedNipFi;
 
         let (agent, owner) = (nostr::Keys::generate(), nostr::Keys::generate());
         let (agent_hex, owner_hex) = (agent.public_key().to_hex(), owner.public_key().to_hex());
@@ -723,7 +723,7 @@ mod tests {
     // 503 row.
     #[test]
     fn characterize_upgrade_verifier_error_classes() {
-        use buzz_auth::VerifierError;
+        use colmenis_auth::VerifierError;
         let rows = [
             (
                 VerifierError::KeySourceUnavailable,
@@ -883,7 +883,7 @@ mod tests {
         use crate::nip_fi_session::NipFiWsRoute::Audio;
         use crate::nip_fi_shadow_session::tests::shadow_records_by_route;
         let rejecting =
-            ScriptedVerifier::new(Err(buzz_auth::VerifierError::InvalidSignatureOrClaims));
+            ScriptedVerifier::new(Err(colmenis_auth::VerifierError::InvalidSignatureOrClaims));
         let records = shadow_records_by_route(async {
             for route in [ROOT, Audio] {
                 for headers in [host_headers(), headers_with("Bearer a.b.c")] {
@@ -922,7 +922,7 @@ mod tests {
         let map = communities();
         let pass = ScriptedVerifier::new(Ok(None));
         let ((), lines, counts) = enforce_records(async {
-            let mode = buzz_auth::NipFiMode::Enforce;
+            let mode = colmenis_auth::NipFiMode::Enforce;
             let unmapped = HeaderMap::new();
             let missing = host_headers();
             let attached = headers_with("Bearer a.b.c");

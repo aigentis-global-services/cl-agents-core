@@ -104,8 +104,8 @@ impl WorkflowError {
     }
 }
 
-impl From<buzz_db::error::DbError> for WorkflowError {
-    fn from(e: buzz_db::error::DbError) -> Self {
+impl From<colmenis_db::error::DbError> for WorkflowError {
+    fn from(e: colmenis_db::error::DbError) -> Self {
         WorkflowError::Database(e.to_string())
     }
 }

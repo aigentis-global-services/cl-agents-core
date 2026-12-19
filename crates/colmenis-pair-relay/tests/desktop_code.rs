@@ -1,8 +1,8 @@
 //! Full desktop-code wire exchange through the production relay and source state machine.
 use std::{sync::Arc, time::Duration};
 
-use buzz_core::pairing::{crypto, PairingSession, PayloadType, SessionState};
-use buzz_pair_relay::{run_server, Relay};
+use colmenis_core::pairing::{crypto, PairingSession, PayloadType, SessionState};
+use colmenis_pair_relay::{run_server, Relay};
 use futures_util::{SinkExt, StreamExt};
 use nostr::{nips::nip44, Event, EventBuilder, Keys, Kind, PublicKey, Tag, ToBech32};
 use serde_json::{json, Value};

@@ -31,11 +31,11 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
-use buzz_auth::{generate_challenge, VerifiedAssertion};
-use buzz_core::tenant::TenantContext;
+use colmenis_auth::{generate_challenge, VerifiedAssertion};
+use colmenis_core::tenant::TenantContext;
 
-use buzz_core::StoredEvent;
-use buzz_pubsub::EventTopic;
+use colmenis_core::StoredEvent;
+use colmenis_pubsub::EventTopic;
 
 use crate::audio::room::PeerCtrl;
 use crate::state::{run_registered_community_connection, AppState, CommunityConnectionControl};
@@ -909,7 +909,7 @@ async fn run_active_audio_connection(
                 );
                 control.deny_nip_fi_enforce(refusal.by(Some(pubkey)));
                 auth_line.finish(AuthResult::Denied(match refusal.class {
-                    buzz_auth::DenialClass::AuthorizationDenied => {
+                    colmenis_auth::DenialClass::AuthorizationDenied => {
                         crate::access::AuthReason::DenySet
                     }
                     _ => crate::access::AuthReason::AuthorizationUnavailable,
@@ -990,7 +990,7 @@ async fn run_active_audio_connection(
     {
         Ok(crate::api::relay_members::MembershipDecision::Denied) => {
             warn!(channel_id = %channel_id, pubkey = %pubkey_hex, "audio: relay membership denied");
-            Some(buzz_auth::DenialClass::AuthorizationDenied)
+            Some(colmenis_auth::DenialClass::AuthorizationDenied)
         }
         Ok(decision) => {
             nip_oa_owner = match decision {
@@ -1008,12 +1008,12 @@ async fn run_active_audio_connection(
         Err(e) => {
             warn!(channel_id = %channel_id, pubkey = %pubkey_hex, error = %e,
                 "audio: relay membership lookup failed, denying (fail-closed)");
-            Some(buzz_auth::DenialClass::AuthorizationUnavailable)
+            Some(colmenis_auth::DenialClass::AuthorizationUnavailable)
         }
     };
     if let Some(class) = relay_refusal {
         auth_line.finish(AuthResult::Denied(match class {
-            buzz_auth::DenialClass::AuthorizationUnavailable => {
+            colmenis_auth::DenialClass::AuthorizationUnavailable => {
                 crate::access::AuthReason::MembershipUnavailable
             }
             _ => crate::access::AuthReason::NotRelayMember,
@@ -1861,7 +1861,7 @@ async fn run_active_audio_connection(
                     }) {
                         Ok(payload) => {
                             let send_fut =
-                                stream.send_frame(buzz_relay_mesh::MeshStreamFrame::Data {
+                                stream.send_frame(colmenis_relay_mesh::MeshStreamFrame::Data {
                                     fenced,
                                     payload,
                                 });
@@ -2088,7 +2088,7 @@ async fn run_active_audio_connection(
                 &control,
                 &mut terminal_ctrl_rx,
                 nip_fi_assertion.is_some(),
-                buzz_auth::DenialClass::AuthorizationDenied,
+                colmenis_auth::DenialClass::AuthorizationDenied,
                 serde_json::json!({"type": "error", "message": message}),
             )
             .await;
@@ -2118,7 +2118,7 @@ async fn run_active_audio_connection(
                 &control,
                 &mut terminal_ctrl_rx,
                 nip_fi_assertion.is_some(),
-                buzz_auth::DenialClass::AuthorizationDenied,
+                colmenis_auth::DenialClass::AuthorizationDenied,
                 serde_json::json!({"type":"error","message":"huddle has ended"}),
             )
             .await;
@@ -2146,7 +2146,7 @@ async fn run_active_audio_connection(
                 &control,
                 &mut terminal_ctrl_rx,
                 nip_fi_assertion.is_some(),
-                buzz_auth::DenialClass::AuthorizationUnavailable,
+                colmenis_auth::DenialClass::AuthorizationUnavailable,
                 serde_json::json!({"type":"error","message":"error: join commit failed"}),
             )
             .await;
@@ -2507,7 +2507,7 @@ impl crate::audio::room::RoomEndHandler for CommittedRoomEnd {
                 if !mesh.owners.owns_generation(room.channel_id, generation) {
                     return Ok(false);
                 }
-                let fenced = buzz_relay_mesh::FencedHeader {
+                let fenced = colmenis_relay_mesh::FencedHeader {
                     session_id: room.channel_id,
                     generation,
                     owner_runtime_id: mesh.local_runtime_id,
@@ -2521,12 +2521,12 @@ impl crate::audio::room::RoomEndHandler for CommittedRoomEnd {
                 match checked {
                     Ok(Ok(())) => Ok(mesh.owners.owns_generation(room.channel_id, generation)),
                     Ok(Err(
-                        buzz_relay_mesh::MeshError::StaleGeneration { .. }
-                        | buzz_relay_mesh::MeshError::NoActiveLease { .. }
-                        | buzz_relay_mesh::MeshError::OwnerMismatch { .. }
-                        | buzz_relay_mesh::MeshError::FutureGeneration { .. },
+                        colmenis_relay_mesh::MeshError::StaleGeneration { .. }
+                        | colmenis_relay_mesh::MeshError::NoActiveLease { .. }
+                        | colmenis_relay_mesh::MeshError::OwnerMismatch { .. }
+                        | colmenis_relay_mesh::MeshError::FutureGeneration { .. },
                     )) => Ok(false),
-                    _ => Err(buzz_db::DbError::AccessDenied(
+                    _ => Err(colmenis_db::DbError::AccessDenied(
                         "Huddle ownership could not be verified".into(),
                     )),
                 }
@@ -3009,7 +3009,7 @@ struct HuddleAdmissionGuard {
     /// this pod is a non-owner and `dial_remote_owner` succeeded.
     remote_session: Option<crate::audio::join::RemoteHuddleSession>,
     /// Live control stream to the owner pod. Set alongside `remote_session`.
-    remote_stream: Option<buzz_relay_mesh::MeshStream>,
+    remote_stream: Option<colmenis_relay_mesh::MeshStream>,
     /// Peer ID in the local room once `add_peer[_at_index]` succeeded.
     peer_id: Option<Uuid>,
     /// Back-reference to the room for `remove_peer` on pre-commit exit.
@@ -3087,7 +3087,7 @@ impl HuddleAdmissionGuard {
     }
 
     /// Take the remote stream (consumed at commit-won for the reader task).
-    fn take_remote_stream(&mut self) -> Option<buzz_relay_mesh::MeshStream> {
+    fn take_remote_stream(&mut self) -> Option<colmenis_relay_mesh::MeshStream> {
         self.remote_stream.take()
     }
 
@@ -3112,14 +3112,14 @@ impl HuddleAdmissionGuard {
 #[derive(Debug)]
 enum AdmissionRefusal {
     Denied(&'static str),
-    Dependency(buzz_db::DbError),
+    Dependency(colmenis_db::DbError),
 }
 
 impl AdmissionRefusal {
-    fn denial_class(&self) -> buzz_auth::DenialClass {
+    fn denial_class(&self) -> colmenis_auth::DenialClass {
         match self {
-            Self::Denied(_) => buzz_auth::DenialClass::AuthorizationDenied,
-            Self::Dependency(_) => buzz_auth::DenialClass::AuthorizationUnavailable,
+            Self::Denied(_) => colmenis_auth::DenialClass::AuthorizationDenied,
+            Self::Dependency(_) => colmenis_auth::DenialClass::AuthorizationUnavailable,
         }
     }
 }
@@ -3137,7 +3137,7 @@ impl std::fmt::Display for AdmissionRefusal {
 /// `class` when the session carries an assertion, else the legacy Off-mode frame.
 fn authorization_exit_frame(
     nip_fi: bool,
-    class: buzz_auth::DenialClass,
+    class: colmenis_auth::DenialClass,
     off_mode: serde_json::Value,
 ) -> WsMessage {
     if nip_fi {
@@ -3190,13 +3190,13 @@ async fn exit_authorization_refusal<S>(
     control: &CommunityConnectionControl,
     terminal_rx: &mut mpsc::Receiver<WsMessage>,
     nip_fi: bool,
-    class: buzz_auth::DenialClass,
+    class: colmenis_auth::DenialClass,
     off_mode: serde_json::Value,
 ) where
     S: futures_util::Sink<WsMessage> + Unpin,
     S::Error: std::error::Error + 'static,
 {
-    if nip_fi && class == buzz_auth::DenialClass::AuthorizationDenied {
+    if nip_fi && class == colmenis_auth::DenialClass::AuthorizationDenied {
         deny_audio_authorization(ws_send, control, terminal_rx).await;
     } else {
         crate::connection::send_exit_frames_bounded(
@@ -3236,7 +3236,9 @@ async fn check_membership_for_admission(
         .get_channel(tenant.community(), channel_id)
         .await
         .map_err(|e| match e {
-            buzz_db::DbError::ChannelNotFound(_) => AdmissionRefusal::Denied("channel not found"),
+            colmenis_db::DbError::ChannelNotFound(_) => {
+                AdmissionRefusal::Denied("channel not found")
+            }
             e => AdmissionRefusal::Dependency(e),
         })?;
 
@@ -3282,7 +3284,7 @@ async fn check_membership_for_admission(
             .get_channel(tenant.community(), lifecycle_parent_id)
             .await
             .map_err(|e| match e {
-                buzz_db::DbError::ChannelNotFound(_) => {
+                colmenis_db::DbError::ChannelNotFound(_) => {
                     AdmissionRefusal::Denied("parent channel not found")
                 }
                 e => AdmissionRefusal::Dependency(e),
@@ -3394,7 +3396,7 @@ pub(crate) enum CommitJoinOutcome {
 #[derive(Debug)]
 pub(crate) enum JoinCommitError {
     /// DB transaction setup or commit failed.
-    Db(buzz_db::DbError),
+    Db(colmenis_db::DbError),
     /// The session gate rejected the permit (session expired before commit).
     Expired,
     /// Channel was archived between pre-join check and commit (IMPORTANT 4).
@@ -3431,8 +3433,8 @@ impl std::fmt::Display for JoinCommitError {
     }
 }
 
-impl From<buzz_db::DbError> for JoinCommitError {
-    fn from(e: buzz_db::DbError) -> Self {
+impl From<colmenis_db::DbError> for JoinCommitError {
+    fn from(e: colmenis_db::DbError) -> Self {
         JoinCommitError::Db(e)
     }
 }
@@ -3521,12 +3523,12 @@ async fn commit_participant_join(
     .to_string();
 
     let h_tag = Tag::parse(["h", &parent_channel_id.to_string()]).map_err(|e| {
-        JoinCommitError::Db(buzz_db::DbError::InvalidData(format!(
+        JoinCommitError::Db(colmenis_db::DbError::InvalidData(format!(
             "failed to build h tag: {e}"
         )))
     })?;
     let p_tag = Tag::parse(["p", pubkey_hex]).map_err(|e| {
-        JoinCommitError::Db(buzz_db::DbError::InvalidData(format!(
+        JoinCommitError::Db(colmenis_db::DbError::InvalidData(format!(
             "failed to build p tag: {e}"
         )))
     })?;
@@ -3534,7 +3536,7 @@ async fn commit_participant_join(
         .tags(vec![h_tag, p_tag])
         .sign_with_keys(&state.relay_keypair)
         .map_err(|e| {
-            JoinCommitError::Db(buzz_db::DbError::InvalidData(format!(
+            JoinCommitError::Db(colmenis_db::DbError::InvalidData(format!(
                 "failed to sign 48101: {e}"
             )))
         })?;
@@ -3549,7 +3551,7 @@ async fn commit_participant_join(
 
     // 3. Lock order. Every writer that takes more than one of a channel's
     //    locks takes them as: membership lock, then TTL lock, then the
-    //    channel row (see `buzz_db::channel::update_channel`). This join
+    //    channel row (see `colmenis_db::channel::update_channel`). This join
     //    takes the membership lock of the huddle and of its lifecycle parent,
     //    so a settings change, a membership change or a role change in
     //    either scope commits before this check or after this join. Then it
@@ -3568,12 +3570,12 @@ async fn commit_participant_join(
     } else {
         vec![channel_id, parent_channel_id]
     };
-    let mut membership = buzz_db::channel_members::lock_channel_memberships_in_transaction(
+    let mut membership = colmenis_db::channel_members::lock_channel_memberships_in_transaction(
         &mut tx,
         &locked_channels,
     )
     .await?;
-    buzz_db::channel_members::lock_channel_ttl_shared_in_transaction(
+    colmenis_db::channel_members::lock_channel_ttl_shared_in_transaction(
         membership.tx(),
         parent_channel_id,
     )
@@ -3591,23 +3593,24 @@ async fn commit_participant_join(
     // is held only for the duration of the join transaction (typically
     // sub-millisecond). See `lock_channel_archived_at_in_transaction` for why
     // the lock is `FOR NO KEY UPDATE` rather than `FOR UPDATE`.
-    let channel_archived = match buzz_db::channel_members::lock_channel_archived_at_in_transaction(
-        membership.tx(),
-        channel_id,
-    )
-    .await
-    {
-        Ok(archived_at) => archived_at,
-        // The channel row is gone (purged since the pre-join check). There is
-        // nothing to join and nothing to auto-add the joiner to: refuse like a
-        // joiner who lost their membership, before any write.
-        Err(buzz_db::DbError::ChannelNotFound(_)) => {
-            retire_shadow();
-            let _ = tx.rollback().await;
-            return Err(JoinCommitError::MembershipLost);
-        }
-        Err(e) => return Err(e.into()),
-    };
+    let channel_archived =
+        match colmenis_db::channel_members::lock_channel_archived_at_in_transaction(
+            membership.tx(),
+            channel_id,
+        )
+        .await
+        {
+            Ok(archived_at) => archived_at,
+            // The channel row is gone (purged since the pre-join check). There is
+            // nothing to join and nothing to auto-add the joiner to: refuse like a
+            // joiner who lost their membership, before any write.
+            Err(colmenis_db::DbError::ChannelNotFound(_)) => {
+                retire_shadow();
+                let _ = tx.rollback().await;
+                return Err(JoinCommitError::MembershipLost);
+            }
+            Err(e) => return Err(e.into()),
+        };
 
     // Test hook: fires after the FOR UPDATE lock is acquired but before the
     // archived check / any write. A test can attempt a concurrent archive here
@@ -3637,7 +3640,7 @@ async fn commit_participant_join(
         // IMPORTANT 4b: Re-read parent membership under the lock. A parent
         // membership revocation in the same window would make the auto-add
         // unjustified; reject rather than grant access from stale authority.
-        let parent_still_member = buzz_db::channel_members::is_member_in_transaction(
+        let parent_still_member = colmenis_db::channel_members::is_member_in_transaction(
             membership.tx(),
             *parent_id,
             pubkey_bytes,
@@ -3656,7 +3659,7 @@ async fn commit_participant_join(
         // concurrent channel teardown after check_membership_for_admission ran
         // but before this transaction acquires the lock; committing a join into
         // an unlinked channel violates the "creator authority" invariant.
-        let link_still_exists = buzz_db::event::huddle_started_link_exists_in_transaction(
+        let link_still_exists = colmenis_db::event::huddle_started_link_exists_in_transaction(
             membership.tx(),
             *parent_id,
             channel_id,
@@ -3672,7 +3675,7 @@ async fn commit_participant_join(
 
         // Re-read child membership — a concurrent legitimate add may have
         // already provided access; do not overwrite role/provenance.
-        let still_absent = !buzz_db::channel_members::is_member_in_transaction(
+        let still_absent = !colmenis_db::channel_members::is_member_in_transaction(
             membership.tx(),
             channel_id,
             pubkey_bytes,
@@ -3694,7 +3697,7 @@ async fn commit_participant_join(
     //     private scope has lost the membership the pre-join check saw (the
     //     auto-add above already made a private huddle's joiner a member).
     for scope in locked_channels.iter().copied() {
-        let role = buzz_db::channel_members::active_role_in_transaction(
+        let role = colmenis_db::channel_members::active_role_in_transaction(
             membership.tx(),
             scope,
             pubkey_bytes,
@@ -3704,7 +3707,7 @@ async fn commit_participant_join(
             Some(role) => (!crate::handlers::ingest::role_may_post(Some(role)))
                 .then_some(JoinCommitError::WriteRoleLost),
             None => {
-                let settings = buzz_db::channel_members::channel_write_settings_in_transaction(
+                let settings = colmenis_db::channel_members::channel_write_settings_in_transaction(
                     membership.tx(),
                     scope,
                 )
@@ -3735,7 +3738,7 @@ async fn commit_participant_join(
 
     // 5. Insert kind `48101` uncommitted.
     let (stored, was_inserted) =
-        buzz_db::event::insert_event_in_transaction(&mut tx, &event, Some(parent_channel_id))
+        colmenis_db::event::insert_event_in_transaction(&mut tx, &event, Some(parent_channel_id))
             .await?;
 
     // 6. Acquire effect permit or rollback.
@@ -3897,7 +3900,7 @@ async fn commit_participant_join(
         }
 
         // Best-effort mention insertion — outside the gate, failure is a warn.
-        if let Err(e) = buzz_db::insert_mentions(
+        if let Err(e) = colmenis_db::insert_mentions(
             state.db.pool(),
             tenant.community(),
             &event,
@@ -4114,7 +4117,7 @@ pub(crate) mod test_support {
         assertion: VerifiedAssertion,
         key: &nostr::Keys,
     ) -> bool {
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
         let tenant = TenantContext::resolved(community, "audio-deny.test".to_owned());
         let relay_url =
             crate::api::bridge::nip42_expected_relay_url(&state.config.relay_url, &tenant);
@@ -4159,7 +4162,7 @@ pub(crate) mod test_support {
 
         let denial = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text(),
+            "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text(),
         })
         .to_string();
         let refused = tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -4370,7 +4373,7 @@ mod tests {
         let control = CommunityConnectionControl::new(cancel.clone());
         let disconnect_reason = control.disconnect_reason();
         let registry = crate::state::CommunityConnectionRegistry::new();
-        let community = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
         let _guard = registry.register(Uuid::new_v4(), community, control);
         assert_eq!(registry.disconnect_deleted_community(community), 1);
         let messages = Arc::new(Mutex::new(Vec::new()));
@@ -4446,7 +4449,7 @@ mod tests {
         // Fix 5: use Config::for_test() which holds NIP_FI_ENV_LOCK internally. [FI-TRACE-ENV-RACE]
         let mut config = crate::config::Config::for_test();
         config.require_relay_membership = require_relay_membership;
-        config.database_url = "postgres://buzz:buzz_dev@127.0.0.1:1/buzz".to_string(); // sadscan:disable np.postgres.1 -- unreachable test-only URL
+        config.database_url = "postgres://colmenis:colmenis_dev@127.0.0.1:1/colmenis".to_string(); // sadscan:disable np.postgres.1 -- unreachable test-only URL
         config.redis_url = "redis://127.0.0.1:1".to_string();
         let mut pool_options = sqlx::postgres::PgPoolOptions::new();
         if let Some(timeout) = acquire_timeout {
@@ -4455,21 +4458,22 @@ mod tests {
         let pool = pool_options
             .connect_lazy(&config.database_url)
             .expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -4487,8 +4491,8 @@ mod tests {
 
     #[tokio::test]
     async fn handle_active_audio_connection_pairing_mismatch_runs_full_audio_denial_path() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
 
         let key_a = nostr::Keys::generate();
@@ -4504,8 +4508,8 @@ mod tests {
 
         // Build a real tenant context matching what `nip42_expected_relay_url`
         // will compute (scheme from config.relay_url = "ws://", host = "test.local").
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
 
@@ -4623,7 +4627,7 @@ mod tests {
 
         let expected_restricted = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+            "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
         })
         .to_string();
 
@@ -4675,7 +4679,7 @@ mod tests {
     /// the handler neither closes nor ends the stream within the read budget.
     async fn run_audio_auth(
         state: std::sync::Arc<crate::state::AppState>,
-        assertion: Option<buzz_auth::VerifiedAssertion>,
+        assertion: Option<colmenis_auth::VerifiedAssertion>,
         key: &nostr::Keys,
         sign_issued_challenge: bool,
     ) -> (Vec<String>, bool) {
@@ -4695,12 +4699,12 @@ mod tests {
     /// received after the challenge, in wire order.
     async fn run_audio_auth_wire(
         state: std::sync::Arc<crate::state::AppState>,
-        assertion: Option<buzz_auth::VerifiedAssertion>,
+        assertion: Option<colmenis_auth::VerifiedAssertion>,
         key: &nostr::Keys,
         sign_issued_challenge: bool,
     ) -> (Vec<tokio_tungstenite::tungstenite::Message>, bool) {
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
         run_audio_auth_in_wire(
@@ -4718,9 +4722,9 @@ mod tests {
     /// `run_audio_auth` against a caller-chosen tenant and channel.
     async fn run_audio_auth_in(
         state: std::sync::Arc<crate::state::AppState>,
-        tenant: buzz_core::tenant::TenantContext,
+        tenant: colmenis_core::tenant::TenantContext,
         channel_id: uuid::Uuid,
-        assertion: Option<buzz_auth::VerifiedAssertion>,
+        assertion: Option<colmenis_auth::VerifiedAssertion>,
         key: &nostr::Keys,
         sign_issued_challenge: bool,
     ) -> (Vec<String>, bool) {
@@ -4739,9 +4743,9 @@ mod tests {
     /// [`run_audio_auth_in`] with an optional NIP-OA `auth` tag on the AUTH event.
     async fn run_audio_auth_tagged(
         state: std::sync::Arc<crate::state::AppState>,
-        tenant: buzz_core::tenant::TenantContext,
+        tenant: colmenis_core::tenant::TenantContext,
         channel_id: uuid::Uuid,
-        assertion: Option<buzz_auth::VerifiedAssertion>,
+        assertion: Option<colmenis_auth::VerifiedAssertion>,
         key: &nostr::Keys,
         sign_issued_challenge: bool,
         auth_tag: Option<Vec<String>>,
@@ -4769,9 +4773,9 @@ mod tests {
     /// [`run_audio_auth_tagged`], returning every Text and Close frame.
     async fn run_audio_auth_in_wire(
         state: std::sync::Arc<crate::state::AppState>,
-        tenant: buzz_core::tenant::TenantContext,
+        tenant: colmenis_core::tenant::TenantContext,
         channel_id: uuid::Uuid,
-        assertion: Option<buzz_auth::VerifiedAssertion>,
+        assertion: Option<colmenis_auth::VerifiedAssertion>,
         key: &nostr::Keys,
         sign_issued_challenge: bool,
         auth_tag: Option<Vec<String>>,
@@ -4880,7 +4884,7 @@ mod tests {
 
         let asserted = nostr::Keys::generate();
         let assertion =
-            buzz_auth::VerifiedAssertion::for_test(Some(asserted.public_key()), vec![deadline]);
+            colmenis_auth::VerifiedAssertion::for_test(Some(asserted.public_key()), vec![deadline]);
         let (mismatch, mismatch_cancelled) = run_audio_auth_wire(
             audio_deny_state(None).await,
             Some(assertion),
@@ -4891,7 +4895,7 @@ mod tests {
 
         let denied = nostr::Keys::generate();
         let assertion =
-            buzz_auth::VerifiedAssertion::for_test(Some(denied.public_key()), vec![deadline]);
+            colmenis_auth::VerifiedAssertion::for_test(Some(denied.public_key()), vec![deadline]);
         let (deny_set, deny_set_cancelled) = run_audio_auth_wire(
             audio_deny_state(Some(&denied.public_key())).await,
             Some(assertion),
@@ -4905,7 +4909,7 @@ mod tests {
         assert_eq!(
             mismatch,
             [
-                Message::Text(audio_denial(buzz_auth::DenialClass::AuthorizationDenied).into()),
+                Message::Text(audio_denial(colmenis_auth::DenialClass::AuthorizationDenied).into()),
                 Message::Close(Some(CloseFrame {
                     code: CloseCode::Policy,
                     reason: "authorization denied".into(),
@@ -4929,13 +4933,15 @@ mod tests {
                 .as_deref()
                 .expect("deny map")
                 .begin_restore();
-            let assertion =
-                buzz_auth::VerifiedAssertion::for_test(Some(signer.public_key()), vec![deadline]);
+            let assertion = colmenis_auth::VerifiedAssertion::for_test(
+                Some(signer.public_key()),
+                vec![deadline],
+            );
             let (wire, _) = run_audio_auth_wire(state, Some(assertion), signer, true).await;
             assert_eq!(
                 wire.first(),
                 Some(&Message::Text(
-                    audio_denial(buzz_auth::DenialClass::AuthorizationUnavailable).into()
+                    audio_denial(colmenis_auth::DenialClass::AuthorizationUnavailable).into()
                 ))
             );
             assert!(
@@ -4954,7 +4960,7 @@ mod tests {
         scan_first: bool,
     ) -> (Vec<WsMessage>, mpsc::Receiver<WsMessage>) {
         let registry = crate::state::CommunityConnectionRegistry::new();
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let key = vec![0x42u8; 32];
         let control = CommunityConnectionControl::new(CancellationToken::new());
         let (terminal_tx, mut terminal_rx) = mpsc::channel::<WsMessage>(1);
@@ -4969,13 +4975,13 @@ mod tests {
         let mut wire = Vec::new();
         if scan_first {
             assert_eq!(
-                registry.disconnect_nip_fi("test-issuer", &key, buzz_auth::DenyScope::WholeKey),
+                registry.disconnect_nip_fi("test-issuer", &key, colmenis_auth::DenyScope::WholeKey),
                 1
             );
         }
         deny_audio_authorization(&mut wire, &control, &mut terminal_rx).await;
         if !scan_first {
-            registry.disconnect_nip_fi("test-issuer", &key, buzz_auth::DenyScope::WholeKey);
+            registry.disconnect_nip_fi("test-issuer", &key, colmenis_auth::DenyScope::WholeKey);
         }
         (wire, terminal_rx)
     }
@@ -4991,7 +4997,7 @@ mod tests {
         let expected = [
             crate::nip_fi_session::denial_frame(
                 crate::nip_fi_session::NipFiWsRoute::Audio,
-                buzz_auth::DenialClass::AuthorizationDenied,
+                colmenis_auth::DenialClass::AuthorizationDenied,
             ),
             crate::state::CommunityDisconnectReason::AuthorizationDenied.close_message(),
         ];
@@ -5006,13 +5012,13 @@ mod tests {
     }
 
     async fn run_audio_bad_nip42_proof(
-        assertion: Option<buzz_auth::VerifiedAssertion>,
+        assertion: Option<colmenis_auth::VerifiedAssertion>,
     ) -> (Vec<String>, bool) {
         let key = nostr::Keys::generate();
         run_audio_auth(audio_test_state().await, assertion, &key, false).await
     }
 
-    fn audio_denial(class: buzz_auth::DenialClass) -> String {
+    fn audio_denial(class: colmenis_auth::DenialClass) -> String {
         serde_json::json!({"type": "restricted", "message": class.nostr_text()}).to_string()
     }
 
@@ -5024,7 +5030,7 @@ mod tests {
     ) -> Vec<String> {
         let key = nostr::Keys::generate();
         let assertion = nip_fi.then(|| {
-            buzz_auth::VerifiedAssertion::for_test(
+            colmenis_auth::VerifiedAssertion::for_test(
                 Some(key.public_key()),
                 vec![chrono::Utc::now() + chrono::Duration::hours(1)],
             )
@@ -5045,7 +5051,7 @@ mod tests {
         assert_eq!(
             run_audio_auth_with_failing_db(true, true).await,
             vec![audio_denial(
-                buzz_auth::DenialClass::AuthorizationUnavailable
+                colmenis_auth::DenialClass::AuthorizationUnavailable
             )]
         );
     }
@@ -5068,7 +5074,7 @@ mod tests {
         assert_eq!(
             run_audio_auth_with_failing_db(false, true).await,
             vec![audio_denial(
-                buzz_auth::DenialClass::AuthorizationUnavailable
+                colmenis_auth::DenialClass::AuthorizationUnavailable
             )]
         );
     }
@@ -5088,14 +5094,14 @@ mod tests {
     /// → the frame comparison goes RED.
     #[tokio::test]
     async fn audio_bad_nip42_proof_with_fi_emits_one_evidence_rejected_then_cancels() {
-        let assertion = buzz_auth::VerifiedAssertion::for_test(
+        let assertion = colmenis_auth::VerifiedAssertion::for_test(
             Some(nostr::Keys::generate().public_key()),
             vec![chrono::Utc::now() + chrono::Duration::hours(1)],
         );
         let (frames, cancelled) = run_audio_bad_nip42_proof(Some(assertion)).await;
         let expected = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::EvidenceRejected.nostr_text()
+            "message": colmenis_auth::DenialClass::EvidenceRejected.nostr_text()
         })
         .to_string();
         assert_eq!(frames, vec![expected]);
@@ -5123,8 +5129,8 @@ mod tests {
     async fn cancelled_connection_exits_without_sending_challenge() {
         use std::sync::Arc;
         let state = audio_test_state().await;
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
         let conn_cancel = CancellationToken::new();
@@ -5194,8 +5200,8 @@ mod tests {
 
     #[tokio::test]
     async fn b1_already_expired_session_denied_at_pairing_before_admission() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
 
         let key = nostr::Keys::generate();
@@ -5207,8 +5213,8 @@ mod tests {
 
         let state = audio_test_state().await;
 
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
 
@@ -5279,7 +5285,7 @@ mod tests {
 
         let expected_restricted = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+            "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
         })
         .to_string();
 
@@ -5341,8 +5347,8 @@ mod tests {
     //      `pairing_reached_after_cancel` counter = 1 → `assert_eq!(count, 0)` panics.
     #[tokio::test]
     async fn p2_verify_fence_cancel_blocks_pairing() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
         use tokio_tungstenite::connect_async;
 
@@ -5357,8 +5363,8 @@ mod tests {
 
         // Use a distinct community UUID to avoid hook interference.
         let community_uuid = uuid::Uuid::from_u128(0x0000_0000_02F1_0000_0000_0000_0000_0000);
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(community_uuid),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(community_uuid),
             "test.local".to_string(),
         );
 
@@ -5421,7 +5427,7 @@ mod tests {
             .expect("connect client");
 
         // Arm the pairing_reached_after_cancel counter.
-        let community = buzz_core::tenant::CommunityId::from_uuid(community_uuid);
+        let community = colmenis_core::tenant::CommunityId::from_uuid(community_uuid);
         let pairing_count = crate::nip_fi_test_hooks::pairing_reached_counter::register(community);
 
         // Arm the verify-fence barrier.
@@ -5531,12 +5537,12 @@ mod tests {
 
         let key = nostr::Keys::generate();
         let assertion = deadline.map(|deadline| {
-            buzz_auth::VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline])
+            colmenis_auth::VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline])
         });
         let state = audio_test_state().await;
-        let community = buzz_core::tenant::CommunityId::from_uuid(community_uuid);
+        let community = colmenis_core::tenant::CommunityId::from_uuid(community_uuid);
         let tenant =
-            buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string());
+            colmenis_core::tenant::TenantContext::resolved(community, "test.local".to_string());
         let conn_cancel = CancellationToken::new();
         let cancel = conn_cancel.clone();
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
@@ -5704,8 +5710,8 @@ mod tests {
 
     #[tokio::test]
     async fn b1_mid_admission_expiry_does_not_add_peer_to_room() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
         use tokio_tungstenite::connect_async;
 
@@ -5719,8 +5725,8 @@ mod tests {
 
         let state = audio_test_state().await;
         let audio_rooms = Arc::clone(&state.audio_rooms);
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
         let channel_id = uuid::Uuid::new_v4();
@@ -5801,7 +5807,7 @@ mod tests {
         );
 
         // The audio room must be empty — no peer was added.
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
         if let Some(room) = audio_rooms.get(community, channel_id) {
             assert!(
                 room.is_empty(),
@@ -5931,7 +5937,7 @@ mod tests {
         // Frame 0: exact canonical restricted JSON.
         let expected = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+            "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
         })
         .to_string();
         match &frames[0] {
@@ -5978,7 +5984,7 @@ mod tests {
     //      (This variant is tested in the DB integration suite.)
     #[tokio::test]
     async fn w8_membership_check_barrier_fires_before_db_read() {
-        use buzz_core::tenant::{CommunityId, TenantContext};
+        use colmenis_core::tenant::{CommunityId, TenantContext};
         use tokio_util::sync::CancellationToken;
         use uuid::Uuid;
 
@@ -6056,7 +6062,7 @@ mod tests {
 
     /// Create an AppState backed by the real local DB.
     ///
-    /// Reads `BUZZ_TEST_DATABASE_URL`; falls back to the local development URL.
+    /// Reads `COLMENIS_TEST_DATABASE_URL`; falls back to the local development URL.
     /// Returns `None` if the resolved database is not reachable.
     async fn audio_test_state_real_db() -> Option<std::sync::Arc<crate::state::AppState>> {
         audio_test_state_real_db_with(|_| {}).await
@@ -6067,8 +6073,9 @@ mod tests {
         configure: impl FnOnce(&mut crate::config::Config),
     ) -> Option<std::sync::Arc<crate::state::AppState>> {
         use std::sync::Arc;
-        let db_url = std::env::var("BUZZ_TEST_DATABASE_URL").unwrap_or_else(|_| {
-            "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string() // sadscan:disable np.postgres.1 -- local test-only credentials
+        let db_url = std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap_or_else(|_| {
+            "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            // sadscan:disable np.postgres.1 -- local test-only credentials
         });
         if sqlx::PgPool::connect(&db_url).await.is_err() {
             return None;
@@ -6080,21 +6087,22 @@ mod tests {
         config.redis_url = "redis://127.0.0.1:1".to_string();
         configure(&mut config);
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -6113,7 +6121,11 @@ mod tests {
     /// Seed a community + channel + membership row. Returns `(pool, tenant, channel_id, pubkey_bytes)`.
     async fn seed_audio_fixture(
         pool: &sqlx::PgPool,
-    ) -> (buzz_core::tenant::TenantContext, uuid::Uuid, nostr::Keys) {
+    ) -> (
+        colmenis_core::tenant::TenantContext,
+        uuid::Uuid,
+        nostr::Keys,
+    ) {
         let community_uuid = uuid::Uuid::new_v4();
         let host = format!("w9-test-{}.example", community_uuid.simple());
         sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
@@ -6151,8 +6163,8 @@ mod tests {
         .await
         .expect("W9 fixture: seed channel_member");
 
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(community_uuid),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(community_uuid),
             host,
         );
         (tenant, channel_id, member_key)
@@ -6186,8 +6198,8 @@ mod tests {
             Ownership, HUDDLE_CONTROL_PROFILE,
         };
         use crate::tunnel::directory::SessionLease;
-        use buzz_core::CommunityId;
-        use buzz_relay_mesh::{wire::FencedHeader, MeshError, RuntimeId};
+        use colmenis_core::CommunityId;
+        use colmenis_relay_mesh::{wire::FencedHeader, MeshError, RuntimeId};
         use std::sync::{Arc, Mutex};
         use uuid::Uuid;
 
@@ -6314,9 +6326,9 @@ mod tests {
     #[tokio::test]
     async fn cw7_guard_release_before_commit_sends_clean_close_on_remote_stream() {
         use crate::audio::join::RemoteHuddleSession;
-        use buzz_relay_mesh::wire::FencedHeader;
-        use buzz_relay_mesh::RuntimeId;
-        use buzz_relay_mesh::{
+        use colmenis_relay_mesh::wire::FencedHeader;
+        use colmenis_relay_mesh::RuntimeId;
+        use colmenis_relay_mesh::{
             BoxFuture, MeshError, MeshStream, MeshStreamFrame, StreamRecvHalf, StreamSendHalf,
         };
         use std::sync::{Arc, Mutex};
@@ -6359,7 +6371,7 @@ mod tests {
             Box::new(NullRecv),
         );
 
-        let community = buzz_core::CommunityId::from_uuid(Uuid::nil());
+        let community = colmenis_core::CommunityId::from_uuid(Uuid::nil());
         let channel_id = Uuid::new_v4();
         let fenced = FencedHeader {
             owner_runtime_id: RuntimeId([0u8; 32]),
@@ -6491,8 +6503,8 @@ mod tests {
     //      effect as A.
     #[tokio::test]
     async fn f3_audio_pre_built_expired_gate_fires_during_bootstrap() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
 
         let key = nostr::Keys::generate();
@@ -6505,8 +6517,8 @@ mod tests {
         let assertion = VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
 
         let state = audio_test_state().await;
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
 
@@ -6615,7 +6627,7 @@ mod tests {
 
         let expected = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+            "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
         })
         .to_string();
 
@@ -6663,10 +6675,10 @@ mod tests {
         let key = nostr::Keys::generate();
         let deadline = Utc::now() - Duration::milliseconds(50);
         let assertion =
-            buzz_auth::VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
+            colmenis_auth::VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
         let state = audio_test_state().await;
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
         let cancel = CancellationToken::new();
@@ -6755,8 +6767,8 @@ mod tests {
     async fn f3_audio_outer_wrapper_delivers_denial_on_bootstrap_cancellation() {
         use axum::extract::ws::WebSocketUpgrade;
         use axum::{routing::get, Router};
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use futures_util::StreamExt as _;
         use std::sync::Arc;
         use tokio::net::TcpListener;
@@ -6769,8 +6781,8 @@ mod tests {
         let channel_id = uuid::Uuid::new_v4();
 
         let state = audio_test_state().await;
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
 
@@ -6888,9 +6900,9 @@ mod tests {
         use std::sync::Arc;
         let mut state = (*audio_test_state().await).clone();
 
-        let deny_map = Arc::new(buzz_auth::NipFiDenyMap::new(
+        let deny_map = Arc::new(colmenis_auth::NipFiDenyMap::new(
             16,
-            vec![buzz_auth::IssuerCapacity {
+            vec![colmenis_auth::IssuerCapacity {
                 issuer: "test-issuer".to_owned(),
                 capacity: 16,
             }],
@@ -6900,7 +6912,7 @@ mod tests {
             let until = chrono::Utc::now() + chrono::Duration::seconds(3600);
             let result = deny_map.merge_cross_pod_deny("test-issuer", key, until, chrono::Utc::now);
             assert!(
-                matches!(result, buzz_auth::CrossPodMergeResult::Merged),
+                matches!(result, colmenis_auth::CrossPodMergeResult::Merged),
                 "audio_deny_state: deny entry must be inserted for test setup"
             );
         }
@@ -6921,7 +6933,7 @@ mod tests {
         Vec<String>,
     ) {
         let session = audio_shadow_session(&state, asserted);
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let frames = shadow_audio_auth_in(state, key, Arc::clone(&session), community).await;
         (session, frames)
     }
@@ -6948,7 +6960,7 @@ mod tests {
         state: Arc<crate::state::AppState>,
         key: &nostr::Keys,
         session: Arc<crate::nip_fi_shadow_session::ShadowSession>,
-        community: buzz_core::tenant::CommunityId,
+        community: colmenis_core::tenant::CommunityId,
     ) -> Vec<String> {
         let control = crate::state::CommunityConnectionControl::new(CancellationToken::new());
         control.attach_nip_fi_shadow(Some(Arc::clone(&session)));
@@ -6961,11 +6973,11 @@ mod tests {
         state: Arc<crate::state::AppState>,
         key: &nostr::Keys,
         control: crate::state::CommunityConnectionControl,
-        community: buzz_core::tenant::CommunityId,
+        community: colmenis_core::tenant::CommunityId,
     ) -> Vec<String> {
         use chrono::Utc;
         let tenant =
-            buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string());
+            colmenis_core::tenant::TenantContext::resolved(community, "test.local".to_string());
         let slot = Arc::new(std::sync::Mutex::new(Some(control)));
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
         let addr = listener.local_addr().expect("addr");
@@ -7029,7 +7041,7 @@ mod tests {
         let state = Arc::new(state);
         let key = nostr::Keys::generate();
         let session = audio_shadow_session(&state, key.public_key());
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let (arrived, release) =
             crate::nip_fi_test_hooks::audio_refusal_frames_hook::arm(community);
         let held = async {
@@ -7125,7 +7137,7 @@ mod tests {
             let line = crate::nip_fi_shadow::tests::upgrade_line("audio");
             let control = crate::state::CommunityConnectionControl::new(CancellationToken::new());
             control.attach_nip_fi_line(Some(&line));
-            let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
             audio_auth_on(state, &key, control, community).await;
         });
         assert_eq!(records, ["assertion/missing"]);
@@ -7183,7 +7195,7 @@ mod tests {
     //   - `after_deny_set_check_passed` hook holds the handler AFTER the terminal
     //     sender is registered and the deny-set check has passed (so the direct
     //     map-denial branch is not what produces the frame).
-    //   - Test calls `registry.disconnect_nip_fi("test-issuer", &pubkey, buzz_auth::DenyScope::WholeKey)` while the hook holds.
+    //   - Test calls `registry.disconnect_nip_fi("test-issuer", &pubkey, colmenis_auth::DenyScope::WholeKey)` while the hook holds.
     //     `CommunityConnectionControl::disconnect_nip_fi` enqueues the denial frame
     //     on `terminal_frame_tx`, publishes `AuthorizationDenied`, then cancels.
     //   - Hook is released; handler observes cancellation, drains the denial
@@ -7210,8 +7222,8 @@ mod tests {
     //      w_admin_disconnect_at_deny_check_delivers_payload_then_terminates below.)
     #[tokio::test]
     async fn admin_disconnect_nip_fi_delivers_restricted_json_then_terminates() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
 
         let key = nostr::Keys::generate();
@@ -7223,9 +7235,9 @@ mod tests {
         let state = audio_deny_state(None).await;
 
         // Unique community so hook and registry slots don't collide with parallel tests.
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let tenant =
-            buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string());
+            colmenis_core::tenant::TenantContext::resolved(community, "test.local".to_string());
 
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<()>();
         let conn_cancel = CancellationToken::new();
@@ -7350,7 +7362,7 @@ mod tests {
         let closed = state.community_connections.disconnect_nip_fi(
             "test-issuer",
             &pubkey_bytes,
-            buzz_auth::DenyScope::WholeKey,
+            colmenis_auth::DenyScope::WholeKey,
         );
         assert_eq!(
             closed, 1,
@@ -7370,7 +7382,7 @@ mod tests {
             .expect("W_admin_disconnect: frame 0 ws message");
         let expected_json = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+            "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
         })
         .to_string();
         match frame0 {
@@ -7440,28 +7452,28 @@ mod tests {
     }
 
     async fn w_admin_disconnect_at_deny_check_body(cutoff: bool) {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
 
         let key = nostr::Keys::generate();
         let deadline = Utc::now() + Duration::hours(1);
         let c = Utc::now().timestamp() - 120;
         let mut assertion = VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
-        let mut scope = buzz_auth::DenyScope::WholeKey;
+        let mut scope = colmenis_auth::DenyScope::WholeKey;
         if cutoff {
             // iat == C: on the revoked side of the cutoff.
             assertion =
                 assertion.with_issued_at_for_test(chrono::DateTime::from_timestamp(c, 0).unwrap());
-            scope = buzz_auth::DenyScope::IssuedThrough(c);
+            scope = colmenis_auth::DenyScope::IssuedThrough(c);
         }
 
         // State with deny map; key is absent (not denied) — the check must pass.
         let state = audio_deny_state(None).await;
 
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let tenant =
-            buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string());
+            colmenis_core::tenant::TenantContext::resolved(community, "test.local".to_string());
 
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<()>();
         let conn_cancel = CancellationToken::new();
@@ -7580,7 +7592,7 @@ mod tests {
         // Simulate admin-disconnect at the exact old-gap position.
         let pubkey_bytes = key.public_key().to_bytes().to_vec();
         if cutoff {
-            let entry = buzz_auth::DenyEntry {
+            let entry = colmenis_auth::DenyEntry {
                 until: Utc::now() + Duration::hours(1),
                 scope,
             };
@@ -7609,7 +7621,7 @@ mod tests {
             .expect("W_addc: frame 0 ws message");
         let expected_json = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+            "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
         })
         .to_string();
         match frame0 {
@@ -7664,8 +7676,8 @@ mod tests {
         //   D) Remove `nip_fi_deny_map` from state → map is None → guard
         //      short-circuits → both hooks still fire (map guard is after both
         //      hooks are in the control path) — off-mode passes through cleanly.
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
 
         let key = nostr::Keys::generate();
@@ -7678,9 +7690,9 @@ mod tests {
 
         // Use a unique UUID so this test's hook slot doesn't collide with
         // other concurrent tests (active test uses Uuid::nil()).
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let tenant =
-            buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string());
+            colmenis_core::tenant::TenantContext::resolved(community, "test.local".to_string());
 
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<()>();
         let conn_cancel = CancellationToken::new();
@@ -7838,8 +7850,8 @@ mod tests {
     }
 
     async fn w_audio_deny_active_refused_body(owner: Option<nostr::Keys>) {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
 
         let key = nostr::Keys::generate();
@@ -7856,8 +7868,8 @@ mod tests {
 
         let state = audio_deny_state(Some(&target)).await;
 
-        let tenant = buzz_core::tenant::TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+        let tenant = colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
 
@@ -7959,7 +7971,7 @@ mod tests {
 
         let expected_denied = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+            "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
         })
         .to_string();
 
@@ -8015,8 +8027,8 @@ mod tests {
         // Arms `before_deny_set_check` — fires AFTER audio_post_auth_register and
         // BEFORE the is_denied call. Entry starts absent; inserted during the window.
         // The deny check finds it and closes the connection.
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
 
         let key = nostr::Keys::generate();
@@ -8031,9 +8043,9 @@ mod tests {
         }
 
         // Build state with empty deny map (key not denied yet).
-        let deny_map = Arc::new(buzz_auth::NipFiDenyMap::new(
+        let deny_map = Arc::new(colmenis_auth::NipFiDenyMap::new(
             16,
-            vec![buzz_auth::IssuerCapacity {
+            vec![colmenis_auth::IssuerCapacity {
                 issuer: "test-issuer".to_owned(),
                 capacity: 16,
             }],
@@ -8046,9 +8058,9 @@ mod tests {
 
         // Use a unique UUID so this test's hook slot doesn't collide with
         // other concurrent tests (absent/active tests use Uuid::nil()).
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let tenant =
-            buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string());
+            colmenis_core::tenant::TenantContext::resolved(community, "test.local".to_string());
 
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<()>();
         let conn_cancel = CancellationToken::new();
@@ -8167,7 +8179,7 @@ mod tests {
         let merge =
             deny_map_for_insert.merge_cross_pod_deny("test-issuer", &target, until, Utc::now);
         assert!(
-            matches!(merge, buzz_auth::CrossPodMergeResult::Merged),
+            matches!(merge, colmenis_auth::CrossPodMergeResult::Merged),
             "W_audio_deny_straddle: deny entry must be inserted during hook window"
         );
 
@@ -8185,7 +8197,7 @@ mod tests {
         let closed = state.community_connections.disconnect_nip_fi(
             "test-issuer",
             &pubkey_bytes,
-            buzz_auth::DenyScope::WholeKey,
+            colmenis_auth::DenyScope::WholeKey,
         );
         assert_eq!(
             closed, 1,
@@ -8205,7 +8217,7 @@ mod tests {
 
         let expected_denied = serde_json::json!({
             "type": "restricted",
-            "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+            "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
         })
         .to_string();
 
@@ -8238,17 +8250,17 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn w_cutoff_disconnect_at_deny_check_keeps_fresh_token_across_redelivery() {
-            use buzz_auth::{DenyEntry, DenyScope, VerifiedAssertion};
             use chrono::{Duration, Utc};
+            use colmenis_auth::{DenyEntry, DenyScope, VerifiedAssertion};
             use std::sync::Arc;
 
             let mut state = (*audio_test_state_real_db()
                 .await
                 .expect("W_cutoff: PostgreSQL must be available"))
             .clone();
-            let deny_map = Arc::new(buzz_auth::NipFiDenyMap::new(
+            let deny_map = Arc::new(colmenis_auth::NipFiDenyMap::new(
                 16,
-                vec![buzz_auth::IssuerCapacity {
+                vec![colmenis_auth::IssuerCapacity {
                     issuer: "test-issuer".to_owned(),
                     capacity: 16,
                 }],
@@ -8352,7 +8364,7 @@ mod tests {
             };
             assert!(matches!(
                 deny_map.merge_cross_pod_deny("test-issuer", &key.public_key(), entry, Utc::now),
-                buzz_auth::CrossPodMergeResult::Merged
+                colmenis_auth::CrossPodMergeResult::Merged
             ));
             let pubkey_bytes = key.public_key().to_bytes().to_vec();
             assert_eq!(
@@ -8763,7 +8775,7 @@ mod tests {
                         .execute(state.db.pool())
                         .await
                         .expect("insert community");
-                    let community = buzz_core::tenant::CommunityId::from_uuid(id);
+                    let community = colmenis_core::tenant::CommunityId::from_uuid(id);
                     let (agent, owner) = (nostr::Keys::generate(), nostr::Keys::generate());
                     let owner_bytes = owner.public_key().to_bytes();
                     match case {
@@ -8854,10 +8866,10 @@ mod tests {
             AcquireOutcome, HuddleDirectory, HuddleLease, HuddleOwnerRegistry,
             HuddleReleaseOutcome, HuddleRenewOutcome, Ownership, RosterSnapshot,
         };
-        use buzz_core::CommunityId;
-        use buzz_relay_mesh::wire::FencedHeader;
-        use buzz_relay_mesh::MeshError;
-        use buzz_relay_mesh::{
+        use colmenis_core::CommunityId;
+        use colmenis_relay_mesh::wire::FencedHeader;
+        use colmenis_relay_mesh::MeshError;
+        use colmenis_relay_mesh::{
             BoxFuture, InboundHandler, MeshDatagram, MeshStream, MeshStreamFrame,
             RelayPeerTransport, RuntimeId, StreamHello, StreamRecvHalf, StreamSendHalf,
         };
@@ -9386,7 +9398,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("F2a: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("F2a: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
             let community_id = tenant.community();
@@ -9478,7 +9490,7 @@ mod tests {
             use uuid::Uuid;
 
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
@@ -9554,7 +9566,7 @@ mod tests {
             assert!(
                 matches!(
                     &result,
-                    Err(JoinCommitError::Db(buzz_db::DbError::AccessDenied(message)))
+                    Err(JoinCommitError::Db(colmenis_db::DbError::AccessDenied(message)))
                         if message.contains("write-fenced (quiescing)")
                 ),
                 "a quiescing community must reject the join at admission; got: {result:?}"
@@ -9605,7 +9617,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("F2b: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("F2b: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
             let community_id = tenant.community();
@@ -9735,7 +9747,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("F2c: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("F2c: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
 
             // ── Two-channel AutoAddRequired fixture ───────────────────────────
@@ -9813,8 +9825,8 @@ mod tests {
             .await
             .expect("F2c: seed parent membership for joiner");
 
-            let tenant = buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(community_uuid),
+            let tenant = colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(community_uuid),
                 host,
             );
             let community_id = tenant.community();
@@ -9945,7 +9957,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("W9: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("W9: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
             let community_id = tenant.community();
@@ -10077,7 +10089,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("W10: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("W10: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key_a) = seed_audio_fixture(&pool).await;
             let community_id = tenant.community();
@@ -10244,7 +10256,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("W10-reaffirm: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("W10-reaffirm: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
             let community_id = tenant.community();
@@ -10406,7 +10418,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("CW5: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("CW5: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
 
             // Fixture: community + channel — NO membership row for the test key.
@@ -10438,8 +10450,8 @@ mod tests {
             let joiner_bytes = joiner_key.public_key().to_bytes().to_vec();
             let joiner_hex = joiner_key.public_key().to_hex();
 
-            let tenant = buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(community_uuid),
+            let tenant = colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(community_uuid),
                 host,
             );
             let community_id = tenant.community();
@@ -10665,7 +10677,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("CW5-variant: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("CW5-variant: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
 
             // Fixture: community + channel — NO membership row for the joining key.
@@ -10718,8 +10730,8 @@ mod tests {
             let joiner_bytes = joiner_key.public_key().to_bytes().to_vec();
             let joiner_hex = joiner_key.public_key().to_hex();
 
-            let tenant = buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(community_uuid),
+            let tenant = colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(community_uuid),
                 host,
             );
             let community_id = tenant.community();
@@ -10812,10 +10824,13 @@ mod tests {
             // Verify membership via the normal API: role must be 'admin' (the
             // externally-inserted value). If auto-add fires, ON CONFLICT DO UPDATE
             // SET role = 'member' clobbers it — this assertion catches that.
-            let members =
-                buzz_db::channel_members::get_members(state.db.pool(), community_id, channel_id)
-                    .await
-                    .expect("CW5-variant: get_members query");
+            let members = colmenis_db::channel_members::get_members(
+                state.db.pool(),
+                community_id,
+                channel_id,
+            )
+            .await
+            .expect("CW5-variant: get_members query");
 
             assert_eq!(
                 members.len(),
@@ -10884,8 +10899,8 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         #[tokio::test]
         async fn cw8_expiry_after_add_peer_removes_peer_and_cleans_up() {
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::sync::Arc;
 
             let key = nostr::Keys::generate();
@@ -10897,12 +10912,12 @@ mod tests {
 
             let state = audio_test_state().await;
             let audio_rooms = Arc::clone(&state.audio_rooms);
-            let tenant = buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            let tenant = colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
                 "test.local".to_string(),
             );
             let channel_id = uuid::Uuid::new_v4();
-            let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
 
             let (ready_tx, ready_rx) = tokio::sync::oneshot::channel::<()>();
             let conn_cancel = CancellationToken::new();
@@ -11070,13 +11085,13 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         #[tokio::test]
         async fn cw8_post_add_peer_cancel_removes_peer_and_cleans_up_real_db() {
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::sync::Arc;
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("CW8: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("CW8: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
             let community = tenant.community();
@@ -11284,7 +11299,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("CW10: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("CW10: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
             let community_id = tenant.community();
@@ -11461,13 +11476,13 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         #[tokio::test]
         async fn cw10_full_handler_committed_join_produces_exactly_one_leave_event() {
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::sync::Arc;
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("CW10-full: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("CW10-full: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
             let community = tenant.community();
@@ -11700,7 +11715,7 @@ mod tests {
                 decode_control, encode_control, send_clean_close, HuddleControlAcceptor,
                 HuddleControlMsg,
             };
-            use buzz_relay_mesh::{Profile, StreamRole};
+            use colmenis_relay_mesh::{Profile, StreamRole};
 
             let redis_url =
                 std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
@@ -11944,13 +11959,13 @@ mod tests {
         async fn stalled_teardown_does_not_hold_established_socket_open() {
             use crate::connection::terminal_close_delivery_tests::time_to_eof;
             use crate::connection::WS_TERMINAL_FLUSH_TIMEOUT;
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::sync::Arc;
 
             let log = crate::nip_fi_shadow::tests::WouldDenyLog::capture();
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let pool = state.db.pool().clone();
             let (tenant, channel_id, key) = seed_audio_fixture(&pool).await;
@@ -12089,7 +12104,7 @@ mod tests {
             let (tenant, channel_id, key) = seed_audio_fixture(base.db.pool()).await;
             let mut state = (*base).clone();
             let config = Arc::make_mut(&mut state.config);
-            config.nip_fi.mode = buzz_auth::NipFiMode::Shadow;
+            config.nip_fi.mode = colmenis_auth::NipFiMode::Shadow;
             config.nip_fi.communities = crate::nip_fi_config::NipFiCommunities::for_test(
                 &format!("https://{}", tenant.host()),
                 &["https://issuer.test"],
@@ -12145,12 +12160,12 @@ mod tests {
         async fn stalled_archived_exit_cleanup_does_not_hold_socket_open() {
             use crate::connection::terminal_close_delivery_tests::time_to_eof;
             use crate::connection::WS_TERMINAL_FLUSH_TIMEOUT;
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::sync::Arc;
 
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let pool = state.db.pool().clone();
             let (tenant, channel_id, key) = seed_audio_fixture(&pool).await;
@@ -12236,7 +12251,7 @@ mod tests {
         /// A fast refusal hands the socket to a background close and returns.
         /// The connection permit must stay held until that socket ends, or a
         /// client that never answers the Close lets open audio sockets exceed
-        /// `BUZZ_MAX_CONNECTIONS`.
+        /// `COLMENIS_MAX_CONNECTIONS`.
         ///
         /// Mutation: stop the wrapper from joining the background close → the
         /// permit is released while the socket is still open → the
@@ -12245,13 +12260,13 @@ mod tests {
         #[tokio::test]
         async fn background_close_holds_connection_permit_until_socket_ends() {
             use crate::connection::terminal_close_delivery_tests::time_to_eof;
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::sync::Arc;
             use tokio::io::AsyncReadExt as _;
 
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let pool = state.db.pool().clone();
             let (tenant, channel_id, key) = seed_audio_fixture(&pool).await;
@@ -12364,7 +12379,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("F1: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("F1: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
             let community_id = tenant.community();
@@ -12480,7 +12495,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("F2d: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("F2d: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, member_key) = seed_audio_fixture(&pool).await;
             let community_id = tenant.community();
@@ -12565,12 +12580,12 @@ mod tests {
                 let new_member_bytes = new_member_bytes.clone();
                 let inviter = member_key.public_key().to_bytes().to_vec();
                 async move {
-                    buzz_db::channel_members::add_member(
+                    colmenis_db::channel_members::add_member(
                         &pool,
                         community_id,
                         channel_id,
                         &new_member_bytes,
-                        buzz_db::channel_members::MemberRole::Member,
+                        colmenis_db::channel_members::MemberRole::Member,
                         Some(&inviter),
                     )
                     .await
@@ -12580,11 +12595,11 @@ mod tests {
                 let pool = pool.clone();
                 let sender = member_key.public_key().to_bytes();
                 async move {
-                    buzz_db::channel::update_channel(
+                    colmenis_db::channel::update_channel(
                         &pool,
                         community_id,
                         channel_id,
-                        buzz_db::channel::ChannelUpdate {
+                        colmenis_db::channel::ChannelUpdate {
                             join_role: Some("guest".into()),
                             ..Default::default()
                         },
@@ -12697,7 +12712,7 @@ mod tests {
 
             let state = audio_test_state_real_db()
                 .await
-                .expect("F7a: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("F7a: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
             let (tenant, channel_id, alice_key) = seed_audio_fixture(&pool).await;
             let community_id = tenant.community();
@@ -12706,12 +12721,12 @@ mod tests {
             let bob_key = nostr::Keys::generate();
             let bob_bytes = bob_key.public_key().to_bytes().to_vec();
             let bob_hex = bob_key.public_key().to_hex();
-            buzz_db::channel_members::add_member(
+            colmenis_db::channel_members::add_member(
                 &pool,
                 community_id,
                 channel_id,
                 &bob_bytes,
-                buzz_db::channel_members::MemberRole::Member,
+                colmenis_db::channel_members::MemberRole::Member,
                 None,
             )
             .await
@@ -12871,12 +12886,12 @@ mod tests {
             let bob_key = nostr::Keys::generate();
             let bob_bytes = bob_key.public_key().to_bytes().to_vec();
             let bob_hex = bob_key.public_key().to_hex();
-            buzz_db::channel_members::add_member(
+            colmenis_db::channel_members::add_member(
                 &pool,
                 community_id,
                 channel_id,
                 &bob_bytes,
-                buzz_db::channel_members::MemberRole::Member,
+                colmenis_db::channel_members::MemberRole::Member,
                 None,
             )
             .await
@@ -13030,8 +13045,8 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn b0_bootstrap_order_handler_wire_joiner_receives_own_joined_first() {
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use futures_util::StreamExt as _;
             use std::sync::Arc;
 
@@ -13254,10 +13269,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn fix_b_w1_w3_handler_pre_commit_cancel_emits_no_delta() {
-            use buzz_auth::VerifiedAssertion;
-            use buzz_relay_mesh::wire::FencedHeader;
-            use buzz_relay_mesh::MeshError;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
+            use colmenis_relay_mesh::wire::FencedHeader;
+            use colmenis_relay_mesh::MeshError;
             use futures_util::StreamExt as _;
             use std::sync::Arc;
             use tokio::net::TcpListener;
@@ -13267,8 +13282,8 @@ mod tests {
                 AcquireOutcome, HuddleDirectory, HuddleLease, HuddleOwnerRegistry,
                 HuddleReleaseOutcome, HuddleRenewOutcome, Ownership,
             };
-            use buzz_core::CommunityId;
-            use buzz_relay_mesh::RuntimeId;
+            use colmenis_core::CommunityId;
+            use colmenis_relay_mesh::RuntimeId;
             use uuid::Uuid;
 
             // Same FakeLocalOwner as F7b: returns a fixed LocalOwner so no Redis needed.
@@ -13332,12 +13347,12 @@ mod tests {
             let bob_key = nostr::Keys::generate();
             let bob_bytes = bob_key.public_key().to_bytes().to_vec();
             let bob_hex = bob_key.public_key().to_hex();
-            buzz_db::channel_members::add_member(
+            colmenis_db::channel_members::add_member(
                 &pool,
                 community,
                 channel_id,
                 &bob_bytes,
-                buzz_db::channel_members::MemberRole::Member,
+                colmenis_db::channel_members::MemberRole::Member,
                 None,
             )
             .await
@@ -13561,12 +13576,12 @@ mod tests {
             let bob_key = nostr::Keys::generate();
             let bob_bytes = bob_key.public_key().to_bytes().to_vec();
             let bob_hex = bob_key.public_key().to_hex();
-            buzz_db::channel_members::add_member(
+            colmenis_db::channel_members::add_member(
                 &pool,
                 community_id,
                 channel_id,
                 &bob_bytes,
-                buzz_db::channel_members::MemberRole::Member,
+                colmenis_db::channel_members::MemberRole::Member,
                 None,
             )
             .await
@@ -13773,10 +13788,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn f7b_b1_handler_releases_owner_lease_via_real_caller() {
-            use buzz_auth::VerifiedAssertion;
-            use buzz_relay_mesh::wire::FencedHeader;
-            use buzz_relay_mesh::MeshError;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
+            use colmenis_relay_mesh::wire::FencedHeader;
+            use colmenis_relay_mesh::MeshError;
             use futures_util::StreamExt as _;
             use std::sync::Arc;
             use tokio::net::TcpListener;
@@ -13786,8 +13801,8 @@ mod tests {
                 AcquireOutcome, HuddleDirectory, HuddleLease, HuddleOwnerRegistry,
                 HuddleReleaseOutcome, HuddleRenewOutcome, Ownership,
             };
-            use buzz_core::CommunityId;
-            use buzz_relay_mesh::RuntimeId;
+            use colmenis_core::CommunityId;
+            use colmenis_relay_mesh::RuntimeId;
             use uuid::Uuid;
 
             // A scripted HuddleDirectory that returns a fixed LocalOwner ownership.
@@ -14050,10 +14065,10 @@ mod tests {
                 AcquireOutcome, HuddleDirectory, HuddleLease, HuddleOwnerRegistry,
                 HuddleReleaseOutcome, HuddleRenewOutcome, Ownership,
             };
-            use buzz_core::CommunityId;
-            use buzz_relay_mesh::wire::FencedHeader;
-            use buzz_relay_mesh::{MeshError, RuntimeId};
             use chrono::{Duration, Utc};
+            use colmenis_core::CommunityId;
+            use colmenis_relay_mesh::wire::FencedHeader;
+            use colmenis_relay_mesh::{MeshError, RuntimeId};
             use futures_util::StreamExt as _;
             use std::sync::atomic::{AtomicUsize, Ordering};
             use std::sync::Arc;
@@ -14111,7 +14126,7 @@ mod tests {
                     .with_test_directory(Arc::new(CountingDirectory(Arc::clone(&calls))));
             state.mesh.set(mesh).map_err(|_| ()).expect("fresh mesh");
 
-            let assertion = buzz_auth::VerifiedAssertion::for_test(
+            let assertion = colmenis_auth::VerifiedAssertion::for_test(
                 Some(key.public_key()),
                 vec![Utc::now() + Duration::hours(1)],
             );
@@ -14263,7 +14278,7 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn failed_post_cas_verification_is_fenced_and_discards_the_won_lease() {
             use crate::tunnel::directory::{DirectoryError, SessionDirectory};
-            use buzz_relay_mesh::{Profile, RuntimeId};
+            use colmenis_relay_mesh::{Profile, RuntimeId};
 
             let state = audio_test_state_real_db()
                 .await
@@ -14273,7 +14288,7 @@ mod tests {
             let community = tenant.community();
             let redis_url =
                 std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let redis = buzz_pubsub::redis_connection(&redis_url).expect("redis pool");
+            let redis = colmenis_pubsub::redis_connection(&redis_url).expect("redis pool");
             let directory = SessionDirectory::with_db(redis, state.db.clone());
             let (arrived_rx, release) =
                 crate::nip_fi_test_hooks::directory_cas_hook::arm(community);
@@ -14305,7 +14320,9 @@ mod tests {
             );
             let mut blocker = pool.begin().await.expect("blocker tx");
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-                .bind(buzz_db::deletion::community_deletion_lock_key(community))
+                .bind(colmenis_db::deletion::community_deletion_lock_key(
+                    community,
+                ))
                 .execute(&mut *blocker)
                 .await
                 .expect("hold the exclusive deletion lock");
@@ -14349,7 +14366,7 @@ mod tests {
             let relay_url = format!("ws://{}", tenant.host());
             let redis_url =
                 std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let redis = buzz_pubsub::redis_connection(&redis_url).expect("redis pool");
+            let redis = colmenis_pubsub::redis_connection(&redis_url).expect("redis pool");
             let directory =
                 crate::tunnel::directory::SessionDirectory::with_db(redis, state.db.clone());
             let mut mesh =
@@ -14360,7 +14377,7 @@ mod tests {
 
             let deadline = Utc::now() + Duration::seconds(2);
             let assertion =
-                buzz_auth::VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
+                colmenis_auth::VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
             let conn_cancel = tokio_util::sync::CancellationToken::new();
             let (arrived_rx, release) =
                 crate::nip_fi_test_hooks::directory_acquire_hook::arm(community);
@@ -14444,7 +14461,9 @@ mod tests {
             assert_eq!(locked.len(), 1, "exactly the acquire's lease row");
             if stall_release {
                 sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-                    .bind(buzz_db::deletion::community_deletion_lock_key(community))
+                    .bind(colmenis_db::deletion::community_deletion_lock_key(
+                        community,
+                    ))
                     .execute(&mut *blocker)
                     .await
                     .expect("hold the exclusive deletion lock");
@@ -14472,7 +14491,7 @@ mod tests {
             );
             let denial = serde_json::json!({
                 "type": "restricted",
-                "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+                "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
             })
             .to_string();
             assert_eq!(frames, vec![denial], "exactly one canonical expiry denial");
@@ -14504,8 +14523,8 @@ mod tests {
             use axum::extract::ws::WebSocketUpgrade;
             use axum::routing::get;
             use axum::Router;
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::sync::Arc;
             use tokio::net::TcpListener;
             use tokio_tungstenite::connect_async;
@@ -14520,22 +14539,23 @@ mod tests {
             config.require_relay_membership = true;
             config.database_url = db_url.clone();
             config.redis_url = "redis://127.0.0.1:1".to_string();
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool =
+                colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .expect("pubsub"),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
             let media_storage =
-                buzz_media::MediaStorage::new(&config.media).expect("media storage");
+                colmenis_media::MediaStorage::new(&config.media).expect("media storage");
             let (state, _audit_shutdown) = crate::state::AppState::new(
                 config,
                 db,
@@ -14559,8 +14579,8 @@ mod tests {
                 .execute(&pool)
                 .await
                 .expect("F4b-relay: seed community");
-            let tenant = buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(community_uuid),
+            let tenant = colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(community_uuid),
                 host.clone(),
             );
 
@@ -14669,7 +14689,7 @@ mod tests {
 
             let expected = serde_json::json!({
                 "type": "restricted",
-                "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+                "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
             })
             .to_string();
 
@@ -14706,8 +14726,8 @@ mod tests {
             use axum::extract::ws::WebSocketUpgrade;
             use axum::routing::get;
             use axum::Router;
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::sync::Arc;
             use tokio::net::TcpListener;
             use tokio_tungstenite::connect_async;
@@ -14744,8 +14764,8 @@ mod tests {
             .await
             .expect("F4b-channel: seed channel");
 
-            let tenant = buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(community_uuid),
+            let tenant = colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(community_uuid),
                 host.clone(),
             );
 
@@ -14851,7 +14871,7 @@ mod tests {
 
             let expected = serde_json::json!({
                 "type": "restricted",
-                "message": buzz_auth::DenialClass::AuthorizationDenied.nostr_text()
+                "message": colmenis_auth::DenialClass::AuthorizationDenied.nostr_text()
             })
             .to_string();
 
@@ -14907,8 +14927,8 @@ mod tests {
             use axum::extract::ws::WebSocketUpgrade;
             use axum::routing::get;
             use axum::Router;
-            use buzz_auth::VerifiedAssertion;
             use chrono::{Duration, Utc};
+            use colmenis_auth::VerifiedAssertion;
             use std::sync::Arc;
             use tokio::net::TcpListener;
             use tokio_tungstenite::connect_async;
@@ -14996,8 +15016,8 @@ mod tests {
             .await
             .expect("F4b-pml: seed parent membership");
 
-            let community_id = buzz_core::tenant::CommunityId::from_uuid(community_uuid);
-            let tenant = buzz_core::tenant::TenantContext::resolved(community_id, host.clone());
+            let community_id = colmenis_core::tenant::CommunityId::from_uuid(community_uuid);
+            let tenant = colmenis_core::tenant::TenantContext::resolved(community_id, host.clone());
 
             let assertion = VerifiedAssertion::for_test(
                 Some(joiner_key.public_key()),
@@ -15201,7 +15221,7 @@ mod tests {
             }
         }
 
-        fn restricted(class: buzz_auth::DenialClass) -> String {
+        fn restricted(class: colmenis_auth::DenialClass) -> String {
             serde_json::json!({"type": "restricted", "message": class.nostr_text()}).to_string()
         }
 
@@ -15212,7 +15232,7 @@ mod tests {
         async fn fix_4b_parent_membership_lost_with_fi_emits_restricted_wire_frame() {
             assert_eq!(
                 run_auto_add_commit_race(CommitRace::ParentMembershipRevoked).await,
-                restricted(buzz_auth::DenialClass::AuthorizationDenied)
+                restricted(colmenis_auth::DenialClass::AuthorizationDenied)
             );
         }
 
@@ -15223,7 +15243,7 @@ mod tests {
         async fn huddle_link_gone_before_commit_with_fi_emits_authorization_denied() {
             assert_eq!(
                 run_auto_add_commit_race(CommitRace::HuddleLinkDeleted).await,
-                restricted(buzz_auth::DenialClass::AuthorizationDenied)
+                restricted(colmenis_auth::DenialClass::AuthorizationDenied)
             );
         }
 
@@ -15234,7 +15254,7 @@ mod tests {
         async fn join_commit_db_failure_with_fi_emits_authorization_unavailable() {
             assert_eq!(
                 run_auto_add_commit_race(CommitRace::TransactionBackendLost).await,
-                restricted(buzz_auth::DenialClass::AuthorizationUnavailable)
+                restricted(colmenis_auth::DenialClass::AuthorizationUnavailable)
             );
         }
         // ── Cross-pod handler harness (shared by the confirm/bootstrap witnesses) ──
@@ -15252,7 +15272,7 @@ mod tests {
         struct CrossPod {
             state: Arc<crate::state::AppState>,
             pool: sqlx::PgPool,
-            tenant: buzz_core::tenant::TenantContext,
+            tenant: colmenis_core::tenant::TenantContext,
             channel_id: Uuid,
             member_key: nostr::Keys,
             member_hex: String,
@@ -15327,10 +15347,10 @@ mod tests {
             let mut mesh =
                 crate::mesh_boot::MeshHandle::for_test_only(Arc::new(HuddleOwnerRegistry::new()))
                     .await;
-            let membership = buzz_relay_mesh::MeshMembership::new(
-                buzz_relay_mesh::GossipRecord::new(mesh.local_runtime_id, vec![], 1),
+            let membership = colmenis_relay_mesh::MeshMembership::new(
+                colmenis_relay_mesh::GossipRecord::new(mesh.local_runtime_id, vec![], 1),
             );
-            let mut owner_record = buzz_relay_mesh::GossipRecord::new(OWNER_RUNTIME, vec![], 1);
+            let mut owner_record = colmenis_relay_mesh::GossipRecord::new(OWNER_RUNTIME, vec![], 1);
             owner_record.capabilities = owner_caps;
             membership.apply_gossip_record(owner_record);
             mesh.membership = Arc::new(membership);
@@ -15376,7 +15396,7 @@ mod tests {
             conn_cancel: &tokio_util::sync::CancellationToken,
             pre_built: Option<PreBuiltNipFiBundle>,
         ) -> (WsClient, tokio::task::JoinHandle<()>) {
-            use buzz_auth::VerifiedAssertion;
+            use colmenis_auth::VerifiedAssertion;
             use futures_util::StreamExt as _;
 
             let assertion = VerifiedAssertion::for_test(
@@ -15623,7 +15643,7 @@ mod tests {
                 gate.expire(|| {
                     let _ = terminal_tx.try_send(crate::nip_fi_session::denial_frame(
                         crate::nip_fi_session::NipFiWsRoute::Audio,
-                        buzz_auth::DenialClass::AuthorizationDenied,
+                        colmenis_auth::DenialClass::AuthorizationDenied,
                     ));
                 })
                 .await;
@@ -16015,7 +16035,7 @@ mod tests {
         /// registry as production does, and assert it is admitted.
         async fn open_admitted_audio_socket(
             state: &std::sync::Arc<crate::state::AppState>,
-            tenant: buzz_core::tenant::TenantContext,
+            tenant: colmenis_core::tenant::TenantContext,
             channel_id: uuid::Uuid,
             key: &nostr::Keys,
             auth_tag: Option<Vec<String>>,
@@ -16040,11 +16060,11 @@ mod tests {
         /// reading any reply. `assertion` admits it under NIP-FI.
         async fn start_audio_auth(
             state: &std::sync::Arc<crate::state::AppState>,
-            tenant: buzz_core::tenant::TenantContext,
+            tenant: colmenis_core::tenant::TenantContext,
             channel_id: uuid::Uuid,
             key: &nostr::Keys,
             auth_tag: Option<Vec<String>>,
-            assertion: Option<buzz_auth::VerifiedAssertion>,
+            assertion: Option<colmenis_auth::VerifiedAssertion>,
         ) -> (
             tokio_tungstenite::WebSocketStream<
                 tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
@@ -16161,7 +16181,7 @@ mod tests {
             let state = audio_test_state_real_db_with(|c| c.huddle_audio_available = false)
                 .await
                 .expect(
-                    "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                    "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
                 );
             let (tenant, channel_id, key) = seed_audio_fixture(state.db.pool()).await;
             let (mut client, server) =
@@ -16187,7 +16207,7 @@ mod tests {
         /// Adds `key` as a member of the audio fixture's channel.
         async fn add_channel_member(
             pool: &sqlx::PgPool,
-            tenant: &buzz_core::tenant::TenantContext,
+            tenant: &colmenis_core::tenant::TenantContext,
             channel_id: uuid::Uuid,
             key: &nostr::Keys,
         ) {
@@ -16216,12 +16236,12 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn owner_revoke_closes_audio_only_agent() {
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let (tenant, channel_id, bystander) = seed_audio_fixture(state.db.pool()).await;
             let (agent, owner) = (nostr::Keys::generate(), nostr::Keys::generate());
             add_channel_member(state.db.pool(), &tenant, channel_id, &agent).await;
-            let auth_tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+            let auth_tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
                 .expect("sign NIP-OA credential");
             let auth_tag: Vec<String> = serde_json::from_str(&auth_tag).expect("tag JSON");
 
@@ -16370,7 +16390,7 @@ mod tests {
                     }
                     Case::MemberOwner | Case::NonMemberOwner => {}
                 }
-                let assertion = buzz_auth::VerifiedAssertion::for_test(
+                let assertion = colmenis_auth::VerifiedAssertion::for_test(
                     Some(agent.public_key()),
                     vec![chrono::Utc::now() + chrono::Duration::hours(1)],
                 )
@@ -16432,7 +16452,7 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn audio_refuses_agent_whose_owner_link_fails() {
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let (tenant, channel_id, _member) = seed_audio_fixture(state.db.pool()).await;
             let (agent, owner, prior_owner) = (
@@ -16457,7 +16477,7 @@ mod tests {
                 )
                 .await
                 .expect("seed prior owner"));
-            let auth_tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+            let auth_tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
                 .expect("sign NIP-OA credential");
             let auth_tag: Vec<String> = serde_json::from_str(&auth_tag).expect("tag JSON");
 
@@ -16488,7 +16508,7 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn audio_join_rejects_community_banned_member() {
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let (tenant, channel_id, member_key) = seed_audio_fixture(state.db.pool()).await;
             state
@@ -16525,7 +16545,7 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn ban_disconnect_closes_live_audio_socket() {
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let (tenant, channel_id, member_key) = seed_audio_fixture(state.db.pool()).await;
             let community = tenant.community();
@@ -16573,7 +16593,7 @@ mod tests {
             use tokio_tungstenite::tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
             use tokio_tungstenite::tungstenite::Message;
             vec![
-                Message::Text(audio_denial(buzz_auth::DenialClass::AuthorizationDenied).into()),
+                Message::Text(audio_denial(colmenis_auth::DenialClass::AuthorizationDenied).into()),
                 Message::Close(Some(CloseFrame {
                     code: CloseCode::Policy,
                     reason: "authorization denied".into(),
@@ -16588,12 +16608,12 @@ mod tests {
             issuer_first: bool,
         ) -> Vec<tokio_tungstenite::tungstenite::Message> {
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let (tenant, channel_id, member) = seed_audio_fixture(state.db.pool()).await;
             let community = tenant.community();
             let member_bytes = member.public_key().to_bytes();
-            let assertion = buzz_auth::VerifiedAssertion::for_test(
+            let assertion = colmenis_auth::VerifiedAssertion::for_test(
                 Some(member.public_key()),
                 vec![chrono::Utc::now() + chrono::Duration::hours(1)],
             );
@@ -16611,7 +16631,7 @@ mod tests {
                     state.community_connections.disconnect_nip_fi(
                         "test-issuer",
                         &member_bytes,
-                        buzz_auth::DenyScope::WholeKey
+                        colmenis_auth::DenyScope::WholeKey
                     ),
                     1
                 );
@@ -16676,7 +16696,7 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn nip_fi_agent_banned_at_early_check_logs_denied() {
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let (tenant, channel_id, _member) = seed_audio_fixture(state.db.pool()).await;
             let (agent, owner) = (nostr::Keys::generate(), nostr::Keys::generate());
@@ -16692,7 +16712,7 @@ mod tests {
                 )
                 .await
                 .expect("seed ban");
-            let assertion = buzz_auth::VerifiedAssertion::for_test(
+            let assertion = colmenis_auth::VerifiedAssertion::for_test(
                 Some(agent.public_key()),
                 vec![chrono::Utc::now() + chrono::Duration::hours(1)],
             )
@@ -16725,16 +16745,18 @@ mod tests {
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn nip_fi_agent_expiring_at_owner_permit_sends_denial_and_close() {
             let state = audio_test_state_real_db().await.expect(
-                "PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres",
+                "PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres",
             );
             let (tenant, channel_id, _member) = seed_audio_fixture(state.db.pool()).await;
             let community = tenant.community();
             let (agent, owner) = (nostr::Keys::generate(), nostr::Keys::generate());
             add_channel_member(state.db.pool(), &tenant, channel_id, &agent).await;
             let deadline = chrono::Utc::now() + chrono::Duration::seconds(2);
-            let assertion =
-                buzz_auth::VerifiedAssertion::for_test(Some(agent.public_key()), vec![deadline]);
-            let auth_tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
+            let assertion = colmenis_auth::VerifiedAssertion::for_test(
+                Some(agent.public_key()),
+                vec![deadline],
+            );
+            let auth_tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "")
                 .expect("sign NIP-OA credential");
             let auth_tag: Vec<String> = serde_json::from_str(&auth_tag).expect("tag JSON");
 
@@ -16894,7 +16916,7 @@ mod tests {
         let rooms = Arc::new(crate::audio::room::AudioRoomManager::new());
         let session_id = uuid::Uuid::new_v4();
         let _channel_id = session_id;
-        let community_id = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community_id = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let room = rooms.get_or_create(community_id, session_id);
 
         // Add Alice (existing peer, same ingress pod) using the pending variant.
@@ -17146,7 +17168,7 @@ mod tests {
         terminal_tx
             .try_send(crate::nip_fi_session::denial_frame(
                 crate::nip_fi_session::NipFiWsRoute::Audio,
-                buzz_auth::DenialClass::AuthorizationDenied,
+                colmenis_auth::DenialClass::AuthorizationDenied,
             ))
             .expect("queue terminal frame");
         let cancel = CancellationToken::new();
@@ -17188,7 +17210,7 @@ mod tests {
                 tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                 let _ = terminal_tx.try_send(crate::nip_fi_session::denial_frame(
                     crate::nip_fi_session::NipFiWsRoute::Audio,
-                    buzz_auth::DenialClass::AuthorizationDenied,
+                    colmenis_auth::DenialClass::AuthorizationDenied,
                 ));
                 cancel.cancel();
             })
@@ -17222,7 +17244,7 @@ mod tests {
     // is available and works in the test runtime. It is not a seam witness.
     #[tokio::test]
     async fn commit_confirm_send_timeout_fires_on_never_completing_mesh_send() {
-        use buzz_relay_mesh::{
+        use colmenis_relay_mesh::{
             BoxFuture, MeshError, MeshStream, MeshStreamFrame, StreamRecvHalf, StreamSendHalf,
         };
 
@@ -17253,8 +17275,8 @@ mod tests {
 
         // Replicate the production timeout pattern exactly (handler.rs:1282):
         //   tokio::time::timeout(COMMIT_CONFIRM_SEND_TIMEOUT, stream.send_frame(...))
-        let fenced = buzz_relay_mesh::wire::FencedHeader {
-            owner_runtime_id: buzz_relay_mesh::RuntimeId([0u8; 32]),
+        let fenced = colmenis_relay_mesh::wire::FencedHeader {
+            owner_runtime_id: colmenis_relay_mesh::RuntimeId([0u8; 32]),
             session_id: uuid::Uuid::nil(),
             generation: 1,
         };
@@ -17306,7 +17328,7 @@ mod tests {
 
         fn tenant() -> TenantContext {
             TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 "test.local".to_owned(),
             )
         }

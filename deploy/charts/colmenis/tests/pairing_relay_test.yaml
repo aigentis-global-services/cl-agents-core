@@ -7,7 +7,7 @@ templates:
 tests:
   - it: does not render the pairing relay by default
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
@@ -21,12 +21,12 @@ tests:
       - notContains:
           path: spec.template.spec.containers[0].env
           content:
-            name: BUZZ_PAIRING_RELAY_URL
+            name: COLMENIS_PAIRING_RELAY_URL
         template: templates/deployment.yaml
 
   - it: renders and advertises the configured pairing relay
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
@@ -34,7 +34,7 @@ tests:
       s3.accessKey: a
       s3.secretKey: s
       pairingRelay.enabled: true
-      pairingRelay.url: wss://pairing.buzz.xyz
+      pairingRelay.url: wss://pairing.colmenis.example
     asserts:
       - equal:
           path: kind
@@ -49,6 +49,6 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: BUZZ_PAIRING_RELAY_URL
-            value: wss://pairing.buzz.xyz
+            name: COLMENIS_PAIRING_RELAY_URL
+            value: wss://pairing.colmenis.example
         template: templates/deployment.yaml

@@ -13,22 +13,22 @@ mod postgres_tests {
                 .unwrap();
         Arc::get_mut(&mut state).unwrap().nip98_replay =
             Arc::new(SeenOnceReplayGuard(Mutex::new(HashSet::new())));
-        let issuer_policy = buzz_auth::IssuerPolicy::new(
+        let issuer_policy = colmenis_auth::IssuerPolicy::new(
             NIP_FI_ISSUER.to_owned(),
             vec!["https://commands.example".into()],
-            buzz_auth::TokenClass::DedicatedNipFi,
-            buzz_auth::FreshnessClass::OfflineJwt,
+            colmenis_auth::TokenClass::DedicatedNipFi,
+            colmenis_auth::FreshnessClass::OfflineJwt,
             vec![jsonwebtoken::Algorithm::ES256],
             30,
             3600,
             None,
-            buzz_auth::JwksSourceContract::new(format!("{NIP_FI_ISSUER}/jwks"), 300, 86400)
+            colmenis_auth::JwksSourceContract::new(format!("{NIP_FI_ISSUER}/jwks"), 300, 86400)
                 .unwrap(),
         )
         .unwrap();
         let config = Arc::make_mut(&mut Arc::get_mut(&mut state).unwrap().config);
         config.nip_fi.registry.insert(issuer_policy);
-        config.nip_fi.mode = buzz_auth::NipFiMode::Shadow;
+        config.nip_fi.mode = colmenis_auth::NipFiMode::Shadow;
         config.nip_fi_changes = false;
         assert_eq!(
             provision_community(state.clone(), &operator, &host, &owner)
@@ -300,7 +300,10 @@ mod postgres_tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
-        for mode in [buzz_auth::NipFiMode::Off, buzz_auth::NipFiMode::Enforce] {
+        for mode in [
+            colmenis_auth::NipFiMode::Off,
+            colmenis_auth::NipFiMode::Enforce,
+        ] {
             Arc::make_mut(&mut Arc::get_mut(&mut state).unwrap().config)
                 .nip_fi
                 .mode = mode;
@@ -334,7 +337,7 @@ mod postgres_tests {
         // Shadow reports the rollout cohort while the stored flag stays false.
         for (percent, expected) in [(0, false), (100, true)] {
             let config = Arc::make_mut(&mut Arc::get_mut(&mut state).unwrap().config);
-            config.nip_fi.mode = buzz_auth::NipFiMode::Shadow;
+            config.nip_fi.mode = colmenis_auth::NipFiMode::Shadow;
             config.nip_fi.enforce_percent = percent;
             let current = read_json(
                 fresh_upgrade_request(state.clone(), &operator, "GET", &current_path, None).await,
@@ -344,7 +347,7 @@ mod postgres_tests {
         }
         Arc::make_mut(&mut Arc::get_mut(&mut state).unwrap().config)
             .nip_fi
-            .mode = buzz_auth::NipFiMode::Enforce;
+            .mode = colmenis_auth::NipFiMode::Enforce;
         let invalid = fresh_upgrade_request(
             state.clone(),
             &operator,

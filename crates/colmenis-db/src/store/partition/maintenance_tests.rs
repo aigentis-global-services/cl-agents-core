@@ -302,7 +302,7 @@ fn advancement_is_capped_at_the_supported_horizon() {
     }
 }
 
-/// `buzz_partition_create_attempts_total` counts keyed by their `outcome` label.
+/// `colmenis_partition_create_attempts_total` counts keyed by their `outcome` label.
 fn create_attempts(result: &TableMaintenance) -> std::collections::BTreeMap<String, u64> {
     let recorder = metrics_util::debugging::DebuggingRecorder::new();
     let snapshotter = recorder.snapshotter();
@@ -313,7 +313,7 @@ fn create_attempts(result: &TableMaintenance) -> std::collections::BTreeMap<Stri
         .snapshot()
         .into_vec()
         .into_iter()
-        .filter(|(key, ..)| key.key().name() == "buzz_partition_create_attempts_total")
+        .filter(|(key, ..)| key.key().name() == "colmenis_partition_create_attempts_total")
         .map(|(key, _, _, value)| {
             let outcome = key
                 .key()
@@ -1651,8 +1651,11 @@ mod postgres_tests {
     /// Runs every migration in a dedicated database, then the passes a relay
     /// would run at `fixed_now()`. The database is dropped before returning.
     async fn fresh_install_passes() -> Result<FreshInstallPasses> {
-        let database =
-            ScratchDb::create(&crate::test_support::database_url(), "buzz_partition_fresh").await;
+        let database = ScratchDb::create(
+            &crate::test_support::database_url(),
+            "colmenis_partition_fresh",
+        )
+        .await;
         let passes = async {
             let pool = PgPool::connect(database.url()).await?;
             let result = async {

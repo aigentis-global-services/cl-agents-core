@@ -74,7 +74,7 @@ pub(crate) enum PairingDenialTarget<'a> {
 /// the assertion's `nostr_pubkey` claim; a claimless assertion is also a denial.
 ///
 /// This function owns the **entire denial path**: verdict, route-specific denial
-/// frame delivery, `buzz_auth_failures_total{reason="nip_fi_key_mismatch"}`,
+/// frame delivery, `colmenis_auth_failures_total{reason="nip_fi_key_mismatch"}`,
 /// a route-labelled warning (no `iss`/`sub`/raw-assertion fields), auth-state
 /// transition (Root only), and cancellation. Callers must not repeat any of
 /// those effects.
@@ -85,7 +85,7 @@ pub(crate) enum PairingDenialTarget<'a> {
 ///
 /// Returns [`PairingOutcome::Denied`] after performing all denial side-effects.
 pub(crate) async fn enforce_nip_fi_key_pairing(
-    assertion: Option<&buzz_auth::VerifiedAssertion>,
+    assertion: Option<&colmenis_auth::VerifiedAssertion>,
     proven_pubkey: nostr::PublicKey,
     target: PairingDenialTarget<'_>,
 ) -> PairingOutcome {
@@ -101,7 +101,7 @@ pub(crate) async fn enforce_nip_fi_key_pairing(
 
     // Mismatch or claimless assertion — single shared denial branch.
     metrics::counter!(
-        "buzz_auth_failures_total",
+        "colmenis_auth_failures_total",
         "reason" => "nip_fi_key_mismatch"
     )
     .increment(1);
@@ -155,7 +155,7 @@ pub(crate) async fn enforce_nip_fi_key_pairing(
 ///
 /// * Root: a Nostr NOTICE, e.g. `["NOTICE","restricted: authorization denied"]`.
 /// * Audio: `{"type":"restricted","message":"restricted: authorization denied"}`.
-pub(crate) fn denial_frame(route: NipFiWsRoute, class: buzz_auth::DenialClass) -> WsMessage {
+pub(crate) fn denial_frame(route: NipFiWsRoute, class: colmenis_auth::DenialClass) -> WsMessage {
     match route {
         NipFiWsRoute::Root => {
             WsMessage::Text(crate::protocol::RelayMessage::notice(class.nostr_text()).into())
@@ -205,7 +205,7 @@ pub(crate) fn spawn_nip_fi_expiry_task(
         };
         let terminal = || {
             control.expire_authorization(&terminal_ctrl_tx, route);
-            metrics::counter!("buzz_nip_fi_lease_expirations_total").increment(1);
+            metrics::counter!("colmenis_nip_fi_lease_expirations_total").increment(1);
             warn!(
                 route = ?route,
                 "NIP-FI session lease expired — closing connection"
@@ -266,7 +266,7 @@ mod tests {
         let keys = Keys::generate();
         let deadline = Utc::now() + chrono::Duration::hours(1);
         let assertion =
-            buzz_auth::VerifiedAssertion::for_test(Some(keys.public_key()), vec![deadline]);
+            colmenis_auth::VerifiedAssertion::for_test(Some(keys.public_key()), vec![deadline]);
 
         let TestConn {
             conn,
@@ -389,7 +389,7 @@ mod tests {
             frames,
             [denial_frame(
                 NipFiWsRoute::Audio,
-                buzz_auth::DenialClass::AuthorizationDenied
+                colmenis_auth::DenialClass::AuthorizationDenied
             )],
             "exactly one canonical deadline denial must be queued"
         );
@@ -468,7 +468,7 @@ mod tests {
     // ── Characterization: WS key-pairing predicate ───────────────────────────
 
     fn root_conn_with(
-        assertion: Option<buzz_auth::VerifiedAssertion>,
+        assertion: Option<colmenis_auth::VerifiedAssertion>,
     ) -> (
         Arc<crate::connection::ConnectionState>,
         mpsc::Receiver<WsMessage>,
@@ -479,8 +479,11 @@ mod tests {
         (conn, terminal_rx)
     }
 
-    fn assertion_for(key: Option<nostr::PublicKey>) -> buzz_auth::VerifiedAssertion {
-        buzz_auth::VerifiedAssertion::for_test(key, vec![Utc::now() + chrono::Duration::hours(1)])
+    fn assertion_for(key: Option<nostr::PublicKey>) -> colmenis_auth::VerifiedAssertion {
+        colmenis_auth::VerifiedAssertion::for_test(
+            key,
+            vec![Utc::now() + chrono::Duration::hours(1)],
+        )
     }
 
     // Pins: a claimless assertion (no `nostr_pubkey`) is a pairing denial on

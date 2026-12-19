@@ -1,6 +1,6 @@
 //! Permission-scoped NIP-AR queries. Predicates precede pagination and counts.
 use crate::{Db, Result};
-use buzz_core::{
+use colmenis_core::{
     artifact::{ArtifactQuery, ArtifactView},
     CommunityId, StoredEvent,
 };

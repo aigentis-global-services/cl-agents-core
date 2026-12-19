@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use buzz_db::{Db, DbError, DbReadinessOutcome};
+use colmenis_db::{Db, DbError, DbReadinessOutcome};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -32,7 +32,7 @@ const DEPENDENCY_TIMEOUT: Duration = Duration::from_secs(2);
 ///
 /// Slow enough that a pod adds negligible load to a shared dependency, fast
 /// enough that an operator opening `/_status` during an incident reads
-/// something current. Documented in `deploy/charts/buzz/README.md`.
+/// something current. Documented in `deploy/charts/colmenis/README.md`.
 pub const DEPENDENCY_SAMPLE_INTERVAL: Duration = Duration::from_secs(30);
 
 /// The completion-epoch publisher always refreshes at least this frequently.
@@ -49,7 +49,7 @@ const DEPENDENCY_SAMPLE_COMPLETION_REPUBLISH_MAX_INTERVAL: Duration = DEPENDENCY
 /// the sampler itself is not keeping up.
 const DEPENDENCY_SAMPLE_STALE_AFTER: Duration = DEPENDENCY_SAMPLE_INTERVAL.saturating_mul(2);
 
-/// Closed label set exported by `buzz_readiness_checks_total{reason}`.
+/// Closed label set exported by `colmenis_readiness_checks_total{reason}`.
 ///
 /// Readiness answers a local lifecycle question, so this set cannot grow with
 /// the number of shared dependencies the relay talks to.
@@ -93,11 +93,11 @@ impl ReadinessReason {
 /// a transition-owned lifecycle mirror.
 pub(crate) fn record_readiness_probe(reason: ReadinessReason) {
     metrics::counter!(
-        "buzz_readiness_checks_total",
+        "colmenis_readiness_checks_total",
         "reason" => reason.label(),
     )
     .increment(1);
-    metrics::gauge!("buzz_readiness_state", "check" => "overall").set(if reason.is_ready() {
+    metrics::gauge!("colmenis_readiness_state", "check" => "overall").set(if reason.is_ready() {
         1.0
     } else {
         0.0
@@ -369,7 +369,7 @@ where
 
 /// PING the shared command connection. The `pool_*` outcome labels predate
 /// the shared connection and are kept so existing dashboards keep matching.
-async fn redis_check(pool: &buzz_pubsub::RedisConnection, deadline: Instant) -> RedisOutcome {
+async fn redis_check(pool: &colmenis_pubsub::RedisConnection, deadline: Instant) -> RedisOutcome {
     let mut connection = pool.clone();
     let ping = async {
         redis::cmd("PING")
@@ -394,7 +394,7 @@ async fn deletion_catalog_check(db: &Db, deadline: Instant) -> DeletionCatalogOu
     )
 }
 
-fn classify_deletion_catalog_result(result: buzz_db::Result<()>) -> DeletionCatalogOutcome {
+fn classify_deletion_catalog_result(result: colmenis_db::Result<()>) -> DeletionCatalogOutcome {
     match result {
         Err(DbError::Sqlx(sqlx::Error::PoolTimedOut)) => DeletionCatalogOutcome::OperationTimeout,
         Err(error) => {
@@ -410,7 +410,7 @@ pub(crate) trait DependencyEvaluator: Send + Sync {
     async fn evaluate(
         &self,
         db: &Db,
-        redis_pool: &buzz_pubsub::RedisConnection,
+        redis_pool: &colmenis_pubsub::RedisConnection,
     ) -> DependencyReport;
 }
 
@@ -421,7 +421,7 @@ impl DependencyEvaluator for ProductionDependencyEvaluator {
     async fn evaluate(
         &self,
         db: &Db,
-        redis_pool: &buzz_pubsub::RedisConnection,
+        redis_pool: &colmenis_pubsub::RedisConnection,
     ) -> DependencyReport {
         let deadline = Instant::now() + DEPENDENCY_TIMEOUT;
         evaluate_dependencies(
@@ -508,7 +508,7 @@ impl DependencyDiagnostics {
     /// The completion timestamp is written last, once the cache already serves
     /// this report, so the gauge can never describe a sample `/_status` is not
     /// yet answering with.
-    pub(crate) async fn sample(&self, db: &Db, redis_pool: &buzz_pubsub::RedisConnection) {
+    pub(crate) async fn sample(&self, db: &Db, redis_pool: &colmenis_pubsub::RedisConnection) {
         let report = self.evaluator.evaluate(db, redis_pool).await;
         record_dependency_report(&report);
         let sample = DependencySample {
@@ -612,7 +612,7 @@ pub fn start_dependency_sampler_and_completion_publisher(
 async fn run_dependency_sampler_for_diagnostics(
     diagnostics: Arc<DependencyDiagnostics>,
     db: Db,
-    redis_pool: buzz_pubsub::RedisConnection,
+    redis_pool: colmenis_pubsub::RedisConnection,
     sample_interval: Duration,
     cancel: CancellationToken,
 ) {
@@ -666,7 +666,7 @@ async fn run_dependency_sample_completion_publisher_for_diagnostics(
 /// this pod only samples every [`DEPENDENCY_SAMPLE_INTERVAL`].
 fn record_dependency_report(report: &DependencyReport) {
     metrics::histogram!(
-        "buzz_readiness_check_duration_seconds",
+        "colmenis_readiness_check_duration_seconds",
         "check" => "overall",
     )
     .record(report.total_duration.as_secs_f64());
@@ -687,14 +687,14 @@ fn record_dependency_report(report: &DependencyReport) {
 /// Publishes the Unix time the cached report completed.
 ///
 /// A completion timestamp rather than an age, because age then belongs to the
-/// query — `time() - buzz_readiness_dependency_sample_completed_timestamp_seconds`
+/// query — `time() - colmenis_readiness_dependency_sample_completed_timestamp_seconds`
 /// — and grows on its own while this pod is wedged. A gauge carrying the age
 /// needs a writer to advance it, so the one failure it most needs to expose, a
 /// sampler that stopped running, is the one that would freeze it at its last
 /// value and read as permanently fresh. A completed sample is the only thing
 /// that may advance this epoch; the independent publisher only re-emits the
 /// stored value so the series survives gauge idle-eviction. This keeps the
-/// `buzz_storage_sweep_age_seconds` convention that absence means
+/// `colmenis_storage_sweep_age_seconds` convention that absence means
 /// "not yet sampled" rather than "fresh".
 ///
 fn dependency_sample_completion_epoch_seconds(completed_at: SystemTime) -> u64 {
@@ -705,19 +705,19 @@ fn dependency_sample_completion_epoch_seconds(completed_at: SystemTime) -> u64 {
 }
 
 fn publish_dependency_sample_completion_metric(epoch_seconds: u64) {
-    metrics::gauge!("buzz_readiness_dependency_sample_completed_timestamp_seconds")
+    metrics::gauge!("colmenis_readiness_dependency_sample_completed_timestamp_seconds")
         .set(epoch_seconds as f64);
 }
 
 fn record_dependency_attempt(dependency: &'static str, outcome: &'static str, duration: Duration) {
     metrics::counter!(
-        "buzz_readiness_dependency_checks_total",
+        "colmenis_readiness_dependency_checks_total",
         "dependency" => dependency,
         "outcome" => outcome,
     )
     .increment(1);
     metrics::histogram!(
-        "buzz_readiness_check_duration_seconds",
+        "colmenis_readiness_check_duration_seconds",
         "check" => dependency,
     )
     .record(duration.as_secs_f64());
@@ -765,7 +765,7 @@ mod tests {
     }
 
     fn gauge_value(snapshot: &Snapshot, check: &str) -> f64 {
-        let value = exact_metric(snapshot, "buzz_readiness_state", &[("check", check)])
+        let value = exact_metric(snapshot, "colmenis_readiness_state", &[("check", check)])
             .expect("readiness gauge");
         let DebugValue::Gauge(value) = value else {
             panic!("readiness state must be a gauge");
@@ -894,7 +894,7 @@ mod tests {
         assert!(matches!(
             exact_metric(
                 &after_failure,
-                "buzz_readiness_checks_total",
+                "colmenis_readiness_checks_total",
                 &[("reason", "ready")]
             ),
             Some(DebugValue::Counter(1))
@@ -903,7 +903,7 @@ mod tests {
             matches!(
                 exact_metric(
                     &after_failure,
-                    "buzz_readiness_dependency_checks_total",
+                    "colmenis_readiness_dependency_checks_total",
                     &[("dependency", "redis"), ("outcome", "pool_timeout")]
                 ),
                 Some(DebugValue::Counter(1))
@@ -914,7 +914,7 @@ mod tests {
             assert!(
                 exact_metric(
                     &after_failure,
-                    "buzz_readiness_state",
+                    "colmenis_readiness_state",
                     &[("check", dependency)]
                 )
                 .is_none(),
@@ -931,7 +931,7 @@ mod tests {
         assert!(matches!(
             exact_metric(
                 &after_shutdown,
-                "buzz_readiness_checks_total",
+                "colmenis_readiness_checks_total",
                 &[("reason", "shutting_down")]
             ),
             Some(DebugValue::Counter(1))
@@ -953,17 +953,19 @@ mod tests {
         let snapshot = snapshotter.snapshot().into_vec();
 
         assert!(snapshot.iter().all(|(key, _, _, _)| {
-            key.key().name() != "buzz_readiness_dependency_checks_total"
-                && key.key().name() != "buzz_readiness_check_duration_seconds"
+            key.key().name() != "colmenis_readiness_dependency_checks_total"
+                && key.key().name() != "colmenis_readiness_check_duration_seconds"
         }));
     }
 
     /// A `Db` and a Redis pool on a closed port. The scripted evaluators below
     /// never touch either, so no connection is ever attempted; they exist only
     /// to satisfy the production `sample` signature.
-    fn unreachable_dependencies() -> (Db, buzz_pubsub::RedisConnection) {
-        let pool = sqlx::PgPool::connect_lazy("postgres://127.0.0.1:1/buzz").expect("lazy pg pool");
-        let redis_pool = buzz_pubsub::redis_connection("redis://127.0.0.1:1").expect("redis pool");
+    fn unreachable_dependencies() -> (Db, colmenis_pubsub::RedisConnection) {
+        let pool =
+            sqlx::PgPool::connect_lazy("postgres://127.0.0.1:1/colmenis").expect("lazy pg pool");
+        let redis_pool =
+            colmenis_pubsub::redis_connection("redis://127.0.0.1:1").expect("redis pool");
         (Db::from_pool(pool), redis_pool)
     }
 
@@ -974,7 +976,7 @@ mod tests {
         async fn evaluate(
             &self,
             _db: &Db,
-            _redis_pool: &buzz_pubsub::RedisConnection,
+            _redis_pool: &colmenis_pubsub::RedisConnection,
         ) -> DependencyReport {
             self.0
         }
@@ -991,7 +993,7 @@ mod tests {
         async fn evaluate(
             &self,
             _db: &Db,
-            _redis_pool: &buzz_pubsub::RedisConnection,
+            _redis_pool: &colmenis_pubsub::RedisConnection,
         ) -> DependencyReport {
             self.started.notify_one();
             self.release.notified().await;
@@ -1059,7 +1061,7 @@ mod tests {
     fn sample_completion_metric_write(snapshot: &Snapshot) -> Option<u64> {
         exact_metric(
             snapshot,
-            "buzz_readiness_dependency_sample_completed_timestamp_seconds",
+            "colmenis_readiness_dependency_sample_completed_timestamp_seconds",
             &[],
         )
         .map(|value| {
@@ -1080,7 +1082,7 @@ mod tests {
 
     fn sample_completion_metric_value_from_scrape(scrape: &str) -> Option<u64> {
         scrape.lines().find_map(|line| {
-            line.strip_prefix("buzz_readiness_dependency_sample_completed_timestamp_seconds ")
+            line.strip_prefix("colmenis_readiness_dependency_sample_completed_timestamp_seconds ")
                 .and_then(|value| value.parse::<f64>().ok())
                 .map(|value| value as u64)
         })
@@ -1089,7 +1091,7 @@ mod tests {
     fn sample_completion_metric_type_from_scrape(scrape: &str) -> Option<&str> {
         scrape.lines().find_map(|line| {
             line.strip_prefix(
-                "# TYPE buzz_readiness_dependency_sample_completed_timestamp_seconds ",
+                "# TYPE colmenis_readiness_dependency_sample_completed_timestamp_seconds ",
             )
         })
     }
@@ -1121,7 +1123,7 @@ mod tests {
     /// The scrape-side half of the same question. Freshness is published as the
     /// Unix time the cached report completed, written only by a completed
     /// sample, so the age belongs to the query
-    /// (`time() - buzz_readiness_dependency_sample_completed_timestamp_seconds`)
+    /// (`time() - colmenis_readiness_dependency_sample_completed_timestamp_seconds`)
     /// and grows on its own while this pod is wedged. A gauge carrying the age
     /// instead would need a writer to advance it, so the one failure it most
     /// needs to expose — a sampler that stopped — is the one that would freeze
@@ -1282,7 +1284,7 @@ mod tests {
         metrics::with_local_recorder(&recorder, || {
             runtime.block_on(async {
                 let mut state = crate::state::tests::test_state_with_unreachable_database_url(
-                    "postgres://127.0.0.1:1/buzz",
+                    "postgres://127.0.0.1:1/colmenis",
                 )
                 .await;
                 let sample_started = Arc::new(tokio::sync::Notify::new());
@@ -1472,7 +1474,7 @@ mod tests {
             metadata: &metrics::Metadata<'_>,
         ) -> metrics::Gauge {
             let gauge = self.inner.register_gauge(key, metadata);
-            if key.name() == "buzz_readiness_dependency_sample_completed_timestamp_seconds" {
+            if key.name() == "colmenis_readiness_dependency_sample_completed_timestamp_seconds" {
                 metrics::Gauge::from_arc(Arc::new(ParkingGauge {
                     inner: gauge,
                     park: Arc::clone(&self.park),

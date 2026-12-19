@@ -17,7 +17,7 @@ use crate::{
     test_support::database_url,
 };
 
-async fn app_state(db: buzz_db::Db, pool: &PgPool) -> (Arc<AppState>, AuditShutdownHandle) {
+async fn app_state(db: colmenis_db::Db, pool: &PgPool) -> (Arc<AppState>, AuditShutdownHandle) {
     let mut config = Config::for_test();
     config.database_url = database_url();
     config.redis_url =
@@ -26,20 +26,22 @@ async fn app_state(db: buzz_db::Db, pool: &PgPool) -> (Arc<AppState>, AuditShutd
     config.require_auth_token = false;
     config.require_relay_membership = false;
 
-    let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("create Redis pool");
+    let redis_pool =
+        colmenis_pubsub::redis_connection(&config.redis_url).expect("create Redis pool");
     let pubsub = Arc::new(
-        buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+        colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
             .await
             .expect("create pubsub manager"),
     );
-    let audit = buzz_audit::AuditService::new(pool.clone());
-    let auth = buzz_auth::AuthService::new(config.auth.clone());
-    let search = buzz_search::SearchService::new(pool.clone());
-    let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+    let audit = colmenis_audit::AuditService::new(pool.clone());
+    let auth = colmenis_auth::AuthService::new(config.auth.clone());
+    let search = colmenis_search::SearchService::new(pool.clone());
+    let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
         db.clone(),
-        buzz_workflow::WorkflowConfig::default(),
+        colmenis_workflow::WorkflowConfig::default(),
     ));
-    let media_storage = buzz_media::MediaStorage::new(&config.media).expect("create media storage");
+    let media_storage =
+        colmenis_media::MediaStorage::new(&config.media).expect("create media storage");
 
     let (state, audit_shutdown) = AppState::new(
         config,
@@ -174,7 +176,7 @@ async fn webhook_admission_enforces_owner_ban_tenant_scope_and_lookup_failure() 
     let pool = PgPool::connect(&database_url())
         .await
         .expect("connect to isolated PostgreSQL test database");
-    let db = buzz_db::Db::from_pool(pool.clone());
+    let db = colmenis_db::Db::from_pool(pool.clone());
 
     let community_a = Uuid::new_v4();
     let community_b = Uuid::new_v4();
@@ -268,7 +270,7 @@ async fn webhook_admission_enforces_owner_ban_tenant_scope_and_lookup_failure() 
     assert_eq!(workflow_run_count(&pool, community_a, workflow_id).await, 1);
 
     db.ban_community_member(
-        buzz_core::CommunityId::from_uuid(community_a),
+        colmenis_core::CommunityId::from_uuid(community_a),
         &owner_pubkey,
         &actor_pubkey,
         None,
@@ -299,7 +301,7 @@ async fn webhook_admission_enforces_owner_ban_tenant_scope_and_lookup_failure() 
 
     assert!(db
         .unban_community_member(
-            buzz_core::CommunityId::from_uuid(community_a),
+            colmenis_core::CommunityId::from_uuid(community_a),
             &owner_pubkey,
             &actor_pubkey,
         )

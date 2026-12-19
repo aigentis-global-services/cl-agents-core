@@ -1,16 +1,16 @@
 [package]
-name = "buzz-audit"
+name = "colmenis-audit"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Hash-chain audit log for Buzz"
+description = "Hash-chain audit log for Colmenis"
 
 [dependencies]
-buzz-core = { workspace = true }
-buzz-db = { workspace = true }
-buzz-datastore-tracing = { workspace = true }
+colmenis-core = { workspace = true }
+colmenis-db = { workspace = true }
+colmenis-datastore-tracing = { workspace = true }
 sqlx        = { workspace = true }
 tokio       = { workspace = true }
 serde       = { workspace = true }

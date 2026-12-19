@@ -136,7 +136,7 @@ pub async fn discover_databricks_models(cfg: &Config) -> Result<Vec<ModelEntry>,
 }
 
 /// Discover Databricks models while storing PKCE credentials under an explicit
-/// cache root. `None` preserves buzz-agent's production cache location.
+/// cache root. `None` preserves colmenis-agent's production cache location.
 pub async fn discover_databricks_models_with_cache_dir(
     cfg: &Config,
     cache_dir: Option<&Path>,
@@ -1909,7 +1909,7 @@ mod tests {
 
     #[test]
     fn v2_parse_curates_known_name_and_passes_unknown_through() {
-        // buzz-agent's real discovery contract: the endpoint id IS the name the
+        // colmenis-agent's real discovery contract: the endpoint id IS the name the
         // API returns. A known id gets its manifest label; an unknown id stays raw.
         let json = serde_json::json!({
             "endpoints": [

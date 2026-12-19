@@ -6,6 +6,10 @@ use super::*;
 use crate::{
     android_attestation::testing::TestAttestationVerifier,
     authority::MemoryAuthorityStore,
+    config::{
+        DELEGATE_AUDIENCE, ENROLL_AUDIENCE, REVOKE_DELEGATION_AUDIENCE,
+        REVOKE_INSTALLATION_AUDIENCE, ROTATE_ENDPOINT_AUDIENCE,
+    },
     grant::{GrantKey, GrantKeyring},
     token::{TokenKey, TokenKeyring},
 };
@@ -68,6 +72,14 @@ fn gateway_with(
     attestation: Option<Arc<dyn AndroidAttestationVerifier>>,
     signed_calls_per_window: i64,
 ) -> Gateway {
+    gateway_for(attestation, signed_calls_per_window, Audiences::default())
+}
+
+fn gateway_for(
+    attestation: Option<Arc<dyn AndroidAttestationVerifier>>,
+    signed_calls_per_window: i64,
+    audiences: Audiences,
+) -> Gateway {
     let fcm = Arc::new(FakeFcm::default());
     let grant_keyring =
         Arc::new(GrantKeyring::new(vec![GrantKey::new("test", &[1; 32]).unwrap()]).unwrap());
@@ -80,7 +92,7 @@ fn gateway_with(
         application: Arc::new(ApplicationRuntime {
             app_attest: Arc::new(
                 AppAttestVerifier::new(
-                    "TEAMID.com.example.buzz".into(),
+                    "TEAMID.com.example.colmenis".into(),
                     include_bytes!("../tests/fixtures/apple-app-attestation-root.pem").to_vec(),
                 )
                 .unwrap(),
@@ -101,6 +113,7 @@ fn gateway_with(
         )),
         now: fixed_now,
         accepting: Arc::new(AtomicBool::new(true)),
+        audiences: Arc::new(audiences),
     });
     Gateway {
         app,
@@ -183,11 +196,15 @@ impl Phone {
 /// The transcript whose digest the phone uses as the attestation challenge.
 /// It takes no key: a Keystore key is generated from this digest.
 fn enroll_transcript(ch: &Challenge, endpoint: &str) -> String {
+    enroll_transcript_for(ch, endpoint, ENROLL_AUDIENCE)
+}
+
+fn enroll_transcript_for(ch: &Challenge, endpoint: &str, audience: &str) -> String {
     transcript(
         ANDROID_ENROLL_DOMAIN,
         &AndroidEnrollTranscript {
             v: 1,
-            audience: ENROLL_AUDIENCE,
+            audience,
             challenge_id: ch.id,
             challenge: &ch.text,
             endpoint,
@@ -220,6 +237,33 @@ async fn enroll(g: &Gateway, phone: &Phone) -> uuid::Uuid {
         .unwrap()
         .parse()
         .unwrap()
+}
+
+// The audience a phone signs is the gateway's configured one, never a fixed host.
+#[tokio::test]
+async fn android_enrollment_is_signed_for_the_configured_audience() {
+    let audiences = Audiences::for_origin("https://push.dev.example");
+    let g = gateway_for(
+        Some(Arc::new(TestAttestationVerifier) as _),
+        1_000,
+        audiences.clone(),
+    );
+    let phone = Phone::new(7);
+    for (audience, accepted) in [(ENROLL_AUDIENCE, false), (audiences.enroll.as_str(), true)] {
+        let ch = challenge(&g.app).await;
+        let signed = enroll_transcript_for(&ch, FCM_TOKEN, audience);
+        let body = json!({
+            "v": 1, "challenge_id": ch.id, "challenge": ch.text,
+            "android_attestation": phone.chain(&signed),
+            "endpoint": FCM_TOKEN, "endpoint_epoch": 1, "expires_at": NOW + 600,
+        });
+        let (status, body) = post(&g.app, "/v1/installations", &body).await;
+        assert_eq!(
+            status == StatusCode::CREATED,
+            accepted,
+            "{audience}: {status} {body}"
+        );
+    }
 }
 
 /// An installation call after enrollment.

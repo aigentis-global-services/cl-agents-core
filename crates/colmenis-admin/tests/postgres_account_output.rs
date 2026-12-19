@@ -1,7 +1,7 @@
 //! The workflow emits one JSON document; direct account cleanup emits NDJSON.
-use buzz_db::entity_deletion::{NewEntityStage, NextStage, StageTransition};
-use buzz_db::user_deletion::UserDeletionInventory;
-use buzz_db::Db;
+use colmenis_db::entity_deletion::{NewEntityStage, NextStage, StageTransition};
+use colmenis_db::user_deletion::UserDeletionInventory;
+use colmenis_db::Db;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use std::process::Output;
@@ -13,16 +13,16 @@ const RELAY: &str = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f
 const TARGET: &str = "c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5";
 
 async fn cli(url: &str, args: &[&str]) -> Output {
-    let binary = std::env::var_os("NEXTEST_BIN_EXE_buzz_admin")
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_buzz-admin").into());
+    let binary = std::env::var_os("NEXTEST_BIN_EXE_colmenis_admin")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_colmenis-admin").into());
     let output = tokio::time::timeout(
         Duration::from_secs(20),
         Command::new(binary)
             .arg("user-deletions")
             .args(args)
             .env("DATABASE_URL", url)
-            .env("BUZZ_DB_POOL_SIZE", "2")
-            .env("BUZZ_RELAY_PRIVATE_KEY", format!("{:064x}", 1))
+            .env("COLMENIS_DB_POOL_SIZE", "2")
+            .env("COLMENIS_RELAY_PRIVATE_KEY", format!("{:064x}", 1))
             .env_remove("RELAY_OPERATOR_PUBKEYS")
             .env_remove("RELAY_OWNER_PUBKEY")
             .kill_on_drop(true)
@@ -42,12 +42,12 @@ async fn cli(url: &str, args: &[&str]) -> Output {
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn account_workflow_stdout_is_one_document_and_direct_output_remains_ndjson() {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap();
     let pool = PgPool::connect(&url).await.unwrap();
     let db = Db::from_pool(pool.clone());
-    if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+    if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
         db.migrate().await.unwrap();
     }
     let community = Uuid::new_v4();

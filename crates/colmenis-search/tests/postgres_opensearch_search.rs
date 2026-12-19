@@ -3,7 +3,7 @@
 //! The shared [`search_suite`] cases run against OpenSearch, then sync tests
 //! write through the database layer's normal paths and wait for the indexer.
 //! Run locally with `just test-search`, or through `scripts/postgres-test-run.sh
-//! -p buzz-search --tests` with OpenSearch at `BUZZ_TEST_OPENSEARCH_URL`
+//! -p colmenis-search --tests` with OpenSearch at `COLMENIS_TEST_OPENSEARCH_URL`
 //! (default `http://localhost:9200`; `docker compose --profile search up -d opensearch`).
 
 mod search_suite;
@@ -43,16 +43,16 @@ search_suite_tests! {
 
 use std::time::Duration;
 
-use buzz_core::CommunityId;
-use buzz_db::channel::{ChannelType, ChannelVisibility};
-use buzz_db::event::ThreadMetadataParams;
-use buzz_db::search_outbox::SearchDocument;
-use buzz_db::user_deletion::content_batches::ContentBatchOptions;
-use buzz_db::user_deletion::ExecutionMode;
-use buzz_db::{search_outbox, Db, DbConfig, DeletionTarget};
-use buzz_search::indexer::{Indexer, IndexerError};
-use buzz_search::opensearch::{OpenSearchConfig, SearchIndex, MAPPING_VERSION};
-use buzz_search::{ChannelScope, SearchMode, SearchQuery, SearchService, SearchSort};
+use colmenis_core::CommunityId;
+use colmenis_db::channel::{ChannelType, ChannelVisibility};
+use colmenis_db::event::ThreadMetadataParams;
+use colmenis_db::search_outbox::SearchDocument;
+use colmenis_db::user_deletion::content_batches::ContentBatchOptions;
+use colmenis_db::user_deletion::ExecutionMode;
+use colmenis_db::{search_outbox, Db, DbConfig, DeletionTarget};
+use colmenis_search::indexer::{Indexer, IndexerError};
+use colmenis_search::opensearch::{OpenSearchConfig, SearchIndex, MAPPING_VERSION};
+use colmenis_search::{ChannelScope, SearchMode, SearchQuery, SearchService, SearchSort};
 use nostr::{Event, EventBuilder, Keys, Kind, Tag, Timestamp};
 use opensearch::http::transport::Transport;
 use opensearch::indices::{IndicesCreateParts, IndicesExistsParts};
@@ -62,7 +62,7 @@ use uuid::Uuid;
 const TEST_OPENSEARCH_URL: &str = "http://localhost:9200";
 
 fn opensearch_url() -> String {
-    std::env::var("BUZZ_TEST_OPENSEARCH_URL").unwrap_or_else(|_| TEST_OPENSEARCH_URL.into())
+    std::env::var("COLMENIS_TEST_OPENSEARCH_URL").unwrap_or_else(|_| TEST_OPENSEARCH_URL.into())
 }
 
 /// A database layer with the search outbox on, as the relay runs it when
@@ -81,7 +81,7 @@ async fn unsynced_db() -> Db {
     let (pool, _) = search_suite::setup().await;
     pool.close().await;
     Db::new(&DbConfig {
-        database_url: std::env::var("BUZZ_TEST_DATABASE_URL")
+        database_url: std::env::var("COLMENIS_TEST_DATABASE_URL")
             .unwrap_or_else(|_| search_suite::TEST_DB_URL.into()),
         ..DbConfig::default()
     })
@@ -153,7 +153,7 @@ async fn search(
     service: &SearchService,
     community: CommunityId,
     q: &str,
-) -> Result<buzz_search::SearchResult, buzz_search::SearchError> {
+) -> Result<colmenis_search::SearchResult, colmenis_search::SearchError> {
     service
         .search(&SearchQuery {
             community,
@@ -196,7 +196,7 @@ async fn admitted_messages_become_searchable() {
         .begin_event_write_transaction(community)
         .await
         .expect("begin");
-    buzz_db::event::insert_event_in_transaction(
+    colmenis_db::event::insert_event_in_transaction(
         &mut tx,
         &message(&keys, "syncword rolled back"),
         None,
@@ -386,7 +386,7 @@ async fn a_rejected_bulk_item_is_parked_without_blocking_its_community() {
     assert_eq!(queued_events(&db).await, vec![*oversized.id.as_bytes()]);
     // Parked rows do not count toward the backfill threshold.
     assert!(
-        buzz_db::search_backfill::outbox_below(db.pool(), 1)
+        colmenis_db::search_backfill::outbox_below(db.pool(), 1)
             .await
             .expect("outbox_below"),
         "a parked row must not pause backfill"
@@ -685,7 +685,7 @@ async fn an_edited_message_matches_its_current_text() {
 
 /// Account deletion scrubs a message another person replied to and erases
 /// the rest; neither matches its text afterwards, and the reply still does.
-/// It runs as `buzz-admin user-deletions` does, without the outbox enabled:
+/// It runs as `colmenis-admin user-deletions` does, without the outbox enabled:
 /// the messages reach the index through the backfill.
 #[tokio::test]
 #[ignore = "requires Postgres and OpenSearch"]
@@ -870,7 +870,7 @@ async fn stored_messages_are_backfilled_newest_first_and_resume() {
             .await
             .expect("marker");
     assert!(completed.is_none(), "the backfill is still running");
-    let progress = buzz_db::search_backfill::progress(db.pool())
+    let progress = colmenis_db::search_backfill::progress(db.pool())
         .await
         .expect("progress");
     assert!(progress.contains(&(community, false)), "{progress:?}");
@@ -889,7 +889,7 @@ async fn stored_messages_are_backfilled_newest_first_and_resume() {
     assert_eq!(restarted.backfill().await.expect("backfill"), 1);
     drain(&restarted, &index).await;
     assert_eq!(restarted.backfill().await.expect("backfill"), 0);
-    let progress = buzz_db::search_backfill::progress(db.pool())
+    let progress = colmenis_db::search_backfill::progress(db.pool())
         .await
         .expect("progress");
     assert!(progress.contains(&(community, true)), "{progress:?}");
@@ -984,7 +984,7 @@ async fn the_indexer_backfills_on_its_own() {
     let mut indexer = start();
     let service = SearchService::with_opensearch(db.pool().clone(), index.clone());
     wait_until_found(&index, &service, community, "autoword", 5).await;
-    let progress = buzz_db::search_backfill::progress(db.pool())
+    let progress = colmenis_db::search_backfill::progress(db.pool())
         .await
         .expect("progress");
     assert!(progress.contains(&(community, true)), "{progress:?}");
@@ -1025,7 +1025,7 @@ async fn no_community_reports_a_complete_backfill_while_it_runs_again() {
     let _recorder = metrics::set_default_local_recorder(&recorder);
     // What a scrape reports for the community, if anything.
     let complete = |community: CommunityId| {
-        let series = format!("buzz_search_backfill_complete{{community=\"{community}\"}} ");
+        let series = format!("colmenis_search_backfill_complete{{community=\"{community}\"}} ");
         scrape
             .render()
             .lines()
@@ -1508,7 +1508,7 @@ async fn next_version(db: &Db) -> i64 {
 /// the microseconds [`set_clock_skew`] last set, through a function on
 /// their own search path. Nothing else on these connections changes.
 async fn skewed_clock_db() -> Db {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .unwrap_or_else(|_| search_suite::TEST_DB_URL.into());
     let setup = Db::new(&DbConfig {
         database_url: url.clone(),
@@ -1517,11 +1517,11 @@ async fn skewed_clock_db() -> Db {
     .await
     .expect("connect database layer");
     for statement in [
-        "CREATE SCHEMA IF NOT EXISTS buzz_test_clock",
-        "CREATE TABLE IF NOT EXISTS buzz_test_clock.skew (micros BIGINT NOT NULL)",
-        "CREATE OR REPLACE FUNCTION buzz_test_clock.clock_timestamp() RETURNS timestamptz \
+        "CREATE SCHEMA IF NOT EXISTS colmenis_test_clock",
+        "CREATE TABLE IF NOT EXISTS colmenis_test_clock.skew (micros BIGINT NOT NULL)",
+        "CREATE OR REPLACE FUNCTION colmenis_test_clock.clock_timestamp() RETURNS timestamptz \
          LANGUAGE sql AS $$ SELECT pg_catalog.clock_timestamp() + make_interval(secs => \
-         (SELECT coalesce(max(micros), 0) FROM buzz_test_clock.skew) / 1000000.0) $$",
+         (SELECT coalesce(max(micros), 0) FROM colmenis_test_clock.skew) / 1000000.0) $$",
     ] {
         sqlx::query(statement)
             .execute(setup.pool())
@@ -1531,7 +1531,7 @@ async fn skewed_clock_db() -> Db {
     let separator = if url.contains('?') { '&' } else { '?' };
     Db::new(&DbConfig {
         database_url: format!(
-            "{url}{separator}options=-c%20search_path%3Dbuzz_test_clock%2Cpg_catalog%2Cpublic"
+            "{url}{separator}options=-c%20search_path%3Dcolmenis_test_clock%2Cpg_catalog%2Cpublic"
         ),
         ..DbConfig::default()
     })
@@ -1542,8 +1542,8 @@ async fn skewed_clock_db() -> Db {
 /// Run every `clock_timestamp()` of a [`skewed_clock_db`] `micros` ahead.
 async fn set_clock_skew(db: &Db, micros: i64) {
     sqlx::query(
-        "WITH cleared AS (DELETE FROM buzz_test_clock.skew) \
-         INSERT INTO buzz_test_clock.skew (micros) VALUES ($1)",
+        "WITH cleared AS (DELETE FROM colmenis_test_clock.skew) \
+         INSERT INTO colmenis_test_clock.skew (micros) VALUES ($1)",
     )
     .bind(micros)
     .execute(db.pool())
@@ -2190,7 +2190,7 @@ async fn transient_parked_retry_failure_rotates_behind_other_communities() {
     // Plant a much higher external version for `stuck_msg` in OpenSearch so
     // retrying `stuck` fails transiently with HTTP 409.
     proxy.set(Bulk::Pass).await;
-    let future_doc = buzz_db::search_outbox::SearchDocument {
+    let future_doc = colmenis_db::search_outbox::SearchDocument {
         event_id: *stuck_msg.id.as_bytes(),
         kind: i32::from(stuck_msg.kind.as_u16()),
         pubkey: stuck_msg.pubkey.to_bytes(),
@@ -2272,7 +2272,7 @@ async fn drain_failure_in_one_community_does_not_starve_parked_retry_in_another(
     db.insert_event(failing, &fail_msg, None)
         .await
         .expect("insert failing");
-    let future_doc = buzz_db::search_outbox::SearchDocument {
+    let future_doc = colmenis_db::search_outbox::SearchDocument {
         event_id: *fail_msg.id.as_bytes(),
         kind: i32::from(fail_msg.kind.as_u16()),
         pubkey: fail_msg.pubkey.to_bytes(),

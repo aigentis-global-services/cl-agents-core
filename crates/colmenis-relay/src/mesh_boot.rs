@@ -1,11 +1,11 @@
-//! Relay startup wiring for the inter-relay mesh (`BUZZ_MESH` seam).
+//! Relay startup wiring for the inter-relay mesh (`COLMENIS_MESH` seam).
 //!
 //! [`boot_mesh`] is the ONLY place the relay constructs mesh machinery. It
-//! returns `None` — and touches nothing — when `BUZZ_MESH=off`, so mesh-off
+//! returns `None` — and touches nothing — when `COLMENIS_MESH=off`, so mesh-off
 //! deployments stay byte-identical to a relay built before this module
 //! existed. When enabled, it:
 //!
-//! 1. binds the iroh endpoint on `BUZZ_MESH_BIND_ADDR` (boot-unique keypair =
+//! 1. binds the iroh endpoint on `COLMENIS_MESH_BIND_ADDR` (boot-unique keypair =
 //!    boot-unique `RuntimeId`),
 //! 2. publishes a relay-key-attested [`ReadyRecord`] to the Redis ready
 //!    registry and starts the readiness-gated heartbeat,
@@ -22,10 +22,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use buzz_relay_mesh::endpoint::MeshEndpoint;
-use buzz_relay_mesh::gossip::GossipRecord;
-use buzz_relay_mesh::registry::{ReadyRecord, ReadyRegistry};
-use buzz_relay_mesh::{
+use colmenis_relay_mesh::endpoint::MeshEndpoint;
+use colmenis_relay_mesh::gossip::GossipRecord;
+use colmenis_relay_mesh::registry::{ReadyRecord, ReadyRegistry};
+use colmenis_relay_mesh::{
     GoodbyeReason, InboundHandler, MeshDatagram, MeshMembership, MeshRuntime, MeshStatus,
     MeshStream, Profile, RelayMeshMembership, RelayPeerTransport, RuntimeId, StreamHello,
     StreamRole,
@@ -206,10 +206,10 @@ impl MeshHandle {
     ) -> Self {
         use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
-        use buzz_relay_mesh::gossip::GossipRecord;
+        use colmenis_relay_mesh::gossip::GossipRecord;
 
         let loopback = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
-        let endpoint = buzz_relay_mesh::endpoint::MeshEndpoint::bind(loopback)
+        let endpoint = colmenis_relay_mesh::endpoint::MeshEndpoint::bind(loopback)
             .await
             .expect("for_test_only: loopback endpoint");
         let runtime_id = endpoint.runtime_id();
@@ -224,7 +224,7 @@ impl MeshHandle {
                 &self,
                 _to: RuntimeId,
                 _dgram: MeshDatagram,
-            ) -> Result<(), buzz_relay_mesh::MeshError> {
+            ) -> Result<(), colmenis_relay_mesh::MeshError> {
                 Ok(())
             }
             fn open_session_stream(
@@ -233,18 +233,19 @@ impl MeshHandle {
                 _hello: StreamHello,
             ) -> std::pin::Pin<
                 Box<
-                    dyn std::future::Future<Output = Result<MeshStream, buzz_relay_mesh::MeshError>>
-                        + Send
+                    dyn std::future::Future<
+                            Output = Result<MeshStream, colmenis_relay_mesh::MeshError>,
+                        > + Send
                         + '_,
                 >,
             > {
-                Box::pin(async { Err(buzz_relay_mesh::MeshError::Transport("noop".into())) })
+                Box::pin(async { Err(colmenis_relay_mesh::MeshError::Transport("noop".into())) })
             }
             fn set_inbound(&self, _handler: Box<dyn InboundHandler>) {}
         }
 
         let transport: Arc<dyn RelayPeerTransport> = Arc::new(NoopTransport);
-        let pool = buzz_pubsub::redis_connection("redis://127.0.0.1:1") // never dialed
+        let pool = colmenis_pubsub::redis_connection("redis://127.0.0.1:1") // never dialed
             .expect("for_test_only: lazy redis connection");
 
         MeshHandle {
@@ -311,7 +312,7 @@ impl MeshHandle {
 /// - `HuddleControl` streams → [`HuddleControlAcceptor::accept_inbound`]
 ///   (owner-side register/unregister control loop).
 /// - `ReliableStream` streams → [`ReliableStreamRouter::accept_inbound`], then
-///   either the `BUZZ_MESH_DEMO_ECHO` consumer (testbed evidence runs: echo
+///   either the `COLMENIS_MESH_DEMO_ECHO` consumer (testbed evidence runs: echo
 ///   every validated `Data` frame back) or accept/log/close (default — no
 ///   product session consumer is wired yet).
 ///
@@ -404,7 +405,7 @@ pub fn wire_mesh_consumers(
     }));
 }
 
-/// `BUZZ_MESH_DEMO_ECHO` consumer: echo every validated `Data` frame back to
+/// `COLMENIS_MESH_DEMO_ECHO` consumer: echo every validated `Data` frame back to
 /// the sender. A transport/session-routing smoke for cross-pod evidence runs —
 /// each echoed frame proves fenced validation (Redis directory hit included)
 /// on the owner and delivery in both mesh directions. Not a product flow.
@@ -485,7 +486,7 @@ pub(crate) async fn run_demo_echo(
 }
 
 /// Wire protocol version advertised in registry/gossip records.
-const PROTO_VERSION: u16 = buzz_relay_mesh::WIRE_VERSION as u16;
+const PROTO_VERSION: u16 = colmenis_relay_mesh::WIRE_VERSION as u16;
 
 /// Capabilities advertised by this build. All three tunnel profiles ship in
 /// the same binary, so the list is static.
@@ -499,11 +500,11 @@ pub(crate) fn capabilities() -> Vec<String> {
 }
 
 /// Addresses peers should dial, in preference order:
-/// `BUZZ_MESH_ADVERTISE_ADDR` (explicit, classic-LB shapes) →
+/// `COLMENIS_MESH_ADVERTISE_ADDR` (explicit, classic-LB shapes) →
 /// `POD_IP` + actual bound port (k8s Downward API, zero RBAC) →
 /// every IP transport addr the endpoint reports (dev/local).
 fn advertise_addrs(endpoint: &MeshEndpoint) -> Vec<String> {
-    if let Ok(addr) = std::env::var("BUZZ_MESH_ADVERTISE_ADDR") {
+    if let Ok(addr) = std::env::var("COLMENIS_MESH_ADVERTISE_ADDR") {
         let addr = addr.trim().to_string();
         if !addr.is_empty() {
             return vec![addr];
@@ -523,22 +524,22 @@ fn advertise_addrs(endpoint: &MeshEndpoint) -> Vec<String> {
     ip_addrs.iter().map(|sock| sock.to_string()).collect()
 }
 
-/// Boot the mesh, or return `None` when `BUZZ_MESH=off`.
+/// Boot the mesh, or return `None` when `COLMENIS_MESH=off`.
 ///
 /// Never fatal to relay startup by policy? No — a *misconfigured* enabled mesh
 /// fails loudly (bind failure, Redis unreachable at publish). An operator who
-/// sets `BUZZ_MESH=on` wants the mesh or wants to know why not; silently
+/// sets `COLMENIS_MESH=on` wants the mesh or wants to know why not; silently
 /// booting meshless would be the same class of bug as silently dropping to a
 /// default tenant.
 pub async fn boot_mesh(
     config: &Config,
-    redis_pool: buzz_pubsub::RedisConnection,
-    db: buzz_db::Db,
+    redis_pool: colmenis_pubsub::RedisConnection,
+    db: colmenis_db::Db,
     relay_keypair: &nostr::Keys,
     shutting_down: Arc<AtomicBool>,
 ) -> anyhow::Result<Option<MeshHandle>> {
     if !config.mesh.enabled {
-        tracing::info!("mesh disabled (BUZZ_MESH is not 'on') — single-instance behavior");
+        tracing::info!("mesh disabled (COLMENIS_MESH is not 'on') — single-instance behavior");
         return Ok(None);
     }
 
@@ -593,7 +594,7 @@ pub async fn boot_mesh(
     // The heartbeat is shutdown-gated only. Readiness terms deliberately do
     // not gate mesh publication; shutdown clears the record.
     let hb_flag = Arc::clone(&shutting_down);
-    buzz_relay_mesh::runtime::spawn_registry_heartbeat(
+    colmenis_relay_mesh::runtime::spawn_registry_heartbeat(
         registry.clone(),
         ready_record,
         Arc::new(move || !hb_flag.load(Ordering::Relaxed)),
@@ -656,7 +657,7 @@ pub async fn boot_mesh(
 mod tests {
     use super::*;
 
-    /// BUZZ_MESH=off must be a hard no-op: no endpoint bind, no Redis write,
+    /// COLMENIS_MESH=off must be a hard no-op: no endpoint bind, no Redis write,
     /// no background task — `boot_mesh` returns `None` before touching
     /// anything. The Redis pool here points nowhere routable; if the off path
     /// ever reached Redis this test would hang/fail.
@@ -664,10 +665,10 @@ mod tests {
     async fn mesh_off_boots_nothing() {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
         config.mesh.enabled = false;
-        let pool = buzz_pubsub::redis_connection("redis://127.0.0.1:1") // unroutable
+        let pool = colmenis_pubsub::redis_connection("redis://127.0.0.1:1") // unroutable
             .unwrap();
         let keys = nostr::Keys::generate();
-        let db = buzz_db::Db::from_pool(
+        let db = colmenis_db::Db::from_pool(
             sqlx::postgres::PgPoolOptions::new()
                 .max_connections(1)
                 .connect_lazy("postgres://unused:unused@127.0.0.1:1/unused") // sadscan:disable np.postgres.1
@@ -703,9 +704,9 @@ mod tests {
                     let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
                     config.mesh.enabled = true;
                     config.mesh.bind_addr = "127.0.0.1:0".parse().unwrap();
-                    let pool = buzz_pubsub::redis_connection("redis://127.0.0.1:1") // refused
+                    let pool = colmenis_pubsub::redis_connection("redis://127.0.0.1:1") // refused
                         .unwrap();
-                    let db = buzz_db::Db::from_pool(
+                    let db = colmenis_db::Db::from_pool(
                         sqlx::postgres::PgPoolOptions::new()
                             .max_connections(1)
                             .connect_lazy("postgres://unused:unused@127.0.0.1:1/unused") // sadscan:disable np.postgres.1
@@ -745,22 +746,25 @@ mod tests {
         assert_eq!(get(CURRENT_METRIC, "mesh_initial_reconcile"), None);
     }
 
-    /// Blocker fix (Wren review of 8b077fdb): absent `BUZZ_MESH`, the mesh is
+    /// Blocker fix (Wren review of 8b077fdb): absent `COLMENIS_MESH`, the mesh is
     /// OFF — an env-untouched image upgrade must not bind or write Redis.
     #[test]
     fn mesh_defaults_off_when_env_absent() {
-        // `Config::from_env` in the test env has no BUZZ_MESH set unless a
+        // `Config::from_env` in the test env has no COLMENIS_MESH set unless a
         // caller exported it; assert the fail-safe reading.
-        if std::env::var("BUZZ_MESH").is_ok() {
+        if std::env::var("COLMENIS_MESH").is_ok() {
             return; // externally forced — skip rather than assert a lie
         }
         let config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
-        assert!(!config.mesh.enabled, "BUZZ_MESH absent must mean mesh off");
+        assert!(
+            !config.mesh.enabled,
+            "COLMENIS_MESH absent must mean mesh off"
+        );
     }
 
     use std::sync::Mutex;
 
-    use buzz_relay_mesh::{
+    use colmenis_relay_mesh::{
         BoxFuture, FencedHeader, MeshError, MeshStreamFrame, StreamRecvHalf, StreamSendHalf,
     };
 
@@ -811,7 +815,7 @@ mod tests {
     /// Returning to recv_frame after a tick loses that state and closes the stream.
     #[tokio::test(start_paused = true)]
     async fn demo_echo_retains_pending_receive_across_housekeeping_ticks() {
-        let pool = buzz_pubsub::redis_connection("redis://127.0.0.1:1").expect("test pool");
+        let pool = colmenis_pubsub::redis_connection("redis://127.0.0.1:1").expect("test pool");
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         let (resume_tx, resume_rx) = tokio::sync::oneshot::channel();
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -855,7 +859,7 @@ mod tests {
     fn session_hello(sender: RuntimeId, profile: Profile) -> StreamHello {
         StreamHello {
             sender,
-            role: buzz_relay_mesh::StreamRole::Session {
+            role: colmenis_relay_mesh::StreamRole::Session {
                 fenced: FencedHeader {
                     session_id: uuid::Uuid::nil(),
                     generation: 1,
@@ -955,7 +959,7 @@ mod tests {
     #[tokio::test]
     async fn wired_datagram_consumer_shares_the_handle_fence() {
         struct NoopTransport;
-        impl buzz_relay_mesh::RelayPeerTransport for NoopTransport {
+        impl colmenis_relay_mesh::RelayPeerTransport for NoopTransport {
             fn send_datagram(&self, _to: RuntimeId, _dgram: MeshDatagram) -> Result<(), MeshError> {
                 Ok(())
             }
@@ -973,7 +977,7 @@ mod tests {
 
         let dispatcher = MeshInboundDispatcher::default();
         let fence = Arc::new(crate::audio::mesh::GenerationFloor::new());
-        let pool = buzz_pubsub::redis_connection("redis://127.0.0.1:1") // never dialed
+        let pool = colmenis_pubsub::redis_connection("redis://127.0.0.1:1") // never dialed
             .unwrap();
         wire_mesh_consumers(
             &dispatcher,

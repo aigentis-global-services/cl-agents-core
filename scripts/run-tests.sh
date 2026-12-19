@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# run-tests.sh — Run Buzz test suite
+# run-tests.sh — Run Colmenis test suite
 # =============================================================================
 # Usage:
 #   ./scripts/run-tests.sh              # run all tests (default)
@@ -40,12 +40,12 @@ if [[ -f ".env" ]]; then
   set +o allexport
 else
   # Use defaults matching docker-compose.yml
-  export DATABASE_URL="postgres://buzz:buzz_dev@localhost:5432/buzz" # sadscan:disable np.postgres.1
+  export DATABASE_URL="postgres://colmenis:colmenis_dev@localhost:5432/colmenis" # sadscan:disable np.postgres.1
   export PGHOST=localhost
   export PGPORT=5432
-  export PGUSER=buzz
-  export PGPASSWORD=buzz_dev
-  export PGDATABASE=buzz
+  export PGUSER=colmenis
+  export PGPASSWORD=colmenis_dev
+  export PGDATABASE=colmenis
   export REDIS_URL="redis://localhost:6379"
 fi
 
@@ -78,249 +78,249 @@ ensure_infra() {
 run_unit_tests() {
   section "Unit Tests (no infra required)"
 
-  run_test_step "buzz-core tests" \
-    cargo test -p buzz-core --lib -- --nocapture
+  run_test_step "colmenis-core tests" \
+    cargo test -p colmenis-core --lib -- --nocapture
 
-  run_test_step "buzz-audit tests" \
-    cargo test -p buzz-audit --lib -- --nocapture
+  run_test_step "colmenis-audit tests" \
+    cargo test -p colmenis-audit --lib -- --nocapture
 
-  run_test_step "buzz-auth unit tests" \
-    cargo test -p buzz-auth --lib -- --nocapture
+  run_test_step "colmenis-auth unit tests" \
+    cargo test -p colmenis-auth --lib -- --nocapture
 
   # Mesh JWKS proxy-bypass regression: infra-free loopback I/O with
   # child-process environment isolation. --lib does not select its binary.
   # Keep this fallback in step with `just test-unit`.
-  run_test_step "buzz-auth mesh JWKS proxy regression" \
-    cargo test -p buzz-auth --test mesh_jwks_proxy -- --nocapture
+  run_test_step "colmenis-auth mesh JWKS proxy regression" \
+    cargo test -p colmenis-auth --test mesh_jwks_proxy -- --nocapture
 
   # Cross-pod disconnect payload tests (NIP-FI and community archive fence;
   # infra-free). Mirrors `just test-unit`.
-  run_test_step "buzz-pubsub conn_control tests" \
-    cargo test -p buzz-pubsub --lib conn_control::tests:: -- --nocapture
+  run_test_step "colmenis-pubsub conn_control tests" \
+    cargo test -p colmenis-pubsub --lib conn_control::tests:: -- --nocapture
 
   # Pub/sub keepalive against a scripted fake Redis (infra-free). Mirrors
   # `just test-unit`.
-  run_test_step "buzz-pubsub keepalive tests" \
-    cargo test -p buzz-pubsub --lib -- --nocapture keepalive::tests:: subscriber::tests::keepalive:: \
+  run_test_step "colmenis-pubsub keepalive tests" \
+    cargo test -p colmenis-pubsub --lib -- --nocapture keepalive::tests:: subscriber::tests::keepalive:: \
       cache_invalidation::tests::subscriber_drops_socket_when_pong_withheld
 
   # Shared Redis connection timeout bounds (loopback fake peers; infra-free).
   # Mirrors `just test-unit`.
-  run_test_step "buzz-pubsub connection tests" \
-    cargo test -p buzz-pubsub --lib connection::tests:: -- --nocapture
+  run_test_step "colmenis-pubsub connection tests" \
+    cargo test -p colmenis-pubsub --lib connection::tests:: -- --nocapture
 
   # A retain past a full subscriber command queue (no Redis dialed;
   # infra-free). Mirrors `just test-unit`.
-  run_test_step "buzz-pubsub full-queue retain test" \
-    cargo test -p buzz-pubsub --lib -- --exact --nocapture \
+  run_test_step "colmenis-pubsub full-queue retain test" \
+    cargo test -p colmenis-pubsub --lib -- --exact --nocapture \
       tests::queue_full_retain_does_not_wait_and_schedules_reconciliation
 
   # NIP-FI deny-store keys and `until` rounding (infra-free). Mirrors
   # `just test-unit`.
-  run_test_step "buzz-pubsub NIP-FI deny store tests" \
-    cargo test -p buzz-pubsub --lib nip_fi_command_replay::tests:: -- --nocapture
+  run_test_step "colmenis-pubsub NIP-FI deny store tests" \
+    cargo test -p colmenis-pubsub --lib nip_fi_command_replay::tests:: -- --nocapture
 
-  run_test_step "buzz-voice tests" \
-    cargo test -p buzz-voice --lib -- --nocapture
+  run_test_step "colmenis-voice tests" \
+    cargo test -p colmenis-voice --lib -- --nocapture
 
   # Inter-relay mesh crate (infra-free). Mirrors `just test-unit`.
-  run_test_step "buzz-relay-mesh tests" \
-    cargo test -p buzz-relay-mesh -- --nocapture
+  run_test_step "colmenis-relay-mesh tests" \
+    cargo test -p colmenis-relay-mesh -- --nocapture
 
-  run_test_step "buzz-cli tests" \
-    cargo test -p buzz-cli -- --nocapture
+  run_test_step "colmenis-cli tests" \
+    cargo test -p colmenis-cli -- --nocapture
 
-  run_test_step "buzz-ws-client tests" \
-    cargo test -p buzz-ws-client -- --nocapture
+  run_test_step "colmenis-ws-client tests" \
+    cargo test -p colmenis-ws-client -- --nocapture
 
-  run_test_step "buzz-pairing-cli tests" \
-    cargo test -p buzz-pairing-cli -- --nocapture
+  run_test_step "colmenis-pairing-cli tests" \
+    cargo test -p colmenis-pairing-cli -- --nocapture
 
-  # buzz-sdk builder/validation unit tests: pure event-builder and input
+  # colmenis-sdk builder/validation unit tests: pure event-builder and input
   # validation, no infra. Mirrors the nextest path in `just test-unit` — the
   # two lists must stay in step. `--lib` matches the nextest invocation and
   # avoids the full-package rustdoc dependency-resolution flake.
-  run_test_step "buzz-sdk unit tests" \
-    cargo test -p buzz-sdk --lib -- --nocapture
+  run_test_step "colmenis-sdk unit tests" \
+    cargo test -p colmenis-sdk --lib -- --nocapture
 
-  # buzz-workflow unit tests (infra-free). Mirrors `just test-unit`.
-  run_test_step "buzz-workflow unit tests" \
-    cargo test -p buzz-workflow --lib -- --nocapture
+  # colmenis-workflow unit tests (infra-free). Mirrors `just test-unit`.
+  run_test_step "colmenis-workflow unit tests" \
+    cargo test -p colmenis-workflow --lib -- --nocapture
 
   # Deletion workflow/unit tests; Postgres cases remain ignored here.
   # Mirrors the nextest path in `just test-unit`.
-  run_test_step "buzz-deletion unit tests" \
-    cargo test -p buzz-deletion --lib -- --nocapture
+  run_test_step "colmenis-deletion unit tests" \
+    cargo test -p colmenis-deletion --lib -- --nocapture
 
   # Keep the relay-to-agent trust-boundary regressions in the fallback path
   # when cargo-nextest is unavailable.
-  run_test_step "buzz-acp tests" \
-    cargo test -p buzz-acp -- --nocapture
+  run_test_step "colmenis-acp tests" \
+    cargo test -p colmenis-acp -- --nocapture
 
   # Keep MCP lifecycle coverage in step with the nextest path.
-  run_test_step "buzz-dev-mcp tests" \
-    cargo test -p buzz-dev-mcp -- --nocapture
+  run_test_step "colmenis-dev-mcp tests" \
+    cargo test -p colmenis-dev-mcp -- --nocapture
 
   run_test_step "agent boundary tests (Colmenis)" \
     cargo test -p agent-boundary -p sprig -- --nocapture
 
-  # buzz-db migrator/lint unit tests (no infra): guard the embedded-migrator
+  # colmenis-db migrator/lint unit tests (no infra): guard the embedded-migrator
   # invariant (exactly the consolidated 0001; cutover/backfill stays an operator
   # script, not startup state) and the tenant-scoping lints. The Postgres-backed
-  # buzz-db tests are #[ignore]d; nothing here (or in integration mode below,
-  # which runs `cargo test -p buzz-db` without --ignored) runs them — they need a
+  # colmenis-db tests are #[ignore]d; nothing here (or in integration mode below,
+  # which runs `cargo test -p colmenis-db` without --ignored) runs them — they need a
   # separate isolated-DB gate, so --lib keeps this step infra-free.
-  run_test_step "buzz-db unit tests" \
-    cargo test -p buzz-db --lib -- --nocapture
-  run_test_step "buzz-db source-policy tests" \
-    cargo test -p buzz-db --test observability_source -- --nocapture
+  run_test_step "colmenis-db unit tests" \
+    cargo test -p colmenis-db --lib -- --nocapture
+  run_test_step "colmenis-db source-policy tests" \
+    cargo test -p colmenis-db --test observability_source -- --nocapture
 
-  # buzz-search unit tests (no infra); its Postgres suite runs in the
+  # colmenis-search unit tests (no infra); its Postgres suite runs in the
   # PostgreSQL lane.
-  run_test_step "buzz-search unit tests" \
-    cargo test -p buzz-search --lib -- --nocapture
+  run_test_step "colmenis-search unit tests" \
+    cargo test -p colmenis-search --lib -- --nocapture
 
-  run_test_step "buzz-media storage snapshot serialization test" \
-    cargo test -p buzz-media --lib bucket_index::tests::bucket_snapshot_json_round_trip_preserves_community_keys -- --exact --nocapture
+  run_test_step "colmenis-media storage snapshot serialization test" \
+    cargo test -p colmenis-media --lib bucket_index::tests::bucket_snapshot_json_round_trip_preserves_community_keys -- --exact --nocapture
 
-  run_test_step "buzz-admin storage snapshot tests" \
-    cargo test -p buzz-admin storage_snapshot -- --nocapture
+  run_test_step "colmenis-admin storage snapshot tests" \
+    cargo test -p colmenis-admin storage_snapshot -- --nocapture
 
-  run_test_step "buzz-admin community archive command tests" \
-    cargo test -p buzz-admin communities -- --nocapture
+  run_test_step "colmenis-admin community archive command tests" \
+    cargo test -p colmenis-admin communities -- --nocapture
 
-  run_test_step "buzz-admin partition audit outcome contract test" \
-    cargo test -p buzz-admin tests::partition_audit_outcomes_keep_their_json_names_and_exit_codes -- --exact --nocapture
+  run_test_step "colmenis-admin partition audit outcome contract test" \
+    cargo test -p colmenis-admin tests::partition_audit_outcomes_keep_their_json_names_and_exit_codes -- --exact --nocapture
 
-  run_test_step "buzz-admin NIP-FI binding command tests" \
-    cargo test -p buzz-admin nip_fi::tests -- --nocapture
+  run_test_step "colmenis-admin NIP-FI binding command tests" \
+    cargo test -p colmenis-admin nip_fi::tests -- --nocapture
 
-  run_test_step "buzz-admin NIP-FI policy command tests" \
-    cargo test -p buzz-admin nip_fi_policy::tests -- --nocapture
+  run_test_step "colmenis-admin NIP-FI policy command tests" \
+    cargo test -p colmenis-admin nip_fi_policy::tests -- --nocapture
 
-  run_test_step "buzz-admin user-deletion intake command tests" \
-    cargo test -p buzz-admin user_deletions::tests -- --nocapture
+  run_test_step "colmenis-admin user-deletion intake command tests" \
+    cargo test -p colmenis-admin user_deletions::tests -- --nocapture
 
   # Multi-tenant conformance gate: independent replay checker + golden
-  # fixtures (buzz-conformance). Pure in-process trace replay, no infra.
-  run_test_step "buzz-conformance tests" \
-    cargo test -p buzz-conformance -- --nocapture
+  # fixtures (colmenis-conformance). Pure in-process trace replay, no infra.
+  run_test_step "colmenis-conformance tests" \
+    cargo test -p colmenis-conformance -- --nocapture
 
-  run_test_step "buzz-push-gateway tests" \
-    cargo test -p buzz-push-gateway -- --nocapture
-  run_test_step "buzz-push-gateway personal development tests" \
-    cargo test -p buzz-push-gateway --features personal-dev-app-attest -- --nocapture
+  run_test_step "colmenis-push-gateway tests" \
+    cargo test -p colmenis-push-gateway -- --nocapture
+  run_test_step "colmenis-push-gateway personal development tests" \
+    cargo test -p colmenis-push-gateway --features personal-dev-app-attest -- --nocapture
 
   # Kubernetes backend provider: pure decision layers driven by a fake
   # substrate, no cluster. Mirrors the nextest path in `just test-unit` —
   # the two lists must stay in step or the fallback silently covers less.
-  run_test_step "buzz-backend-kubernetes tests" \
-    cargo test -p buzz-backend-kubernetes -- --nocapture
+  run_test_step "colmenis-backend-kubernetes tests" \
+    cargo test -p colmenis-backend-kubernetes -- --nocapture
 
   # Keep fallback parity with `just test-unit`: one LaunchDarkly-feature run
-  # exercises both default and feature-gated buzz-feature-flags tests.
-  run_test_step "buzz-feature-flags tests (launchdarkly)" \
-    cargo test -p buzz-feature-flags --features launchdarkly -- --nocapture
+  # exercises both default and feature-gated colmenis-feature-flags tests.
+  run_test_step "colmenis-feature-flags tests (launchdarkly)" \
+    cargo test -p colmenis-feature-flags --features launchdarkly -- --nocapture
 
-  # buzz-agent model-capabilities corpus: the Rust half of the cross-language
+  # colmenis-agent model-capabilities corpus: the Rust half of the cross-language
   # drift guard. model_capabilities.rs embeds scripts/model-capabilities.json +
   # scripts/normative-corpus.json via include_str! and replays the full locked
   # corpus as pure in-process tests (no infra). Mirrors the nextest path in
   # `just test-unit` — the two lists must stay in step.
-  run_test_step "buzz-agent unit tests" \
-    cargo test -p buzz-agent --lib -- --nocapture
+  run_test_step "colmenis-agent unit tests" \
+    cargo test -p colmenis-agent --lib -- --nocapture
 
   # ACP author-gate and queue tests are pure unit tests. Keep this fallback in
   # step with `just test-unit`; ignored lifecycle tests run elsewhere.
-  run_test_step "buzz-acp unit tests" \
-    cargo test -p buzz-acp --lib -- --nocapture
+  run_test_step "colmenis-acp unit tests" \
+    cargo test -p colmenis-acp --lib -- --nocapture
 
   # Mirror the relay filters from `just test-unit`: the three handler modules,
   # storage-snapshot helpers, readiness and router unit suites, and the single
   # scoped admission regression in state::tests, plus the REQ lifecycle tests.
-  run_test_step "buzz-relay push runtime tests" \
-    cargo test -p buzz-relay --lib push_runtime:: -- --nocapture
+  run_test_step "colmenis-relay push runtime tests" \
+    cargo test -p colmenis-relay --lib push_runtime:: -- --nocapture
 
-  run_test_step "buzz-relay operator listener tests" \
-    cargo test -p buzz-relay --lib operator_listener::tests:: -- --nocapture
+  run_test_step "colmenis-relay operator listener tests" \
+    cargo test -p colmenis-relay --lib operator_listener::tests:: -- --nocapture
 
-  run_test_step "buzz-relay channel authorization tests" \
-    cargo test -p buzz-relay --lib handlers::channel_authz:: -- --nocapture
+  run_test_step "colmenis-relay channel authorization tests" \
+    cargo test -p colmenis-relay --lib handlers::channel_authz:: -- --nocapture
 
-  run_test_step "buzz-relay moderation authorization tests" \
-    cargo test -p buzz-relay --lib handlers::moderation_authz:: -- --nocapture
+  run_test_step "colmenis-relay moderation authorization tests" \
+    cargo test -p colmenis-relay --lib handlers::moderation_authz:: -- --nocapture
 
-  run_test_step "buzz-relay side-effects helper tests" \
-    cargo test -p buzz-relay --lib handlers::side_effects::tests:: -- --nocapture
+  run_test_step "colmenis-relay side-effects helper tests" \
+    cargo test -p colmenis-relay --lib handlers::side_effects::tests:: -- --nocapture
 
-  run_test_step "buzz-relay coalesced refresh tests" \
-    cargo test -p buzz-relay --lib handlers::coalesced_refresh::tests:: -- --nocapture
+  run_test_step "colmenis-relay coalesced refresh tests" \
+    cargo test -p colmenis-relay --lib handlers::coalesced_refresh::tests:: -- --nocapture
 
-  run_test_step "buzz-relay system channel scope tests" \
-    cargo test -p buzz-relay --lib handlers::system_channels::tests:: -- --nocapture
+  run_test_step "colmenis-relay system channel scope tests" \
+    cargo test -p colmenis-relay --lib handlers::system_channels::tests:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-11 document tests" \
-    cargo test -p buzz-relay --lib nip11::tests:: -- --nocapture
+  run_test_step "colmenis-relay NIP-11 document tests" \
+    cargo test -p colmenis-relay --lib nip11::tests:: -- --nocapture
 
-  run_test_step "buzz-relay storage snapshot tests" \
-    cargo test -p buzz-relay --lib storage_sweep::tests:: -- --nocapture
+  run_test_step "colmenis-relay storage snapshot tests" \
+    cargo test -p colmenis-relay --lib storage_sweep::tests:: -- --nocapture
 
   # Mirror the four audio/FI suites from `just test-unit`'s nextest expression.
   # These are infra-free (no DB, no Redis); the `#[ignore]`-gated DB witnesses
   # are excluded by cargo test's default filter. Keep in step with the Justfile
   # `test-unit` relay expression.
-  run_test_step "buzz-relay audio join tests" \
-    cargo test -p buzz-relay --lib audio::join::tests:: -- --nocapture
+  run_test_step "colmenis-relay audio join tests" \
+    cargo test -p colmenis-relay --lib audio::join::tests:: -- --nocapture
 
-  run_test_step "buzz-relay audio handler tests" \
-    cargo test -p buzz-relay --lib audio::handler::tests:: -- --nocapture
+  run_test_step "colmenis-relay audio handler tests" \
+    cargo test -p colmenis-relay --lib audio::handler::tests:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-FI gate tests" \
-    cargo test -p buzz-relay --lib nip_fi_gate::tests:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI gate tests" \
+    cargo test -p colmenis-relay --lib nip_fi_gate::tests:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-FI session tests" \
-    cargo test -p buzz-relay --lib nip_fi_session::tests:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI session tests" \
+    cargo test -p colmenis-relay --lib nip_fi_session::tests:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-FI shadow recorder tests" \
-    cargo test -p buzz-relay --lib nip_fi_shadow::tests:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI shadow recorder tests" \
+    cargo test -p colmenis-relay --lib nip_fi_shadow::tests:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-FI shadow session tests" \
-    cargo test -p buzz-relay --lib nip_fi_shadow_session::tests:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI shadow session tests" \
+    cargo test -p colmenis-relay --lib nip_fi_shadow_session::tests:: -- --nocapture
 
-  run_test_step "buzz-relay startup step tests" \
-    cargo test -p buzz-relay --lib startup_steps::tests:: -- --nocapture
+  run_test_step "colmenis-relay startup step tests" \
+    cargo test -p colmenis-relay --lib startup_steps::tests:: -- --nocapture
 
-  run_test_step "buzz-relay mesh boot tests" \
-    cargo test -p buzz-relay --lib mesh_boot::tests:: -- --nocapture
+  run_test_step "colmenis-relay mesh boot tests" \
+    cargo test -p colmenis-relay --lib mesh_boot::tests:: -- --nocapture
 
-  run_test_step "buzz-relay subscription registry tests" \
-    cargo test -p buzz-relay --lib subscription::tests:: -- --nocapture
+  run_test_step "colmenis-relay subscription registry tests" \
+    cargo test -p colmenis-relay --lib subscription::tests:: -- --nocapture
 
-  run_test_step "buzz-relay multi-node fan-out tests" \
-    cargo test -p buzz-relay --lib handlers::multinode_fanout::tests:: -- --nocapture
+  run_test_step "colmenis-relay multi-node fan-out tests" \
+    cargo test -p colmenis-relay --lib handlers::multinode_fanout::tests:: -- --nocapture
 
   # telemetry and config tests mutate process env. libtest runs one process
   # with many threads (nextest, used by `just test-unit`, isolates each test),
   # so run them single-threaded here. `--skip` keeps the substring filter
   # `config::tests::` from also selecting nip_fi_config, which runs above.
-  run_test_step "buzz-relay telemetry tests" \
-    cargo test -p buzz-relay --lib telemetry::tests:: -- --test-threads=1 --nocapture
+  run_test_step "colmenis-relay telemetry tests" \
+    cargo test -p colmenis-relay --lib telemetry::tests:: -- --test-threads=1 --nocapture
 
-  run_test_step "buzz-relay config tests" \
-    cargo test -p buzz-relay --lib config::tests:: -- --skip nip_fi_config:: --test-threads=1 --nocapture
+  run_test_step "colmenis-relay config tests" \
+    cargo test -p colmenis-relay --lib config::tests:: -- --skip nip_fi_config:: --test-threads=1 --nocapture
 
   # Mirror the NIP-FI (S3) stanza from `just test-unit`: module filters, then
   # each exact name. Keep this list in step with that stanza's `test(=...)`s.
-  run_test_step "buzz-relay NIP-FI config tests" \
-    cargo test -p buzz-relay --lib nip_fi_config:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI config tests" \
+    cargo test -p colmenis-relay --lib nip_fi_config:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-FI resolver tests" \
-    cargo test -p buzz-relay --lib nip_fi_resolver:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI resolver tests" \
+    cargo test -p colmenis-relay --lib nip_fi_resolver:: -- --nocapture
 
   # Infra-free REQ subscription-lifecycle tests, by exact name: the rest of
   # handlers::req needs a database.
-  run_test_step "buzz-relay REQ subscription lifecycle tests" \
-    cargo test -p buzz-relay --lib -- --exact --nocapture \
+  run_test_step "colmenis-relay REQ subscription lifecycle tests" \
+    cargo test -p colmenis-relay --lib -- --exact --nocapture \
       handlers::req::tests::timed_out_historical_read_deregisters_before_closed \
       handlers::req::tests::superseded_timeout_leaves_replacement_intact \
       handlers::req::tests::search_claim_retires_live_and_yields_to_replacement \
@@ -339,16 +339,16 @@ run_unit_tests() {
       handlers::req::tests::group_state_t_and_creator_tags_reach_sql_only_for_group_state_kinds
 
   # Access log line tests, mirroring `just test-unit`'s module filters.
-  run_test_step "buzz-relay access log tests" \
-    cargo test -p buzz-relay --lib access::tests:: -- --nocapture
+  run_test_step "colmenis-relay access log tests" \
+    cargo test -p colmenis-relay --lib access::tests:: -- --nocapture
 
-  run_test_step "buzz-relay git access log tests" \
-    cargo test -p buzz-relay --lib api::git::transport::access_log_tests:: -- --nocapture
+  run_test_step "colmenis-relay git access log tests" \
+    cargo test -p colmenis-relay --lib api::git::transport::access_log_tests:: -- --nocapture
 
   # Infra-free tests the access-logging change added or edited, by exact
   # name: their modules otherwise need a database.
-  run_test_step "buzz-relay access logging infra-free tests" \
-    cargo test -p buzz-relay --lib -- --exact --nocapture \
+  run_test_step "colmenis-relay access logging infra-free tests" \
+    cargo test -p colmenis-relay --lib -- --exact --nocapture \
       handlers::req::tests::unqueued_eose_logs_aborted_not_served \
       api::bridge::postgres_tests::reject_code_keeps_only_a_known_prefix \
       api::bridge::postgres_tests::nip98_replay_check_fails_closed_when_guard_errors \
@@ -388,46 +388,46 @@ run_unit_tests() {
 
   # Infra-free bridge search extension parser tests, by exact name: the rest of
   # api::bridge::postgres_tests needs a database.
-  run_test_step "buzz-relay bridge search extension tests" \
-    cargo test -p buzz-relay --lib -- --exact --nocapture \
+  run_test_step "colmenis-relay bridge search extension tests" \
+    cargo test -p colmenis-relay --lib -- --exact --nocapture \
       api::bridge::postgres_tests::bridge_search_mode_extension_accepts_prefix_snake_or_camel_case \
       api::bridge::postgres_tests::bridge_search_sort_extension_selects_newest_only_when_named
 
   # Infra-free guard for the destructive invite fixture's database ownership
   # check, by exact name: the rest of api::invites::postgres_tests needs a database.
-  run_test_step "buzz-relay invite fixture guard test" \
-    cargo test -p buzz-relay --lib -- --exact --nocapture \
+  run_test_step "colmenis-relay invite fixture guard test" \
+    cargo test -p colmenis-relay --lib -- --exact --nocapture \
       api::invites::postgres_tests::restriction_tests::postgres_tests::destructive_fixture_rejects_shared_database_urls
 
-  run_test_step "buzz-relay readiness tests" \
-    cargo test -p buzz-relay --lib readiness::tests:: -- --nocapture
+  run_test_step "colmenis-relay readiness tests" \
+    cargo test -p colmenis-relay --lib readiness::tests:: -- --nocapture
 
-  run_test_step "buzz-relay accessible-channel cache tests" \
-    cargo test -p buzz-relay --lib -- --exact --nocapture \
+  run_test_step "colmenis-relay accessible-channel cache tests" \
+    cargo test -p colmenis-relay --lib -- --exact --nocapture \
       state::tests::accessible_channel_invalidation_is_scoped_to_community \
       state::tests::accessible_channels_join_member_and_open_halves \
       state::tests::channel_deleted_invalidation_is_scoped_to_community
 
-  run_test_step "buzz-relay admission regression test" \
-    cargo test -p buzz-relay --lib state::tests::neither_a_confirmed_inactive_community_nor_a_failed_lookup_admits_the_socket -- --nocapture
+  run_test_step "colmenis-relay admission regression test" \
+    cargo test -p colmenis-relay --lib state::tests::neither_a_confirmed_inactive_community_nor_a_failed_lookup_admits_the_socket -- --nocapture
 
-  run_test_step "buzz-relay archive revalidation fence test" \
-    cargo test -p buzz-relay --lib state::tests::periodic_revalidation_disconnects_inside_the_fenced_callback -- --exact --nocapture
+  run_test_step "colmenis-relay archive revalidation fence test" \
+    cargo test -p colmenis-relay --lib state::tests::periodic_revalidation_disconnects_inside_the_fenced_callback -- --exact --nocapture
 
-  run_test_step "buzz-relay bare disconnect fail-closed test" \
-    cargo test -p buzz-relay --lib state::tests::bare_community_disconnect_fails_closed_when_the_fence_is_unavailable -- --exact --nocapture
+  run_test_step "colmenis-relay bare disconnect fail-closed test" \
+    cargo test -p colmenis-relay --lib state::tests::bare_community_disconnect_fails_closed_when_the_fence_is_unavailable -- --exact --nocapture
 
-  run_test_step "buzz-relay archived close-reason test" \
-    cargo test -p buzz-relay --lib connection::tests::send_loop_sends_policy_close_when_community_is_archived -- --exact --nocapture
+  run_test_step "colmenis-relay archived close-reason test" \
+    cargo test -p colmenis-relay --lib connection::tests::send_loop_sends_policy_close_when_community_is_archived -- --exact --nocapture
 
-  run_test_step "buzz-relay community close first-writer tests" \
-    cargo test -p buzz-relay --lib state::tests::community_disconnect_then_nip_fi_keeps_community_deleted_reason -- --exact --nocapture
+  run_test_step "colmenis-relay community close first-writer tests" \
+    cargo test -p colmenis-relay --lib state::tests::community_disconnect_then_nip_fi_keeps_community_deleted_reason -- --exact --nocapture
 
-  run_test_step "buzz-relay community close suppresses losing denial frame test" \
-    cargo test -p buzz-relay --lib state::tests::disconnect_community_wins_reason_losing_nip_fi_does_not_enqueue_frame -- --exact --nocapture
+  run_test_step "colmenis-relay community close suppresses losing denial frame test" \
+    cargo test -p colmenis-relay --lib state::tests::disconnect_community_wins_reason_losing_nip_fi_does_not_enqueue_frame -- --exact --nocapture
 
-  run_test_step "buzz-relay read cache tests" \
-    cargo test -p buzz-relay --lib -- --exact --nocapture \
+  run_test_step "colmenis-relay read cache tests" \
+    cargo test -p colmenis-relay --lib -- --exact --nocapture \
       state::tests::admitted_index_follows_every_key_change \
       shared_reads::tests::one_caller_reads_while_the_rest_wait_for_it \
       shared_reads::tests::a_waiter_stops_waiting_for_a_hung_read \
@@ -443,61 +443,61 @@ run_unit_tests() {
       tenant::tests::an_overlong_host_fails_closed_before_the_resolver \
       state::tests::disconnect_drops_the_cached_restriction_row
 
-  run_test_step "buzz-relay member-channel invalidation route tests" \
-    cargo test -p buzz-relay --lib state::tests::member_channel_invalidation_tests:: -- --nocapture
+  run_test_step "colmenis-relay member-channel invalidation route tests" \
+    cargo test -p colmenis-relay --lib state::tests::member_channel_invalidation_tests:: -- --nocapture
 
-  run_test_step "buzz-relay membership snapshot tests" \
-    cargo test -p buzz-relay --lib membership_cache::tests:: -- --nocapture
+  run_test_step "colmenis-relay membership snapshot tests" \
+    cargo test -p colmenis-relay --lib membership_cache::tests:: -- --nocapture
 
-  run_test_step "buzz-relay router tests" \
-    cargo test -p buzz-relay --lib router::tests:: -- --nocapture
+  run_test_step "colmenis-relay router tests" \
+    cargo test -p colmenis-relay --lib router::tests:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-FI shared core tests" \
-    cargo test -p buzz-relay --lib nip_fi_core::tests:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI shared core tests" \
+    cargo test -p colmenis-relay --lib nip_fi_core::tests:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-FI HTTP ingress tests" \
-    cargo test -p buzz-relay --lib nip_fi_http::tests:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI HTTP ingress tests" \
+    cargo test -p colmenis-relay --lib nip_fi_http::tests:: -- --nocapture
 
-  run_test_step "buzz-relay API query parsing tests" \
-    cargo test -p buzz-relay --lib api::parse_query_tests:: -- --nocapture
+  run_test_step "colmenis-relay API query parsing tests" \
+    cargo test -p colmenis-relay --lib api::parse_query_tests:: -- --nocapture
 
-  run_test_step "buzz-relay API database error mapping tests" \
-    cargo test -p buzz-relay --lib api::db_read_error_tests:: -- --nocapture
+  run_test_step "colmenis-relay API database error mapping tests" \
+    cargo test -p colmenis-relay --lib api::db_read_error_tests:: -- --nocapture
 
-  run_test_step "buzz-relay profile search request tests" \
-    cargo test -p buzz-relay --lib api::profiles:: -- --nocapture
+  run_test_step "colmenis-relay profile search request tests" \
+    cargo test -p colmenis-relay --lib api::profiles:: -- --nocapture
 
-  run_test_step "buzz-relay per-user search cap tests" \
-    cargo test -p buzz-relay --lib api::bridge::search_slots::tests:: -- --nocapture
+  run_test_step "colmenis-relay per-user search cap tests" \
+    cargo test -p colmenis-relay --lib api::bridge::search_slots::tests:: -- --nocapture
 
-  run_test_step "buzz-relay Git transport Off-mode precedence tests" \
-    cargo test -p buzz-relay --lib api::git::transport::off_mode_precedence_tests:: -- --nocapture
+  run_test_step "colmenis-relay Git transport Off-mode precedence tests" \
+    cargo test -p colmenis-relay --lib api::git::transport::off_mode_precedence_tests:: -- --nocapture
 
-  run_test_step "buzz-relay community FI policy tests" \
-    cargo test -p buzz-relay --lib nip_fi_policy::tests:: -- --nocapture
+  run_test_step "colmenis-relay community FI policy tests" \
+    cargo test -p colmenis-relay --lib nip_fi_policy::tests:: -- --nocapture
 
   # Includes the opt-in live-MinIO ::probe tests, which skip without
-  # BUZZ_GIT_S3_PROBE=1.
-  run_test_step "buzz-relay Git object-store and conformance-probe tests" \
-    cargo test -p buzz-relay --lib api::git::store:: -- --nocapture
+  # COLMENIS_GIT_S3_PROBE=1.
+  run_test_step "colmenis-relay Git object-store and conformance-probe tests" \
+    cargo test -p colmenis-relay --lib api::git::store:: -- --nocapture
 
-  run_test_step "buzz-relay Git push publish-decision tests" \
-    cargo test -p buzz-relay --lib api::git::cas_publish::tests:: -- --nocapture
+  run_test_step "colmenis-relay Git push publish-decision tests" \
+    cargo test -p colmenis-relay --lib api::git::cas_publish::tests:: -- --nocapture
 
-  run_test_step "buzz-relay Git push track C tests" \
-    cargo test -p buzz-relay --lib api::git::transport::track_c_tests:: -- --nocapture
+  run_test_step "colmenis-relay Git push track C tests" \
+    cargo test -p colmenis-relay --lib api::git::transport::track_c_tests:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-FI upgrade tests" \
-    cargo test -p buzz-relay --lib nip_fi_upgrade:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI upgrade tests" \
+    cargo test -p colmenis-relay --lib nip_fi_upgrade:: -- --nocapture
 
-  run_test_step "buzz-relay NIP-FI admin API tests" \
-    cargo test -p buzz-relay --lib api::nip_fi:: -- --nocapture
+  run_test_step "colmenis-relay NIP-FI admin API tests" \
+    cargo test -p colmenis-relay --lib api::nip_fi:: -- --nocapture
 
-  run_test_step "buzz-relay auth metrics contract tests" \
-    cargo test -p buzz-relay --lib metrics::contract_tests:: -- --nocapture
+  run_test_step "colmenis-relay auth metrics contract tests" \
+    cargo test -p colmenis-relay --lib metrics::contract_tests:: -- --nocapture
 
-  run_test_step "buzz-relay partition alert series tests" \
-    cargo test -p buzz-relay --lib metrics::partition_alert_tests:: -- --nocapture
+  run_test_step "colmenis-relay partition alert series tests" \
+    cargo test -p colmenis-relay --lib metrics::partition_alert_tests:: -- --nocapture
 
   local nip_fi_exact_tests=(
     audio::room::tests::roster_revisions_are_ordered_and_snapshot_is_authoritative
@@ -565,38 +565,38 @@ run_unit_tests() {
   )
   local name
   for name in "${nip_fi_exact_tests[@]}"; do
-    run_test_step "buzz-relay ${name}" \
-      cargo test -p buzz-relay --lib "$name" -- --exact --nocapture
+    run_test_step "colmenis-relay ${name}" \
+      cargo test -p colmenis-relay --lib "$name" -- --exact --nocapture
   done
 
-  run_test_step "buzz-relay binary tests" \
-    cargo test -p buzz-relay --bin buzz-relay -- --nocapture
+  run_test_step "colmenis-relay binary tests" \
+    cargo test -p colmenis-relay --bin colmenis-relay -- --nocapture
 
-  run_test_step "buzz-relay public invite previews" \
-    cargo test -p buzz-relay --lib invite_preview -- --nocapture
+  run_test_step "colmenis-relay public invite previews" \
+    cargo test -p colmenis-relay --lib invite_preview -- --nocapture
 
-  run_test_step "buzz-relay invitation token and cutoff contracts" \
-    cargo test -p buzz-relay --lib invite_token:: -- --nocapture
-  run_test_step "buzz-relay invitation cutoff configuration" \
-    cargo test -p buzz-relay --lib config::invite_cutoff_tests:: -- --nocapture
+  run_test_step "colmenis-relay invitation token and cutoff contracts" \
+    cargo test -p colmenis-relay --lib invite_token:: -- --nocapture
+  run_test_step "colmenis-relay invitation cutoff configuration" \
+    cargo test -p colmenis-relay --lib config::invite_cutoff_tests:: -- --nocapture
 
-  run_test_step "buzz-relay runtime concurrency caps" \
-    cargo test -p buzz-relay --lib concurrency_limits::tests:: -- --nocapture
-  run_test_step "buzz-relay feature-flag provider selection" \
-    cargo test -p buzz-relay --lib feature_flags::tests:: -- --nocapture
-  run_test_step "buzz-relay AUTH concurrency shed" \
-    cargo test -p buzz-relay --lib handlers::auth::tests::auth_cap_sheds_a_verified_login_with_a_bare_close -- --exact --nocapture
+  run_test_step "colmenis-relay runtime concurrency caps" \
+    cargo test -p colmenis-relay --lib concurrency_limits::tests:: -- --nocapture
+  run_test_step "colmenis-relay feature-flag provider selection" \
+    cargo test -p colmenis-relay --lib feature_flags::tests:: -- --nocapture
+  run_test_step "colmenis-relay AUTH concurrency shed" \
+    cargo test -p colmenis-relay --lib handlers::auth::tests::auth_cap_sheds_a_verified_login_with_a_bare_close -- --exact --nocapture
 
-  run_test_step "buzz-relay mesh receive lifetime regression" \
-    cargo test -p buzz-relay --lib mesh_boot::tests::demo_echo_retains_pending_receive_across_housekeeping_ticks -- --exact --nocapture
+  run_test_step "colmenis-relay mesh receive lifetime regression" \
+    cargo test -p colmenis-relay --lib mesh_boot::tests::demo_echo_retains_pending_receive_across_housekeeping_ticks -- --exact --nocapture
 
-  run_test_step "buzz-relay boot lifecycle tests" \
-    cargo test -p buzz-relay --test boot_lifecycle -- --nocapture
+  run_test_step "colmenis-relay boot lifecycle tests" \
+    cargo test -p colmenis-relay --test boot_lifecycle -- --nocapture
 
   # Load generator and acceptance probe unit tests are infra-free. Keep in
   # step with `just test-unit`.
-  run_test_step "buzz-test-client loadgen and acceptance unit tests" \
-    cargo test -p buzz-test-client --lib -- --nocapture loadgen:: acceptance::
+  run_test_step "colmenis-test-client loadgen and acceptance unit tests" \
+    cargo test -p colmenis-test-client --lib -- --nocapture loadgen:: acceptance::
 }
 
 # ---- DB / integration tests (infra required) --------------------------------
@@ -606,14 +606,14 @@ run_integration_tests() {
 
   ensure_infra
 
-  run_test_step "buzz-db tests" \
-    cargo test -p buzz-db -- --nocapture
+  run_test_step "colmenis-db tests" \
+    cargo test -p colmenis-db -- --nocapture
 
-  if find crates/buzz-auth/tests -maxdepth 1 -name '*.rs' -print -quit 2>/dev/null | grep -q .; then
-    run_test_step "buzz-auth integration tests" \
-      cargo test -p buzz-auth --test '*' -- --nocapture
+  if find crates/colmenis-auth/tests -maxdepth 1 -name '*.rs' -print -quit 2>/dev/null | grep -q .; then
+    run_test_step "colmenis-auth integration tests" \
+      cargo test -p colmenis-auth --test '*' -- --nocapture
   else
-    run_test_step "buzz-auth (no integration tests found)" true
+    run_test_step "colmenis-auth (no integration tests found)" true
   fi
 
   run_test_step "workspace integration tests" \

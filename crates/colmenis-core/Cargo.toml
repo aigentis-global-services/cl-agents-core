@@ -1,11 +1,11 @@
 [package]
-name = "buzz-core"
+name = "colmenis-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Core types, event verification, and filter matching for Buzz"
+description = "Core types, event verification, and filter matching for Colmenis"
 
 [features]
 test-utils = []

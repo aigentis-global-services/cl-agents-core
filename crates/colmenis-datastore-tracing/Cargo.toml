@@ -1,11 +1,11 @@
 [package]
-name = "buzz-datastore-tracing"
+name = "colmenis-datastore-tracing"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Privacy-preserving datastore tracing policy macros for Buzz"
+description = "Privacy-preserving datastore tracing policy macros for Colmenis"
 
 [lib]
 proc-macro = true

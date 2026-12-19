@@ -1,4 +1,4 @@
-use buzz_push_gateway::{
+use colmenis_push_gateway::{
     android_attestation::{
         run_refresh_loop, HttpStatusListSource, KeyAttestationPolicy, KeyAttestationVerifier,
         RevocationList, GOOGLE_ROOTS_PEM,
@@ -28,11 +28,12 @@ use tracing_subscriber::EnvFilter;
 /// rejection reasons, alongside `EnvFilter`'s error-level default for all
 /// other targets.
 fn log_env_filter(rust_log: Option<&str>) -> EnvFilter {
-    EnvFilter::new(rust_log.unwrap_or("error,buzz_push_gateway=warn"))
+    EnvFilter::new(rust_log.unwrap_or("error,colmenis_push_gateway=warn"))
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     tracing_subscriber::fmt()
         .json()
         .with_env_filter(log_env_filter(std::env::var("RUST_LOG").ok().as_deref()))
@@ -43,12 +44,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .max_connections(1)
             .connect(&database_url)
             .await?;
-        let runtime_role = std::env::var("BUZZ_PUSH_RUNTIME_DATABASE_ROLE")?;
+        let runtime_role = std::env::var("COLMENIS_PUSH_RUNTIME_DATABASE_ROLE")?;
         PostgresAuthorityStore::apply_migrations_and_grants(&pool, &runtime_role).await?;
         return Ok(());
     }
     let c = Config::from_env()?;
-    let metrics_handle = buzz_push_gateway::metrics::install()?;
+    let metrics_handle = colmenis_push_gateway::metrics::install()?;
     let app_attest_root = fs::read(&c.app_attest_root_cert_path)?;
     let configured = &c.application;
     let mut refresh_tasks = Vec::new();
@@ -98,13 +99,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     boot_keys = android.boot_key_digests.len(),
                     "Android Key Attestation verifier configured"
                 );
-                Ok(buzz_push_gateway::http::AndroidRuntime {
+                Ok(colmenis_push_gateway::http::AndroidRuntime {
                     attestation: Arc::new(verifier),
                     transport: Arc::new(fcm),
                 })
             })
             .transpose()?;
-        buzz_push_gateway::http::ApplicationRuntime {
+        colmenis_push_gateway::http::ApplicationRuntime {
             app_attest: Arc::new(apple),
             transport,
             android,
@@ -141,7 +142,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await
                 .is_err()
             {
-                buzz_push_gateway::metrics::record_reaper_failure();
+                colmenis_push_gateway::metrics::record_reaper_failure();
                 tracing::warn!("push gateway retention reaper failed");
             }
         }
@@ -163,6 +164,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )),
             now: || chrono::Utc::now().timestamp(),
             accepting: accepting.clone(),
+            audiences: Arc::new(c.audiences.clone()),
         },
         Some(metrics_handle),
     );
@@ -236,8 +238,8 @@ mod tests {
             .with_writer(move || writer.clone())
             .finish();
         tracing::subscriber::with_default(subscriber, || {
-            tracing::info!(target: "buzz_push_gateway", "gateway-info");
-            tracing::warn!(target: "buzz_push_gateway", "gateway-warn");
+            tracing::info!(target: "colmenis_push_gateway", "gateway-info");
+            tracing::warn!(target: "colmenis_push_gateway", "gateway-warn");
             tracing::warn!(target: "sqlx", "dependency-warn");
             tracing::error!(target: "sqlx", "dependency-error");
         });

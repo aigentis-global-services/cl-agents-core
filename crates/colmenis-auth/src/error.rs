@@ -1,4 +1,4 @@
-//! Error types for buzz-auth.
+//! Error types for colmenis-auth.
 
 /// All errors that can occur during authentication and authorization.
 ///

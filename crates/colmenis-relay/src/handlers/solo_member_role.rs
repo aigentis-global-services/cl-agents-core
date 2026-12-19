@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use buzz_core::{kind::event_kind_u32, StoredEvent, TenantContext};
-use buzz_db::{channel::MemberRole, channel_members::SoloMemberRoleChange, DbError};
+use colmenis_core::{kind::event_kind_u32, StoredEvent, TenantContext};
+use colmenis_db::{channel::MemberRole, channel_members::SoloMemberRoleChange, DbError};
 use nostr::{Event, PublicKey, Tag};
 use uuid::Uuid;
 

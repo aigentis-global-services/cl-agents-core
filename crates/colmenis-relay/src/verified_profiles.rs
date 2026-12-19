@@ -1,9 +1,9 @@
 //! Optional NIP-FI verified profiles. Errors here never change admission.
 
 use crate::{nip_fi_config::CommunitySource, state::AppState};
-use buzz_auth::VerifiedAssertion;
-use buzz_core::{StoredEvent, TenantContext};
-use buzz_db::verified_profiles::{ProfileAdmission, ProfilePolicy};
+use colmenis_auth::VerifiedAssertion;
+use colmenis_core::{StoredEvent, TenantContext};
+use colmenis_db::verified_profiles::{ProfileAdmission, ProfilePolicy};
 use std::sync::Arc;
 
 /// Policies that may publish: none without a stable relay key or NIP-FI
@@ -75,13 +75,13 @@ pub(crate) fn admitted(
             Ok(Some(event)) => event,
             Ok(None) => {
                 // Unchanged, ineligible, or superseded by a newer verification.
-                metrics::counter!("buzz_verified_profile_total", "outcome" => "not_written")
+                metrics::counter!("colmenis_verified_profile_total", "outcome" => "not_written")
                     .increment(1);
                 return;
             }
             Err(error) => {
                 tracing::warn!(%error, "verified profile publication failed");
-                metrics::counter!("buzz_verified_profile_total", "outcome" => "publication_failed")
+                metrics::counter!("colmenis_verified_profile_total", "outcome" => "publication_failed")
                     .increment(1);
                 return;
             }
@@ -97,7 +97,7 @@ async fn deliver(state: &AppState, tenant: &TenantContext, event: &nostr::Event)
     state.mark_local_event(community, &event.id);
     let outcome = if state
         .pubsub
-        .publish_event(tenant, buzz_pubsub::EventTopic::Global, event)
+        .publish_event(tenant, colmenis_pubsub::EventTopic::Global, event)
         .await
         .is_ok()
     {
@@ -110,7 +110,7 @@ async fn deliver(state: &AppState, tenant: &TenantContext, event: &nostr::Event)
     };
     let stored = StoredEvent::with_received_at(event.clone(), chrono::Utc::now(), None, true);
     crate::handlers::event::fan_out_event_to_local_subscribers(state, community, &stored).await;
-    metrics::counter!("buzz_verified_profile_total", "outcome" => outcome).increment(1);
+    metrics::counter!("colmenis_verified_profile_total", "outcome" => outcome).increment(1);
 }
 
 /// Community-authorized, stable-key capability. Failure omits discovery.

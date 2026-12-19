@@ -1,11 +1,11 @@
-{{- include "buzz.validate" . -}}
+{{- include "colmenis.validate" . -}}
 {{- if and .Values.persistence.git.enabled (not .Values.persistence.git.existingClaim) -}}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "buzz.fullname" . }}-git
+  name: {{ include "colmenis.fullname" . }}-git
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
   {{- with .Values.persistence.git.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}

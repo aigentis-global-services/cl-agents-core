@@ -3,13 +3,13 @@
 
 use std::time::SystemTime;
 
-use buzz_core::kind::KIND_READ_STATE;
+use colmenis_core::kind::KIND_READ_STATE;
 use nostr::{EventBuilder, Kind, Tag, Timestamp};
 use serde_json::{json, Value};
 
 use super::parse_write_response;
 use super::sidebar_doc::{self, Codec, Edit, Stamp, Tree};
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::error::CliError;
 
 /// Existing byte budget for the other sidebar documents.
@@ -53,7 +53,7 @@ pub(crate) fn channel_ids(channels: &[String]) -> Result<Vec<String>, CliError> 
 /// The relay's current verified `lane` event for this identity, read from the
 /// writer. `None` when the relay holds none; an error when it returns only
 /// events that are not yours or fail verification.
-async fn head_event(client: &BuzzClient, lane: Lane) -> Result<Option<nostr::Event>, CliError> {
+async fn head_event(client: &ColmenisClient, lane: Lane) -> Result<Option<nostr::Event>, CliError> {
     let me = client.public_key();
     let filter = json!({
         "kinds": [KIND_READ_STATE],
@@ -96,7 +96,7 @@ async fn head_event(client: &BuzzClient, lane: Lane) -> Result<Option<nostr::Eve
 /// full snapshot from it, and a lagging replica would drop the caller's own
 /// just-accepted edits.
 pub(crate) async fn fetch_head<T>(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     lane: Lane,
     decode: impl FnOnce(&Value, u64) -> Option<T>,
 ) -> Result<Head<T>, CliError> {
@@ -136,7 +136,7 @@ pub(crate) async fn fetch_head<T>(
 /// ambiguous attempt with the same signed event, which the relay then reports
 /// as a duplicate of the copy it already stored.
 pub(crate) async fn publish(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     lane: Lane,
     plaintext: String,
     head_created_at: u64,
@@ -190,7 +190,7 @@ pub(crate) async fn publish(
 /// The current register-tree document of `lane` and the `created_at` of its
 /// head; an absent head is an empty tree at `created_at` 0.
 pub(crate) async fn fetch_tree(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     lane: Lane,
     codec: &Codec,
 ) -> Result<(u64, Tree), CliError> {
@@ -207,7 +207,7 @@ pub(crate) async fn fetch_tree(
 /// document's limits. Returns the write response, or an `unchanged` response
 /// without publishing.
 pub(crate) async fn edit_tree(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     lane: Lane,
     codec: &Codec,
     check: impl FnOnce(&Tree) -> Result<(), CliError>,
@@ -309,15 +309,15 @@ pub(crate) mod test_support {
         format!("http://{addr}")
     }
 
-    pub async fn setup() -> (BuzzClient, Shared) {
+    pub async fn setup() -> (ColmenisClient, Shared) {
         let relay = Shared::default();
         let url = fake_relay(relay.clone()).await;
-        let client = BuzzClient::new(url, Credentials::from_keys(Keys::generate())).unwrap();
+        let client = ColmenisClient::new(url, Credentials::from_keys(Keys::generate())).unwrap();
         (client, relay)
     }
 
     pub fn seed_at(
-        client: &BuzzClient,
+        client: &ColmenisClient,
         relay: &Shared,
         lane: Lane,
         plaintext: &str,
@@ -342,7 +342,7 @@ pub(crate) mod test_support {
     }
 
     /// The decrypted document of the newest published event.
-    pub fn published(client: &BuzzClient, relay: &Shared) -> (nostr::Event, Value) {
+    pub fn published(client: &ColmenisClient, relay: &Shared) -> (nostr::Event, Value) {
         let raw = relay.lock().unwrap().events.last().cloned().unwrap();
         let event: nostr::Event = serde_json::from_value(raw).unwrap();
         let keys = client.credentials().test_keys();

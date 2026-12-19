@@ -21,7 +21,7 @@
 //! - the checker never panics and is deterministic
 //!
 //! The only checker surface these tests touch is the public
-//! [`buzz_conformance::checker::check_trace`]. They never call
+//! [`colmenis_conformance::checker::check_trace`]. They never call
 //! `transitions::check_step`, and they never depend on a production crate.
 //!
 //! ## Fail-fast discipline
@@ -32,9 +32,9 @@
 //! `StateMismatch` / `IllegalTransition` / `CoverageBreach` would mask the
 //! variant under test. Each generator below is built to honor that.
 
-use buzz_conformance::checker::{check_trace, Scenario};
-use buzz_conformance::transitions::TransitionError;
-use buzz_conformance::{
+use colmenis_conformance::checker::{check_trace, Scenario};
+use colmenis_conformance::transitions::TransitionError;
+use colmenis_conformance::{
     AbstractState, ActorLabel, ChannelLabel, CommunityLabel, HostLabel, OpaqueId, SanitizedReason,
     TraceAction, TraceStep, Verdict,
 };

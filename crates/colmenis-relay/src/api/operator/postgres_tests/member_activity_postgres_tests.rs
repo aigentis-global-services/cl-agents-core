@@ -3,7 +3,7 @@
 
 mod postgres_tests {
     use super::super::*;
-    use buzz_core::channel::{ChannelType, ChannelVisibility};
+    use colmenis_core::channel::{ChannelType, ChannelVisibility};
 
     const ACTIVITY: &str = "/operator/members/activity";
     const REMOVE: &str = "/operator/channel-members/remove";
@@ -426,7 +426,7 @@ mod postgres_tests {
              AND tags @> $3::jsonb",
         )
         .bind(community.as_uuid())
-        .bind(i32::try_from(buzz_core::kind::KIND_MEMBER_REMOVED_NOTIFICATION).expect("kind"))
+        .bind(i32::try_from(colmenis_core::kind::KIND_MEMBER_REMOVED_NOTIFICATION).expect("kind"))
         .bind(serde_json::json!([["p", agent.public_key().to_hex()]]))
         .fetch_one(state.db.pool())
         .await

@@ -1,4 +1,4 @@
-//! Shared deletion-workflow persistence. User policy lives in buzz-deletion.
+//! Shared deletion-workflow persistence. User policy lives in colmenis-deletion.
 use crate::{Db, DbError, Result};
 use chrono::{DateTime, Utc};
 use serde::Serialize;

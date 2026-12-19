@@ -50,7 +50,7 @@ exec sleep 60
     std::fs::set_permissions(&adapter, std::fs::Permissions::from_mode(0o700)).unwrap();
     let keys = nostr::Keys::generate();
     let log = std::fs::File::create(workspace.join("harness.log")).unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_buzz-acp"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_colmenis-acp"));
     if task {
         let path = workspace.join("task.json");
         std::fs::write(
@@ -82,7 +82,7 @@ exec sleep 60
             "",
         ])
         .env("PROBE_DIR", workspace)
-        .env("BUZZ_ACP_DISPLAY_NAME", "Git Probe")
+        .env("COLMENIS_ACP_DISPLAY_NAME", "Git Probe")
         .env("GIT_AUTHOR_NAME", "Inherited Human")
         .env("GIT_AUTHOR_EMAIL", "human@example.invalid")
         .env("GIT_COMMITTER_NAME", "Inherited Human")
@@ -106,8 +106,8 @@ exec sleep 60
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_PARAMETERS", "'user.name=Inherited Human'")
-        .env_remove("BUZZ_ACP_SETUP_PAYLOAD")
-        .env_remove("BUZZ_AUTH_TAG")
+        .env_remove("COLMENIS_ACP_SETUP_PAYLOAD")
+        .env_remove("COLMENIS_AUTH_TAG")
         .stdin(Stdio::null())
         .stdout(log.try_clone().unwrap())
         .stderr(log)
@@ -191,7 +191,7 @@ fn check_keyfile_removed_after_adapter_failure(task: bool) {
     let temp = tempfile::tempdir().unwrap();
     let keys = nostr::Keys::generate();
     let input = tempfile::NamedTempFile::new().unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_buzz-acp"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_colmenis-acp"));
     if task {
         std::fs::write(
             input.path(),
@@ -211,11 +211,11 @@ fn check_keyfile_removed_after_adapter_failure(task: bool) {
             "--relay-url",
             "ws://localhost:1",
             "--agent-command",
-            "/missing-buzz-adapter",
+            "/missing-colmenis-adapter",
         ])
         .env("TMPDIR", temp.path())
-        .env_remove("BUZZ_ACP_SETUP_PAYLOAD")
-        .env_remove("BUZZ_AUTH_TAG")
+        .env_remove("COLMENIS_ACP_SETUP_PAYLOAD")
+        .env_remove("COLMENIS_AUTH_TAG")
         .output()
         .unwrap();
     assert!(!output.status.success());

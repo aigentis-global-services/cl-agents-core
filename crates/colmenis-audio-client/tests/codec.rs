@@ -1,4 +1,4 @@
-use buzz_audio_client::{
+use colmenis_audio_client::{
     encoder::{AudioEncoder, FRAME_SAMPLES},
     jitter::PeerJitterBuffer,
     wire::{parse_relay_frame, FrameHeader, V2_HEADER_LEN},

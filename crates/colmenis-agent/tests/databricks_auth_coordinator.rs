@@ -27,7 +27,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::extract::Form;
 use axum::{routing::get, routing::post, Json, Router};
-use buzz_agent::auth::{
+use colmenis_agent::auth::{
     AuthError, AuthIntent, BrowserOpener, PkceOAuthConfig, PkceOAuthTokenSource,
 };
 use serde::Deserialize;
@@ -2622,7 +2622,7 @@ async fn test_crossprocess_lock_holder_blocks_then_crash_release_lets_successor_
 // coordinator API against the shared cache. Unlike two in-process handles
 // (which the `INFLIGHT` registry coalesces before the file lock), these
 // workers contend on the OS advisory lock and share success through the
-// on-disk cache exactly as two Buzz processes on one machine would.
+// on-disk cache exactly as two Colmenis processes on one machine would.
 
 /// A spawned `auth-worker`: its child handle plus the file it writes its JSON
 /// outcome to.

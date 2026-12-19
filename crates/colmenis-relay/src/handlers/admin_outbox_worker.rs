@@ -19,7 +19,7 @@ use chrono::Utc;
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
-use buzz_db::relay_admin_actions::OutboxRecord;
+use colmenis_db::relay_admin_actions::OutboxRecord;
 
 use crate::state::AppState;
 
@@ -137,16 +137,16 @@ pub(crate) async fn deliver_one(state: &Arc<AppState>, row: &OutboxRecord) {
 /// Resolve community TenantContext by community_id.
 async fn resolve_tenant(
     state: &AppState,
-    community_id: buzz_core::CommunityId,
+    community_id: colmenis_core::CommunityId,
     task_type: &str,
-) -> Result<buzz_core::tenant::TenantContext, String> {
+) -> Result<colmenis_core::tenant::TenantContext, String> {
     let host = state
         .db
         .lookup_community_host(community_id)
         .await
         .map_err(|e| format!("{task_type}: host lookup failed: {e}"))?
         .ok_or_else(|| format!("{task_type}: community not found"))?;
-    Ok(buzz_core::tenant::TenantContext::resolved(
+    Ok(colmenis_core::tenant::TenantContext::resolved(
         community_id,
         host,
     ))
@@ -184,7 +184,7 @@ async fn deliver_tombstone(state: &Arc<AppState>, row: &OutboxRecord) -> Result<
         .as_str()
         .ok_or("tombstone: missing actor")?;
 
-    let community_id = buzz_core::CommunityId::from_uuid(community_uuid);
+    let community_id = colmenis_core::CommunityId::from_uuid(community_uuid);
     let tenant = resolve_tenant(state, community_id, "tombstone").await?;
 
     // Match the established channel-moderation `message_deleted` schema
@@ -232,7 +232,7 @@ async fn deliver_system_message(state: &Arc<AppState>, row: &OutboxRecord) -> Re
         .as_str()
         .ok_or("system_message: missing target")?;
 
-    let community_id = buzz_core::CommunityId::from_uuid(community_uuid);
+    let community_id = colmenis_core::CommunityId::from_uuid(community_uuid);
     let tenant = resolve_tenant(state, community_id, "system_message").await?;
 
     crate::handlers::side_effects::emit_system_message(
@@ -263,7 +263,7 @@ async fn deliver_reporter_notice(state: &Arc<AppState>, row: &OutboxRecord) -> R
         .ok_or("reporter_notice: missing community_id")?
         .parse()
         .map_err(|_| "reporter_notice: invalid community_id")?;
-    let community_id = buzz_core::CommunityId::from_uuid(community_uuid);
+    let community_id = colmenis_core::CommunityId::from_uuid(community_uuid);
 
     // Load the action record to find the report_id.
     let action = state
@@ -366,7 +366,7 @@ async fn deliver_affected_user_notice(
         }
     };
 
-    let community_id = buzz_core::CommunityId::from_uuid(community_uuid);
+    let community_id = colmenis_core::CommunityId::from_uuid(community_uuid);
     let tenant = resolve_tenant(state, community_id, "affected_user_notice").await?;
 
     send_moderation_notice(&tenant, state, &recipient, notice, row.created_at)

@@ -1,4 +1,4 @@
-//! `buzz sidebar stars|mutes|projects` — your own synced per-id flags
+//! `colmenis sidebar stars|mutes|projects` — your own synced per-id flags
 //! (kind:30078, d=`channel-stars` / `channel-mutes` /
 //! `project-sidebar-membership`, NIP-44 encrypted to yourself).
 //!
@@ -9,11 +9,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use buzz_core::kind::KIND_PROJECT;
+use colmenis_core::kind::KIND_PROJECT;
 use serde_json::{json, Map, Value};
 
 use super::sidebar_sync::{self, channel_ids, now, Lane};
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::error::CliError;
 use crate::{SidebarChannelFlagCmd, SidebarProjectsCmd};
 
@@ -285,7 +285,7 @@ fn set_flags(spec: &Spec, store: &mut Store, ids: &[String], on: bool) -> Vec<St
     changed
 }
 
-async fn fetch_store(spec: &Spec, client: &BuzzClient) -> Result<(u64, Store), CliError> {
+async fn fetch_store(spec: &Spec, client: &ColmenisClient) -> Result<(u64, Store), CliError> {
     let head = sidebar_sync::fetch_head(client, spec.lane, |json, _| decode(spec, json)).await?;
     Ok((head.created_at, head.doc.unwrap_or_default()))
 }
@@ -293,7 +293,7 @@ async fn fetch_store(spec: &Spec, client: &BuzzClient) -> Result<(u64, Store), C
 pub(crate) async fn run(
     spec: &Spec,
     action: Action,
-    client: &BuzzClient,
+    client: &ColmenisClient,
 ) -> Result<Value, CliError> {
     match action {
         Action::List => {
@@ -356,7 +356,7 @@ mod tests {
     }
 
     fn seed(
-        client: &BuzzClient,
+        client: &ColmenisClient,
         relay: &Shared,
         spec: &Spec,
         doc: Value,
@@ -493,7 +493,7 @@ mod tests {
         );
         let (client, relay) = setup().await;
         let other =
-            BuzzClient::new(String::new(), Credentials::from_keys(Keys::generate())).unwrap();
+            ColmenisClient::new(String::new(), Credentials::from_keys(Keys::generate())).unwrap();
         seed(&other, &relay, &MUTES, json!({"version": 1}), 10);
         relay.lock().unwrap().leaky = true;
         let refused = run(&MUTES, set(&[C1], true), &client).await.unwrap_err();
@@ -506,7 +506,7 @@ mod tests {
         // Another author's head is never read as ours.
         let (client, relay) = setup().await;
         let other =
-            BuzzClient::new(String::new(), Credentials::from_keys(Keys::generate())).unwrap();
+            ColmenisClient::new(String::new(), Credentials::from_keys(Keys::generate())).unwrap();
         seed(
             &other,
             &relay,

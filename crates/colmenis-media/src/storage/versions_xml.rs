@@ -232,7 +232,7 @@ mod tests {
         let page = parse_object_versions_page(
             br#"<?xml version="1.0" encoding="UTF-8"?>
 <ListVersionsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
-  <Name>buzz-media</Name>
+  <Name>colmenis-media</Name>
   <Prefix>_meta/tenant/</Prefix>
   <KeyMarker>_meta/tenant/a.json</KeyMarker>
   <VersionIdMarker>v-old</VersionIdMarker>

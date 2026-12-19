@@ -45,9 +45,9 @@ const PASSTHROUGH_ENV: &[&str] = &[
     "LC_ALL",
     "TMPDIR",
     "XDG_CONFIG_HOME",
-    // Explicit Buzz-owned OAuth root for named demo builds. The agent may spawn
+    // Explicit Colmenis-owned OAuth root for named demo builds. The agent may spawn
     // auth-capable child tools after clearing its ambient environment.
-    "BUZZ_AGENT_CONFIG_DIR",
+    "COLMENIS_AGENT_CONFIG_DIR",
     // SSH — required for git clone/push over SSH (git@github.com:...)
     "SSH_AUTH_SOCK",
     "SSH_AGENT_PID",
@@ -81,16 +81,16 @@ const PASSTHROUGH_ENV: &[&str] = &[
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
     // Git config/keyfile paths arrive explicitly in session/new mcpServers[].env.
-    "BUZZ_PRIVATE_KEY",
-    "BUZZ_RELAY_URL",
-    "BUZZ_AUTH_TAG",
-    // Harness-chosen `buzz` CLI read format (token-lean event reads).
-    "BUZZ_OUTPUT_FORMAT",
+    "COLMENIS_PRIVATE_KEY",
+    "COLMENIS_RELAY_URL",
+    "COLMENIS_AUTH_TAG",
+    // Harness-chosen `colmenis` CLI read format (token-lean event reads).
+    "COLMENIS_OUTPUT_FORMAT",
     // Agent display name for tools. On the
     // Desktop path this arrives via the wire `mcpServers[].env` declaration
     // (which wins here anyway); the allowlist entry covers ACP clients that
-    // spawn buzz-agent without declaring it.
-    "BUZZ_ACP_DISPLAY_NAME",
+    // spawn colmenis-agent without declaring it.
+    "COLMENIS_ACP_DISPLAY_NAME",
 ];
 
 // Windows has no $TMPDIR/$HOME. TMP/TEMP/USERPROFILE are what
@@ -1052,8 +1052,8 @@ mod content_tests {
     use super::*;
 
     #[test]
-    fn passthrough_includes_buzz_owner_attestation() {
-        assert!(PASSTHROUGH_ENV.contains(&"BUZZ_AUTH_TAG"));
+    fn passthrough_includes_colmenis_owner_attestation() {
+        assert!(PASSTHROUGH_ENV.contains(&"COLMENIS_AUTH_TAG"));
     }
 
     #[test]

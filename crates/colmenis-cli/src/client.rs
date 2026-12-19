@@ -13,7 +13,7 @@ use crate::error::CliError;
 /// NIP-FI assertion header (`docs/nips/NIP-FI.md` §Client-attached transport).
 const FEDERATED_IDENTITY_HEADER: &str = "Nostr-Federated-Identity";
 /// `User-Agent` sent on every WebSocket upgrade.
-const USER_AGENT: &str = concat!("buzz-cli/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("colmenis-cli/", env!("CARGO_PKG_VERSION"));
 
 /// Descriptor returned by the relay after a successful upload.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -87,7 +87,7 @@ const MAX_VIDEO_BYTES: u64 = 500 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
 
 fn relay_server_tag(relay_url: &str) -> Option<String> {
-    let authority = buzz_core::tenant::relay_url_authority(relay_url);
+    let authority = colmenis_core::tenant::relay_url_authority(relay_url);
     if authority.is_empty() {
         None
     } else {
@@ -205,9 +205,9 @@ fn is_moderation_kind(kind: u16) -> bool {
 fn executes_without_dedup(kind: u16) -> bool {
     let kind_u32 = u32::from(kind);
     is_moderation_kind(kind)
-        || buzz_core::kind::is_relay_admin_kind(kind_u32)
-        || buzz_core::kind::is_identity_archive_request_kind(kind_u32)
-        || kind_u32 == buzz_core::kind::KIND_NIP43_LEAVE_REQUEST
+        || colmenis_core::kind::is_relay_admin_kind(kind_u32)
+        || colmenis_core::kind::is_identity_archive_request_kind(kind_u32)
+        || kind_u32 == colmenis_core::kind::KIND_NIP43_LEAVE_REQUEST
 }
 
 /// Returns `true` for HTTP status codes that indicate a successful response
@@ -546,9 +546,9 @@ impl<'a> Proof<'a> {
     }
 }
 
-pub struct BuzzClient {
+pub struct ColmenisClient {
     http: reqwest::Client,
-    relay_url: String, // base URL, no trailing slash, e.g. "https://relay.buzz.place"
+    relay_url: String, // base URL, no trailing slash, e.g. "https://relay.colmenis.example"
     /// The configured URL as a WebSocket URL, path and trailing slash kept,
     /// as NIP-42 AUTH must name it.
     ws_url: String,
@@ -566,14 +566,14 @@ fn sensitive(value: String) -> Result<reqwest::header::HeaderValue, CliError> {
     Ok(value)
 }
 
-impl BuzzClient {
+impl ColmenisClient {
     /// Create a new client pointing at `relay_url`.
     ///
     /// Timeout defaults are tuned for degraded WAN links and can be overridden
     /// via environment variables:
     ///
-    /// - `BUZZ_CONNECT_TIMEOUT_SECS` — TCP connect timeout (default 15 s)
-    /// - `BUZZ_TIMEOUT_SECS` — per-request total timeout (default 30 s)
+    /// - `COLMENIS_CONNECT_TIMEOUT_SECS` — TCP connect timeout (default 15 s)
+    /// - `COLMENIS_TIMEOUT_SECS` — per-request total timeout (default 30 s)
     ///
     /// A value of zero for either variable is treated as invalid and falls back to the default.
     /// A client for the relay at `relay_url`, as configured.
@@ -583,8 +583,8 @@ impl BuzzClient {
             // `Authorization` across origins but not `x-auth-tag` or the
             // NIP-FI assertion. A 3xx surfaces as a relay error instead.
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(env_duration_secs("BUZZ_TIMEOUT_SECS", 30))
-            .connect_timeout(env_duration_secs("BUZZ_CONNECT_TIMEOUT_SECS", 15))
+            .timeout(env_duration_secs("COLMENIS_TIMEOUT_SECS", 30))
+            .connect_timeout(env_duration_secs("COLMENIS_CONNECT_TIMEOUT_SECS", 15))
             .build()
             .map_err(|e| CliError::Other(e.to_string()))?;
         Ok(Self {
@@ -729,15 +729,15 @@ impl BuzzClient {
 
     /// The WebSocket upgrade headers: the CLI's `User-Agent`, and the NIP-FI
     /// assertion when there is an evidence source.
-    async fn upgrade_headers(&self) -> Result<buzz_ws_client::HeaderMap, CliError> {
-        let mut headers = buzz_ws_client::HeaderMap::new();
+    async fn upgrade_headers(&self) -> Result<colmenis_ws_client::HeaderMap, CliError> {
+        let mut headers = colmenis_ws_client::HeaderMap::new();
         headers.insert(
             "user-agent",
-            buzz_ws_client::HeaderValue::from_static(USER_AGENT),
+            colmenis_ws_client::HeaderValue::from_static(USER_AGENT),
         );
         if let Some(assertion) = self.evidence().await? {
             let mut value =
-                buzz_ws_client::HeaderValue::from_str(&format!("Bearer {assertion}"))
+                colmenis_ws_client::HeaderValue::from_str(&format!("Bearer {assertion}"))
                     .map_err(|_| CliError::Auth("assertion is not a valid header value".into()))?;
             value.set_sensitive(true);
             headers.insert(FEDERATED_IDENTITY_HEADER, value);
@@ -770,8 +770,8 @@ impl BuzzClient {
         if status == 401 && !sent && desktop {
             return CliError::Auth(format!(
                 "relay requires authentication ({message}); if it enforces federated identity \
-                 (NIP-FI), the Buzz desktop has no assertion for this relay: sign in to this \
-                 community in Buzz, then retry"
+                 (NIP-FI), the Colmenis desktop has no assertion for this relay: sign in to this \
+                 community in Colmenis, then retry"
             ));
         }
         if status == 401 && !sent && !self.credentials.has_evidence_source() {
@@ -1082,7 +1082,7 @@ impl BuzzClient {
 
     /// POST a JSON body to a relay-relative path with NIP-98 authentication.
     ///
-    /// Used by `buzz gifs search` and `buzz gifs share` to reach the relay's
+    /// Used by `colmenis gifs search` and `colmenis gifs share` to reach the relay's
     /// KLIPY proxy endpoints.  Returns the raw response body as a string (may
     /// be empty for 204 No Content responses).
     pub async fn post_json_authed(
@@ -1132,8 +1132,8 @@ impl BuzzClient {
         let unknown = |detail: String| CliError::DeliveryUnknown(detail);
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(env_duration_secs("BUZZ_TIMEOUT_SECS", 30))
-            .connect_timeout(env_duration_secs("BUZZ_CONNECT_TIMEOUT_SECS", 15))
+            .timeout(env_duration_secs("COLMENIS_TIMEOUT_SECS", 30))
+            .connect_timeout(env_duration_secs("COLMENIS_CONNECT_TIMEOUT_SECS", 15))
             .build()?;
         let req = self
             .authorize(
@@ -1385,22 +1385,22 @@ impl BuzzClient {
     ///
     /// The relay accepts only typing (kind:20002) of the ephemeral kinds
     /// (20000–29999) over HTTP. Delegates to
-    /// `buzz_ws_client::publish_event` which handles connect, NIP-42 auth,
+    /// `colmenis_ws_client::publish_event` which handles connect, NIP-42 auth,
     /// EVENT send, OK wait, and graceful close.
     pub async fn publish_ephemeral_event(&self, event: nostr::Event) -> Result<String, CliError> {
         let ws_url = &self.ws_url;
         // Two kinds of deadline: each network phase is capped as a whole,
-        // writes included (the connect below, then buzz_ws_client's challenge,
+        // writes included (the connect below, then colmenis_ws_client's challenge,
         // AUTH, EVENT and close phases), and NIP-42 signing between them is
         // bounded by the signer itself. A
         // desktop provider may wait out throttling and hold `sign_event` for a
         // person's decision, which no relay budget should cut short.
         let signer = crate::credentials::CapturingSigner::new(&self.credentials);
-        let ws_error = |e: buzz_ws_client::WsClientError| match e.upgrade_rejection() {
+        let ws_error = |e: colmenis_ws_client::WsClientError| match e.upgrade_rejection() {
             // A denial decided on the upgrade is an HTTP response (NIP-FI).
             Some((status, body)) => self.relay_error(status, body),
             // A post-upgrade denial (e.g. a NIP-FI key mismatch) is a 1008 close.
-            None if matches!(e, buzz_ws_client::WsClientError::PolicyClose(_)) => {
+            None if matches!(e, colmenis_ws_client::WsClientError::PolicyClose(_)) => {
                 CliError::Auth(e.to_string())
             }
             None => CliError::Other(e.to_string()),
@@ -1417,7 +1417,7 @@ impl BuzzClient {
             let headers = self.upgrade_headers().await?;
             let mut conn = tokio::time::timeout(
                 WS_CONNECT_TIMEOUT,
-                buzz_ws_client::NostrWsConnection::connect_with_headers(ws_url, headers),
+                colmenis_ws_client::NostrWsConnection::connect_with_headers(ws_url, headers),
             )
             .await
             .map_err(|_| CliError::Other("relay WebSocket connect timed out".into()))?
@@ -1429,8 +1429,8 @@ impl BuzzClient {
             let failure = signer.take_failure();
             let lost = matches!(
                 e,
-                buzz_ws_client::WsClientError::ConnectionClosed
-                    | buzz_ws_client::WsClientError::WebSocket(_)
+                colmenis_ws_client::WsClientError::ConnectionClosed
+                    | colmenis_ws_client::WsClientError::WebSocket(_)
             );
             let (failure, wait) = failure.unzip();
             let wait = wait.flatten();
@@ -1632,7 +1632,7 @@ impl BuzzClient {
 }
 
 /// Normalize a relay URL: ws:// → http://, wss:// → https://, strip trailing slash.
-/// BUZZ_RELAY_URL may be ws/wss (copied from MCP config).
+/// COLMENIS_RELAY_URL may be ws/wss (copied from MCP config).
 pub fn normalize_relay_url(url: &str) -> String {
     url.replace("wss://", "https://")
         .replace("ws://", "http://")
@@ -1910,7 +1910,7 @@ mod retry_tests {
     #[test]
     fn env_duration_secs_parsing() {
         // All assertions share one env var key; sequential set/remove prevents races.
-        const KEY: &str = "BUZZ_CLI_TEST_DURATION_SECS";
+        const KEY: &str = "COLMENIS_CLI_TEST_DURATION_SECS";
 
         // Valid numeric value is parsed.
         std::env::set_var(KEY, "42");
@@ -1933,7 +1933,7 @@ mod retry_tests {
 /// Integration tests for the kind-aware retry policy and body-boundary coverage.
 ///
 /// These tests spin up a local HTTP server using axum and issue real HTTP requests
-/// through `BuzzClient` to verify behavioural properties — not implementation details.
+/// through `ColmenisClient` to verify behavioural properties — not implementation details.
 #[cfg(test)]
 mod retry_policy_tests {
     use std::net::SocketAddr;
@@ -1949,7 +1949,7 @@ mod retry_policy_tests {
     use tokio::net::TcpListener;
 
     use super::super::error::CliError;
-    use super::BuzzClient;
+    use super::ColmenisClient;
 
     /// Spawn a one-shot axum server on a random port.  The handler `f` receives the
     /// attempt counter (incremented before every call) and returns a `(StatusCode,
@@ -1990,15 +1990,15 @@ mod retry_policy_tests {
         (format!("http://{addr}"), counter)
     }
 
-    fn test_client(base_url: &str) -> BuzzClient {
-        BuzzClient::new(
+    fn test_client(base_url: &str) -> ColmenisClient {
+        ColmenisClient::new(
             base_url.to_string(),
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
         .unwrap()
     }
 
-    fn client_keys(client: &BuzzClient) -> Keys {
+    fn client_keys(client: &ColmenisClient) -> Keys {
         client.credentials().test_keys()
     }
 
@@ -2735,7 +2735,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let file = tempfile::NamedTempFile::new().unwrap();
         std::fs::set_permissions(file.path(), std::fs::Permissions::from_mode(0o000)).unwrap();
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             "http://127.0.0.1:9".into(),
             crate::credentials::Credentials::from_keys(nostr::Keys::generate()),
         )
@@ -2752,7 +2752,7 @@ mod tests {
 
     use super::{
         advance_query_cursor, create_response_with_id_if_accepted, extract_relay_response_field,
-        normalize_events, BuzzClient, Credentials, Proof,
+        normalize_events, ColmenisClient, Credentials, Proof,
     };
     use nostr::{EventBuilder, Keys, Kind, Tag};
 
@@ -2876,7 +2876,7 @@ mod tests {
     async fn sign_event_unchecked_does_not_inject_ambient_auth_tag() {
         let keys = Keys::generate();
         let (auth_tag, auth_json) = make_auth_tag();
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             "https://test.relay".into(),
             Credentials::from_keys(keys).with_auth_tag(auth_tag, auth_json),
         )
@@ -2902,7 +2902,7 @@ mod tests {
     async fn sign_event_unchecked_preserves_callers_content_auth_tag() {
         let keys = Keys::generate();
         let (auth_tag, auth_json) = make_auth_tag();
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             "https://test.relay".into(),
             Credentials::from_keys(keys).with_auth_tag(auth_tag, auth_json),
         )
@@ -2937,7 +2937,7 @@ mod tests {
     async fn authorize_sets_auth_tag_header_when_configured() {
         let keys = Keys::generate();
         let (auth_tag, auth_json) = make_auth_tag();
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             "https://test.relay".into(),
             Credentials::from_keys(keys).with_auth_tag(auth_tag, auth_json.clone()),
         )
@@ -2963,7 +2963,7 @@ mod tests {
 
     #[tokio::test]
     async fn authorize_omits_optional_headers_when_not_configured() {
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             "https://test.relay".into(),
             Credentials::from_keys(Keys::generate()),
         )
@@ -3000,7 +3000,7 @@ mod federated_identity_route_tests {
     use axum::response::IntoResponse;
     use nostr::{EventBuilder, Keys, Kind};
 
-    use super::BuzzClient;
+    use super::ColmenisClient;
     use crate::credentials::Credentials;
     use crate::error::CliError;
     use crate::federated_identity::AdapterSession;
@@ -3085,24 +3085,24 @@ mod federated_identity_route_tests {
         (base, log)
     }
 
-    fn client(base: &str, evidence: bool) -> BuzzClient {
+    fn client(base: &str, evidence: bool) -> ColmenisClient {
         if evidence {
             client_via(base, base)
         } else {
-            BuzzClient::new(base.to_owned(), Credentials::from_keys(Keys::generate())).unwrap()
+            ColmenisClient::new(base.to_owned(), Credentials::from_keys(Keys::generate())).unwrap()
         }
     }
 
     /// A client for the relay at `relay` that mints from the adapter at `adapter`.
-    fn client_via(relay: &str, adapter: &str) -> BuzzClient {
+    fn client_via(relay: &str, adapter: &str) -> ColmenisClient {
         let credentials = Credentials::from_keys(Keys::generate())
             .with_evidence(AdapterSession::new(adapter, "token", relay).unwrap());
-        BuzzClient::new(relay.to_owned(), credentials).unwrap()
+        ColmenisClient::new(relay.to_owned(), credentials).unwrap()
     }
 
     /// Drive every protected request path once, ignoring results (the WS
     /// publish fails by design once its upgrade headers are recorded).
-    async fn exercise_every_route(client: &BuzzClient) -> Vec<Result<String, CliError>> {
+    async fn exercise_every_route(client: &ColmenisClient) -> Vec<Result<String, CliError>> {
         let keys = client.credentials().test_keys();
         let png = tempfile::Builder::new().suffix(".png").tempfile().unwrap();
         std::fs::write(png.path(), b"\x89PNG\r\n\x1a\n").unwrap();
@@ -3308,8 +3308,8 @@ mod federated_identity_route_tests {
         ] {
             assert!(
                 matches!(&err, CliError::Auth(m)
-                    if m.contains("BUZZ_FEDERATED_IDENTITY_TOKEN")
-                        && m.contains("BUZZ_FEDERATED_IDENTITY_ADAPTER")),
+                    if m.contains("COLMENIS_FEDERATED_IDENTITY_TOKEN")
+                        && m.contains("COLMENIS_FEDERATED_IDENTITY_ADAPTER")),
                 "{err:?}"
             );
         }
@@ -3332,7 +3332,7 @@ mod federated_identity_route_tests {
     /// (`messages send`) and the WebSocket upgrade (`users set-presence`).
     /// Returns each path's error and how many mints that one call made.
     async fn every_path_once(
-        client: &BuzzClient,
+        client: &ColmenisClient,
         mints: &std::sync::atomic::AtomicUsize,
     ) -> Vec<(&'static str, CliError, usize)> {
         let keys = client.credentials().test_keys();
@@ -3566,12 +3566,12 @@ mod desktop_throttle_tests {
     use nostr::{EventBuilder, Kind};
 
     use super::ws_deadline_tests::ws_relay;
-    use super::BuzzClient;
+    use super::ColmenisClient;
     use crate::desktop_provider::{tests as dp, Provider};
     use crate::error::CliError;
 
     /// A desktop holding `keys` that answers `rate_limited` to `throttled`.
-    async fn client(relay: &str, keys: &nostr::Keys, throttled: &'static str) -> BuzzClient {
+    async fn client(relay: &str, keys: &nostr::Keys, throttled: &'static str) -> ColmenisClient {
         let answer = dp::desktop_answers(keys.clone(), vec![relay.into()]);
         let (endpoint, _) = dp::provider(move |version, request| {
             if request["method"] == throttled {
@@ -3588,10 +3588,10 @@ mod desktop_throttle_tests {
         let credentials = crate::credentials::Credentials::from_desktop(provider)
             .await
             .unwrap();
-        BuzzClient::new(relay.into(), credentials).unwrap()
+        ColmenisClient::new(relay.into(), credentials).unwrap()
     }
 
-    /// A desktop user's 401 and 403 hints name what they can act on in Buzz,
+    /// A desktop user's 401 and 403 hints name what they can act on in Colmenis,
     /// not the headless settings.
     #[tokio::test]
     async fn desktop_users_get_hints_for_the_desktop() {
@@ -3612,7 +3612,7 @@ mod desktop_throttle_tests {
 
         let keys = nostr::Keys::generate();
         let owner = nostr::Keys::generate();
-        let tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &keys.public_key(), "").unwrap();
+        let tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &keys.public_key(), "").unwrap();
         let answer = dp::desktop_answers(keys.clone(), vec![relay.clone()]);
         let (endpoint, _) =
             dp::provider(move |version, request| match request["method"].as_str() {
@@ -3640,17 +3640,17 @@ mod desktop_throttle_tests {
         let credentials = crate::credentials::Credentials::from_desktop(provider)
             .await
             .unwrap();
-        let client = BuzzClient::new(relay, credentials).unwrap();
+        let client = ColmenisClient::new(relay, credentials).unwrap();
 
         let err = client.get_authed("/api").await.unwrap_err();
         assert!(
-            matches!(&err, CliError::Auth(m) if m.contains("in Buzz")),
+            matches!(&err, CliError::Auth(m) if m.contains("in Colmenis")),
             "{err:?}"
         );
         let err = client.get_authed("/forbidden").await.unwrap_err();
         let text = err.to_string();
         assert!(
-            !text.contains("stale") && !text.contains("BUZZ_AUTH_TAG"),
+            !text.contains("stale") && !text.contains("COLMENIS_AUTH_TAG"),
             "{text}"
         );
     }
@@ -3663,7 +3663,7 @@ mod desktop_throttle_tests {
         keys: &nostr::Keys,
         assertion: impl Fn() -> String + Send + Sync + 'static,
         sign: impl Fn(&nostr::UnsignedEvent) -> Option<serde_json::Value> + Send + Sync + 'static,
-    ) -> (BuzzClient, super::ws_deadline_tests::Log) {
+    ) -> (ColmenisClient, super::ws_deadline_tests::Log) {
         let signed: super::ws_deadline_tests::Log = Default::default();
         let log = signed.clone();
         let answer = dp::desktop_answers(keys.clone(), vec![relay.into()]);
@@ -3696,7 +3696,10 @@ mod desktop_throttle_tests {
         let credentials = crate::credentials::Credentials::from_desktop(provider)
             .await
             .unwrap();
-        (BuzzClient::new(relay.into(), credentials).unwrap(), signed)
+        (
+            ColmenisClient::new(relay.into(), credentials).unwrap(),
+            signed,
+        )
     }
 
     /// A desktop that throttles the first sign-in signature: the throttle is
@@ -3997,7 +4000,7 @@ mod desktop_throttle_tests {
         let credentials = crate::credentials::Credentials::from_desktop(provider)
             .await
             .unwrap();
-        let c = BuzzClient::new(relay, credentials).unwrap();
+        let c = ColmenisClient::new(relay, credentials).unwrap();
         let event = EventBuilder::new(Kind::Custom(20001), "")
             .sign_with_keys(&keys)
             .unwrap();
@@ -4020,7 +4023,7 @@ mod ws_deadline_tests {
     use nostr::{Event, EventBuilder, Keys, Kind, NostrSigner, PublicKey, UnsignedEvent};
     use tokio_tungstenite::tungstenite::Message;
 
-    use super::BuzzClient;
+    use super::ColmenisClient;
     use crate::credentials::Credentials;
     use crate::error::CliError;
 
@@ -4161,7 +4164,7 @@ mod ws_deadline_tests {
         }
     }
 
-    /// A relay that, like buzz-relay, drops a socket not signed in within
+    /// A relay that, like colmenis-relay, drops a socket not signed in within
     /// 5 s; otherwise as [`ws_relay`]. Returns its URL, its connection
     /// count, and the challenges each AUTH answered.
     /// A relay closing sockets not signed in within `deadline`: the
@@ -4224,14 +4227,14 @@ mod ws_deadline_tests {
     #[tokio::test]
     async fn upgrade_headers_carry_the_cli_user_agent() {
         let keys = Keys::generate();
-        let c = BuzzClient::new(
+        let c = ColmenisClient::new(
             "http://127.0.0.1:1".into(),
             Credentials::from_signer(Arc::new(keys.clone()), keys.public_key()),
         )
         .unwrap();
         let headers = c.upgrade_headers().await.unwrap();
         assert_eq!(headers.get("user-agent").unwrap(), super::USER_AGENT);
-        assert!(super::USER_AGENT.starts_with("buzz-cli/"));
+        assert!(super::USER_AGENT.starts_with("colmenis-cli/"));
     }
 
     /// A sign-in signature that comes back after the relay's 5 s deadline
@@ -4244,8 +4247,8 @@ mod ws_deadline_tests {
             Slow(keys.clone(), Duration::from_secs(8)),
             std::sync::atomic::AtomicBool::new(true),
         ));
-        let c =
-            BuzzClient::new(relay, Credentials::from_signer(signer, keys.public_key())).unwrap();
+        let c = ColmenisClient::new(relay, Credentials::from_signer(signer, keys.public_key()))
+            .unwrap();
         let event = EventBuilder::new(Kind::Custom(20001), "")
             .sign_with_keys(&keys)
             .unwrap();
@@ -4275,9 +4278,9 @@ mod ws_deadline_tests {
         );
     }
 
-    fn client(relay: String, keys: &Keys, delay: Duration) -> BuzzClient {
+    fn client(relay: String, keys: &Keys, delay: Duration) -> ColmenisClient {
         let signer = Arc::new(Slow(keys.clone(), delay));
-        BuzzClient::new(relay, Credentials::from_signer(signer, keys.public_key())).unwrap()
+        ColmenisClient::new(relay, Credentials::from_signer(signer, keys.public_key())).unwrap()
     }
 
     /// Signing held for 300 s, past the old 225 s single cap, still publishes,
@@ -4336,7 +4339,7 @@ mod ws_deadline_tests {
             }
         });
         let keys = Keys::generate();
-        let c = BuzzClient::new(relay, Credentials::from_keys(keys.clone())).unwrap();
+        let c = ColmenisClient::new(relay, Credentials::from_keys(keys.clone())).unwrap();
         let event = EventBuilder::new(Kind::Custom(20001), "x".repeat(32 * 1024 * 1024))
             .sign_with_keys(&keys)
             .unwrap();
@@ -4349,7 +4352,7 @@ mod ws_deadline_tests {
         // From the OK the client has at most the rest of the AUTH phase (the
         // paused clock jumps to its read deadline before the OK is read) and
         // the whole EVENT phase.
-        use buzz_ws_client::connection::{AUTH_OK_TIMEOUT_SECS, PUBLISH_OK_TIMEOUT_SECS};
+        use colmenis_ws_client::connection::{AUTH_OK_TIMEOUT_SECS, PUBLISH_OK_TIMEOUT_SECS};
         let cap = Duration::from_secs(AUTH_OK_TIMEOUT_SECS + 1 + PUBLISH_OK_TIMEOUT_SECS + 1);
         assert!(stalled <= cap, "{stalled:?} {err:?}");
         assert!(
@@ -4389,7 +4392,7 @@ mod ws_deadline_tests {
             }
         });
         let keys = Keys::generate();
-        let c = BuzzClient::new(
+        let c = ColmenisClient::new(
             format!("http://{addr}/team/"),
             Credentials::from_keys(keys.clone()),
         )
@@ -4406,7 +4409,7 @@ mod ws_deadline_tests {
 
     #[test]
     fn auth_keeps_the_configured_relay_path() {
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             "wss://host.example/team/".into(),
             Credentials::from_keys(Keys::generate()),
         )

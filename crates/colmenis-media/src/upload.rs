@@ -1,7 +1,7 @@
 //! Upload pipeline — validate, store, thumbnail, sidecar.
 
-use buzz_core::tenant::TenantContext;
 use bytes::Bytes;
+use colmenis_core::tenant::TenantContext;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
@@ -35,7 +35,7 @@ use crate::validation::{
 /// separate (see [`process_video_upload`]) because it never buffers in RAM.
 ///
 /// `attribution` is `Some` when per-event upload records are enabled
-/// (`BUZZ_MEDIA_UPLOAD_RECORDS`): a record is then written for **every**
+/// (`COLMENIS_MEDIA_UPLOAD_RECORDS`): a record is then written for **every**
 /// accepted upload — including the idempotent short-circuit, which does no
 /// blob PUT and would otherwise be invisible to the moderation pipeline.
 /// For fresh uploads, the record is written after the blob and derived
@@ -843,7 +843,7 @@ mod tests {
 #[cfg(test)]
 mod minio_tests {
     use super::*;
-    use buzz_core::tenant::{CommunityId, TenantContext};
+    use colmenis_core::tenant::{CommunityId, TenantContext};
     use nostr::{EventBuilder, Keys, Kind, Tag, Timestamp};
     use uuid::Uuid;
 
@@ -869,16 +869,16 @@ mod minio_tests {
     fn minio_config() -> MediaConfig {
         MediaConfig {
             s3_endpoint: "http://localhost:9000".to_string(),
-            s3_access_key: "buzz_dev".to_string(),
-            s3_secret_key: "buzz_dev_secret".to_string(),
-            s3_bucket: "buzz-media".to_string(),
+            s3_access_key: "colmenis_dev".to_string(),
+            s3_secret_key: "colmenis_dev_secret".to_string(),
+            s3_bucket: "colmenis-media".to_string(),
             s3_region: "us-east-1".to_string(),
             s3_addressing_style: crate::config::S3AddressingStyle::Path,
             max_image_bytes: 50 * 1024 * 1024,
             max_gif_bytes: 10 * 1024 * 1024,
             max_video_bytes: 524_288_000,
             max_file_bytes: 104_857_600,
-            public_base_url: "http://localhost:9000/buzz-media".to_string(),
+            public_base_url: "http://localhost:9000/colmenis-media".to_string(),
             upload_records_enabled: false,
             upload_ip_header: None,
             upload_port_header: None,
@@ -913,7 +913,7 @@ mod minio_tests {
             Tag::parse(["expiration", &exp.to_string()]).unwrap(),
             Tag::parse(["server", server]).unwrap(),
         ];
-        EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .custom_created_at(Timestamp::from_secs(created_at))
             .sign_with_keys(keys)
@@ -937,7 +937,7 @@ mod minio_tests {
             Tag::parse(["expiration", &exp.to_string()]).unwrap(),
             Tag::parse(["server", server]).unwrap(),
         ];
-        EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .custom_created_at(Timestamp::from_secs(created_at))
             .sign_with_keys(keys)

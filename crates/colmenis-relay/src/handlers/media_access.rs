@@ -1,7 +1,7 @@
 //! Prevent a copied inaccessible URL from granting access through a new event.
 use super::ingest::IngestError;
 use crate::{api::media_access::MediaReadMode, state::AppState};
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::Event;
 
 pub(crate) async fn validate_media_references(
@@ -14,11 +14,11 @@ pub(crate) async fn validate_media_references(
         return Ok(());
     }
     let base = crate::api::media::media_base_url_for_tenant(&state.config.relay_url, tenant.host());
-    let hashes = buzz_core::media::publication_hashes(event, &base);
+    let hashes = colmenis_core::media::publication_hashes(event, &base);
     // The bounded profile read probe searches the original signed JSON for the
     // literal hash. Do not accept an encoded-only reference that probe cannot find.
     if !profile_hashes_are_literal(event, &hashes) {
-        metrics::counter!("buzz_media_publication_access_total", "mode" => mode.label(), "reason" => "noncanonical_profile_hash").increment(1);
+        metrics::counter!("colmenis_media_publication_access_total", "mode" => mode.label(), "reason" => "noncanonical_profile_hash").increment(1);
         if mode == MediaReadMode::Enforce {
             return Err(IngestError::Rejected(
                 "restricted: profile media hashes must appear literally in profile content".into(),
@@ -26,7 +26,7 @@ pub(crate) async fn validate_media_references(
         }
     }
     if hashes.len() > 512 {
-        metrics::counter!("buzz_media_publication_access_total", "mode" => mode.label(), "reason" => "limit").increment(1);
+        metrics::counter!("colmenis_media_publication_access_total", "mode" => mode.label(), "reason" => "limit").increment(1);
         return if mode == MediaReadMode::Enforce {
             Err(IngestError::Rejected(
                 "restricted: too many attachment references".into(),
@@ -40,7 +40,7 @@ pub(crate) async fn validate_media_references(
                 .await
                 .is_err()
             {
-                metrics::counter!("buzz_media_publication_access_total", "mode" => mode.label(), "reason" => "record_error").increment(1);
+                metrics::counter!("colmenis_media_publication_access_total", "mode" => mode.label(), "reason" => "record_error").increment(1);
             }
             Ok(())
         };
@@ -53,7 +53,7 @@ pub(crate) async fn validate_media_references(
                 .get_sidecar(tenant, hash)
                 .await
                 .map_err(|error| {
-                    if matches!(error, buzz_media::MediaError::NotFound) {
+                    if matches!(error, colmenis_media::MediaError::NotFound) {
                         (
                             "missing_sidecar",
                             IngestError::Rejected(
@@ -81,7 +81,7 @@ pub(crate) async fn validate_media_references(
                 .await
                 .map_err(|error| {
                     (
-                        if matches!(error, buzz_db::DbError::MediaAuthorizationCapacity) {
+                        if matches!(error, colmenis_db::DbError::MediaAuthorizationCapacity) {
                             "capacity"
                         } else {
                             "lookup_error"
@@ -91,7 +91,8 @@ pub(crate) async fn validate_media_references(
                 })?;
             if matches!(
                 access,
-                buzz_db::media::MediaAccess::Allowed | buzz_db::media::MediaAccess::UploaderPreview
+                colmenis_db::media::MediaAccess::Allowed
+                    | colmenis_db::media::MediaAccess::UploaderPreview
             ) {
                 Ok(())
             } else {
@@ -106,7 +107,7 @@ pub(crate) async fn validate_media_references(
             .as_ref()
             .err()
             .map_or("allow", |(reason, _)| *reason);
-        metrics::counter!("buzz_media_publication_access_total", "mode" => mode.label(), "reason" => reason).increment(1);
+        metrics::counter!("colmenis_media_publication_access_total", "mode" => mode.label(), "reason" => reason).increment(1);
         if let Err((_, error)) = checked {
             if mode == MediaReadMode::Enforce {
                 return Err(error);
@@ -122,7 +123,7 @@ pub(crate) async fn validate_media_references(
             .await
             .is_err()
     {
-        metrics::counter!("buzz_media_publication_access_total", "mode" => mode.label(), "reason" => "record_error").increment(1);
+        metrics::counter!("colmenis_media_publication_access_total", "mode" => mode.label(), "reason" => "record_error").increment(1);
         if mode == MediaReadMode::Enforce {
             return Err(IngestError::Internal(
                 "error: media publication recording failed".into(),
@@ -157,7 +158,7 @@ mod tests {
             let event = nostr::EventBuilder::new(nostr::Kind::Metadata, content)
                 .sign_with_keys(&keys)
                 .unwrap();
-            let hashes = buzz_core::media::publication_hashes(&event, base);
+            let hashes = colmenis_core::media::publication_hashes(&event, base);
             assert!(hashes.contains(&hash));
             assert_eq!(profile_hashes_are_literal(&event, &hashes), accepted);
         }

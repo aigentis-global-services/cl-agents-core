@@ -16,7 +16,7 @@ pub(super) struct RecoverySchedule {
 pub(super) async fn recover_one(
     ws: &mut WsStream,
     state: &mut BgState,
-    event_tx: &mpsc::Sender<Option<BuzzEvent>>,
+    event_tx: &mpsc::Sender<Option<ColmenisEvent>>,
     agent_pubkey_hex: &str,
 ) {
     let now = tokio::time::Instant::now();
@@ -78,7 +78,7 @@ pub(super) fn ready_at(state: &mut BgState) -> Option<tokio::time::Instant> {
 /// Keep this future inside select!: awaiting it alone would block the reader;
 /// persisting it across iterations would steal capacity from live delivery.
 pub(super) async fn ready(
-    event_tx: &mpsc::Sender<Option<BuzzEvent>>,
+    event_tx: &mpsc::Sender<Option<ColmenisEvent>>,
     at: Option<tokio::time::Instant>,
 ) {
     if let Some(at) = at {

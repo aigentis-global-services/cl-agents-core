@@ -15,7 +15,7 @@ use crate::config::DEFAULT_MAX_FRAME_BYTES;
 pub(crate) const SUPPORTED_NIPS: &[u32] = &[1, 2, 10, 11, 16, 17, 23, 25, 29, 33, 38, 42, 50, 56];
 
 /// NIP-43 (relay membership). Advertised only when the relay actually
-/// enforces membership (`BUZZ_REQUIRE_RELAY_MEMBERSHIP=true`) AND has a
+/// enforces membership (`COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true`) AND has a
 /// stable signing key — both are required for kind 13534/8000/8001 events
 /// to be verifiable by clients.
 pub(crate) const NIP_RELAY_MEMBERSHIP: u32 = 43;
@@ -45,7 +45,11 @@ pub struct RelayInfo {
     pub membership_public: Option<serde_json::Value>,
     /// Opt-in, host-bound private accessory API; separate from legacy NIP-RS.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub buzz_v1: Option<BuzzV1Descriptor>,
+    pub colmenis_v1: Option<ColmenisV1Descriptor>,
+    /// The same descriptor under the key clients read before the rename.
+    // TODO(rename-cleanup): drop once no client reads `buzz_v1`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buzz_v1: Option<ColmenisV1Descriptor>,
     /// NIP-AR artifact query transport and enforced resource limits.
     pub artifacts: serde_json::Value,
     /// Relay operator's public key (hex), if published.
@@ -90,12 +94,12 @@ pub struct RelayInfo {
     pub federated_identity: Option<serde_json::Value>,
     /// Which workflow runs may direct agents (`any` or `owner`). Relay-wide,
     /// and always sent, so a missing field means an older relay.
-    pub workflow_agent_mentions: buzz_workflow::AgentMentions,
+    pub workflow_agent_mentions: colmenis_workflow::AgentMentions,
 }
 
 /// Private read-state accessory contract and enforced client request limits.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BuzzV1Descriptor {
+pub struct ColmenisV1Descriptor {
     /// Accessory contract version, not a Nostr protocol number.
     pub version: u32,
     /// Relay-relative API prefix; callers retain the requesting origin.
@@ -114,7 +118,7 @@ pub struct BuzzV1Descriptor {
 /// Public capability descriptor for relay-proxied GIF search.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct GifDescriptor {
-    /// Provider identifier understood by Buzz clients.
+    /// Provider identifier understood by Colmenis clients.
     pub provider: String,
     /// Relay-relative authenticated metadata search endpoint.
     pub search: String,
@@ -160,7 +164,7 @@ pub struct RelayLimitation {
 
 /// Canonical `RelayLimitation` advertised by this relay.
 ///
-/// `max_limit` is [`buzz_db::DEFAULT_MAX_PAGE_LIMIT`], the same constant the
+/// `max_limit` is [`colmenis_db::DEFAULT_MAX_PAGE_LIMIT`], the same constant the
 /// REQ path clamps filter limits to, so the advertised ceiling and the
 /// enforced one cannot drift (see
 /// `handlers::req::tests::req_filter_limit_clamps_to_advertised_nip11_max_limit`).
@@ -179,7 +183,7 @@ fn relay_limitation(max_message_length: usize, advertise_fi: bool) -> RelayLimit
         max_message_length: Some(max_message_length as u64),
         max_subscriptions: Some(1024),
         max_filters: Some(10),
-        max_limit: Some(buzz_db::DEFAULT_MAX_PAGE_LIMIT as u32),
+        max_limit: Some(colmenis_db::DEFAULT_MAX_PAGE_LIMIT as u32),
         max_subid_length: Some(256),
         min_pow_difficulty: None,
         auth_required: true,
@@ -210,7 +214,7 @@ impl RelayInfo {
     /// `relay_self` is the relay's own signing pubkey (hex), advertised as the
     /// NIP-11 `self` field. NIP-11 defines `self` generically as the relay's
     /// identity key; other NIPs reference it. Notably NIP-29 (group metadata
-    /// kinds 39000/39001/39002, which Buzz signs with `state.relay_keypair`
+    /// kinds 39000/39001/39002, which Colmenis signs with `state.relay_keypair`
     /// unconditionally) requires clients to verify those events against
     /// `self`. Pass `Some` whenever the relay has a stable signing key.
     ///
@@ -261,16 +265,16 @@ impl RelayInfo {
             // NIP-CL: identity tags, labels and system channels.
             "nip-cl".to_string(),
             // Bridge `/query` search accepts `search_sort: "newest"`.
-            "buzz-search-sort".to_string(),
+            colmenis_core::wire::SEARCH_SORT_EXTENSION.to_string(),
             // kind:9002 `unlisted` (NOSTR.md, Unlisted channels). A relay
             // without it ignores the tag beside `visibility`, so a client
             // checks this before opening a channel as unlisted.
-            "buzz-unlisted-channels".to_string(),
+            colmenis_core::wire::UNLISTED_CHANNELS_EXTENSION.to_string(),
             // kind:9050 edits an existing Solo member's access.
-            "buzz-solo-member-role".to_string(),
+            colmenis_core::wire::SOLO_MEMBER_ROLE_EXTENSION.to_string(),
         ];
         let gif = gif_provider.map(|provider| {
-            supported_extensions.push("buzz-gif".to_string());
+            supported_extensions.push(colmenis_core::wire::GIF_EXTENSION.to_string());
             GifDescriptor {
                 provider: provider.to_string(),
                 search: crate::api::gifs::SEARCH_PATH.to_string(),
@@ -293,12 +297,13 @@ impl RelayInfo {
         });
 
         Self {
-            name: "Buzz Relay".to_string(),
-            description: "Buzz — private team communication relay".to_string(),
+            name: "Colmenis Relay".to_string(),
+            description: "Colmenis — private team communication relay".to_string(),
             icon: icon.filter(|s| !s.is_empty()).map(|s| s.to_string()),
             read_state_snapshot: None,
             membership_snapshot: None,
             membership_public: None,
+            colmenis_v1: None,
             buzz_v1: None,
             artifacts: serde_json::json!({
                 "version": 1, "revision_kind": 45010, "removal_kind": 45011,
@@ -306,24 +311,24 @@ impl RelayInfo {
                 "modes": ["current", "history", "head"],
                 "sync": {
                     "version": 1,
-                    "max_events": buzz_core::artifact_sync::MAX_SYNC_EVENTS,
+                    "max_events": colmenis_core::artifact_sync::MAX_SYNC_EVENTS,
                 },
                 "websocket_query_extensions": true,
-                "max_tags": buzz_core::artifact::MAX_TAGS,
-                "max_tag_name_bytes": buzz_core::artifact::MAX_TAG_NAME_BYTES,
-                "max_tag_value_bytes": buzz_core::artifact::MAX_TAG_VALUE_BYTES,
-                "max_tag_bytes": buzz_core::artifact::MAX_TAG_BYTES,
-                "max_predicates": buzz_core::artifact::MAX_PREDICATES,
-                "max_values": buzz_core::artifact::MAX_QUERY_VALUES,
-                "max_page_size": buzz_core::artifact::MAX_PAGE_SIZE,
-                "max_offset": buzz_core::artifact::MAX_OFFSET, "max_filters": 1, "query_timeout_ms": 2000
+                "max_tags": colmenis_core::artifact::MAX_TAGS,
+                "max_tag_name_bytes": colmenis_core::artifact::MAX_TAG_NAME_BYTES,
+                "max_tag_value_bytes": colmenis_core::artifact::MAX_TAG_VALUE_BYTES,
+                "max_tag_bytes": colmenis_core::artifact::MAX_TAG_BYTES,
+                "max_predicates": colmenis_core::artifact::MAX_PREDICATES,
+                "max_values": colmenis_core::artifact::MAX_QUERY_VALUES,
+                "max_page_size": colmenis_core::artifact::MAX_PAGE_SIZE,
+                "max_offset": colmenis_core::artifact::MAX_OFFSET, "max_filters": 1, "query_timeout_ms": 2000
             }),
             pubkey: None,
             contact: None,
             supported_nips,
             supported_extensions: Some(supported_extensions),
             push: None,
-            software: "https://github.com/block/buzz".to_string(),
+            software: "https://github.com/aigentis-global-services/cl-agents-core".to_string(),
             version: env!("CARGO_PKG_VERSION").to_string(),
             limitation: Some(relay_limitation(max_message_length, advertise_fi)),
             pairing_relay_url: pairing_relay_url.map(str::to_string),
@@ -332,7 +337,7 @@ impl RelayInfo {
             relay_self: relay_self.map(|s| s.to_string()),
             federated_identity,
             requires_nip_fi: false,
-            workflow_agent_mentions: buzz_workflow::AgentMentions::Any,
+            workflow_agent_mentions: colmenis_workflow::AgentMentions::Any,
         }
     }
 }
@@ -454,7 +459,7 @@ pub(crate) async fn nip11_document(
             .map_err(crate::nip_fi_core::http_denial)?;
         if !crate::nip_fi_policy::required_dependencies_ready(state) {
             return Err(crate::nip_fi_core::http_denial(
-                buzz_auth::DenialClass::AuthorizationUnavailable,
+                colmenis_auth::DenialClass::AuthorizationUnavailable,
             ));
         }
     }
@@ -487,25 +492,26 @@ pub(crate) async fn nip11_document(
                 fi["public_profile"] = profile;
             }
         }
-        if state.config.buzz_v1_enabled {
-            use buzz_db::personal_read::{ELIGIBLE_KINDS, MAX_CHANNELS, MAX_INTENTS};
-            info.buzz_v1 = Some(BuzzV1Descriptor {
+        if state.config.colmenis_v1_enabled {
+            use colmenis_db::personal_read::{ELIGIBLE_KINDS, MAX_CHANNELS, MAX_INTENTS};
+            info.colmenis_v1 = Some(ColmenisV1Descriptor {
                 version: 1,
-                base_path: crate::api::buzz_v1::BASE_PATH.to_owned(),
-                retention_seconds: state.config.buzz_v1_retention_seconds,
+                base_path: crate::api::colmenis_v1::BASE_PATH.to_owned(),
+                retention_seconds: state.config.colmenis_v1_retention_seconds,
                 max_channels: MAX_CHANNELS,
                 max_intents: MAX_INTENTS,
                 eligible_kinds: ELIGIBLE_KINDS,
             });
+            info.buzz_v1 = info.colmenis_v1.clone();
         }
         if state.config.membership_snapshot_enabled {
             info.membership_snapshot = Some(serde_json::json!({
                 "version": 1,
                 "community_id": tenant.community().as_uuid(),
                 "pubkey": state.relay_keypair.public_key().to_hex(),
-                "kind": buzz_core::kind::KIND_MEMBERSHIP_SNAPSHOT,
-                "max_channels": buzz_db::membership_snapshot::MAX_CHANNELS,
-                "max_response_bytes": buzz_db::membership_snapshot::MAX_RESPONSE_BYTES,
+                "kind": colmenis_core::kind::KIND_MEMBERSHIP_SNAPSHOT,
+                "max_channels": colmenis_db::membership_snapshot::MAX_CHANNELS,
+                "max_response_bytes": colmenis_db::membership_snapshot::MAX_RESPONSE_BYTES,
             }));
         }
         if state.config.membership_public_enabled {
@@ -513,16 +519,16 @@ pub(crate) async fn nip11_document(
                 "version": 1,
                 "community_id": tenant.community().as_uuid(),
                 "pubkey": state.relay_keypair.public_key().to_hex(),
-                "kind": buzz_core::kind::KIND_MEMBERSHIP_PUBLIC,
-                "max_channels": buzz_db::membership_snapshot::MAX_CHANNELS,
-                "max_response_bytes": buzz_db::membership_snapshot::MAX_RESPONSE_BYTES,
+                "kind": colmenis_core::kind::KIND_MEMBERSHIP_PUBLIC,
+                "max_channels": colmenis_db::membership_snapshot::MAX_CHANNELS,
+                "max_response_bytes": colmenis_db::membership_snapshot::MAX_RESPONSE_BYTES,
             }));
         }
         info.read_state_snapshot = Some(serde_json::json!({
             "version": 1,
             "community_id": tenant.community().as_uuid(),
-            "max_events": buzz_db::read_state::MAX_SNAPSHOT_EVENTS,
-            "max_event_array_bytes": buzz_db::read_state::MAX_SNAPSHOT_BYTES,
+            "max_events": colmenis_db::read_state::MAX_SNAPSHOT_EVENTS,
+            "max_event_array_bytes": colmenis_db::read_state::MAX_SNAPSHOT_BYTES,
         }));
     }
     let tenant_host = if state.config.push_enabled {
@@ -539,7 +545,7 @@ pub(crate) async fn nip11_document(
     ) {
         info.supported_extensions
             .get_or_insert_default()
-            .push("buzz-push-v1".to_string());
+            .push("colmenis-push-v1".to_string());
         info.push = Some(push);
     }
     Ok(info)
@@ -549,7 +555,7 @@ pub(crate) async fn nip11_document(
 /// A decoration lookup failure omits the icon.
 async fn workspace_icon_for_tenant(
     state: &crate::state::AppState,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
 ) -> Option<String> {
     state
         .db
@@ -627,7 +633,7 @@ mod tests {
     // `enforces()` makes shadow serve Off's document → RED.
     #[tokio::test]
     async fn shadow_serves_the_same_nip11_document_as_enforce() {
-        use buzz_auth::NipFiMode;
+        use colmenis_auth::NipFiMode;
         let base = crate::state::tests::test_state_with_unreachable_database_url(
             "postgres://127.0.0.1:1/none",
         )
@@ -635,7 +641,7 @@ mod tests {
         base.tenant_host_cache.insert(
             "relay.example".into(),
             (
-                buzz_core::CommunityId::from_uuid(uuid::Uuid::nil()),
+                colmenis_core::CommunityId::from_uuid(uuid::Uuid::nil()),
                 std::time::Instant::now(),
             ),
         );
@@ -659,9 +665,9 @@ mod tests {
         assert_eq!(docs[2], docs[1]);
     }
 
+    // Clients released before the rename discover the accessory API under `buzz_v1`.
     #[tokio::test]
-    async fn advertises_the_relay_wide_workflow_agent_mentions_mode() {
-        use buzz_workflow::AgentMentions;
+    async fn advertises_the_accessory_api_under_the_current_and_legacy_keys() {
         let base = crate::state::tests::test_state_with_unreachable_database_url(
             "postgres://127.0.0.1:1/none",
         )
@@ -669,7 +675,35 @@ mod tests {
         base.tenant_host_cache.insert(
             "relay.example".into(),
             (
-                buzz_core::CommunityId::from_uuid(uuid::Uuid::nil()),
+                colmenis_core::CommunityId::from_uuid(uuid::Uuid::nil()),
+                std::time::Instant::now(),
+            ),
+        );
+        let mut state = (*base).clone();
+        let mut config = (*state.config).clone();
+        config.colmenis_v1_enabled = true;
+        state.config = std::sync::Arc::new(config);
+        let document = serde_json::to_value(
+            super::nip11_document(&state, "relay.example")
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(document["colmenis_v1"]["base_path"], "/colmenis/v1");
+        assert_eq!(document["buzz_v1"], document["colmenis_v1"]);
+    }
+
+    #[tokio::test]
+    async fn advertises_the_relay_wide_workflow_agent_mentions_mode() {
+        use colmenis_workflow::AgentMentions;
+        let base = crate::state::tests::test_state_with_unreachable_database_url(
+            "postgres://127.0.0.1:1/none",
+        )
+        .await;
+        base.tenant_host_cache.insert(
+            "relay.example".into(),
+            (
+                colmenis_core::CommunityId::from_uuid(uuid::Uuid::nil()),
                 std::time::Instant::now(),
             ),
         );
@@ -737,7 +771,7 @@ mod tests {
     }
 
     #[test]
-    fn build_advertises_buzz_repository_url() {
+    fn build_advertises_colmenis_repository_url() {
         let info = RelayInfo::build(
             None,
             None,
@@ -747,7 +781,10 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(info.software, "https://github.com/block/buzz");
+        assert_eq!(
+            info.software,
+            "https://github.com/aigentis-global-services/cl-agents-core"
+        );
     }
 
     #[test]
@@ -757,7 +794,7 @@ mod tests {
             None,
             RelayCapabilityFlags::default(),
             DEFAULT_MAX_FRAME_BYTES,
-            Some("wss://pairing.buzz.xyz"),
+            Some("wss://pairing.colmenis.example"),
             None,
             None,
         );
@@ -765,7 +802,7 @@ mod tests {
         assert_eq!(
             json.get("pairing_relay_url")
                 .and_then(|value| value.as_str()),
-            Some("wss://pairing.buzz.xyz")
+            Some("wss://pairing.colmenis.example")
         );
 
         let info = RelayInfo::build(
@@ -800,7 +837,7 @@ mod tests {
         assert!(json["supported_extensions"]
             .as_array()
             .expect("extensions")
-            .contains(&serde_json::json!("buzz-gif")));
+            .contains(&serde_json::json!(colmenis_core::wire::GIF_EXTENSION)));
         assert!(!json.to_string().contains("api_key"));
 
         let unconfigured = RelayInfo::build(
@@ -816,7 +853,7 @@ mod tests {
         assert!(!unconfigured
             .supported_extensions
             .expect("extensions")
-            .contains(&"buzz-gif".to_string()));
+            .contains(&colmenis_core::wire::GIF_EXTENSION.to_string()));
     }
 
     /// Clients refuse NIP-CL labels and system channels, newest-first
@@ -835,9 +872,9 @@ mod tests {
         );
         let extensions = info.supported_extensions.expect("extensions");
         assert!(extensions.contains(&"nip-cl".to_string()));
-        assert!(extensions.contains(&"buzz-search-sort".to_string()));
-        assert!(extensions.contains(&"buzz-unlisted-channels".to_string()));
-        assert!(extensions.contains(&"buzz-solo-member-role".to_string()));
+        assert!(extensions.contains(&colmenis_core::wire::SEARCH_SORT_EXTENSION.to_string()));
+        assert!(extensions.contains(&colmenis_core::wire::UNLISTED_CHANNELS_EXTENSION.to_string()));
+        assert!(extensions.contains(&colmenis_core::wire::SOLO_MEMBER_ROLE_EXTENSION.to_string()));
     }
 
     /// NIP-WP → NIP-11 mirror: a set workspace icon is served in the standard
@@ -886,7 +923,7 @@ mod tests {
     #[test]
     fn auth_required_is_advertised_true() {
         // REQ, EVENT, and COUNT all unconditionally require
-        // `AuthState::Authenticated` (see `crates/buzz-relay/src/handlers/`),
+        // `AuthState::Authenticated` (see `crates/colmenis-relay/src/handlers/`),
         // so the NIP-11 doc must advertise it.
         assert!(relay_limitation(DEFAULT_MAX_FRAME_BYTES, false).auth_required);
     }

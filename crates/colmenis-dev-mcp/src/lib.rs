@@ -39,7 +39,7 @@ impl DevMcp {
 
     #[tool(
         name = "shell",
-        description = "Run a shell command (bash by default; set `BUZZ_SHELL` to use cmd, PowerShell, or another shell). Ephemeral process per call. Output tail-truncated to ~8KB for the LLM; full output (first 10MB) saved to artifact file. timeout_ms defaults to 120000 (2 min) if omitted; capped at 1,200,000 (20 min). For long-running commands (git push with hooks, cargo build, test suites), use 300000+. On PATH: rg (prefer over grep; flags: -n -i -l -g <glob> -C <n> --files), tree (flags: -d <depth>; shows line counts), and buzz (Buzz relay CLI — run buzz --help for commands)."
+        description = "Run a shell command (bash by default; set `COLMENIS_SHELL` to use cmd, PowerShell, or another shell). Ephemeral process per call. Output tail-truncated to ~8KB for the LLM; full output (first 10MB) saved to artifact file. timeout_ms defaults to 120000 (2 min) if omitted; capped at 1,200,000 (20 min). For long-running commands (git push with hooks, cargo build, test suites), use 300000+. On PATH: rg (prefer over grep; flags: -n -i -l -g <glob> -C <n> --files), tree (flags: -d <depth>; shows line counts), and colmenis (Colmenis relay CLI — run colmenis --help for commands)."
     )]
     async fn shell(
         &self,
@@ -128,7 +128,7 @@ impl ServerHandler for DevMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(rmcp::model::Implementation::new(
-                "buzz-dev-mcp",
+                "colmenis-dev-mcp",
                 env!("CARGO_PKG_VERSION"),
             ))
             .with_instructions(self.state.bootstrap_instructions.clone())
@@ -142,6 +142,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
+    let cmd = colmenis_env_compat::current_command_name(&cmd).to_owned();
 
     // Multicall dispatch — sync personalities exit before any runtime is built.
     // No tracing, no tokio, no allocations beyond argv parsing.
@@ -163,9 +164,9 @@ async fn async_main(cmd: String) -> Result<(), Box<dyn std::error::Error>> {
     // repeated installation is harmless.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
-    // buzz CLI needs tokio (async HTTP client).
-    if cmd == "buzz" {
-        std::process::exit(buzz_cli::run_from_args(std::env::args()).await);
+    // colmenis CLI needs tokio (async HTTP client).
+    if cmd == "colmenis" {
+        std::process::exit(colmenis_cli::run_from_args(std::env::args()).await);
     }
 
     // MCP server mode — safe to init tracing now.

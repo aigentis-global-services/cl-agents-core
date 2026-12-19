@@ -1,4 +1,4 @@
-//! Smart HTTP git transport for Buzz.
+//! Smart HTTP git transport for Colmenis.
 //!
 //! Three endpoints implement the git Smart HTTP protocol:
 //! - `GET  /git/{owner}/{repo}/info/refs?service={svc}` — ref advertisement
@@ -44,7 +44,7 @@ use super::hydrate::{
 };
 use super::manifest_event::{build_ref_state_event, RefStateInputs};
 use crate::state::AppState;
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 
 /// Timeout for `info/refs` — ref advertisement is fast (essentially `git show-ref`).
 const INFO_REFS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
@@ -110,7 +110,7 @@ impl axum::extract::FromRequestParts<Arc<AppState>> for GitAuth {
                 let mode = if response.status() == StatusCode::NOT_FOUND {
                     global
                 } else {
-                    buzz_auth::NipFiMode::unavailable()
+                    colmenis_auth::NipFiMode::unavailable()
                 };
                 Self::from_parts_with_policy(parts, state, mode).await
             }
@@ -122,7 +122,7 @@ impl GitAuth {
     async fn from_parts_with_policy(
         parts: &mut axum::http::request::Parts,
         state: &Arc<AppState>,
-        mode: buzz_auth::NipFiMode,
+        mode: colmenis_auth::NipFiMode,
     ) -> Result<Self, Response> {
         let method = parts.method.as_str();
 
@@ -220,7 +220,9 @@ impl GitAuth {
         // mode restricts); only a real refusal is 403.
         let unavailable = |legacy: Response| {
             if mode.restricts() {
-                crate::nip_fi_core::http_denial(buzz_auth::DenialClass::AuthorizationUnavailable)
+                crate::nip_fi_core::http_denial(
+                    colmenis_auth::DenialClass::AuthorizationUnavailable,
+                )
             } else {
                 legacy
             }
@@ -229,7 +231,7 @@ impl GitAuth {
         // response never shows which step refused it.
         let denied = |legacy: Response| {
             if token_owner.is_some() {
-                crate::nip_fi_core::http_denial(buzz_auth::DenialClass::AuthorizationDenied)
+                crate::nip_fi_core::http_denial(colmenis_auth::DenialClass::AuthorizationDenied)
             } else {
                 legacy
             }
@@ -300,17 +302,17 @@ impl GitAuth {
                 OwnerLink::Linked => {}
                 OwnerLink::Conflict => {
                     crate::nip_fi_http::owner_refused(
-                        buzz_auth::DenialClass::AuthorizationDenied,
+                        colmenis_auth::DenialClass::AuthorizationDenied,
                         "not_stored_owner",
                     );
                     slot.finish(AuthResult::Denied(crate::access::AuthReason::OwnerMismatch));
                     return Err(crate::nip_fi_core::http_denial(
-                        buzz_auth::DenialClass::AuthorizationDenied,
+                        colmenis_auth::DenialClass::AuthorizationDenied,
                     ));
                 }
                 OwnerLink::Unavailable => {
                     crate::nip_fi_http::owner_refused(
-                        buzz_auth::DenialClass::AuthorizationUnavailable,
+                        colmenis_auth::DenialClass::AuthorizationUnavailable,
                         "owner_link_unavailable",
                     );
                     slot.finish(AuthResult::Denied(
@@ -344,8 +346,8 @@ impl GitAuth {
 /// `handlers::auth`: banning a human must also revoke their agents, or the ban
 /// is bypassable by cloning and pushing through an agent key.
 pub(super) async fn deny_banned_git_principal(
-    db: &buzz_db::Db,
-    community: buzz_core::CommunityId,
+    db: &colmenis_db::Db,
+    community: colmenis_core::CommunityId,
     pubkey: &nostr::PublicKey,
     auth_tag: Option<&str>,
     signed_auth_created_at: Option<u64>,
@@ -361,7 +363,7 @@ pub(super) async fn deny_banned_git_principal(
     };
     let unavailable = |denial| {
         owner_refused(
-            buzz_auth::DenialClass::AuthorizationUnavailable,
+            colmenis_auth::DenialClass::AuthorizationUnavailable,
             "owner_ban_unavailable",
         );
         denial
@@ -396,7 +398,10 @@ pub(super) async fn deny_banned_git_principal(
         // The agent's own ban is not its owner's; a ban inherited from its
         // stored owner, or its token owner's, is.
         if !agent.own_banned {
-            owner_refused(buzz_auth::DenialClass::AuthorizationDenied, "owner_banned");
+            owner_refused(
+                colmenis_auth::DenialClass::AuthorizationDenied,
+                "owner_banned",
+            );
         }
         warn!(
             pubkey = %pubkey.to_hex(),
@@ -413,10 +418,10 @@ pub(super) async fn deny_banned_git_principal(
 /// permission decision — 503 says "retry", 403 would claim a ban that was
 /// never read.
 async fn git_restriction_state(
-    db: &buzz_db::Db,
-    community: buzz_core::CommunityId,
+    db: &colmenis_db::Db,
+    community: colmenis_core::CommunityId,
     pubkey: &nostr::PublicKey,
-) -> Result<buzz_db::moderation::RestrictionState, Response> {
+) -> Result<colmenis_db::moderation::RestrictionState, Response> {
     db.moderation_restriction_state(community, pubkey.as_bytes())
         .await
         .map_err(|error| {
@@ -425,7 +430,9 @@ async fn git_restriction_state(
         })
 }
 
-fn enforce_git_ban(restriction: &buzz_db::moderation::RestrictionState) -> Result<(), StatusCode> {
+fn enforce_git_ban(
+    restriction: &colmenis_db::moderation::RestrictionState,
+) -> Result<(), StatusCode> {
     if restriction.banned {
         Err(StatusCode::FORBIDDEN)
     } else {
@@ -439,8 +446,8 @@ fn enforce_git_ban(restriction: &buzz_db::moderation::RestrictionState) -> Resul
 /// Split from the DB reads so agent→owner precedence stays unit-testable
 /// without Postgres.
 fn enforce_git_ban_cascade(
-    agent: &buzz_db::moderation::RestrictionState,
-    owner: Option<&buzz_db::moderation::RestrictionState>,
+    agent: &colmenis_db::moderation::RestrictionState,
+    owner: Option<&colmenis_db::moderation::RestrictionState>,
 ) -> Result<(), StatusCode> {
     enforce_git_ban(agent)?;
     match owner {
@@ -475,14 +482,18 @@ fn verify_git_proof(
     // check (event.method == event.method) is deliberate — see comment block above.
     // Git's credential protocol signs once with GET and reuses for POST. The URL tag
     // provides the real security boundary (±120s timestamp + URL lock + HTTPS).
-    let pubkey =
-        buzz_auth::nip98::verify_nip98_event(&event_json, expected_url, &method_for_verify, None)
-            .map_err(|e| {
-            // Fixed code only: a URL-mismatch error echoes the
-            // client's whole signed `u` tag.
-            git_failed(slot, auth_error_code(&e));
-            (StatusCode::UNAUTHORIZED, "NIP-98 auth failed").into_response()
-        })?;
+    let pubkey = colmenis_auth::nip98::verify_nip98_event(
+        &event_json,
+        expected_url,
+        &method_for_verify,
+        None,
+    )
+    .map_err(|e| {
+        // Fixed code only: a URL-mismatch error echoes the
+        // client's whole signed `u` tag.
+        git_failed(slot, auth_error_code(&e));
+        (StatusCode::UNAUTHORIZED, "NIP-98 auth failed").into_response()
+    })?;
 
     // NOTE: NIP-98 event-ID dedup intentionally NOT implemented here.
     // Git's credential protocol reuses one signed token across multiple requests
@@ -554,7 +565,7 @@ fn parse_git_auth_header_full(
                 .status(StatusCode::UNAUTHORIZED)
                 .header(
                     "WWW-Authenticate",
-                    format!("Nostr realm=\"buzz\", method=\"{method}\""),
+                    format!("Nostr realm=\"colmenis\", method=\"{method}\""),
                 )
                 .body(Body::from("missing Authorization header"))
                 .unwrap()
@@ -565,7 +576,7 @@ fn parse_git_auth_header_full(
             .status(StatusCode::UNAUTHORIZED)
             .header(
                 "WWW-Authenticate",
-                format!("Nostr realm=\"buzz\", method=\"{method}\""),
+                format!("Nostr realm=\"colmenis\", method=\"{method}\""),
             )
             .body(Body::from("expected Authorization: Nostr <base64>"))
             .unwrap()
@@ -695,7 +706,7 @@ fn acquire_git_permit(
         .try_acquire_owned()
         .map_err(|_| {
             metrics::counter!(
-                "buzz_git_semaphore_rejections_total",
+                "colmenis_git_semaphore_rejections_total",
                 "operation" => operation
             )
             .increment(1);
@@ -739,7 +750,7 @@ fn hydrate_error_to_response(owner: &str, repo: &str, err: HydrateError) -> Resp
 ///    d = canonical repo name)` — soft-deleted/replaced announcements do not
 ///    resolve;
 /// 2. its `buzz-channel` tag → channel UUID;
-/// 3. [`buzz_db::Db::get_member_role`] for the caller — a read is allowed
+/// 3. [`colmenis_db::Db::get_member_role`] for the caller — a read is allowed
 ///    only on `Ok(Some(role))` with a role the relay recognizes.
 ///
 /// Fail-closed: missing/deleted announcement, invalid owner, missing or
@@ -757,8 +768,8 @@ fn hydrate_error_to_response(owner: &str, repo: &str, err: HydrateError) -> Resp
 /// (kind:30617 is keyed by `(author, d)`). A *broken* binding stays generic
 /// even for the author: ambiguity fails closed.
 pub(super) async fn authorize_git_read(
-    db: &buzz_db::Db,
-    community: buzz_core::CommunityId,
+    db: &colmenis_db::Db,
+    community: colmenis_core::CommunityId,
     caller: &nostr::PublicKey,
     owner_hex: &str,
     repo_name: &str,
@@ -774,13 +785,13 @@ pub(super) async fn authorize_git_read(
         return Err(denied());
     }
 
-    let query = buzz_db::EventQuery {
+    let query = colmenis_db::EventQuery {
         kinds: Some(vec![30617]),
         pubkey: Some(owner_bytes),
         d_tag: Some(repo_name.to_string()),
         global_only: true,
         limit: Some(1),
-        ..buzz_db::EventQuery::for_community(community)
+        ..colmenis_db::EventQuery::for_community(community)
     };
     let repo_event = match db.query_events(&query).await {
         Ok(mut events) => match events.pop() {
@@ -807,7 +818,7 @@ pub(super) async fn authorize_git_read(
                 return Err((
                     StatusCode::NOT_FOUND,
                     format!(
-                        "run: buzz repos bind --id {repo_name} --channel <channel-uuid> — repository {repo_name:?} has no channel binding, so the relay cannot authorize access"
+                        "run: colmenis repos bind --id {repo_name} --channel <channel-uuid> — repository {repo_name:?} has no channel binding, so the relay cannot authorize access"
                     ),
                 )
                     .into_response());
@@ -842,7 +853,7 @@ pub(super) async fn authorize_git_read(
 /// policy endpoint).
 fn read_role_allows(role: Option<&str>) -> bool {
     match role {
-        Some(r) => r.parse::<buzz_core::channel::MemberRole>().is_ok(),
+        Some(r) => r.parse::<colmenis_core::channel::MemberRole>().is_ok(),
         None => false,
     }
 }
@@ -952,7 +963,7 @@ fn pkt_line(out: &mut Vec<u8>, payload: &[u8]) {
 /// ```text
 /// <pkt># service=git-upload-pack\n
 /// 0000
-/// <pkt><head-oid> HEAD\0<caps> symref=HEAD:<head-ref> object-format=<fmt> agent=buzz-git\n
+/// <pkt><head-oid> HEAD\0<caps> symref=HEAD:<head-ref> object-format=<fmt> agent=colmenis-git\n
 /// <pkt><oid> <refname>\n        # each ref, sorted ascending (BTreeMap order)
 /// 0000
 /// ```
@@ -976,7 +987,7 @@ fn build_upload_pack_advertisement(manifest: &super::manifest::Manifest) -> Vec<
         "multi_ack thin-pack side-band side-band-64k ofs-delta shallow \
          deepen-since deepen-not deepen-relative no-progress include-tag \
          multi_ack_detailed no-done symref=HEAD:{head} object-format={fmt} \
-         agent=buzz-git",
+         agent=colmenis-git",
         head = manifest.head,
         fmt = object_format,
     );
@@ -1434,18 +1445,18 @@ pub async fn receive_pack(
     );
     let hooks_dir = repo.path().join("hooks").display().to_string();
     let mut hook_env = vec![
-        ("BUZZ_HOOK_URL", hook_url),
+        ("COLMENIS_HOOK_URL", hook_url),
         (
-            "BUZZ_HOOK_SECRET",
+            "COLMENIS_HOOK_SECRET",
             state.config.git_hook_hmac_secret.clone(),
         ),
-        ("BUZZ_REPO_ID", repo_name.to_string()),
-        ("BUZZ_REPO_OWNER", params.owner.clone()),
+        ("COLMENIS_REPO_ID", repo_name.to_string()),
+        ("COLMENIS_REPO_OWNER", params.owner.clone()),
         (
-            "BUZZ_COMMUNITY_ID",
+            "COLMENIS_COMMUNITY_ID",
             auth.tenant.community().as_uuid().to_string(),
         ),
-        ("BUZZ_PUSHER_PUBKEY", pusher_hex.clone()),
+        ("COLMENIS_PUSHER_PUBKEY", pusher_hex.clone()),
     ];
     hook_env.extend(receive_pack_git_config(hooks_dir));
 
@@ -1779,7 +1790,7 @@ where
         }
         if self.deadline.as_mut().poll(cx).is_ready() {
             self.finished = true;
-            metrics::counter!("buzz_git_upload_pack_timeouts_total").increment(1);
+            metrics::counter!("colmenis_git_upload_pack_timeouts_total").increment(1);
             warn!("git upload-pack stream timed out");
             return std::task::Poll::Ready(Some(Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
@@ -1804,9 +1815,10 @@ where
 
 impl<S> Drop for TimedByteStream<S> {
     fn drop(&mut self) {
-        metrics::histogram!("buzz_git_upload_pack_stream_seconds")
+        metrics::histogram!("colmenis_git_upload_pack_stream_seconds")
             .record(self.started_at.elapsed().as_secs_f64());
-        metrics::histogram!("buzz_git_upload_pack_stream_bytes").record(self.streamed_bytes as f64);
+        metrics::histogram!("colmenis_git_upload_pack_stream_bytes")
+            .record(self.streamed_bytes as f64);
     }
 }
 
@@ -2081,7 +2093,7 @@ async fn finalize_push_inner(
     // An already-running receive-pack may cross the durable fence after
     // request admission. Revalidate immediately before object-store CAS;
     // database admission alone cannot roll back an S3 pointer mutation.
-    let serving_write = match buzz_deletion::acquire_serving_write(
+    let serving_write = match colmenis_deletion::acquire_serving_write(
         &state.db,
         ctx.tenant.community(),
         "git_publish",
@@ -2254,7 +2266,7 @@ async fn finalize_push_inner(
                 // tenant as the git request that committed the pointer.
                 #[cfg(test)]
                 let insert_result = if hooks.fail_ref_state_insert {
-                    Err(buzz_db::DbError::InvalidData(
+                    Err(colmenis_db::DbError::InvalidData(
                         "injected kind:30618 insert failure".to_string(),
                     ))
                 } else {
@@ -2354,7 +2366,7 @@ mod track_c_tests {
     use super::*;
     use crate::api::git::hydrate::{hydrate_for_write, HydrationOptions};
     use crate::api::git::manifest::Manifest;
-    use buzz_core::CommunityId;
+    use colmenis_core::CommunityId;
     use nostr::{EventBuilder, Keys, Kind, Tag};
     use std::collections::BTreeMap;
     use std::io::Write;
@@ -2440,13 +2452,17 @@ mod track_c_tests {
             "initialize source repository",
         );
         assert_git_success(
-            run_test_git(source.as_path(), &["config", "user.name", "Buzz Test"], &[]),
+            run_test_git(
+                source.as_path(),
+                &["config", "user.name", "Colmenis Test"],
+                &[],
+            ),
             "configure user name",
         );
         assert_git_success(
             run_test_git(
                 source.as_path(),
-                &["config", "user.email", "buzz-test@example.com"],
+                &["config", "user.email", "colmenis-test@example.com"],
                 &[],
             ),
             "configure user email",
@@ -2544,8 +2560,11 @@ mod track_c_tests {
                 root.path(),
                 &["init", "--quiet", "--initial-branch=main", source_arg],
             ),
-            (&source, &["config", "user.name", "Buzz Test"]),
-            (&source, &["config", "user.email", "buzz-test@example.com"]),
+            (&source, &["config", "user.name", "Colmenis Test"]),
+            (
+                &source,
+                &["config", "user.email", "colmenis-test@example.com"],
+            ),
             (
                 &source,
                 &["commit", "--quiet", "--allow-empty", "-m", "first"],
@@ -2791,7 +2810,7 @@ mod track_c_tests {
             "fixture",
             "fixture",
             "us-east-1",
-            buzz_media::config::S3AddressingStyle::Path,
+            colmenis_media::config::S3AddressingStyle::Path,
         )
         .expect("mock Git store");
         let tenant = TenantContext::resolved(
@@ -2876,32 +2895,33 @@ mod track_c_tests {
     }
 
     async fn finalize_test_state() -> (Arc<AppState>, sqlx::PgPool) {
-        const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+        const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
         config.require_relay_membership = false;
         config.redis_url = "redis://127.0.0.1:1".to_string();
-        config.database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        config.database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_string());
         let pool = sqlx::PgPool::connect(&config.database_url)
             .await
             .expect("connect test DB");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
         db.migrate().await.expect("migrate test DB");
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -2921,10 +2941,10 @@ mod track_c_tests {
         state: &AppState,
         host: &str,
     ) -> (
-        buzz_db::deletion::DeletionRequest,
-        buzz_db::deletion::ClaimedDeletion,
+        colmenis_db::deletion::DeletionRequest,
+        colmenis_db::deletion::ClaimedDeletion,
     ) {
-        use buzz_db::deletion::{
+        use colmenis_db::deletion::{
             FrozenInventory, KeyStreamDigest, PrefixManifest, StorageManifest,
             DEFAULT_LEASE_DURATION,
         };
@@ -2946,7 +2966,7 @@ mod track_c_tests {
                 .expect("schema inventory"),
             storage: StorageManifest {
                 version: 4,
-                prefixes: buzz_media::tenant_prefixes(*request.community_id.as_uuid())
+                prefixes: colmenis_media::tenant_prefixes(*request.community_id.as_uuid())
                     .into_iter()
                     .map(|prefix| PrefixManifest {
                         prefix,
@@ -3102,7 +3122,7 @@ mod track_c_tests {
             .expect_err("announcement serving lease must block fence");
         assert!(matches!(
             error,
-            buzz_db::DbError::ServingWritesNotDrained { .. }
+            colmenis_db::DbError::ServingWritesNotDrained { .. }
         ));
 
         gate.resume.notify_one();
@@ -3139,7 +3159,7 @@ mod track_c_tests {
                 .await
                 .expect("fenced request")
                 .stage,
-            buzz_db::deletion::DeletionStage::Fenced
+            colmenis_db::deletion::DeletionStage::Fenced
         );
         drop(state);
         pool.close().await;
@@ -3193,7 +3213,7 @@ mod track_c_tests {
             .expect_err("post-CAS serving lease must block fence");
         assert!(matches!(
             error,
-            buzz_db::DbError::ServingWritesNotDrained { .. }
+            colmenis_db::DbError::ServingWritesNotDrained { .. }
         ));
         assert!(!state
             .db
@@ -3205,7 +3225,7 @@ mod track_c_tests {
         gate.resume.notify_one();
         let response = finalize.await.expect("finalize task");
         assert_eq!(response.status(), StatusCode::OK);
-        let mut query = buzz_db::event::EventQuery::for_community(community);
+        let mut query = colmenis_db::event::EventQuery::for_community(community);
         query.kinds = Some(vec![30_618]);
         query.d_tag = Some(repo);
         let events = state.db.query_events(&query).await.expect("query 30618");
@@ -3231,7 +3251,7 @@ mod track_c_tests {
                 .await
                 .expect("fenced request")
                 .stage,
-            buzz_db::deletion::DeletionStage::Fenced
+            colmenis_db::deletion::DeletionStage::Fenced
         );
         drop(state);
         pool.close().await;
@@ -3325,7 +3345,7 @@ mod track_c_tests {
                 .is_some(),
             "the CAS landed"
         );
-        let mut query = buzz_db::event::EventQuery::for_community(community);
+        let mut query = colmenis_db::event::EventQuery::for_community(community);
         query.kinds = Some(vec![30_618]);
         query.d_tag = Some(repo);
         let events = state.db.query_events(&query).await.expect("query 30618");
@@ -3391,7 +3411,7 @@ mod track_c_tests {
                 .is_none(),
             "a push that changed no ref must not write the pointer"
         );
-        let mut query = buzz_db::event::EventQuery::for_community(community);
+        let mut query = colmenis_db::event::EventQuery::for_community(community);
         query.kinds = Some(vec![30_618]);
         query.d_tag = Some(repo);
         let events = state.db.query_events(&query).await.expect("query 30618");
@@ -3676,8 +3696,9 @@ mod track_c_tests {
         )
         .expect("recognized info/refs path");
 
-        let err = buzz_auth::nip98::verify_nip98_event(&event_json, &expected_for_b, "GET", None)
-            .expect_err("cross-host git NIP-98 token must be rejected");
+        let err =
+            colmenis_auth::nip98::verify_nip98_event(&event_json, &expected_for_b, "GET", None)
+                .expect_err("cross-host git NIP-98 token must be rejected");
         assert!(
             err.to_string().contains("URL mismatch"),
             "expected URL-mismatch rejection, got {err}"
@@ -3698,7 +3719,7 @@ mod track_c_tests {
         .expect("recognized upload-pack path");
 
         let pubkey =
-            buzz_auth::nip98::verify_nip98_event(&event_json, &expected_for_a, "GET", None)
+            colmenis_auth::nip98::verify_nip98_event(&event_json, &expected_for_a, "GET", None)
                 .expect("matching-host git NIP-98 token must verify");
         assert_eq!(pubkey, keys.public_key());
     }
@@ -3878,7 +3899,7 @@ mod sec005_postgres_tests {
 
     #[test]
     fn durable_ban_denies_git_even_with_otherwise_valid_auth() {
-        let restriction = buzz_db::moderation::RestrictionState {
+        let restriction = colmenis_db::moderation::RestrictionState {
             banned: true,
             own_banned: true,
             muted_until: None,
@@ -3889,7 +3910,7 @@ mod sec005_postgres_tests {
 
     #[test]
     fn timeout_without_ban_does_not_revoke_git_access() {
-        let restriction = buzz_db::moderation::RestrictionState {
+        let restriction = colmenis_db::moderation::RestrictionState {
             banned: false,
             own_banned: false,
             muted_until: Some(chrono::Utc::now()),
@@ -3898,8 +3919,8 @@ mod sec005_postgres_tests {
         assert_eq!(enforce_git_ban(&restriction), Ok(()));
     }
 
-    fn restriction(banned: bool) -> buzz_db::moderation::RestrictionState {
-        buzz_db::moderation::RestrictionState {
+    fn restriction(banned: bool) -> colmenis_db::moderation::RestrictionState {
+        colmenis_db::moderation::RestrictionState {
             banned,
             own_banned: banned,
             muted_until: None,
@@ -3983,14 +4004,14 @@ mod sec005_postgres_tests {
 
     // ── authorize_git_read matrix (requires Postgres) ────────────────────
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
-    async fn setup_db() -> buzz_db::Db {
-        let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    async fn setup_db() -> colmenis_db::Db {
+        let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_string());
         let pool = sqlx::PgPool::connect(&url).await.expect("connect test DB");
-        buzz_db::Db::from_pool(pool)
+        colmenis_db::Db::from_pool(pool)
     }
 
     /// How the fixture's kind:30617 binds (or fails to bind) a channel.
@@ -4009,8 +4030,8 @@ mod sec005_postgres_tests {
     }
 
     struct RepoFixture {
-        db: buzz_db::Db,
-        community: buzz_core::CommunityId,
+        db: colmenis_db::Db,
+        community: colmenis_core::CommunityId,
         channel: uuid::Uuid,
         owner_keys: Keys,
         owner_hex: String,
@@ -4043,8 +4064,8 @@ mod sec005_postgres_tests {
             community,
             channel,
             &format!("ch-{}", channel.simple()),
-            buzz_db::channel::ChannelType::Stream,
-            buzz_db::channel::ChannelVisibility::Open,
+            colmenis_db::channel::ChannelType::Stream,
+            colmenis_db::channel::ChannelVisibility::Open,
             None,
             &creator_pk,
             None,
@@ -4055,7 +4076,7 @@ mod sec005_postgres_tests {
             community,
             channel,
             &member_pk,
-            buzz_core::channel::MemberRole::Member,
+            colmenis_core::channel::MemberRole::Member,
             Some(&creator_pk),
         )
         .await
@@ -4065,14 +4086,22 @@ mod sec005_postgres_tests {
         let mut tags = vec![Tag::parse(["d", &repo]).unwrap()];
         match binding {
             Binding::Channel => {
-                tags.push(Tag::parse(["buzz-channel", &channel.to_string()]).unwrap());
+                tags.push(
+                    Tag::parse([colmenis_core::wire::CHANNEL_TAG, &channel.to_string()]).unwrap(),
+                );
             }
             Binding::Missing => {}
             Binding::Malformed => {
-                tags.push(Tag::parse(["buzz-channel", "not-a-uuid"]).unwrap());
+                tags.push(Tag::parse([colmenis_core::wire::CHANNEL_TAG, "not-a-uuid"]).unwrap());
             }
             Binding::UnknownChannel => {
-                tags.push(Tag::parse(["buzz-channel", &uuid::Uuid::new_v4().to_string()]).unwrap());
+                tags.push(
+                    Tag::parse([
+                        colmenis_core::wire::CHANNEL_TAG,
+                        &uuid::Uuid::new_v4().to_string(),
+                    ])
+                    .unwrap(),
+                );
             }
         }
         let event = announcement(&owner_keys, tags);
@@ -4250,7 +4279,7 @@ mod sec005_postgres_tests {
             .expect("read remediation body");
         let body = String::from_utf8(bytes.to_vec()).expect("utf-8 body");
         assert!(
-            body.starts_with(&format!("run: buzz repos bind --id {}", f.repo)),
+            body.starts_with(&format!("run: colmenis repos bind --id {}", f.repo)),
             "remediation must lead with the actionable command (got {body:?})"
         );
         assert_ne!(body, GENERIC_DENIAL);
@@ -4317,7 +4346,7 @@ mod sec005_postgres_tests {
 
     /// Community + a ban actor, without the channel/repo fixture the read-gate
     /// tests need — the ban gate runs before any repo is resolved.
-    async fn setup_ban_community() -> (buzz_db::Db, buzz_core::CommunityId, Vec<u8>) {
+    async fn setup_ban_community() -> (colmenis_db::Db, colmenis_core::CommunityId, Vec<u8>) {
         let db = setup_db().await;
         let host = format!("ban-git-{}.example", uuid::Uuid::new_v4().simple());
         let community = db
@@ -4369,8 +4398,9 @@ mod sec005_postgres_tests {
         db.ensure_user(community, &agent_pk).await.expect("agent");
 
         // A real attestation: the gate must verify it, not trust a claim.
-        let auth_tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "kind=9")
-            .expect("auth tag");
+        let auth_tag =
+            colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "kind=9")
+                .expect("auth tag");
 
         assert!(
             deny_banned_git_principal(
@@ -4422,17 +4452,17 @@ mod sec005_postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn ban_gate_fails_closed_with_503_when_the_store_is_unreachable() {
-        let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_string());
         let pool = sqlx::PgPool::connect(&url).await.expect("connect test DB");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
 
         // Closing the pool is the cheapest faithful stand-in for the
         // restriction store being unavailable mid-request.
         pool.close().await;
 
-        let community = buzz_core::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let (status, body) = denial_parts(
             deny_banned_git_principal(
                 &db,
@@ -4513,7 +4543,7 @@ mod off_mode_precedence_tests {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
         assert!(
-            challenge.contains("Nostr realm=\"buzz\""),
+            challenge.contains("Nostr realm=\"colmenis\""),
             "Off mode: missing Authorization must include WWW-Authenticate: Nostr challenge; got {challenge:?}"
         );
     }
@@ -4541,7 +4571,7 @@ mod off_mode_precedence_tests {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
         assert!(
-            challenge.contains("Nostr realm=\"buzz\""),
+            challenge.contains("Nostr realm=\"colmenis\""),
             "Off mode: wrong scheme must include Nostr challenge"
         );
     }
@@ -4648,31 +4678,33 @@ mod off_mode_precedence_tests {
 
         async fn off_mode_state() -> Option<Arc<AppState>> {
             let mut config = crate::config::Config::for_test();
-            config.nip_fi.mode = buzz_auth::NipFiMode::Off;
+            config.nip_fi.mode = colmenis_auth::NipFiMode::Off;
             config.require_auth_token = false;
             config.require_relay_membership = false;
             config.redis_url =
                 std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
-            config.database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+            config.database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
                 .or_else(|_| std::env::var("DATABASE_URL"))
-                .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1
+                .unwrap_or_else(|_| {
+                    "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+                }); // sadscan:disable np.postgres.1
 
             let pool = sqlx::PgPool::connect(&config.database_url).await.ok()?;
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).ok()?;
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .ok()?,
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
-            let media_storage = buzz_media::MediaStorage::new(&config.media).ok()?;
+            let media_storage = colmenis_media::MediaStorage::new(&config.media).ok()?;
             let (state, _) = AppState::new(
                 config,
                 db,
@@ -4698,17 +4730,20 @@ mod off_mode_precedence_tests {
         async fn failed_restriction_lookup_is_503_not_403() {
             use base64::Engine as _;
             struct AdmitAnyAssertion(nostr::PublicKey);
-            impl buzz_auth::VerifyAssertion for AdmitAnyAssertion {
+            impl colmenis_auth::VerifyAssertion for AdmitAnyAssertion {
                 fn verify_assertion(
                     &self,
                     _token: &str,
-                    _community: &buzz_auth::CommunityBinding,
-                ) -> Result<buzz_auth::VerifiedAssertion, buzz_auth::VerifierError>
+                    _community: &colmenis_auth::CommunityBinding,
+                ) -> Result<colmenis_auth::VerifiedAssertion, colmenis_auth::VerifierError>
                 {
-                    Ok(buzz_auth::VerifiedAssertion::new_for_test(self.0))
+                    Ok(colmenis_auth::VerifiedAssertion::new_for_test(self.0))
                 }
             }
-            for mode in [buzz_auth::NipFiMode::Off, buzz_auth::NipFiMode::Enforce] {
+            for mode in [
+                colmenis_auth::NipFiMode::Off,
+                colmenis_auth::NipFiMode::Enforce,
+            ] {
                 let Some(mut state) = off_mode_state().await else {
                     panic!("local Postgres not reachable");
                 };
@@ -4756,7 +4791,10 @@ mod off_mode_precedence_tests {
                     .uri(GIT_PATH)
                     .header("host", &host)
                     .header("authorization", &auth)
-                    .header(buzz_auth::CLIENT_ATTACHED_HEADER, "Bearer any.valid.token")
+                    .header(
+                        colmenis_auth::CLIENT_ATTACHED_HEADER,
+                        "Bearer any.valid.token",
+                    )
                     .body(axum::body::Body::empty())
                     .expect("build request");
                 let resp = git_router(Arc::clone(&state))
@@ -4775,7 +4813,7 @@ mod off_mode_precedence_tests {
                     .map(str::to_owned);
                 let body = to_bytes(resp.into_body(), 4096).await.unwrap_or_default();
                 let expected: &[u8] = match mode {
-                    buzz_auth::NipFiMode::Off => b"authorization unavailable",
+                    colmenis_auth::NipFiMode::Off => b"authorization unavailable",
                     _ => b"authorization unavailable\n",
                 };
                 assert_eq!(
@@ -4803,21 +4841,21 @@ mod off_mode_precedence_tests {
         #[ignore = "requires Postgres"]
         async fn git_access_lines_carry_level_outcome_and_status_sent() {
             struct AdmitAnyAssertion;
-            impl buzz_auth::VerifyAssertion for AdmitAnyAssertion {
+            impl colmenis_auth::VerifyAssertion for AdmitAnyAssertion {
                 fn verify_assertion(
                     &self,
                     _token: &str,
-                    _community: &buzz_auth::CommunityBinding,
-                ) -> Result<buzz_auth::VerifiedAssertion, buzz_auth::VerifierError>
+                    _community: &colmenis_auth::CommunityBinding,
+                ) -> Result<colmenis_auth::VerifiedAssertion, colmenis_auth::VerifierError>
                 {
-                    Ok(buzz_auth::VerifiedAssertion::new_for_test(
+                    Ok(colmenis_auth::VerifiedAssertion::new_for_test(
                         nostr::Keys::generate().public_key(),
                     ))
                 }
             }
             /// Mode, request headers, then the expected status, outcome and level.
             type Case = (
-                buzz_auth::NipFiMode,
+                colmenis_auth::NipFiMode,
                 &'static [(&'static str, &'static str)],
                 u16,
                 &'static str,
@@ -4825,24 +4863,27 @@ mod off_mode_precedence_tests {
             );
             let cases: [Case; 3] = [
                 (
-                    buzz_auth::NipFiMode::Enforce,
+                    colmenis_auth::NipFiMode::Enforce,
                     &[],
                     401,
                     "challenged",
                     "INFO",
                 ),
                 (
-                    buzz_auth::NipFiMode::Enforce,
+                    colmenis_auth::NipFiMode::Enforce,
                     &[
                         ("authorization", "Nostr !!!bad!!!"),
-                        (buzz_auth::CLIENT_ATTACHED_HEADER, "Bearer any.valid.token"),
+                        (
+                            colmenis_auth::CLIENT_ATTACHED_HEADER,
+                            "Bearer any.valid.token",
+                        ),
                     ],
                     403,
                     "failed",
                     "WARN",
                 ),
                 (
-                    buzz_auth::NipFiMode::Off,
+                    colmenis_auth::NipFiMode::Off,
                     &[("authorization", "Nostr !!!bad!!!")],
                     401,
                     "failed",
@@ -5030,8 +5071,8 @@ mod off_mode_precedence_tests {
                 .unwrap_or("");
             assert_eq!(
                 challenge,
-                "Nostr realm=\"buzz\", method=\"GET\"",
-                "missing-auth 401 must carry exact WWW-Authenticate: Nostr realm=\"buzz\", method=\"GET\"; got {challenge:?}"
+                "Nostr realm=\"colmenis\", method=\"GET\"",
+                "missing-auth 401 must carry exact WWW-Authenticate: Nostr realm=\"colmenis\", method=\"GET\"; got {challenge:?}"
             );
         }
 
@@ -5070,9 +5111,9 @@ mod off_mode_precedence_tests {
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
             assert_eq!(
-                challenge_ws, "Nostr realm=\"buzz\", method=\"GET\"",
+                challenge_ws, "Nostr realm=\"colmenis\", method=\"GET\"",
                 "wrong-scheme 401 must carry exact WWW-Authenticate: \
-                 Nostr realm=\"buzz\", method=\"GET\"; got {challenge_ws:?}"
+                 Nostr realm=\"colmenis\", method=\"GET\"; got {challenge_ws:?}"
             );
         }
 
@@ -5186,8 +5227,8 @@ mod off_mode_precedence_tests {
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
             assert_eq!(
-                challenge, "Nostr realm=\"buzz\", method=\"GET\"",
-                "mapped-host missing-auth 401 must carry exact WWW-Authenticate: Nostr realm=\"buzz\", method=\"GET\"; got {challenge:?}"
+                challenge, "Nostr realm=\"colmenis\", method=\"GET\"",
+                "mapped-host missing-auth 401 must carry exact WWW-Authenticate: Nostr realm=\"colmenis\", method=\"GET\"; got {challenge:?}"
             );
         }
 
@@ -5299,7 +5340,7 @@ mod off_mode_precedence_tests {
         #[tokio::test]
         #[ignore = "requires Postgres"]
         async fn enforce_mode_git_info_refs_missing_assertion_exact_bytes() {
-            use buzz_auth::NipFiMode;
+            use colmenis_auth::NipFiMode;
 
             let mut config = crate::config::Config::for_test();
             config.nip_fi.mode = NipFiMode::Enforce;
@@ -5312,30 +5353,33 @@ mod off_mode_precedence_tests {
             config.relay_url = "ws://nip-fi-git-test.invalid".to_string();
             config.redis_url =
                 std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
-            config.database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+            config.database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
                 .or_else(|_| std::env::var("DATABASE_URL"))
-                .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1
+                .unwrap_or_else(|_| {
+                    "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+                }); // sadscan:disable np.postgres.1
 
             let pool = match sqlx::PgPool::connect(&config.database_url).await {
                 Ok(p) => p,
                 Err(_) => panic!("local Postgres not reachable (enforce git)"),
             };
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool =
+                colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .expect("pubsub"),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
             let media_storage =
-                buzz_media::MediaStorage::new(&config.media).expect("media storage");
+                colmenis_media::MediaStorage::new(&config.media).expect("media storage");
             let (state, _) = AppState::new(
                 config,
                 db,
@@ -5438,7 +5482,7 @@ mod off_mode_precedence_tests {
         #[tokio::test]
         #[ignore = "requires Postgres"]
         async fn enforce_mode_git_pack_routes_missing_assertion_exact_bytes() {
-            use buzz_auth::NipFiMode;
+            use colmenis_auth::NipFiMode;
 
             let mut config = crate::config::Config::for_test();
             config.nip_fi.mode = NipFiMode::Enforce;
@@ -5449,30 +5493,33 @@ mod off_mode_precedence_tests {
             config.relay_url = "ws://nip-fi-git-pack-test.invalid".to_string();
             config.redis_url =
                 std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
-            config.database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+            config.database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
                 .or_else(|_| std::env::var("DATABASE_URL"))
-                .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1
+                .unwrap_or_else(|_| {
+                    "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+                }); // sadscan:disable np.postgres.1
 
             let pool = match sqlx::PgPool::connect(&config.database_url).await {
                 Ok(p) => p,
                 Err(_) => panic!("local Postgres not reachable (pack routes)"),
             };
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool =
+                colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .expect("pubsub"),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
             let media_storage =
-                buzz_media::MediaStorage::new(&config.media).expect("media storage");
+                colmenis_media::MediaStorage::new(&config.media).expect("media storage");
             let (state, _) = AppState::new(
                 config,
                 db,
@@ -5494,7 +5541,7 @@ mod off_mode_precedence_tests {
             // check in `nip_fi_core::evaluate_attached_assertion` → 503, not 403.
             // [FI-TRACE-DENIAL-ORACLE: verifier required for all crypto cases]
             let state = {
-                use buzz_auth::{
+                use colmenis_auth::{
                     AssertionKeySet, FederatedAssertionVerifier, FreshnessClass, IssuerPolicy,
                     IssuerRegistry, StaticIssuerKeySource, TokenClass, VerifyAssertion,
                 };
@@ -5528,7 +5575,7 @@ mod off_mode_precedence_tests {
                     hard_deadline,
                 )
                 .expect("valid test key set");
-                let jwks_contract = buzz_auth::JwksSourceContract::new(
+                let jwks_contract = colmenis_auth::JwksSourceContract::new(
                     format!("{GIT_TEST_ISSUER}/.well-known/jwks.json"),
                     300,
                     3600,
@@ -5754,7 +5801,7 @@ mod off_mode_precedence_tests {
                         vec![
                             ("authorization", nip98_token.clone()),
                             (
-                                buzz_auth::CLIENT_ATTACHED_HEADER,
+                                colmenis_auth::CLIENT_ATTACHED_HEADER,
                                 "Bearer !!!not-valid-base64!!!".to_string(),
                             ),
                         ],
@@ -5801,7 +5848,7 @@ mod off_mode_precedence_tests {
                             Arc::clone(&state),
                             route,
                             vec![(
-                                buzz_auth::CLIENT_ATTACHED_HEADER,
+                                colmenis_auth::CLIENT_ATTACHED_HEADER,
                                 format!("Bearer {same_key_assertion}"),
                             )],
                         )
@@ -5834,7 +5881,7 @@ mod off_mode_precedence_tests {
                         vec![
                             ("authorization", "Nostr !!!not-valid-base64!!!".to_string()),
                             (
-                                buzz_auth::CLIENT_ATTACHED_HEADER,
+                                colmenis_auth::CLIENT_ATTACHED_HEADER,
                                 format!("Bearer {same_key_assertion}"),
                             ),
                         ],
@@ -5872,7 +5919,7 @@ mod off_mode_precedence_tests {
                             ("authorization", nip98_token.clone()),
                             ("authorization", nip98_token.clone()),
                             (
-                                buzz_auth::CLIENT_ATTACHED_HEADER,
+                                colmenis_auth::CLIENT_ATTACHED_HEADER,
                                 format!("Bearer {same_key_assertion}"),
                             ),
                         ],
@@ -5958,7 +6005,7 @@ mod off_mode_precedence_tests {
                             vec![
                                 ("authorization", admitted_nip98_token.clone()),
                                 (
-                                    buzz_auth::CLIENT_ATTACHED_HEADER,
+                                    colmenis_auth::CLIENT_ATTACHED_HEADER,
                                     format!("Bearer {same_key_assertion}"),
                                 ),
                             ],
@@ -6008,7 +6055,7 @@ mod off_mode_precedence_tests {
                             vec![
                                 ("authorization", admitted_nip98_token.clone()),
                                 (
-                                    buzz_auth::CLIENT_ATTACHED_HEADER,
+                                    colmenis_auth::CLIENT_ATTACHED_HEADER,
                                     format!("Bearer {same_key_assertion}"),
                                 ),
                             ],
@@ -6086,7 +6133,7 @@ mod off_mode_precedence_tests {
                                 .uri(&uri)
                                 .header("host", &host)
                                 .header(
-                                    buzz_auth::CLIENT_ATTACHED_HEADER,
+                                    colmenis_auth::CLIENT_ATTACHED_HEADER,
                                     format!("Bearer {same_key_assertion}"),
                                 )
                                 .body(axum::body::Body::empty())
@@ -6127,7 +6174,7 @@ mod off_mode_precedence_tests {
                                 .uri(&uri)
                                 .header("host", &host)
                                 .header(
-                                    buzz_auth::CLIENT_ATTACHED_HEADER,
+                                    colmenis_auth::CLIENT_ATTACHED_HEADER,
                                     format!("Bearer {same_key_assertion}"),
                                 );
                             for value in &authorization {
@@ -6169,7 +6216,7 @@ mod off_mode_precedence_tests {
                                 .header("host", &host)
                                 .header("authorization", &admitted_nip98_token)
                                 .header(
-                                    buzz_auth::CLIENT_ATTACHED_HEADER,
+                                    colmenis_auth::CLIENT_ATTACHED_HEADER,
                                     format!("Bearer {same_key_assertion}"),
                                 )
                                 .body(axum::body::Body::empty())

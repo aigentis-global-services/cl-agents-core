@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
-use buzz_core::TenantContext;
-use buzz_db::event::EventQuery;
+use colmenis_core::TenantContext;
+use colmenis_db::event::EventQuery;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use uuid::Uuid;
 
 use crate::handlers::ingest::{ingest_event, HttpAuthMethod, IngestAuth, IngestError};
 use crate::state::AppState;
-use buzz_auth::Scope;
+use colmenis_auth::Scope;
 
 /// Test state on the shared test database. The pool keeps sqlx's default
 /// acquire timeout: `test_state_with_unreachable_database_url` waits only
@@ -597,7 +597,9 @@ async fn racing_creates_resolve_to_the_same_oldest_channel() {
                     .tags
                     .iter()
                     .find_map(|tag| match tag.as_slice() {
-                        [name, value, ..] if name == buzz_core::channel::CHANNEL_CREATED_AT_TAG => {
+                        [name, value, ..]
+                            if name == colmenis_core::channel::CHANNEL_CREATED_AT_TAG =>
+                        {
                             value.parse::<u64>().ok()
                         }
                         _ => None,
@@ -633,11 +635,11 @@ pub(crate) fn test_conn(
         tenant: tenant.clone(),
         remote_addr: "127.0.0.1:1234".parse().expect("addr"),
         auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-            buzz_auth::AuthContext {
+            colmenis_auth::AuthContext {
                 pubkey: reader.public_key(),
                 scopes: Vec::new(),
                 channel_ids: None,
-                auth_method: buzz_auth::AuthMethod::Nip42,
+                auth_method: colmenis_auth::AuthMethod::Nip42,
                 agent_owner_pubkey: None,
             },
         )),
@@ -961,7 +963,7 @@ async fn removed_creator_join_racing_a_private_switch_is_refused() {
             community_id,
             channel_id,
             &other_bytes,
-            Some(buzz_db::channel::MemberRole::Owner),
+            Some(colmenis_db::channel::MemberRole::Owner),
             Some(&creator_bytes),
         )
         .await

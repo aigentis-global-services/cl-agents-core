@@ -20,13 +20,13 @@
 # Apply this file in two passes:
 #
 #   # 1. Install the cluster-scoped ClusterIssuer (idempotent):
-#   kubectl apply -f deploy/charts/buzz/examples/ingress-cert-manager.yaml
+#   kubectl apply -f deploy/charts/colmenis/examples/ingress-cert-manager.yaml
 #
 #   # 2. Install/upgrade the chart with the values fragment:
-#   helm upgrade --install buzz ./deploy/charts/buzz \
+#   helm upgrade --install colmenis ./deploy/charts/colmenis \
 #     -f values-production.yaml \
-#     -f deploy/charts/buzz/examples/ingress-cert-manager.yaml \
-#     --set relayUrl=wss://buzz.example.com
+#     -f deploy/charts/colmenis/examples/ingress-cert-manager.yaml \
+#     --set relayUrl=wss://colmenis.example.com
 #
 # Why HTTP-01: works for any public-DNS host without DNS-API credentials.
 # Switch to DNS-01 if your relay is on a private/split-DNS host or you want
@@ -42,14 +42,14 @@ ingress:
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
   hosts:
-    - host: buzz.example.com         # replace; must match relayUrl host
+    - host: colmenis.example.com         # replace; must match relayUrl host
       paths:
         - path: /
           pathType: Prefix
   tls:
     - hosts:
-        - buzz.example.com           # replace
-      secretName: buzz-tls           # cert-manager creates this Secret
+        - colmenis.example.com           # replace
+      secretName: colmenis-tls           # cert-manager creates this Secret
 
 ---
 # ── ClusterIssuer (kubectl apply, NOT consumed by Helm) ──────────────────────

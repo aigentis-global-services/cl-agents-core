@@ -1,7 +1,7 @@
 //! Production authorization-boundary tests for the `session/request_permission`
 //! surface.
 //!
-//! These drive a real `buzz-agent` subprocess against a fake MCP server and a
+//! These drive a real `colmenis-agent` subprocess against a fake MCP server and a
 //! capturing LLM, and prove the security invariant end to end: an LLM-issued
 //! MCP tool call reaches the server IFF the client selected the offered
 //! allow-once option, and every other outcome fails closed without invoking the
@@ -141,7 +141,7 @@ async fn drive(
 /// assertion panics.
 fn call_log_path(tag: &str) -> (tempfile::TempDir, String) {
     let dir = tempfile::Builder::new()
-        .prefix(&format!("buzz_perm_calllog_{tag}_"))
+        .prefix(&format!("colmenis_perm_calllog_{tag}_"))
         .tempdir()
         .expect("create call-log temp dir");
     let path = dir.path().join("calls.log").to_string_lossy().into_owned();
@@ -400,7 +400,7 @@ async fn test_stale_id_ignored_then_real_id_authorizes() {
 
 /// `session/cancel` while a permission ask is outstanding terminates the turn
 /// promptly, executes nothing, and needs no `cancelled` permission response —
-/// a Buzz client always answers, but a non-Buzz ACP client may violate the spec
+/// a Colmenis client always answers, but a non-Colmenis ACP client may violate the spec
 /// by staying silent, and cancellation must not depend on that answer.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_cancel_while_waiting_executes_nothing_without_client_answer() {
@@ -460,7 +460,8 @@ async fn test_crossed_parallel_decisions_authorize_only_matching_call() {
         openai_text("done"),
     ])
     .await;
-    let mut h = Harness::spawn_with_env(&llm.url, &[("BUZZ_AGENT_MAX_PARALLEL_TOOLS", "1")]).await;
+    let mut h =
+        Harness::spawn_with_env(&llm.url, &[("COLMENIS_AGENT_MAX_PARALLEL_TOOLS", "1")]).await;
     let sid = init(
         &mut h,
         1,
@@ -558,7 +559,7 @@ async fn test_stop_hook_reaches_mcp_without_permission_ask() {
         &llm.url,
         &[
             ("MCP_HOOK_SERVERS", "fake"),
-            ("BUZZ_AGENT_STOP_MAX_REJECTIONS", "10"),
+            ("COLMENIS_AGENT_STOP_MAX_REJECTIONS", "10"),
         ],
     )
     .await;

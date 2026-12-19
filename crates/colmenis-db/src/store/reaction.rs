@@ -2,8 +2,8 @@
 //!
 //! One reaction per user per emoji per event. Soft-delete via removed_at.
 
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use nostr::Event;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
@@ -14,7 +14,7 @@ use crate::{
     event::{insert_event_with_thread_metadata_tx, ThreadMetadataParams},
     Db,
 };
-use buzz_core::{CommunityId, StoredEvent};
+use colmenis_core::{CommunityId, StoredEvent};
 
 // -- Public structs -----------------------------------------------------------
 
@@ -738,10 +738,10 @@ mod postgres_tests {
     };
     use nostr::{EventBuilder, Keys, Kind, Tag};
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
 
@@ -1598,7 +1598,7 @@ mod postgres_tests {
         let exclusive_taken: bool =
             sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
                 .bind(crate::deletion::community_deletion_lock_key(
-                    buzz_core::CommunityId::from_uuid(community_uuid),
+                    colmenis_core::CommunityId::from_uuid(community_uuid),
                 ))
                 .fetch_one(&mut *contender)
                 .await
@@ -1622,7 +1622,7 @@ mod postgres_tests {
         let exclusive_after_release: bool =
             sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
                 .bind(crate::deletion::community_deletion_lock_key(
-                    buzz_core::CommunityId::from_uuid(community_uuid),
+                    colmenis_core::CommunityId::from_uuid(community_uuid),
                 ))
                 .fetch_one(&mut *released)
                 .await

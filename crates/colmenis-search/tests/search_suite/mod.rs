@@ -7,24 +7,24 @@
 //! search behavior, not the write path. On OpenSearch every search first
 //! drains the outbox and refreshes the index.
 //!
-//! Run through `scripts/postgres-test-run.sh -p buzz-search --tests` for a
+//! Run through `scripts/postgres-test-run.sh -p colmenis-search --tests` for a
 //! fresh desired-state database per test. Outside that lane, point
-//! BUZZ_TEST_DATABASE_URL at a disposable dedicated database; fixtures use
+//! COLMENIS_TEST_DATABASE_URL at a disposable dedicated database; fixtures use
 //! the production migrator and unique community IDs.
 
 // Each test binary uses its own subset of the cases and helpers.
 #![allow(dead_code)]
 
-use buzz_core::{
+use colmenis_core::{
     kind::{
         AUTHOR_ONLY_KINDS, KIND_AGENT_TURN_METRIC, KIND_MEMBER_ADDED_NOTIFICATION,
         KIND_MEMBER_REMOVED_NOTIFICATION, P_GATED_KINDS,
     },
     CommunityId,
 };
-use buzz_search::indexer::Indexer;
-use buzz_search::opensearch::{OpenSearchConfig, SearchIndex};
-use buzz_search::{ChannelScope, SearchError, SearchQuery, SearchResult, SearchService};
+use colmenis_search::indexer::Indexer;
+use colmenis_search::opensearch::{OpenSearchConfig, SearchIndex};
+use colmenis_search::{ChannelScope, SearchError, SearchQuery, SearchResult, SearchService};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use uuid::Uuid;
 
@@ -48,7 +48,7 @@ pub(crate) use search_suite_tests;
 pub enum Backend {
     /// Postgres full-text search.
     Postgres,
-    /// The OpenSearch index at `BUZZ_TEST_OPENSEARCH_URL`, kept in sync by
+    /// The OpenSearch index at `COLMENIS_TEST_OPENSEARCH_URL`, kept in sync by
     /// the indexer.
     OpenSearch,
 }
@@ -74,7 +74,7 @@ impl Fixture {
                 Fixture {
                     service: SearchService::with_opensearch(pool.clone(), index.clone()),
                     opensearch: Some((
-                        Indexer::new(buzz_db::Db::from_pool(pool.clone()), index.clone()),
+                        Indexer::new(colmenis_db::Db::from_pool(pool.clone()), index.clone()),
                         index,
                     )),
                 }
@@ -115,7 +115,7 @@ impl Searcher<'_> {
     pub async fn search_scored(
         &self,
         query: &SearchQuery,
-    ) -> Result<buzz_search::ScoredResult, SearchError> {
+    ) -> Result<colmenis_search::ScoredResult, SearchError> {
         self.catch_up().await;
         self.fixture
             .service
@@ -129,7 +129,7 @@ impl Searcher<'_> {
     fn routed(&self, query: &SearchQuery) -> SearchQuery {
         let mut query = query.clone();
         if self.fixture.opensearch.is_some() && query.kinds.is_none() {
-            query.kinds = Some(buzz_db::search_outbox::SEARCHABLE_KINDS.to_vec());
+            query.kinds = Some(colmenis_db::search_outbox::SEARCHABLE_KINDS.to_vec());
         }
         query
     }
@@ -144,7 +144,7 @@ impl Searcher<'_> {
 
 /// A new, empty message index of the calling test's own on the test cluster.
 pub async fn test_index() -> SearchIndex {
-    let url = std::env::var("BUZZ_TEST_OPENSEARCH_URL")
+    let url = std::env::var("COLMENIS_TEST_OPENSEARCH_URL")
         .unwrap_or_else(|_| "http://localhost:9200".to_string());
     let index = SearchIndex::new(&OpenSearchConfig {
         url: url.clone(),
@@ -163,9 +163,10 @@ pub async fn test_index() -> SearchIndex {
     index
 }
 
-pub const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1 -- local test-only credentials
+pub const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1 -- local test-only credentials
 pub async fn setup() -> (PgPool, String) {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL").unwrap_or_else(|_| TEST_DB_URL.to_string());
+    let url =
+        std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap_or_else(|_| TEST_DB_URL.to_string());
     // The PostgreSQL lane supplies an isolated desired-state database. Outside
     // that lane use a dedicated database with the production migrations.
     let pool = PgPoolOptions::new()
@@ -173,8 +174,8 @@ pub async fn setup() -> (PgPool, String) {
         .connect(&url)
         .await
         .expect("connect test database");
-    if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
-        buzz_db::migration::run_migrations(&pool)
+    if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        colmenis_db::migration::run_migrations(&pool)
             .await
             .expect("apply production migrations");
     }
@@ -262,7 +263,7 @@ pub async fn search_finds_event_in_same_community(backend: Backend) {
         evt_id,
         pk,
         9,
-        "hello wonderland — buzz everyone",
+        "hello wonderland — colmenis everyone",
         None,
         1700000000,
     )
@@ -280,8 +281,8 @@ pub async fn search_finds_event_in_same_community(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("search ok");
@@ -327,8 +328,8 @@ pub async fn search_does_not_return_other_community_events(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -345,8 +346,8 @@ pub async fn search_does_not_return_other_community_events(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -369,14 +370,14 @@ pub async fn kind0_search_by_display_name_works_without_flattening(backend: Back
         rand_bytes32(),
         pk,
         0,
-        r#"{"display_name":"Alice Wonderland","name":"alice","nip05":"alice@buzz.app","about":"hello"}"#,
+        r#"{"display_name":"Alice Wonderland","name":"alice","nip05":"alice@colmenis.example","about":"hello"}"#,
         None,
         1700000000,
     )
     .await;
 
     let svc = fx.service();
-    for q in ["wonderland", "alice", "alice@buzz.app"] {
+    for q in ["wonderland", "alice", "alice@colmenis.example"] {
         let r = svc
             .search(&SearchQuery {
                 community: c,
@@ -388,8 +389,8 @@ pub async fn kind0_search_by_display_name_works_without_flattening(backend: Back
                 until: None,
                 page: 1,
                 per_page: 10,
-                mode: buzz_search::SearchMode::FullText,
-                sort: buzz_search::SearchSort::Relevance,
+                mode: colmenis_search::SearchMode::FullText,
+                sort: colmenis_search::SearchSort::Relevance,
             })
             .await
             .unwrap();
@@ -447,8 +448,8 @@ pub async fn short_kind0_prefix_prioritizes_exact_lexeme_on_a_noisy_page(backend
             until: None,
             page: 1,
             per_page: 3,
-            mode: buzz_search::SearchMode::Prefix,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::Prefix,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("short profile prefix search ok");
@@ -550,8 +551,8 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("full text search ok");
@@ -576,8 +577,8 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::Prefix,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::Prefix,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("prefix search ok");
@@ -595,69 +596,74 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
         (
             "pr",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
         (
             " p ",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
         (
             "project pr",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
         (
             "project  p ",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
-        ("pr", None, buzz_search::SearchSort::Relevance, vec![]),
+        ("pr", None, colmenis_search::SearchSort::Relevance, vec![]),
         (
             "pr",
             Some(vec![0, 9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
-        ("pr", Some(vec![9]), buzz_search::SearchSort::Newest, vec![]),
+        (
+            "pr",
+            Some(vec![9]),
+            colmenis_search::SearchSort::Newest,
+            vec![],
+        ),
         (
             "pr.",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
         (
             "@pr",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
         (
             "#pr",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
         (
             "...p",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
         (
             "don't",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
         (
             "pre-p",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![],
         ),
         // Controls: padded but long enough, punctuation-only trailing token
@@ -667,31 +673,31 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
         (
             "pro.",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![project_plan, project_archive, projectile_plan, hyphenated],
         ),
         (
             "project ?",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![project_plan, project_archive],
         ),
         (
             "pre-pro",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![hyphenated],
         ),
         (
             "t pan",
             Some(vec![9]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![contraction],
         ),
         (
             "p",
             Some(vec![0]),
-            buzz_search::SearchSort::Relevance,
+            colmenis_search::SearchSort::Relevance,
             vec![profile],
         ),
     ] {
@@ -706,7 +712,7 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
                 until: None,
                 page: 1,
                 per_page: 10,
-                mode: buzz_search::SearchMode::Prefix,
+                mode: colmenis_search::SearchMode::Prefix,
                 sort,
             })
             .await
@@ -730,8 +736,8 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("full text search ok");
@@ -755,8 +761,8 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::Prefix,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::Prefix,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("multi-token prefix search ok");
@@ -774,8 +780,8 @@ pub async fn prefix_mode_matches_final_token_prefix_without_changing_full_text(b
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::Prefix,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::Prefix,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("completed-token exact + trailing-prefix search ok");
@@ -822,8 +828,8 @@ pub async fn prefix_mode_handles_tsquery_boundary_punctuation(backend: Backend) 
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::Prefix,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::Prefix,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("prefix punctuation search ok");
@@ -879,8 +885,8 @@ pub async fn prefix_mode_preserves_storage_level_privacy_exclusions(backend: Bac
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::Prefix,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::Prefix,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("prefix privacy search ok");
@@ -938,32 +944,33 @@ pub async fn prefix_relevance_ranks_only_the_newest_matches(backend: Backend) {
         page,
         per_page: 20,
         mode,
-        sort: buzz_search::SearchSort::Relevance,
+        sort: colmenis_search::SearchSort::Relevance,
     };
-    let ids = |r: buzz_search::SearchResult| r.hits.iter().map(|h| h.event_id).collect::<Vec<_>>();
+    let ids =
+        |r: colmenis_search::SearchResult| r.hits.iter().map(|h| h.event_id).collect::<Vec<_>>();
 
     let typeahead = ids(svc
-        .search(&query("plan", buzz_search::SearchMode::Prefix, 1))
+        .search(&query("plan", colmenis_search::SearchMode::Prefix, 1))
         .await
         .expect("prefix"));
     assert_eq!(typeahead.len(), 20);
     assert!(!typeahead.contains(&old), "outside the newest-1000 window");
 
     let full_text = ids(svc
-        .search(&query("planning", buzz_search::SearchMode::FullText, 1))
+        .search(&query("planning", colmenis_search::SearchMode::FullText, 1))
         .await
         .expect("full text"));
     assert_eq!(full_text.first(), Some(&old), "full text ranks every match");
 
     // Every page ranks the same window, so prefix pages end with it.
     let last = ids(svc
-        .search(&query("plan", buzz_search::SearchMode::Prefix, 50))
+        .search(&query("plan", colmenis_search::SearchMode::Prefix, 50))
         .await
         .expect("page 50"));
     assert_eq!(last.len(), 20);
     assert!(!last.contains(&old));
     let past = svc
-        .search(&query("plan", buzz_search::SearchMode::Prefix, 51))
+        .search(&query("plan", colmenis_search::SearchMode::Prefix, 51))
         .await
         .expect("page 51");
     assert!(past.hits.is_empty(), "no page past the window");
@@ -971,7 +978,7 @@ pub async fn prefix_relevance_ranks_only_the_newest_matches(backend: Backend) {
     let profiles = ids(svc
         .search(&SearchQuery {
             kinds: Some(vec![0]),
-            ..query("plan", buzz_search::SearchMode::Prefix, 1)
+            ..query("plan", colmenis_search::SearchMode::Prefix, 1)
         })
         .await
         .expect("profile prefix"));
@@ -1038,8 +1045,8 @@ pub async fn authors_filter_restricts_results(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Newest,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Newest,
         };
         async move {
             svc.search(&query)
@@ -1128,8 +1135,8 @@ pub async fn channel_scope_restricts_results(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -1148,8 +1155,8 @@ pub async fn channel_scope_restricts_results(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -1167,8 +1174,8 @@ pub async fn channel_scope_restricts_results(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -1186,8 +1193,8 @@ pub async fn channel_scope_restricts_results(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -1224,8 +1231,8 @@ pub async fn deleted_events_are_excluded(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -1254,8 +1261,8 @@ pub async fn empty_query_returns_empty_result_no_roundtrip(backend: Backend) {
                 until: None,
                 page: 1,
                 per_page: 10,
-                mode: buzz_search::SearchMode::FullText,
-                sort: buzz_search::SearchSort::Relevance,
+                mode: colmenis_search::SearchMode::FullText,
+                sort: colmenis_search::SearchSort::Relevance,
             })
             .await
             .unwrap();
@@ -1320,8 +1327,8 @@ pub async fn since_until_filters(backend: Backend) {
             until: Some(1_700_015_000),
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -1363,8 +1370,8 @@ pub async fn pagination_works(backend: Backend) {
             until: None,
             page: 1,
             per_page: 3,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -1381,8 +1388,8 @@ pub async fn pagination_works(backend: Backend) {
             until: None,
             page: 3,
             per_page: 3,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -1443,7 +1450,7 @@ pub async fn newest_sort_pages_by_time_then_id_within_scope(backend: Backend) {
             until: None,
             page,
             per_page: 2,
-            mode: buzz_search::SearchMode::FullText,
+            mode: colmenis_search::SearchMode::FullText,
             sort,
         })
         .await
@@ -1455,14 +1462,14 @@ pub async fn newest_sort_pages_by_time_then_id_within_scope(backend: Backend) {
     };
 
     let newest_order = [
-        page(1, buzz_search::SearchSort::Newest).await,
-        page(2, buzz_search::SearchSort::Newest).await,
-        page(3, buzz_search::SearchSort::Newest).await,
+        page(1, colmenis_search::SearchSort::Newest).await,
+        page(2, colmenis_search::SearchSort::Newest).await,
+        page(3, colmenis_search::SearchSort::Newest).await,
     ]
     .concat();
     assert_eq!(newest_order, vec![newest, tie_low, tie_high, most_relevant]);
     assert_eq!(
-        page(1, buzz_search::SearchSort::Relevance).await[0],
+        page(1, colmenis_search::SearchSort::Relevance).await[0],
         most_relevant
     );
 
@@ -1515,8 +1522,8 @@ pub async fn channel_scope_of_thousands_of_channels(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("search");
@@ -1603,8 +1610,8 @@ pub async fn channel_less_only_excludes_per_channel_events(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .unwrap();
@@ -1650,8 +1657,8 @@ pub async fn nul_bytes_in_query_are_sanitized(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("NUL-containing search query should not bubble a Postgres error");
@@ -1692,8 +1699,8 @@ pub async fn enormous_page_number_is_clamped(backend: Backend) {
             until: None,
             page: u32::MAX,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("huge page number should be bounded, not error");
@@ -1720,8 +1727,8 @@ pub async fn very_long_query_is_bounded_before_pg_parse(backend: Backend) {
         .collect();
     for q in ["x".repeat(10_000), pasted.join(" ")] {
         for mode in [
-            buzz_search::SearchMode::FullText,
-            buzz_search::SearchMode::Prefix,
+            colmenis_search::SearchMode::FullText,
+            colmenis_search::SearchMode::Prefix,
         ] {
             let result = svc
                 .search(&SearchQuery {
@@ -1735,7 +1742,7 @@ pub async fn very_long_query_is_bounded_before_pg_parse(backend: Backend) {
                     page: 1,
                     per_page: 10,
                     mode,
-                    sort: buzz_search::SearchSort::Relevance,
+                    sort: colmenis_search::SearchSort::Relevance,
                 })
                 .await
                 .expect("a long search query is bounded before the backend parses it");
@@ -1875,8 +1882,8 @@ pub async fn excluded_kinds_are_storage_level_unsearchable(backend: Backend) {
             until: None,
             page: 1,
             per_page: 10,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("search ok");
@@ -1970,8 +1977,8 @@ pub async fn author_only_kinds_are_storage_level_unsearchable(backend: Backend) 
             until: None,
             page: 1,
             per_page: 100,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("search ok");
@@ -2042,7 +2049,7 @@ pub async fn p_gated_persistent_kinds_have_storage_null_tsvector(backend: Backen
     let persistent: Vec<u32> = P_GATED_KINDS
         .iter()
         .copied()
-        .filter(|&k| !buzz_core::kind::is_ephemeral(k))
+        .filter(|&k| !colmenis_core::kind::is_ephemeral(k))
         .collect();
     assert!(
         !persistent.is_empty(),
@@ -2076,8 +2083,8 @@ pub async fn p_gated_persistent_kinds_have_storage_null_tsvector(backend: Backen
             until: None,
             page: 1,
             per_page: 100,
-            mode: buzz_search::SearchMode::FullText,
-            sort: buzz_search::SearchSort::Relevance,
+            mode: colmenis_search::SearchMode::FullText,
+            sort: colmenis_search::SearchSort::Relevance,
         })
         .await
         .expect("search ok");
@@ -2150,8 +2157,8 @@ pub async fn artifact_search_uses_only_live_current_head(backend: Backend) {
         until: None,
         page: 1,
         per_page: 10,
-        mode: buzz_search::SearchMode::FullText,
-        sort: buzz_search::SearchSort::Relevance,
+        mode: colmenis_search::SearchMode::FullText,
+        sort: colmenis_search::SearchSort::Relevance,
     };
     let result = svc.search(&query).await.unwrap();
     assert_eq!(result.hits.len(), 1);

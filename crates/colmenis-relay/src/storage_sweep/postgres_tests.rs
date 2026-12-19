@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::*;
-use buzz_media::CommunityStorage;
+use colmenis_media::CommunityStorage;
 use metrics_util::debugging::{DebugValue, DebuggingRecorder};
 use uuid::Uuid;
 
@@ -35,7 +35,8 @@ fn observe_tick(
 async fn worker_publication_activates_reader_without_restart_or_mode_change() {
     // The PostgreSQL lane supplies a separate desired-state database per test.
     // Local callers must likewise supply an explicitly isolated database.
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL").expect("isolated BUZZ_TEST_DATABASE_URL");
+    let url =
+        std::env::var("COLMENIS_TEST_DATABASE_URL").expect("isolated COLMENIS_TEST_DATABASE_URL");
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(4)
         .connect(&url)
@@ -79,15 +80,15 @@ async fn worker_publication_activates_reader_without_restart_or_mode_change() {
                 .expect("publish through production worker session");
             let (result, values) = observe_tick(&db, &state, mode);
             result.expect("same running reader picks up worker publication");
-            assert_eq!(values["buzz_total_storage_bytes"], bytes as f64);
+            assert_eq!(values["colmenis_total_storage_bytes"], bytes as f64);
             assert!(
-                !values.contains_key("buzz_community_storage_bytes"),
+                !values.contains_key("colmenis_community_storage_bytes"),
                 "per-community storage is not a relay metric"
             );
-            assert_eq!(values["buzz_storage_snapshot_load_ok"], 1.0);
+            assert_eq!(values["colmenis_storage_snapshot_load_ok"], 1.0);
             assert!(!values
                 .keys()
-                .any(|key| key.starts_with("buzz_storage_sweep_")));
+                .any(|key| key.starts_with("colmenis_storage_sweep_")));
         }
         // Corrupt data must not be mistaken for a worker that is not installed.
         worker
@@ -101,8 +102,8 @@ async fn worker_publication_activates_reader_without_restart_or_mode_change() {
             .unwrap();
         let (result, values) = observe_tick(&db, &state, mode);
         assert!(result.is_err());
-        assert_eq!(values["buzz_storage_snapshot_load_ok"], 0.0);
-        assert_eq!(values["buzz_total_storage_bytes"], 250.0);
+        assert_eq!(values["colmenis_storage_snapshot_load_ok"], 0.0);
+        assert_eq!(values["colmenis_total_storage_bytes"], 250.0);
 
         // A blocked table read is bounded, preserves the cache, and can recover.
         let mut blocker = pool.begin().await.unwrap();
@@ -114,8 +115,8 @@ async fn worker_publication_activates_reader_without_restart_or_mode_change() {
         let (result, values) = observe_tick(&db, &state, mode);
         assert!(result.is_err());
         assert!(started.elapsed() < Duration::from_secs(8));
-        assert_eq!(values["buzz_storage_snapshot_load_ok"], 0.0);
-        assert_eq!(values["buzz_total_storage_bytes"], 250.0);
+        assert_eq!(values["colmenis_storage_snapshot_load_ok"], 0.0);
+        assert_eq!(values["colmenis_total_storage_bytes"], 250.0);
         blocker.rollback().await.unwrap();
 
         sqlx::query("DELETE FROM storage_accounting_snapshots")
@@ -140,9 +141,9 @@ async fn worker_publication_activates_reader_without_restart_or_mode_change() {
             .unwrap();
         let (result, values) = observe_tick(&db, &state, mode);
         result.expect("reader reactivates after removal and transient failure");
-        assert_eq!(values["buzz_storage_snapshot_load_ok"], 1.0);
+        assert_eq!(values["colmenis_storage_snapshot_load_ok"], 1.0);
         assert_eq!(
-            values["buzz_total_storage_bytes"], 0.0,
+            values["colmenis_total_storage_bytes"], 0.0,
             "a real empty snapshot may report zero"
         );
         // A dropped worker keeps the lease until its backend exits, which can

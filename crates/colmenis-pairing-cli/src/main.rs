@@ -1,11 +1,11 @@
-//! `buzz-pair` — NIP-AB device pairing interop testing CLI.
+//! `colmenis-pair` — NIP-AB device pairing interop testing CLI.
 //!
 //! # Usage
 //!
 //! ```text
-//! buzz-pair source --relay wss://relay.example.com [--nsec nsec1...]
-//! buzz-pair target [--relay wss://relay.example.com]
-//! buzz-pair test-vectors
+//! colmenis-pair source --relay wss://relay.example.com [--nsec nsec1...]
+//! colmenis-pair target [--relay wss://relay.example.com]
+//! colmenis-pair test-vectors
 //! ```
 //!
 //! The `source` subcommand acts as the secret-holding device; `target` acts
@@ -15,15 +15,15 @@
 use std::io::{self, BufRead, Write};
 use std::time::Duration;
 
-use buzz_core::kind::KIND_PAIRING;
-use buzz_core::pairing::session::PairingSession;
-use buzz_core::pairing::{
+use clap::{Parser, Subcommand};
+use colmenis_core::kind::KIND_PAIRING;
+use colmenis_core::pairing::session::PairingSession;
+use colmenis_core::pairing::{
     crypto::{derive_sas, derive_session_id, derive_transcript_hash, format_sas},
     qr::{decode_qr, encode_qr},
     types::PayloadType,
     PairingError,
 };
-use clap::{Parser, Subcommand};
 use futures_util::{SinkExt, StreamExt};
 use nostr::{Event, EventBuilder, Keys, RelayUrl, SecretKey, ToBech32};
 use tokio::time::timeout;
@@ -37,7 +37,7 @@ use zeroize::Zeroizing;
 
 #[derive(Parser)]
 #[command(
-    name = "buzz-pair",
+    name = "colmenis-pair",
     about = "NIP-AB device pairing interop testing tool",
     long_about = "Test the NIP-AB device pairing protocol end-to-end.\n\
                   Run 'source' on one terminal and 'target' on another."
@@ -101,11 +101,12 @@ enum CliError {
 
 #[tokio::main]
 async fn main() {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     // Install ring as the process-level rustls CryptoProvider before any WSS
     // connection. The documented default relay is `wss://relay.damus.io`, and a
     // multi-package release build unifies both ring and aws-lc-rs across the
     // workspace, so rustls cannot auto-select a provider. Without this,
-    // `buzz-pair source` panics at rustls crypto/mod.rs after printing the QR.
+    // `colmenis-pair source` panics at rustls crypto/mod.rs after printing the QR.
     // The `let _ =` swallow is intentional: a second install returns Err.
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -175,7 +176,7 @@ async fn cmd_source(relay_url: String, nsec: Option<String>) -> Result<(), CliEr
     if !confirmed {
         // Send abort and exit.
         if let Some(abort_event) =
-            session.abort(buzz_core::pairing::types::AbortReason::SasMismatch)?
+            session.abort(colmenis_core::pairing::types::AbortReason::SasMismatch)?
         {
             publish_event(&mut write, &abort_event).await?;
         }
@@ -285,7 +286,7 @@ async fn cmd_target(relay_override: Option<String>, show_secret: bool) -> Result
                 // NIP-AB §Step 3: target MUST send abort with reason
                 // "sas_mismatch" on transcript hash mismatch.
                 if let Ok(Some(abort_event)) =
-                    session.abort(buzz_core::pairing::types::AbortReason::SasMismatch)
+                    session.abort(colmenis_core::pairing::types::AbortReason::SasMismatch)
                 {
                     let _ = publish_event(&mut write, &abort_event).await;
                 }
@@ -304,7 +305,7 @@ async fn cmd_target(relay_override: Option<String>, show_secret: bool) -> Result
     let confirmed = read_yes_no()?;
     if !confirmed {
         if let Some(abort_event) =
-            session.abort(buzz_core::pairing::types::AbortReason::SasMismatch)?
+            session.abort(colmenis_core::pairing::types::AbortReason::SasMismatch)?
         {
             publish_event(&mut write, &abort_event).await?;
         }
@@ -636,7 +637,7 @@ fn hex_to_32(s: &str) -> Result<[u8; 32], CliError> {
 }
 
 /// `User-Agent` sent on the relay WebSocket upgrade.
-const RELAY_USER_AGENT: &str = concat!("buzz-pairing-cli/", env!("CARGO_PKG_VERSION"));
+const RELAY_USER_AGENT: &str = concat!("colmenis-pairing-cli/", env!("CARGO_PKG_VERSION"));
 
 /// The relay upgrade request for `url`, naming this tool and its version.
 fn relay_request(url: &str) -> Result<Request, tokio_tungstenite::tungstenite::Error> {
@@ -655,6 +656,6 @@ mod tests {
     fn relay_request_carries_user_agent() {
         let request = relay_request("wss://relay.example.com").unwrap();
         assert_eq!(request.headers()[USER_AGENT], RELAY_USER_AGENT);
-        assert!(RELAY_USER_AGENT.starts_with("buzz-pairing-cli/"));
+        assert!(RELAY_USER_AGENT.starts_with("colmenis-pairing-cli/"));
     }
 }

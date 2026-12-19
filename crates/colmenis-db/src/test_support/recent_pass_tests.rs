@@ -16,7 +16,7 @@
 /// `[recent, recent, old, ancient]`.
 pub(crate) async fn replace_between_passes<F, Fut, T>(
     pool: &sqlx::PgPool,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     channel: uuid::Uuid,
     read: F,
 ) -> (T, Vec<nostr::EventId>)

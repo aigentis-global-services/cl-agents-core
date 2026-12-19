@@ -5,7 +5,7 @@ use crate::{DbError, Result};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-/// Normalize a hex public key or NIP-19 npub to Buzz's lowercase hex form.
+/// Normalize a hex public key or NIP-19 npub to Colmenis's lowercase hex form.
 /// This does not resolve an email, account, or other keys owned by the person.
 pub fn normalize_user_deletion_pubkey(input: &str) -> Result<String> {
     let is_hex = input.len() == 64 && input.bytes().all(|b| b.is_ascii_hexdigit());

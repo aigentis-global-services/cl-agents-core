@@ -6,13 +6,13 @@
 //!
 //! ```text
 //! RELAY_URL=ws://localhost:3000 DATABASE_URL=postgres://… cargo test \
-//!   -p buzz-test-client --test e2e_workflow_deletion -- --ignored
+//!   -p colmenis-test-client --test e2e_workflow_deletion -- --ignored
 //! ```
 
 use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
-use buzz_test_client::{BuzzTestClient, RelayMessage, TestClientError};
+use colmenis_test_client::{ColmenisTestClient, RelayMessage, TestClientError};
 use futures_util::FutureExt;
 use nostr::{Alphabet, Event, EventBuilder, Filter, Keys, Kind, SingleLetterTag, Tag, Timestamp};
 use sqlx::PgPool;
@@ -41,7 +41,7 @@ fn definition_filter(keys: &Keys, workflow_id: &str) -> Filter {
 }
 
 async fn query_definition(
-    client: &mut BuzzTestClient,
+    client: &mut ColmenisTestClient,
     keys: &Keys,
     workflow_id: &str,
 ) -> Vec<Event> {
@@ -61,7 +61,7 @@ async fn query_definition(
     events
 }
 
-async fn query_deletion(client: &mut BuzzTestClient, deletion: &Event) -> Vec<Event> {
+async fn query_deletion(client: &mut ColmenisTestClient, deletion: &Event) -> Vec<Event> {
     let subscription = sub_id("deletion-query");
     client
         .subscribe(
@@ -163,7 +163,7 @@ impl FailureInjector {
     }
 }
 
-async fn create_channel(client: &mut BuzzTestClient, keys: &Keys, channel_id: &str) {
+async fn create_channel(client: &mut ColmenisTestClient, keys: &Keys, channel_id: &str) {
     let create_channel = EventBuilder::new(Kind::Custom(9007), "")
         .tags([
             Tag::parse(["h", channel_id]).expect("channel h tag"),
@@ -196,7 +196,7 @@ fn workflow_definition(channel_id: &str, workflow_id: &str) -> EventBuilder {
 }
 
 async fn create_workflow(
-    client: &mut BuzzTestClient,
+    client: &mut ColmenisTestClient,
     keys: &Keys,
     channel_id: &str,
     workflow_id: &str,
@@ -228,7 +228,7 @@ fn workflow_deletion(keys: &Keys, workflow_id: &str) -> Event {
         .expect("sign workflow deletion")
 }
 
-async fn assert_trigger_rejected(client: &mut BuzzTestClient, keys: &Keys, workflow_id: &str) {
+async fn assert_trigger_rejected(client: &mut ColmenisTestClient, keys: &Keys, workflow_id: &str) {
     let trigger = EventBuilder::new(Kind::Custom(KIND_WORKFLOW_TRIGGER), "{}")
         .tags([Tag::parse(["d", workflow_id]).expect("trigger d tag")])
         .sign_with_keys(keys)
@@ -245,7 +245,7 @@ async fn assert_trigger_rejected(client: &mut BuzzTestClient, keys: &Keys, workf
     );
 }
 
-async fn assert_no_live_deletion(listener: &mut BuzzTestClient) {
+async fn assert_no_live_deletion(listener: &mut ColmenisTestClient) {
     assert!(
         matches!(
             listener.recv_event(Duration::from_millis(300)).await,
@@ -255,7 +255,11 @@ async fn assert_no_live_deletion(listener: &mut BuzzTestClient) {
     );
 }
 
-async fn assert_live_event(listener: &mut BuzzTestClient, subscription: &str, expected: &Event) {
+async fn assert_live_event(
+    listener: &mut ColmenisTestClient,
+    subscription: &str,
+    expected: &Event,
+) {
     match listener
         .recv_event(Duration::from_secs(5))
         .await
@@ -280,7 +284,7 @@ async fn audit_count(pool: &PgPool, event: &Event) -> i64 {
         .fetch_one(pool).await.expect("count event audit entries")
 }
 
-async fn flush_audit(client: &mut BuzzTestClient, keys: &Keys, pool: &PgPool) -> Event {
+async fn flush_audit(client: &mut ColmenisTestClient, keys: &Keys, pool: &PgPool) -> Event {
     // Audit enqueue is awaited before OK. A later marker in the same relay's
     // FIFO audit queue gives a causal flush fence instead of an arbitrary sleep.
     let marker = EventBuilder::new(Kind::TextNote, Uuid::new_v4().to_string())
@@ -309,7 +313,7 @@ async fn deleting_workflow_removes_definition_and_rejects_manual_trigger() {
     let keys = Keys::generate();
     let channel_id = Uuid::new_v4().to_string();
     let workflow_id = Uuid::new_v4().to_string();
-    let mut client = BuzzTestClient::connect(&relay_url(), &keys)
+    let mut client = ColmenisTestClient::connect(&relay_url(), &keys)
         .await
         .expect("connect");
 
@@ -348,7 +352,7 @@ async fn run_failed_deletion_replay_scenario(pool: &PgPool) {
     let channel_id = Uuid::new_v4().to_string();
     let workflow_id = Uuid::new_v4();
     let workflow_id_text = workflow_id.to_string();
-    let mut client = BuzzTestClient::connect(&relay_url(), &keys)
+    let mut client = ColmenisTestClient::connect(&relay_url(), &keys)
         .await
         .expect("connect");
 
@@ -362,7 +366,7 @@ async fn run_failed_deletion_replay_scenario(pool: &PgPool) {
 
     let deletion = workflow_deletion(&keys, &workflow_id_text);
     let deletion_id = deletion.id;
-    let mut listener = BuzzTestClient::connect(&relay_url(), &keys)
+    let mut listener = ColmenisTestClient::connect(&relay_url(), &keys)
         .await
         .expect("connect live listener");
     let subscription = sub_id("live-deletion");
@@ -510,7 +514,7 @@ async fn workflow_can_be_intentionally_recreated_with_a_backdated_definition() {
     let channel_id = Uuid::new_v4().to_string();
     let workflow_id = Uuid::new_v4();
     let workflow_id_text = workflow_id.to_string();
-    let mut client = BuzzTestClient::connect(&relay_url(), &keys)
+    let mut client = ColmenisTestClient::connect(&relay_url(), &keys)
         .await
         .expect("connect");
     create_channel(&mut client, &keys, &channel_id).await;
@@ -560,13 +564,13 @@ async fn workflow_can_be_intentionally_recreated_with_a_backdated_definition() {
 async fn concurrent_deletion_scenario(
     pool: &PgPool,
     barrier: &mut Option<sqlx::Transaction<'_, sqlx::Postgres>>,
-    tasks: &mut tokio::task::JoinSet<Result<buzz_test_client::OkResponse, TestClientError>>,
+    tasks: &mut tokio::task::JoinSet<Result<colmenis_test_client::OkResponse, TestClientError>>,
 ) {
     let keys = Keys::generate();
     let channel_id = Uuid::new_v4().to_string();
     let workflow_id = Uuid::new_v4();
     let workflow_id_text = workflow_id.to_string();
-    let mut client = BuzzTestClient::connect(&relay_url(), &keys)
+    let mut client = ColmenisTestClient::connect(&relay_url(), &keys)
         .await
         .expect("connect");
     create_channel(&mut client, &keys, &channel_id).await;
@@ -582,7 +586,7 @@ async fn concurrent_deletion_scenario(
         ])
         .sign_with_keys(&keys)
         .expect("sign deletion");
-    let mut listener = BuzzTestClient::connect(&relay_url(), &keys)
+    let mut listener = ColmenisTestClient::connect(&relay_url(), &keys)
         .await
         .expect("listener");
     let subscription = sub_id("concurrent-listener");
@@ -632,7 +636,7 @@ async fn concurrent_deletion_scenario(
     .await
     .expect("install event-scoped indexing barrier");
 
-    let mut second_client = BuzzTestClient::connect(&relay_url(), &keys)
+    let mut second_client = ColmenisTestClient::connect(&relay_url(), &keys)
         .await
         .expect("second publisher");
     let first_event = deletion.clone();
@@ -684,7 +688,7 @@ async fn concurrent_deletion_scenario(
         first.accepted && second.accepted,
         "both requests accepted: {first:?}, {second:?}"
     );
-    let mut client = BuzzTestClient::connect(&relay_url(), &keys)
+    let mut client = ColmenisTestClient::connect(&relay_url(), &keys)
         .await
         .expect("verification client");
     let marker = flush_audit(&mut client, &keys, pool).await;

@@ -5,8 +5,8 @@
 //! actor's role row `FOR SHARE`, then the restriction check, all before the
 //! invite row is locked. Owners and admins may revoke any invite; any other
 //! member only one they created.
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 

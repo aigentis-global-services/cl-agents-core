@@ -4,7 +4,7 @@ templates:
   - templates/deployment.yaml
   - templates/secret-chart.yaml
 set:
-  relayUrl: wss://buzz.example.com
+  relayUrl: wss://colmenis.example.com
   ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
   externalPostgresql.url: postgres://u:p@h:5432/d
   externalRedis.url: redis://h:6379
@@ -35,13 +35,13 @@ tests:
           value: 15
       - equal:
           path: spec.scaleTargetRef.name
-          value: RELEASE-NAME-buzz
+          value: RELEASE-NAME-colmenis
       - equal:
           path: spec.metrics[0].resource.target.averageUtilization
           value: 65
       - equal:
           path: spec.metrics[1].pods.metric.name
-          value: buzz_ws_connections_active
+          value: colmenis_ws_connections_active
       - equal:
           path: spec.metrics[1].pods.target.averageValue
           value: "5000"
@@ -75,5 +75,5 @@ tests:
       - contains:
           path: spec.template.spec.containers[0].env
           content:
-            name: BUZZ_HUDDLE_AUDIO_AVAILABLE
+            name: COLMENIS_HUDDLE_AUDIO_AVAILABLE
             value: "false"

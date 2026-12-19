@@ -1334,7 +1334,7 @@ fn jwks_contract_uri_canonicalization_convergence_and_divergence() {
 /// - The pin-input equality assertion also flips red (bracket mismatch).
 #[tokio::test]
 async fn resolved_target_and_pin_key_seam_public_ipv6_and_fec0_rejection() {
-    use buzz_core::network::is_not_global_unicast;
+    use colmenis_core::network::is_not_global_unicast;
 
     // ── Stage 1: extraction ───────────────────────────────────────────────────
     let uri = "https://[2606:4700::1]/.well-known/jwks.json";

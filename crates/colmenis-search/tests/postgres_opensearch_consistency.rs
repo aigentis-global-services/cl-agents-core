@@ -11,12 +11,12 @@
 //! outbox, so it runs only through `scripts/postgres-test-run.sh`, which
 //! gives it a database of its own. Settings:
 //!
-//! - `BUZZ_TEST_CONSISTENCY_SEEDS`: a seed (`7`) or an inclusive range
+//! - `COLMENIS_TEST_CONSISTENCY_SEEDS`: a seed (`7`) or an inclusive range
 //!   (`1-300`); default `1-3`;
-//! - `BUZZ_TEST_CONSISTENCY_OPS`: operations per writer; default 20;
-//! - `BUZZ_TEST_CONSISTENCY_LATE_APPLY=1`: a request stalled when its
+//! - `COLMENIS_TEST_CONSISTENCY_OPS`: operations per writer; default 20;
+//! - `COLMENIS_TEST_CONSISTENCY_LATE_APPLY=1`: a request stalled when its
 //!   indexer crashes reaches the cluster after a newer write;
-//! - `BUZZ_TEST_CONSISTENCY_SEQUENCE_BACK=1`: the version sequence is set
+//! - `COLMENIS_TEST_CONSISTENCY_SEQUENCE_BACK=1`: the version sequence is set
 //!   back now and then, as promoting a lagging replica would.
 
 #[allow(unused_macros, unused_imports)]
@@ -27,14 +27,14 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use buzz_core::CommunityId;
-use buzz_db::channel::{ChannelType, ChannelVisibility};
-use buzz_db::event::ThreadMetadataParams;
-use buzz_db::user_deletion::content_batches::ContentBatchOptions;
-use buzz_db::user_deletion::ExecutionMode;
-use buzz_db::{search_outbox, Db, DbConfig, DeletionTarget};
-use buzz_search::indexer::Indexer;
-use buzz_search::opensearch::{OpenSearchConfig, SearchIndex};
+use colmenis_core::CommunityId;
+use colmenis_db::channel::{ChannelType, ChannelVisibility};
+use colmenis_db::event::ThreadMetadataParams;
+use colmenis_db::user_deletion::content_batches::ContentBatchOptions;
+use colmenis_db::user_deletion::ExecutionMode;
+use colmenis_db::{search_outbox, Db, DbConfig, DeletionTarget};
+use colmenis_search::indexer::Indexer;
+use colmenis_search::opensearch::{OpenSearchConfig, SearchIndex};
 use nostr::{Event, EventBuilder, Keys, Kind, Tag, Timestamp};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
@@ -46,7 +46,7 @@ const KINDS: [u16; 2] = [9, 40002];
 const EDIT: u16 = 40003;
 
 fn opensearch_url() -> String {
-    std::env::var("BUZZ_TEST_OPENSEARCH_URL").unwrap_or_else(|_| "http://localhost:9200".into())
+    std::env::var("COLMENIS_TEST_OPENSEARCH_URL").unwrap_or_else(|_| "http://localhost:9200".into())
 }
 
 fn env_or(name: &str, default: &str) -> String {
@@ -54,7 +54,7 @@ fn env_or(name: &str, default: &str) -> String {
 }
 
 fn seeds() -> Vec<u64> {
-    let spec = env_or("BUZZ_TEST_CONSISTENCY_SEEDS", "1-3");
+    let spec = env_or("COLMENIS_TEST_CONSISTENCY_SEEDS", "1-3");
     match spec.split_once('-') {
         Some((from, to)) => {
             (from.trim().parse().expect("seed")..=to.trim().parse().expect("seed")).collect()
@@ -665,7 +665,7 @@ async fn write_message(
                 .await;
             match stored {
                 Ok(_) => {}
-                Err(buzz_db::DbError::InvalidData(reason))
+                Err(colmenis_db::DbError::InvalidData(reason))
                     if reason.contains("parent disappeared") =>
                 {
                     return None
@@ -870,10 +870,10 @@ async fn writer(db: Db, world: Arc<World>, author: usize, seed: u64, ops: usize)
 async fn connect() -> Db {
     // A run clears the whole outbox and completes every backfill, so it never
     // falls back to the development database.
-    let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .expect("Postgres wrapper must provide an isolated database URL");
     assert_eq!(
-        std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref(),
+        std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref(),
         Ok("desired"),
         "run through scripts/postgres-test-run.sh, which gives each test a database of its own"
     );
@@ -1053,8 +1053,8 @@ fn plan(seed: u64, rng: &mut StdRng) -> Plan {
             item_failures: rng.random_range(0..25),
             lost_response: rng.random_range(0..8),
             stall: rng.random_range(0..20),
-            late_apply: env_or("BUZZ_TEST_CONSISTENCY_LATE_APPLY", "0") == "1",
-            sequence_back: env_or("BUZZ_TEST_CONSISTENCY_SEQUENCE_BACK", "0") == "1",
+            late_apply: env_or("COLMENIS_TEST_CONSISTENCY_LATE_APPLY", "0") == "1",
+            sequence_back: env_or("COLMENIS_TEST_CONSISTENCY_SEQUENCE_BACK", "0") == "1",
         },
     }
 }
@@ -1532,7 +1532,7 @@ async fn run(db: &Db, seed: u64, ops: usize) -> Result<RunReport, Vec<String>> {
 #[ignore = "requires Postgres and OpenSearch, and a database of its own"]
 async fn the_index_converges_on_postgres_under_interleaving() {
     let db = connect().await;
-    let ops: usize = env_or("BUZZ_TEST_CONSISTENCY_OPS", "20")
+    let ops: usize = env_or("COLMENIS_TEST_CONSISTENCY_OPS", "20")
         .parse()
         .expect("ops");
     let mut failures = Vec::new();

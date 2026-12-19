@@ -1,11 +1,11 @@
 [package]
-name = "buzz-voice"
+name = "colmenis-voice"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Reusable local voice primitives for Buzz"
+description = "Reusable local voice primitives for Colmenis"
 
 [dependencies]
 atomic-write-file = "0.3"

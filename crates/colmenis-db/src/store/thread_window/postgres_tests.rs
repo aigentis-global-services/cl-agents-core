@@ -1,12 +1,12 @@
 use super::*;
-use buzz_core::channel::{ChannelType, ChannelVisibility};
+use colmenis_core::channel::{ChannelType, ChannelVisibility};
 use nostr::{EventBuilder, Keys, Kind, Tag, Timestamp};
 
 async fn fixture() -> (Db, CommunityId, Uuid, Keys, nostr::Event) {
     let pool = PgPool::connect(&crate::test_support::database_url())
         .await
         .unwrap();
-    if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() == Ok("migration") {
+    if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() == Ok("migration") {
         crate::migration::run_migrations(&pool).await.unwrap();
     }
     let db = Db::from_pool(pool);

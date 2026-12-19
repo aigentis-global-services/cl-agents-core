@@ -10,8 +10,8 @@
 //! one-byte peer prefix. `try_send` is used throughout: real-time audio
 //! tolerates drops, never queues.
 
-use buzz_core::CommunityId;
 use bytes::Bytes;
+use colmenis_core::CommunityId;
 use dashmap::DashMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

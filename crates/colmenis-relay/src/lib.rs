@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
-//! NIP-01 WebSocket relay for Buzz private team communication.
+//! NIP-01 WebSocket relay for Colmenis private team communication.
 
 /// Stdout access log: reads, auth attempts, and connection lifecycle.
 pub(crate) mod access;
@@ -35,7 +35,7 @@ pub mod concurrency_limits;
 pub mod config;
 /// Runtime conformance harness — abstract trace emission at the
 /// ingest/read accept-reject boundary, replayed against
-/// `docs/spec/MultiTenantRelay.tla` by the independent `buzz-conformance`
+/// `docs/spec/MultiTenantRelay.tla` by the independent `colmenis-conformance`
 /// checker.
 pub mod conformance;
 /// WebSocket connection lifecycle and state.
@@ -53,7 +53,7 @@ pub mod lifecycle;
 /// Fences cache refills against invalidation.
 mod load_fence;
 mod membership_cache;
-/// Inter-relay mesh startup wiring (`BUZZ_MESH` seam).
+/// Inter-relay mesh startup wiring (`COLMENIS_MESH` seam).
 pub mod mesh_boot;
 /// Prometheus metrics: recorder, upkeep, HTTP middleware.
 pub mod metrics;
@@ -98,7 +98,7 @@ mod test_support;
 pub mod tunnel;
 /// Webhook secret generation and constant-time comparison.
 pub mod webhook_secret;
-/// Workflow action sink — relay-side implementation of [`buzz_workflow::ActionSink`].
+/// Workflow action sink — relay-side implementation of [`colmenis_workflow::ActionSink`].
 pub mod workflow_sink;
 
 pub use config::Config;

@@ -18,7 +18,7 @@
 //! connection is attempted.
 //!
 //! Standard OTEL env vars honoured:
-//! - `OTEL_SERVICE_NAME` (default: `buzz-relay`; read explicitly — not via SDK detector)
+//! - `OTEL_SERVICE_NAME` (default: `colmenis-relay`; read explicitly — not via SDK detector)
 //! - `OTEL_RESOURCE_ATTRIBUTES` (overlaid by [`EnvResourceDetector`])
 //! - `OTEL_TRACES_SAMPLER` (default: `parentbased_always_on`)
 //! - `OTEL_TRACES_SAMPLER_ARG`
@@ -185,12 +185,13 @@ where
 ///
 /// This is intentionally independent from `RUST_LOG`: changing stdout log
 /// verbosity must not remove parent spans from exported traces. Set
-/// `BUZZ_OTEL_FILTER` to override the default targets. Access lines
-/// (`buzz_relay::access`) are off by default: they already reach stdout, and
+/// `COLMENIS_OTEL_FILTER` to override the default targets. Access lines
+/// (`colmenis_relay::access`) are off by default: they already reach stdout, and
 /// exporting them again as span events would duplicate every pubkey.
 pub fn otel_filter<S>(configured: Option<&str>) -> DirectiveFilter<S> {
     directive_filter(
-        configured.unwrap_or("buzz_relay=info,buzz_relay::access=off,buzz_datastore=info"),
+        configured
+            .unwrap_or("colmenis_relay=info,colmenis_relay::access=off,colmenis_datastore=info"),
     )
 }
 
@@ -219,7 +220,7 @@ fn plain_targets(directives: &str) -> Option<Targets> {
     let plain = directives.split(',').all(|directive| {
         // `Targets` reads `=debug` as an empty target prefix that matches
         // everything; `EnvFilter` rejects it. `EnvFilter` reads an empty
-        // level (`buzz_relay=`) as TRACE; `Targets` reads it as ERROR.
+        // level (`colmenis_relay=`) as TRACE; `Targets` reads it as ERROR.
         !directive.is_empty()
             && !directive.starts_with('=')
             && !directive.ends_with('=')
@@ -236,25 +237,25 @@ fn plain_targets(directives: &str) -> Option<Targets> {
 /// 1. `service.name` in `OTEL_RESOURCE_ATTRIBUTES` — overlaid last by
 ///    [`EnvResourceDetector`], wins over everything below.
 /// 2. `OTEL_SERVICE_NAME` — read explicitly (non-empty wins over the fallback).
-/// 3. Hard-coded fallback `buzz-relay`.
+/// 3. Hard-coded fallback `colmenis-relay`.
 ///
 /// Note: [`EnvResourceDetector`] only reads `OTEL_RESOURCE_ATTRIBUTES`; it
 /// does **not** read `OTEL_SERVICE_NAME`.  `SdkProvidedResourceDetector` does
 /// read `OTEL_SERVICE_NAME` but always emits a `service.name` key (falling
 /// back to `unknown_service:<exe>` when unset), which would clobber our
-/// `buzz-relay` default.  We therefore read `OTEL_SERVICE_NAME` explicitly
+/// `colmenis-relay` default.  We therefore read `OTEL_SERVICE_NAME` explicitly
 /// so the fallback is fully under our control.
 ///
 /// The tracer provider receives this `Resource` so Datadog can identify
 /// spans under the correct `service.name`.
 pub fn service_resource() -> Resource {
-    // Honor OTEL_SERVICE_NAME when set+non-empty; otherwise use buzz-relay.
+    // Honor OTEL_SERVICE_NAME when set+non-empty; otherwise use colmenis-relay.
     // EnvResourceDetector overlays OTEL_RESOURCE_ATTRIBUTES last, so an
     // explicit service.name there still wins over OTEL_SERVICE_NAME per spec.
     let service_name = std::env::var("OTEL_SERVICE_NAME")
         .ok()
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "buzz-relay".to_string());
+        .unwrap_or_else(|| "colmenis-relay".to_string());
 
     Resource::builder_empty()
         .with_service_name(service_name)
@@ -329,23 +330,23 @@ mod tests {
     fn only_plain_target_level_directives_use_targets() {
         for plain in [
             "warn",
-            "buzz_relay",
-            "buzz_relay=info,buzz_db::store=DEBUG,off",
+            "colmenis_relay",
+            "colmenis_relay=info,colmenis_db::store=DEBUG,off",
         ] {
             assert!(plain_targets(plain).is_some(), "{plain}");
         }
         for env in [
             "",
-            "buzz_relay=info,",
-            "buzz_relay=info, sqlx=warn",
+            "colmenis_relay=info,",
+            "colmenis_relay=info, sqlx=warn",
             "[conn]=debug",
-            "buzz_relay[conn{id=1}]=trace",
-            "buzz_relay[{peer}]=debug",
-            "buzz_relay=loud",
+            "colmenis_relay[conn{id=1}]=trace",
+            "colmenis_relay[{peer}]=debug",
+            "colmenis_relay=loud",
             "=debug",
-            "buzz_relay=info,=debug",
-            "buzz_relay=",
-            "buzz_relay=info,buzz_datastore=",
+            "colmenis_relay=info,=debug",
+            "colmenis_relay=",
+            "colmenis_relay=info,colmenis_datastore=",
         ] {
             assert!(plain_targets(env).is_none(), "{env}");
         }
@@ -579,8 +580,8 @@ mod tests {
         let r = service_resource();
         assert_eq!(
             service_name_from(&r).as_deref(),
-            Some("buzz-relay"),
-            "expected buzz-relay fallback when OTEL_SERVICE_NAME is unset"
+            Some("colmenis-relay"),
+            "expected colmenis-relay fallback when OTEL_SERVICE_NAME is unset"
         );
     }
 
@@ -611,8 +612,8 @@ mod tests {
 
         assert_eq!(
             service_name_from(&r).as_deref(),
-            Some("buzz-relay"),
-            "expected buzz-relay fallback when OTEL_SERVICE_NAME is empty"
+            Some("colmenis-relay"),
+            "expected colmenis-relay fallback when OTEL_SERVICE_NAME is empty"
         );
     }
 

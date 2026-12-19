@@ -1,7 +1,7 @@
 //! Shared pure contracts for relay invite links.
 //!
 //! The relay transport and database persistence layers both depend on
-//! `buzz-core`. Protocol constants and deterministic v2 code operations live
+//! `colmenis-core`. Protocol constants and deterministic v2 code operations live
 //! here so neither layer becomes the accidental source of truth.
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;

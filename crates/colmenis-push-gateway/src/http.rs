@@ -7,10 +7,7 @@ use crate::{
         AuthorityError, AuthorityStore, Challenge, Delegation, DeliveryDisposition, Installation,
         NewInstallation, Platform,
     },
-    config::{
-        DELEGATE_AUDIENCE, ENROLL_AUDIENCE, REVOKE_DELEGATION_AUDIENCE,
-        REVOKE_INSTALLATION_AUDIENCE, ROTATE_ENDPOINT_AUDIENCE,
-    },
+    config::Audiences,
     grant::GrantKeyring,
     model::*,
     signed_call_limiter::SignedCallLimiter,
@@ -71,6 +68,8 @@ pub struct AppState {
     pub signed_calls: Arc<SignedCallLimiter>,
     pub now: fn() -> i64,
     pub accepting: Arc<AtomicBool>,
+    /// App Attest audiences every signed installation call must carry.
+    pub audiences: Arc<Audiences>,
 }
 fn error(status: StatusCode, code: &'static str) -> Response {
     (status, Json(ErrorBody { error: code })).into_response()
@@ -186,8 +185,8 @@ fn endpoint_fingerprint(platform: Platform, token: &[u8]) -> [u8; 32] {
     // Separate namespaces keep a token from one platform from ever owning
     // another platform's endpoint.
     h.update(match platform {
-        Platform::Ios => &b"buzz-apns-endpoint-v2\0"[..],
-        Platform::Android => &b"buzz-fcm-endpoint-v1\0"[..],
+        Platform::Ios => &b"colmenis-apns-endpoint-v2\0"[..],
+        Platform::Android => &b"colmenis-fcm-endpoint-v1\0"[..],
     });
     h.update(token);
     h.finalize().into()
@@ -301,7 +300,7 @@ async fn enroll(State(s): State<AppState>, body: Bytes) -> Response {
             "buzz.push.enroll.v1",
             &EnrollTranscript {
                 v: r.v,
-                audience: ENROLL_AUDIENCE,
+                audience: &s.audiences.enroll,
                 challenge_id: r.challenge_id,
                 challenge: &r.challenge,
                 key_id,
@@ -315,7 +314,7 @@ async fn enroll(State(s): State<AppState>, body: Bytes) -> Response {
             ANDROID_ENROLL_DOMAIN,
             &AndroidEnrollTranscript {
                 v: r.v,
-                audience: ENROLL_AUDIENCE,
+                audience: &s.audiences.enroll,
                 challenge_id: r.challenge_id,
                 challenge: &r.challenge,
                 endpoint: &r.endpoint,
@@ -590,7 +589,7 @@ async fn delegate(State(s): State<AppState>, body: Bytes) -> Response {
     }
     let t = DelegateTranscript {
         v: r.v,
-        audience: DELEGATE_AUDIENCE,
+        audience: &s.audiences.delegate,
         challenge_id: r.challenge_id,
         challenge: &r.challenge,
         installation_handle: r.installation_handle,
@@ -674,7 +673,7 @@ async fn rotate_endpoint(State(s): State<AppState>, body: Bytes) -> Response {
     }
     let t = RotateTranscript {
         v: r.v,
-        audience: ROTATE_ENDPOINT_AUDIENCE,
+        audience: &s.audiences.rotate_endpoint,
         challenge_id: r.challenge_id,
         challenge: &r.challenge,
         installation_handle: r.installation_handle,
@@ -745,7 +744,7 @@ async fn revoke_delegation(State(s): State<AppState>, body: Bytes) -> Response {
     }
     let t = RevokeDelegationTranscript {
         v: r.v,
-        audience: REVOKE_DELEGATION_AUDIENCE,
+        audience: &s.audiences.revoke_delegation,
         challenge_id: r.challenge_id,
         challenge: &r.challenge,
         installation_handle: r.installation_handle,
@@ -803,7 +802,7 @@ async fn revoke_installation(State(s): State<AppState>, body: Bytes) -> Response
     }
     let t = RevokeInstallationTranscript {
         v: r.v,
-        audience: REVOKE_INSTALLATION_AUDIENCE,
+        audience: &s.audiences.revoke_installation,
         challenge_id: r.challenge_id,
         challenge: &r.challenge,
         installation_handle: r.installation_handle,
@@ -1139,7 +1138,7 @@ mod request_limit_tests {
 
     fn state() -> AppState {
         let app_attest = AppAttestVerifier::new(
-            "TEAMID.com.example.buzz".to_owned(),
+            "TEAMID.com.example.colmenis".to_owned(),
             include_bytes!("../tests/fixtures/apple-app-attestation-root.pem").to_vec(),
         )
         .expect("pinned Apple root fixture");
@@ -1165,6 +1164,7 @@ mod request_limit_tests {
             )),
             now: fixed_now,
             accepting: Arc::new(AtomicBool::new(true)),
+            audiences: Arc::default(),
         }
     }
 
@@ -1304,7 +1304,7 @@ mod transcript_vector_tests {
     fn enroll_transcript_vector() {
         let t = EnrollTranscript {
             v: 1,
-            audience: "https://push.buzz.xyz/v1/installations",
+            audience: "https://push.colmenis.ai/v1/installations",
             challenge_id: CHALLENGE_ID,
             challenge: CHALLENGE,
             key_id: KEY_ID,
@@ -1320,7 +1320,7 @@ mod transcript_vector_tests {
     fn android_enroll_transcript_vector() {
         let t = AndroidEnrollTranscript {
             v: 1,
-            audience: "https://push.buzz.xyz/v1/installations",
+            audience: "https://push.colmenis.ai/v1/installations",
             challenge_id: CHALLENGE_ID,
             challenge: CHALLENGE,
             endpoint: ENDPOINT,
@@ -1337,7 +1337,7 @@ mod transcript_vector_tests {
     fn delegate_transcript_vector() {
         let t = DelegateTranscript {
             v: 1,
-            audience: "https://push.buzz.xyz/v1/delegations",
+            audience: "https://push.colmenis.ai/v1/delegations",
             challenge_id: CHALLENGE_ID,
             challenge: CHALLENGE,
             installation_handle: INSTALLATION,
@@ -1357,7 +1357,7 @@ mod transcript_vector_tests {
     fn rotate_endpoint_transcript_vector() {
         let t = RotateTranscript {
             v: 1,
-            audience: "https://push.buzz.xyz/v1/installations/endpoint",
+            audience: "https://push.colmenis.ai/v1/installations/endpoint",
             challenge_id: CHALLENGE_ID,
             challenge: CHALLENGE,
             installation_handle: INSTALLATION,
@@ -1375,7 +1375,7 @@ mod transcript_vector_tests {
     fn revoke_delegation_transcript_vector() {
         let t = RevokeDelegationTranscript {
             v: 1,
-            audience: "https://push.buzz.xyz/v1/delegations/revoke",
+            audience: "https://push.colmenis.ai/v1/delegations/revoke",
             challenge_id: CHALLENGE_ID,
             challenge: CHALLENGE,
             installation_handle: INSTALLATION,
@@ -1392,7 +1392,7 @@ mod transcript_vector_tests {
     fn revoke_installation_transcript_vector() {
         let t = RevokeInstallationTranscript {
             v: 1,
-            audience: "https://push.buzz.xyz/v1/installations/revoke",
+            audience: "https://push.colmenis.ai/v1/installations/revoke",
             challenge_id: CHALLENGE_ID,
             challenge: CHALLENGE,
             installation_handle: INSTALLATION,

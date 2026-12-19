@@ -1,7 +1,7 @@
 //! Conversation membership from the existing thread store, bounded by time.
 use super::model::ELIGIBLE_KINDS;
 use crate::Result;
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use sqlx::{Acquire, PgConnection, Row};
 use std::collections::HashMap;
 use uuid::Uuid;

@@ -443,11 +443,11 @@ impl From<String> for AcceptError {
 
 /// Fully validate, provision, and atomically persist one kind:30350 lease.
 pub async fn accept(
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     state: &std::sync::Arc<crate::state::AppState>,
     event: &Event,
     now: i64,
-) -> Result<buzz_db::push::AcceptLeaseOutcome, AcceptError> {
+) -> Result<colmenis_db::push::AcceptLeaseOutcome, AcceptError> {
     const MAX_LEASE_TTL: i64 = 30 * 24 * 60 * 60;
     const ALLOWED_SKEW: i64 = 120;
     const MAX_CONTENT: usize = 65_536;
@@ -487,7 +487,7 @@ pub async fn accept(
     validate_plaintext(&body, &limits)?;
     let generation =
         i64::try_from(body.generation).map_err(|_| "invalid generation".to_string())?;
-    let version = buzz_db::push::LeaseVersion {
+    let version = colmenis_db::push::LeaseVersion {
         source_event_id: event.id.as_bytes(),
         source_created_at: event.created_at.as_secs() as i64,
         generation,
@@ -514,7 +514,7 @@ pub async fn accept(
         capability = endpoint.to_owned();
         subscriptions = serde_json::to_value(body_subscriptions)
             .map_err(|_| "invalid subscriptions".to_string())?;
-        Some(buzz_db::push::ActiveLease {
+        Some(colmenis_db::push::ActiveLease {
             endpoint_hash: &endpoint_hash,
             endpoint_grant: &capability,
             max_class,

@@ -70,8 +70,8 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "buzz-cli",
- "buzz-core",
+ "colmenis-cli",
+ "colmenis-core",
  "git-sign-nostr",
  "nix 0.31.3",
  "nostr 0.44.7",
@@ -1320,756 +1320,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d20789868f4b01b2f2caec9f5c4e0213b41e3e5702a50157d699ae31ced2fcb"
 
 [[package]]
-name = "buzz-acp"
-version = "0.1.0"
-dependencies = [
- "agent-boundary",
- "anyhow",
- "axum",
- "base64 0.22.1",
- "buzz-cli",
- "buzz-core",
- "buzz-persona",
- "buzz-sdk",
- "chrono",
- "clap",
- "evalexpr",
- "futures-util",
- "git-credential-nostr",
- "git-sign-nostr",
- "hex",
- "httparse",
- "nix 0.31.3",
- "nostr 0.44.7",
- "reqwest 0.13.4",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.29.0",
- "tokio-util",
- "toml",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "buzz-admin"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.22.1",
- "buzz-audit",
- "buzz-auth",
- "buzz-core",
- "buzz-db",
- "buzz-deletion",
- "buzz-media",
- "buzz-pubsub",
- "buzz-search",
- "buzz-workflow",
- "clap",
- "hex",
- "nostr 0.44.7",
- "reqwest 0.13.4",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "sqlx",
- "tempfile",
- "tokio",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "buzz-agent"
-version = "0.1.0"
-dependencies = [
- "arc-swap",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "dirs",
- "fs2",
- "getrandom 0.4.3",
- "hex",
- "nix 0.31.3",
- "rcgen",
- "reqwest 0.13.4",
- "rmcp 1.8.0",
- "serde",
- "serde_json",
- "serde_yaml",
- "sha2 0.11.0",
- "tempfile",
- "tokio",
- "tokio-rustls",
- "tracing",
- "tracing-subscriber",
- "url",
- "urlencoding",
- "webbrowser",
-]
-
-[[package]]
-name = "buzz-audio-client"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "neteq",
- "opus",
- "serde_json",
- "tokio",
- "tokio-tungstenite 0.29.0",
-]
-
-[[package]]
-name = "buzz-audit"
-version = "0.1.0"
-dependencies = [
- "buzz-core",
- "buzz-datastore-tracing",
- "buzz-db",
- "chrono",
- "hex",
- "metrics",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "buzz-auth"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "buzz-core",
- "chrono",
- "dashmap",
- "futures-util",
- "hex",
- "jsonwebtoken",
- "nostr 0.44.7",
- "rand 0.10.1",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "unicode-normalization",
- "unicode-properties",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "buzz-backend-kubernetes"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "hex",
- "http",
- "http-body-util",
- "k8s-openapi",
- "kube",
- "nostr 0.44.7",
- "rand 0.10.1",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tokio",
- "tower 0.5.3",
-]
-
-[[package]]
-name = "buzz-cli"
-version = "0.1.0"
-dependencies = [
- "axum",
- "base64 0.22.1",
- "buzz-core",
- "buzz-persona",
- "buzz-sdk",
- "buzz-ws-client",
- "bytes",
- "chrono",
- "clap",
- "diffy",
- "dirs",
- "futures-util",
- "hex",
- "httpdate",
- "infer",
- "keyring 3.6.3",
- "libc",
- "nostr 0.44.7",
- "rand 0.10.1",
- "reqwest 0.13.4",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.29.0",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "buzz-conformance"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "uuid",
-]
-
-[[package]]
-name = "buzz-core"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "chrono",
- "hex",
- "hmac 0.13.0",
- "nostr 0.44.7",
- "percent-encoding",
- "rand 0.10.1",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "subtle",
- "thiserror 2.0.18",
- "url",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "buzz-datastore-tracing"
-version = "0.1.0"
-dependencies = [
- "metrics",
- "metrics-util",
- "opentelemetry",
- "opentelemetry_sdk",
- "proc-macro2",
- "quote",
- "syn 2.0.117",
- "tokio",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "buzz-db"
-version = "0.1.0"
-dependencies = [
- "buzz-core",
- "buzz-datastore-tracing",
- "chrono",
- "futures-util",
- "hex",
- "metrics",
- "metrics-util",
- "nostr 0.44.7",
- "rand 0.10.1",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "buzz-deletion"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "buzz-core",
- "buzz-db",
- "buzz-media",
- "buzz-pubsub",
- "buzz-search",
- "chrono",
- "clap",
- "fs2",
- "hex",
- "libc",
- "nostr 0.44.7",
- "redis",
- "serde",
- "serde_json",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "buzz-dev-mcp"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "buzz-cli",
- "buzz-core",
- "ignore",
- "image",
- "nix 0.31.3",
- "nostr 0.44.7",
- "reqwest 0.13.4",
- "rmcp 3.9.0",
- "rustls",
- "schemars 1.2.1",
- "serde",
- "serde_json",
- "similar",
- "tempfile",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "buzz-feature-flags"
-version = "0.1.0"
-dependencies = [
- "buzz-core",
- "http",
- "launchdarkly-server-sdk",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
-]
-
-[[package]]
-name = "buzz-media"
-version = "0.1.0"
-dependencies = [
- "axum",
- "blurhash",
- "buzz-core",
- "bytes",
- "chrono",
- "futures-core",
- "futures-util",
- "hex",
- "image",
- "imagesize",
- "infer",
- "mp4",
- "nostr 0.44.7",
- "quick-xml 0.38.4",
- "rust-s3",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "tracing",
- "ulid",
- "uuid",
- "webp",
-]
-
-[[package]]
-name = "buzz-mesh-smoke"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "buzz-test-client",
- "ed25519-dalek",
- "hex",
- "mesh-llm-host-runtime",
- "mesh-llm-sdk",
- "nostr 0.44.7",
- "reqwest 0.13.4",
- "serde_json",
- "sha2 0.11.0",
- "tokio",
- "uuid",
-]
-
-[[package]]
-name = "buzz-pair-relay"
-version = "0.1.0"
-dependencies = [
- "buzz-core",
- "futures-util",
- "http-body-util",
- "hyper",
- "hyper-util",
- "nostr 0.44.7",
- "parking_lot",
- "secp256k1 0.31.1",
- "serde_json",
- "sha2 0.11.0",
- "tokio",
- "tokio-tungstenite 0.29.0",
- "tokio-util",
- "zeroize",
-]
-
-[[package]]
-name = "buzz-pairing-cli"
-version = "0.1.0"
-dependencies = [
- "buzz-core",
- "clap",
- "futures-util",
- "hex",
- "nostr 0.44.7",
- "rustls",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.29.0",
- "url",
- "zeroize",
-]
-
-[[package]]
-name = "buzz-persona"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "serde_yaml",
- "tempfile",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "buzz-pubsub"
-version = "0.1.0"
-dependencies = [
- "arc-swap",
- "buzz-auth",
- "buzz-core",
- "chrono",
- "futures-util",
- "hex",
- "nostr 0.44.7",
- "redis",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "buzz-push-gateway"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "async-trait",
- "aws-lc-rs",
- "axum",
- "base64 0.22.1",
- "chrono",
- "ciborium",
- "getrandom 0.4.3",
- "hex",
- "metrics",
- "metrics-exporter-prometheus",
- "minicbor",
- "nostr 0.44.7",
- "openssl",
- "p256",
- "percent-encoding",
- "proptest",
- "quick-xml 0.38.4",
- "rand 0.10.1",
- "reqwest 0.13.4",
- "rustls-pki-types",
- "rustls-webpki",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "tower 0.5.3",
- "tower-http",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
- "x509-parser",
-]
-
-[[package]]
-name = "buzz-relay"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "arc-swap",
- "async-compression",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "buzz-audit",
- "buzz-auth",
- "buzz-cli",
- "buzz-conformance",
- "buzz-core",
- "buzz-datastore-tracing",
- "buzz-db",
- "buzz-deletion",
- "buzz-feature-flags",
- "buzz-media",
- "buzz-pubsub",
- "buzz-relay-mesh",
- "buzz-sdk",
- "buzz-search",
- "buzz-workflow",
- "bytes",
- "chrono",
- "dashmap",
- "flate2",
- "futures",
- "futures-util",
- "hex",
- "hmac 0.13.0",
- "http-body",
- "http-body-util",
- "infer",
- "jsonwebtoken",
- "lru 0.16.4",
- "metrics",
- "metrics-exporter-prometheus",
- "metrics-util",
- "moka",
- "nostr 0.44.7",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "postcard",
- "pulldown-cmark",
- "rand 0.10.1",
- "redis",
- "reqwest 0.13.4",
- "ring",
- "rust-s3",
- "rustls",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "serde_yaml",
- "sha2 0.11.0",
- "sqlx",
- "subtle",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.29.0",
- "tokio-util",
- "tower 0.5.3",
- "tower-http",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "tungstenite 0.29.0",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "buzz-relay-mesh"
-version = "0.1.0"
-dependencies = [
- "buzz-pubsub",
- "bytes",
- "futures-util",
- "hex",
- "hmac 0.13.0",
- "iroh",
- "metrics",
- "metrics-util",
- "nostr 0.44.7",
- "postcard",
- "proptest",
- "redis",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "buzz-sdk"
-version = "0.1.0"
-dependencies = [
- "buzz-core",
- "nostr 0.44.7",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "uuid",
-]
-
-[[package]]
-name = "buzz-search"
-version = "0.1.0"
-dependencies = [
- "aws-config",
- "aws-credential-types",
- "axum",
- "buzz-core",
- "buzz-datastore-tracing",
- "buzz-db",
- "buzz-feature-flags",
- "chrono",
- "hex",
- "metrics",
- "metrics-exporter-prometheus",
- "nostr 0.44.7",
- "opensearch",
- "rand 0.10.1",
- "reqwest 0.13.4",
- "serde_json",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
-name = "buzz-test-client"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "buzz-core",
- "buzz-media",
- "buzz-sdk",
- "buzz-ws-client",
- "chrono",
- "clap",
- "futures-util",
- "hex",
- "image",
- "nostr 0.44.7",
- "rand 0.10.1",
- "reqwest 0.13.4",
- "rust-s3",
- "rustls",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.29.0",
- "toml",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "buzz-voice"
-version = "0.1.0"
-dependencies = [
- "atomic-write-file",
- "hex",
- "ort",
- "ort-sys",
- "rand 0.10.1",
- "sentencepiece-model",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "sherpa-onnx",
- "symphonia",
- "tempfile",
- "tokenizers",
-]
-
-[[package]]
-name = "buzz-workflow"
-version = "0.1.0"
-dependencies = [
- "buzz-core",
- "buzz-db",
- "buzz-deletion",
- "chrono",
- "cron",
- "dashmap",
- "evalexpr",
- "hex",
- "metrics",
- "moka",
- "nostr 0.44.7",
- "reqwest 0.13.4",
- "serde",
- "serde_json",
- "serde_yaml",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
-]
-
-[[package]]
-name = "buzz-ws-client"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "nostr 0.44.7",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tokio-tungstenite 0.29.0",
- "tracing",
- "url",
-]
-
-[[package]]
 name = "by_address"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2385,6 +1635,771 @@ dependencies = [
 ]
 
 [[package]]
+name = "colmenis-acp"
+version = "0.1.0"
+dependencies = [
+ "agent-boundary",
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "colmenis-cli",
+ "colmenis-core",
+ "colmenis-env-compat",
+ "colmenis-persona",
+ "colmenis-sdk",
+ "evalexpr",
+ "futures-util",
+ "git-credential-nostr",
+ "git-sign-nostr",
+ "hex",
+ "httparse",
+ "nix 0.31.3",
+ "nostr 0.44.7",
+ "reqwest 0.13.4",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "tokio-util",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "colmenis-admin"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.22.1",
+ "clap",
+ "colmenis-audit",
+ "colmenis-auth",
+ "colmenis-core",
+ "colmenis-db",
+ "colmenis-deletion",
+ "colmenis-env-compat",
+ "colmenis-media",
+ "colmenis-pubsub",
+ "colmenis-search",
+ "colmenis-workflow",
+ "hex",
+ "nostr 0.44.7",
+ "reqwest 0.13.4",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-agent"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "colmenis-env-compat",
+ "dirs",
+ "fs2",
+ "getrandom 0.4.3",
+ "hex",
+ "nix 0.31.3",
+ "rcgen",
+ "reqwest 0.13.4",
+ "rmcp 1.8.0",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.11.0",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "urlencoding",
+ "webbrowser",
+]
+
+[[package]]
+name = "colmenis-audio-client"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "neteq",
+ "opus",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+]
+
+[[package]]
+name = "colmenis-audit"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "colmenis-core",
+ "colmenis-datastore-tracing",
+ "colmenis-db",
+ "hex",
+ "metrics",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-auth"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "colmenis-core",
+ "dashmap",
+ "futures-util",
+ "hex",
+ "jsonwebtoken",
+ "nostr 0.44.7",
+ "rand 0.10.1",
+ "reqwest 0.13.4",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "unicode-properties",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-backend-kubernetes"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "colmenis-env-compat",
+ "hex",
+ "http",
+ "http-body-util",
+ "k8s-openapi",
+ "kube",
+ "nostr 0.44.7",
+ "rand 0.10.1",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tokio",
+ "tower 0.5.3",
+]
+
+[[package]]
+name = "colmenis-cli"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "clap",
+ "colmenis-core",
+ "colmenis-env-compat",
+ "colmenis-persona",
+ "colmenis-sdk",
+ "colmenis-ws-client",
+ "diffy",
+ "dirs",
+ "futures-util",
+ "hex",
+ "httpdate",
+ "infer",
+ "keyring 3.6.3",
+ "libc",
+ "nostr 0.44.7",
+ "rand 0.10.1",
+ "reqwest 0.13.4",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-conformance"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "hex",
+ "hmac 0.13.0",
+ "nostr 0.44.7",
+ "percent-encoding",
+ "rand 0.10.1",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "subtle",
+ "thiserror 2.0.18",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "colmenis-datastore-tracing"
+version = "0.1.0"
+dependencies = [
+ "metrics",
+ "metrics-util",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.117",
+ "tokio",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "colmenis-db"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "colmenis-core",
+ "colmenis-datastore-tracing",
+ "futures-util",
+ "hex",
+ "metrics",
+ "metrics-util",
+ "nostr 0.44.7",
+ "rand 0.10.1",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-deletion"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "colmenis-core",
+ "colmenis-db",
+ "colmenis-media",
+ "colmenis-pubsub",
+ "colmenis-search",
+ "fs2",
+ "hex",
+ "libc",
+ "nostr 0.44.7",
+ "redis",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-dev-mcp"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "colmenis-cli",
+ "colmenis-core",
+ "colmenis-env-compat",
+ "ignore",
+ "image",
+ "nix 0.31.3",
+ "nostr 0.44.7",
+ "reqwest 0.13.4",
+ "rmcp 3.9.0",
+ "rustls",
+ "schemars 1.2.1",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "colmenis-env-compat"
+version = "0.1.0"
+
+[[package]]
+name = "colmenis-feature-flags"
+version = "0.1.0"
+dependencies = [
+ "colmenis-core",
+ "http",
+ "launchdarkly-server-sdk",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+]
+
+[[package]]
+name = "colmenis-media"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "blurhash",
+ "bytes",
+ "chrono",
+ "colmenis-core",
+ "futures-core",
+ "futures-util",
+ "hex",
+ "image",
+ "imagesize",
+ "infer",
+ "mp4",
+ "nostr 0.44.7",
+ "quick-xml 0.38.4",
+ "rust-s3",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "ulid",
+ "uuid",
+ "webp",
+]
+
+[[package]]
+name = "colmenis-mesh-smoke"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "colmenis-test-client",
+ "ed25519-dalek",
+ "hex",
+ "mesh-llm-host-runtime",
+ "mesh-llm-sdk",
+ "nostr 0.44.7",
+ "reqwest 0.13.4",
+ "serde_json",
+ "sha2 0.11.0",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-pair-relay"
+version = "0.1.0"
+dependencies = [
+ "colmenis-core",
+ "colmenis-env-compat",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "nostr 0.44.7",
+ "parking_lot",
+ "secp256k1 0.31.1",
+ "serde_json",
+ "sha2 0.11.0",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "tokio-util",
+ "zeroize",
+]
+
+[[package]]
+name = "colmenis-pairing-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "colmenis-core",
+ "colmenis-env-compat",
+ "futures-util",
+ "hex",
+ "nostr 0.44.7",
+ "rustls",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "url",
+ "zeroize",
+]
+
+[[package]]
+name = "colmenis-persona"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "colmenis-pubsub"
+version = "0.1.0"
+dependencies = [
+ "arc-swap",
+ "chrono",
+ "colmenis-auth",
+ "colmenis-core",
+ "futures-util",
+ "hex",
+ "nostr 0.44.7",
+ "redis",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-push-gateway"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "async-trait",
+ "aws-lc-rs",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "ciborium",
+ "colmenis-env-compat",
+ "getrandom 0.4.3",
+ "hex",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "minicbor",
+ "nostr 0.44.7",
+ "openssl",
+ "p256",
+ "percent-encoding",
+ "proptest",
+ "quick-xml 0.38.4",
+ "rand 0.10.1",
+ "reqwest 0.13.4",
+ "rustls-pki-types",
+ "rustls-webpki",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tower 0.5.3",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "x509-parser",
+]
+
+[[package]]
+name = "colmenis-relay"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "async-compression",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "colmenis-audit",
+ "colmenis-auth",
+ "colmenis-cli",
+ "colmenis-conformance",
+ "colmenis-core",
+ "colmenis-datastore-tracing",
+ "colmenis-db",
+ "colmenis-deletion",
+ "colmenis-env-compat",
+ "colmenis-feature-flags",
+ "colmenis-media",
+ "colmenis-pubsub",
+ "colmenis-relay-mesh",
+ "colmenis-sdk",
+ "colmenis-search",
+ "colmenis-workflow",
+ "dashmap",
+ "flate2",
+ "futures",
+ "futures-util",
+ "hex",
+ "hmac 0.13.0",
+ "http-body",
+ "http-body-util",
+ "infer",
+ "jsonwebtoken",
+ "lru 0.16.4",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "metrics-util",
+ "moka",
+ "nostr 0.44.7",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "postcard",
+ "pulldown-cmark",
+ "rand 0.10.1",
+ "redis",
+ "reqwest 0.13.4",
+ "ring",
+ "rust-s3",
+ "rustls",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "serde_yaml",
+ "sha2 0.11.0",
+ "sqlx",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "tokio-util",
+ "tower 0.5.3",
+ "tower-http",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+ "tungstenite 0.29.0",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-relay-mesh"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "colmenis-pubsub",
+ "futures-util",
+ "hex",
+ "hmac 0.13.0",
+ "iroh",
+ "metrics",
+ "metrics-util",
+ "nostr 0.44.7",
+ "postcard",
+ "proptest",
+ "redis",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-sdk"
+version = "0.1.0"
+dependencies = [
+ "colmenis-core",
+ "nostr 0.44.7",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-search"
+version = "0.1.0"
+dependencies = [
+ "aws-config",
+ "aws-credential-types",
+ "axum",
+ "chrono",
+ "colmenis-core",
+ "colmenis-datastore-tracing",
+ "colmenis-db",
+ "colmenis-feature-flags",
+ "hex",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "nostr 0.44.7",
+ "opensearch",
+ "rand 0.10.1",
+ "reqwest 0.13.4",
+ "serde_json",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-test-client"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "colmenis-core",
+ "colmenis-env-compat",
+ "colmenis-media",
+ "colmenis-sdk",
+ "colmenis-ws-client",
+ "futures-util",
+ "hex",
+ "image",
+ "nostr 0.44.7",
+ "rand 0.10.1",
+ "reqwest 0.13.4",
+ "rust-s3",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-voice"
+version = "0.1.0"
+dependencies = [
+ "atomic-write-file",
+ "hex",
+ "ort",
+ "ort-sys",
+ "rand 0.10.1",
+ "sentencepiece-model",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "sherpa-onnx",
+ "symphonia",
+ "tempfile",
+ "tokenizers",
+]
+
+[[package]]
+name = "colmenis-workflow"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "colmenis-core",
+ "colmenis-db",
+ "colmenis-deletion",
+ "cron",
+ "dashmap",
+ "evalexpr",
+ "hex",
+ "metrics",
+ "moka",
+ "nostr 0.44.7",
+ "reqwest 0.13.4",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "colmenis-ws-client"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "nostr 0.44.7",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "color_quant"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2582,7 +2597,7 @@ name = "countdown-bot"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "buzz-sdk",
+ "colmenis-sdk",
  "futures-util",
  "nostr 0.44.7",
  "serde_json",
@@ -4003,6 +4018,7 @@ name = "git-credential-nostr"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "colmenis-env-compat",
  "nostr 0.44.7",
  "serde_json",
  "zeroize",
@@ -4014,6 +4030,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
+ "colmenis-env-compat",
  "hex",
  "libc",
  "nostr 0.44.7",
@@ -10375,10 +10392,11 @@ dependencies = [
  "agent-boundary",
  "axum",
  "base64 0.22.1",
- "buzz-acp",
- "buzz-agent",
- "buzz-dev-mcp",
  "chrono",
+ "colmenis-acp",
+ "colmenis-agent",
+ "colmenis-dev-mcp",
+ "colmenis-env-compat",
  "nostr 0.44.7",
  "serde_json",
  "tempfile",

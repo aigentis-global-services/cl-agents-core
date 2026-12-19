@@ -15,19 +15,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use buzz_db::deletion::{
+use clap::Subcommand;
+use colmenis_db::deletion::{
     ClaimedDeletion, DeletionRequest, DeletionStage, DeletionStore, FrozenInventory,
     KeyStreamDigest, LeaseToken, PrefixManifest, StorageManifest, StorageManifestEntry,
     DEFAULT_LEASE_DURATION,
 };
-use buzz_db::{Db, DbConfig};
-use buzz_media::{
+use colmenis_db::{Db, DbConfig};
+use colmenis_media::{
     is_tenant_owned_key, tenant_prefixes, BulkDeleteOutcome, MediaStorage, ObjectVersionKind,
     ObjectVersionRef,
 };
-use buzz_pubsub::{redis_connection, RedisConnection};
-use buzz_search::opensearch::{OpenSearchConfig, SearchIndex};
-use clap::Subcommand;
+use colmenis_pubsub::{redis_connection, RedisConnection};
+use colmenis_search::opensearch::{OpenSearchConfig, SearchIndex};
 use serde::Serialize;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -73,7 +73,7 @@ pub fn store(db: &Db) -> DeletionStore {
 /// Durable, heartbeated lease for a serving-path external side effect.
 pub struct ServingWriteGuard {
     store: DeletionStore,
-    lease: buzz_db::deletion::ServingWriteLease,
+    lease: colmenis_db::deletion::ServingWriteLease,
     cancel: CancellationToken,
     lost: CancellationToken,
     finished: bool,
@@ -140,8 +140,8 @@ impl ServingWriteGuard {
     /// Whether a serving-write acquisition failed because the tenant is fenced.
     pub fn acquisition_is_fenced(error: &anyhow::Error) -> bool {
         matches!(
-            error.downcast_ref::<buzz_db::DbError>(),
-            Some(buzz_db::DbError::AccessDenied(_))
+            error.downcast_ref::<colmenis_db::DbError>(),
+            Some(colmenis_db::DbError::AccessDenied(_))
         )
     }
 
@@ -151,7 +151,7 @@ impl ServingWriteGuard {
     }
 
     /// The durable lease token presented to a final database mutation.
-    pub fn lease(&self) -> &buzz_db::deletion::ServingWriteLease {
+    pub fn lease(&self) -> &colmenis_db::deletion::ServingWriteLease {
         &self.lease
     }
 
@@ -192,7 +192,7 @@ impl Drop for ServingWriteGuard {
 /// task; operators should watch the deletion lease gauges documented by Helm.
 pub async fn acquire_serving_write(
     db: &Db,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     operation: &str,
 ) -> Result<ServingWriteGuard> {
     acquire_serving_write_with_heartbeat(db, community, operation, heartbeat_interval()).await
@@ -200,7 +200,7 @@ pub async fn acquire_serving_write(
 
 async fn acquire_serving_write_with_heartbeat(
     db: &Db,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     operation: &str,
     heartbeat_period: Duration,
 ) -> Result<ServingWriteGuard> {
@@ -216,7 +216,7 @@ async fn acquire_serving_write_with_heartbeat(
 /// The guard follows the ordinary serving lease lifetime.
 pub async fn acquire_media_upload(
     db: &Db,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     actor: &nostr::PublicKey,
 ) -> Result<ServingWriteGuard> {
     let store = store(db);
@@ -237,7 +237,7 @@ pub async fn acquire_media_upload(
 
 fn start_serving_write_guard(
     store: DeletionStore,
-    lease: buzz_db::deletion::ServingWriteLease,
+    lease: colmenis_db::deletion::ServingWriteLease,
     heartbeat_period: Duration,
 ) -> ServingWriteGuard {
     let heartbeat_store = store.clone();
@@ -414,8 +414,8 @@ fn is_permanent_error(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause.is::<PermanentSource>()
             || matches!(
-                cause.downcast_ref::<buzz_db::DbError>(),
-                Some(buzz_db::DbError::DeletionSafety(_))
+                cause.downcast_ref::<colmenis_db::DbError>(),
+                Some(colmenis_db::DbError::DeletionSafety(_))
             )
             || cause
                 .downcast_ref::<EngineError>()
@@ -541,12 +541,15 @@ async fn run_with_services(command: Command, services: Services) -> Result<i32> 
             let started_at = chrono::Utc::now();
             let cap = sweep_object_cap();
             let media = Arc::clone(&services.media);
-            let outcome =
-                buzz_media::sweep_bucket_taxonomy(cap, SWEEP_UNKNOWN_KEY_SAMPLE, move |token| {
+            let outcome = colmenis_media::sweep_bucket_taxonomy(
+                cap,
+                SWEEP_UNKNOWN_KEY_SAMPLE,
+                move |token| {
                     let media = Arc::clone(&media);
                     async move { media.list_page(token, LIST_PAGE_SIZE).await }
-                })
-                .await?;
+                },
+            )
+            .await?;
             let sweep = services
                 .store
                 .record_taxonomy_sweep(
@@ -585,7 +588,7 @@ fn resolve_submit_host(host: Option<&str>, relay_url: Option<&str>) -> Result<St
         .ok_or_else(|| {
             anyhow::anyhow!("cannot derive community host; pass --host or set RELAY_URL")
         })?;
-    let host = buzz_core::tenant::relay_url_authority(relay_url);
+    let host = colmenis_core::tenant::relay_url_authority(relay_url);
     if host.is_empty() {
         anyhow::bail!(
             "cannot derive community host from RELAY_URL; pass --host or set a valid RELAY_URL"
@@ -605,7 +608,7 @@ async fn connect_database() -> Result<Db> {
     let db = Db::connect_cold_start(
         DbConfig {
             database_url,
-            max_connections: env_parse("BUZZ_DB_POOL_SIZE", 20),
+            max_connections: env_parse("COLMENIS_DB_POOL_SIZE", 20),
             ..DbConfig::default()
         }
         .with_session_timeouts_from_env(),
@@ -615,8 +618,8 @@ async fn connect_database() -> Result<Db> {
     Ok(db)
 }
 
-fn resolve_s3_region(buzz_region: Option<String>, aws_region: Option<String>) -> String {
-    buzz_region
+fn resolve_s3_region(colmenis_region: Option<String>, aws_region: Option<String>) -> String {
+    colmenis_region
         .and_then(nonempty_s3_region)
         .or_else(|| aws_region.and_then(nonempty_s3_region))
         .unwrap_or_else(|| "us-east-1".to_string())
@@ -634,13 +637,13 @@ async fn connect_services() -> Result<Services> {
 
 async fn connect_services_with_store(store: DeletionStore) -> Result<Services> {
     let (s3_access_key, s3_secret_key) = s3_key_pair_from_env();
-    let media_config = buzz_media::MediaConfig {
-        s3_endpoint: required_env("BUZZ_S3_ENDPOINT")?,
+    let media_config = colmenis_media::MediaConfig {
+        s3_endpoint: required_env("COLMENIS_S3_ENDPOINT")?,
         s3_access_key,
         s3_secret_key,
-        s3_bucket: required_env("BUZZ_S3_BUCKET")?,
+        s3_bucket: required_env("COLMENIS_S3_BUCKET")?,
         s3_region: s3_region_from_env(),
-        s3_addressing_style: std::env::var("BUZZ_S3_ADDRESSING_STYLE")
+        s3_addressing_style: std::env::var("COLMENIS_S3_ADDRESSING_STYLE")
             .unwrap_or_else(|_| "path".to_string())
             .parse()
             .map_err(anyhow::Error::msg)?,
@@ -671,7 +674,7 @@ async fn connect_services_with_store(store: DeletionStore) -> Result<Services> {
 
 fn s3_region_from_env() -> String {
     resolve_s3_region(
-        std::env::var("BUZZ_S3_REGION").ok(),
+        std::env::var("COLMENIS_S3_REGION").ok(),
         std::env::var("AWS_REGION").ok(),
     )
 }
@@ -682,8 +685,8 @@ fn s3_key_pair_from_env() -> (String, String) {
 
 fn s3_key_pair_from(get_env: impl Fn(&str) -> Option<String>) -> (String, String) {
     (
-        optional_env_from(&get_env, "BUZZ_S3_ACCESS_KEY"),
-        optional_env_from(&get_env, "BUZZ_S3_SECRET_KEY"),
+        optional_env_from(&get_env, "COLMENIS_S3_ACCESS_KEY"),
+        optional_env_from(&get_env, "COLMENIS_S3_SECRET_KEY"),
     )
 }
 
@@ -732,7 +735,7 @@ fn validate_frozen_inventory(request: &DeletionRequest) -> Result<FrozenInventor
 }
 
 fn validate_storage_ownership(request: &DeletionRequest, manifest: &StorageManifest) -> Result<()> {
-    buzz_db::deletion::validate_storage_manifest(manifest)?;
+    colmenis_db::deletion::validate_storage_manifest(manifest)?;
     let expected = tenant_prefixes(*request.community_id.as_uuid());
     let actual = manifest
         .prefixes
@@ -787,7 +790,7 @@ fn manifest_kind_name(kind: ObjectVersionKind) -> &'static str {
 fn manifest_chunk_deleted_detail(
     prefix: &str,
     key_count: usize,
-    outcome: &buzz_media::BulkDeleteOutcome,
+    outcome: &colmenis_media::BulkDeleteOutcome,
 ) -> serde_json::Value {
     serde_json::json!({
         "prefix": prefix,
@@ -880,7 +883,7 @@ async fn enumerate_tenant_prefixes(
         version: 5,
         prefixes,
     };
-    buzz_db::deletion::validate_storage_manifest(&manifest)?;
+    colmenis_db::deletion::validate_storage_manifest(&manifest)?;
     Ok(manifest)
 }
 
@@ -903,7 +906,7 @@ fn require_truncated_version_markers(
 }
 
 async fn delete_manifest_chunk_with<F, Fut>(
-    chunk: &buzz_db::deletion::ManifestKeyChunk,
+    chunk: &colmenis_db::deletion::ManifestKeyChunk,
     storage_version: i32,
     delete: F,
 ) -> Result<BulkDeleteOutcome>
@@ -916,7 +919,7 @@ where
 }
 
 fn object_versions_from_manifest_chunk(
-    chunk: &buzz_db::deletion::ManifestKeyChunk,
+    chunk: &colmenis_db::deletion::ManifestKeyChunk,
     storage_version: i32,
 ) -> Result<Vec<ObjectVersionRef>> {
     if storage_version >= 5 {
@@ -944,7 +947,7 @@ fn object_versions_from_manifest_chunk(
 }
 
 fn manifest_chunk_deleted_checkpoint_detail(
-    chunk: &buzz_db::deletion::ManifestKeyChunk,
+    chunk: &colmenis_db::deletion::ManifestKeyChunk,
     outcome: &BulkDeleteOutcome,
 ) -> Result<serde_json::Value> {
     validate_manifest_chunk_delete_outcome(chunk, outcome)?;
@@ -956,7 +959,7 @@ fn manifest_chunk_deleted_checkpoint_detail(
 }
 
 fn validate_manifest_chunk_delete_outcome(
-    chunk: &buzz_db::deletion::ManifestKeyChunk,
+    chunk: &colmenis_db::deletion::ManifestKeyChunk,
     outcome: &BulkDeleteOutcome,
 ) -> Result<()> {
     if !outcome.versioned_keys.is_empty() {
@@ -1128,7 +1131,7 @@ async fn record_owner_preparation_failure(
     };
     match result {
         Ok(()) => Ok(()),
-        Err(error) if buzz_db::deletion::is_stale_deletion_lease(&error) => Ok(()),
+        Err(error) if colmenis_db::deletion::is_stale_deletion_lease(&error) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }
@@ -1151,7 +1154,7 @@ where
         .heartbeat_owner_submission(&token, mode.as_str(), DEFAULT_LEASE_DURATION, false)
         .await
     {
-        if buzz_db::deletion::is_stale_deletion_lease(&error) {
+        if colmenis_db::deletion::is_stale_deletion_lease(&error) {
             let request = services.store.get(token.request_id).await?;
             return Ok(OwnerPreparationOutcome::Failed(run_output(request)));
         }
@@ -1305,7 +1308,7 @@ async fn record_stage_failure(
     };
     match result {
         Ok(()) => Ok(true),
-        Err(error) if buzz_db::deletion::is_stale_deletion_lease(&error) => Ok(false),
+        Err(error) if colmenis_db::deletion::is_stale_deletion_lease(&error) => Ok(false),
         Err(error) => Err(error.into()),
     }
 }
@@ -1466,7 +1469,7 @@ where
 }
 
 fn validate_approved_schema(
-    live: &buzz_db::deletion::SchemaManifest,
+    live: &colmenis_db::deletion::SchemaManifest,
     frozen: &FrozenInventory,
 ) -> Result<()> {
     // The approved catalog binds exactly, with two bounded exceptions. An
@@ -1486,10 +1489,10 @@ fn validate_approved_schema(
         .collect::<std::collections::BTreeSet<_>>();
     let removed = frozen_tables
         .difference(&live_tables)
-        .any(|table| !buzz_db::deletion::RETIRING_SCOPED_TABLES.contains(&table.as_str()));
+        .any(|table| !colmenis_db::deletion::RETIRING_SCOPED_TABLES.contains(&table.as_str()));
     let unlisted_addition = live_tables
         .difference(&frozen_tables)
-        .any(|table| !buzz_db::deletion::APPROVAL_FORWARD_TABLES.contains(&table.as_str()));
+        .any(|table| !colmenis_db::deletion::APPROVAL_FORWARD_TABLES.contains(&table.as_str()));
     if removed || unlisted_addition {
         return Err(permanent(
             "approved structural catalog drifted before fencing",
@@ -1579,7 +1582,7 @@ async fn execute_stage(
             services.store.begin_quiescing(&token).await?;
             match services.store.fence(&token).await {
                 Ok(_) => {}
-                Err(buzz_db::DbError::ServingWritesNotDrained {
+                Err(colmenis_db::DbError::ServingWritesNotDrained {
                     active_count,
                     operations,
                     ..
@@ -1803,7 +1806,7 @@ async fn verify_storage_absence(services: &Services, request: &DeletionRequest) 
 
 async fn publish_disconnect_community(
     pool: &RedisConnection,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
 ) -> Result<()> {
     let mut connection = pool.clone();
     let channel = format!("buzz:{community}:conn-control");
@@ -1817,7 +1820,7 @@ async fn publish_disconnect_community(
 
 async fn purge_redis_namespace(
     pool: &RedisConnection,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
 ) -> Result<u64> {
     let mut connection = pool.clone();
     let pattern = format!("buzz:{community}:*");
@@ -1877,7 +1880,7 @@ async fn scan_redis_namespace(
 
 async fn verify_redis_absence(
     pool: &RedisConnection,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
 ) -> Result<()> {
     let mut connection = pool.clone();
     let pattern = format!("buzz:{community}:*");
@@ -1900,7 +1903,7 @@ async fn require_search_index_if_maintained(services: &Services) -> Result<Optio
     }
     if services.store.search_index_maintained().await? {
         anyhow::bail!(
-            "this database has a maintained OpenSearch index; configure BUZZ_OPENSEARCH_URL \
+            "this database has a maintained OpenSearch index; configure COLMENIS_OPENSEARCH_URL \
              on the community deletion executor before purging"
         );
     }
@@ -2081,7 +2084,7 @@ async fn verify_search_index_absence(
 }
 
 fn sweep_object_cap() -> u64 {
-    std::env::var("BUZZ_DELETION_SWEEP_MAX_OBJECTS")
+    std::env::var("COLMENIS_DELETION_SWEEP_MAX_OBJECTS")
         .ok()
         .and_then(|value| value.parse().ok())
         .filter(|value| *value > 0)
@@ -2089,7 +2092,7 @@ fn sweep_object_cap() -> u64 {
 }
 
 fn manifest_chunk_keys() -> usize {
-    std::env::var("BUZZ_DELETION_MANIFEST_CHUNK_KEYS")
+    std::env::var("COLMENIS_DELETION_MANIFEST_CHUNK_KEYS")
         .ok()
         .and_then(|value| value.parse::<usize>().ok())
         .filter(|value| *value > 0)
@@ -2098,7 +2101,7 @@ fn manifest_chunk_keys() -> usize {
 }
 
 fn default_executor_id() -> String {
-    let hostname = std::env::var("HOSTNAME").unwrap_or_else(|_| "buzz-admin".to_string());
+    let hostname = std::env::var("HOSTNAME").unwrap_or_else(|_| "colmenis-admin".to_string());
     format!("{hostname}:{}", std::process::id())
 }
 
@@ -2184,7 +2187,9 @@ mod postgres_tests {
     /// table added after approval and not forward-listed, is still drift.
     #[test]
     fn approved_schema_tolerates_only_retiring_tables_vanishing() {
-        use buzz_db::deletion::{SchemaManifest, EXPECTED_SCOPED_TABLES, RETIRING_SCOPED_TABLES};
+        use colmenis_db::deletion::{
+            SchemaManifest, EXPECTED_SCOPED_TABLES, RETIRING_SCOPED_TABLES,
+        };
 
         let manifest = |tables: &[String]| SchemaManifest {
             scoped_tables: tables.to_vec(),
@@ -2203,7 +2208,7 @@ mod postgres_tests {
         );
         let frozen = FrozenInventory {
             schema: manifest(&with_retiring),
-            storage: empty_storage_manifest(buzz_core::CommunityId::from_uuid(Uuid::new_v4())),
+            storage: empty_storage_manifest(colmenis_core::CommunityId::from_uuid(Uuid::new_v4())),
         };
 
         validate_approved_schema(&manifest(&with_retiring), &frozen)
@@ -2242,7 +2247,7 @@ mod postgres_tests {
         assert!(validate_approved_schema(&manifest(&with_retiring), &without_retiring).is_err());
     }
 
-    fn empty_storage_manifest(community: buzz_core::CommunityId) -> StorageManifest {
+    fn empty_storage_manifest(community: colmenis_core::CommunityId) -> StorageManifest {
         StorageManifest {
             version: 4,
             prefixes: tenant_prefixes(*community.as_uuid())
@@ -2258,9 +2263,9 @@ mod postgres_tests {
     }
 
     fn test_database_url() -> String {
-        std::env::var("BUZZ_TEST_DATABASE_URL")
+        std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .expect("BUZZ_TEST_DATABASE_URL or DATABASE_URL is required")
+            .expect("COLMENIS_TEST_DATABASE_URL or DATABASE_URL is required")
     }
 
     async fn claimed_test_deletion(prefix: &str) -> (Db, Services, ClaimedDeletion) {
@@ -2268,7 +2273,7 @@ mod postgres_tests {
             .await
             .expect("connect deletion engine test DB");
         let db = Db::from_pool(pool);
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             db.migrate().await.expect("migrate deletion engine test DB");
         }
         claimed_test_deletion_in(db, prefix).await
@@ -2344,13 +2349,13 @@ mod postgres_tests {
         let services = Services {
             store,
             media: Arc::new(
-                MediaStorage::new(&buzz_media::MediaConfig {
+                MediaStorage::new(&colmenis_media::MediaConfig {
                     s3_endpoint: "http://127.0.0.1:1".to_string(),
                     s3_access_key: "unused".to_string(),
                     s3_secret_key: "unused".to_string(),
                     s3_bucket: "unused".to_string(),
                     s3_region: "us-east-1".to_string(),
-                    s3_addressing_style: buzz_media::S3AddressingStyle::Path,
+                    s3_addressing_style: colmenis_media::S3AddressingStyle::Path,
                     max_image_bytes: 1,
                     max_gif_bytes: 1,
                     max_video_bytes: 1,
@@ -2373,20 +2378,20 @@ mod postgres_tests {
     async fn owner_preparation_fixture(
         prefix: &str,
     ) -> (Db, Services, DeletionRequest, FrozenInventory) {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .expect("BUZZ_TEST_DATABASE_URL or DATABASE_URL is required");
+            .expect("COLMENIS_TEST_DATABASE_URL or DATABASE_URL is required");
         let pool = sqlx::PgPool::connect(&database_url)
             .await
             .expect("connect owner preparation test DB");
         let db = Db::from_pool(pool);
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             db.migrate().await.expect("migrate deletion engine test DB");
         }
         let store = db.deletion_store();
         let host = format!("{prefix}-{}.example", Uuid::new_v4().simple());
         let owner = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
-        let buzz_db::CreateCommunityWithOwnerResult::Created(community) = db
+        let colmenis_db::CreateCommunityWithOwnerResult::Created(community) = db
             .create_community_with_owner(&host, &owner, &nostr::Keys::generate())
             .await
             .map(|write| write.outcome)
@@ -2399,7 +2404,7 @@ mod postgres_tests {
             .expect("archive owner preparation community")
             .expect("owned community");
         let operator = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-        let buzz_db::deletion::OwnerDeletionAdmission::Accepted(request) = store
+        let colmenis_db::deletion::OwnerDeletionAdmission::Accepted(request) = store
             .admit_owner_request(&host, &owner, operator, 1, Uuid::new_v4(), None)
             .await
             .expect("admit owner request")
@@ -2416,13 +2421,13 @@ mod postgres_tests {
         let services = Services {
             store,
             media: Arc::new(
-                MediaStorage::new(&buzz_media::MediaConfig {
+                MediaStorage::new(&colmenis_media::MediaConfig {
                     s3_endpoint: "http://127.0.0.1:1".to_string(),
                     s3_access_key: "unused".to_string(),
                     s3_secret_key: "unused".to_string(),
                     s3_bucket: "unused".to_string(),
                     s3_region: "us-east-1".to_string(),
-                    s3_addressing_style: buzz_media::S3AddressingStyle::Path,
+                    s3_addressing_style: colmenis_media::S3AddressingStyle::Path,
                     max_image_bytes: 1,
                     max_gif_bytes: 1,
                     max_video_bytes: 1,
@@ -2727,8 +2732,8 @@ mod postgres_tests {
 
         assert_eq!(
             s3_key_pair_from(env_of(&[
-                ("BUZZ_S3_ACCESS_KEY", ""),
-                ("BUZZ_S3_SECRET_KEY", "   "),
+                ("COLMENIS_S3_ACCESS_KEY", ""),
+                ("COLMENIS_S3_SECRET_KEY", "   "),
             ])),
             (String::new(), String::new())
         );
@@ -2738,34 +2743,37 @@ mod postgres_tests {
     fn deletion_s3_key_pair_trims_static_and_preserves_partial_pairs() {
         assert_eq!(
             s3_key_pair_from(env_of(&[
-                ("BUZZ_S3_ACCESS_KEY", " buzz_dev "),
-                ("BUZZ_S3_SECRET_KEY", " buzz_dev_secret "),
+                ("COLMENIS_S3_ACCESS_KEY", " colmenis_dev "),
+                ("COLMENIS_S3_SECRET_KEY", " colmenis_dev_secret "),
             ])),
-            ("buzz_dev".to_string(), "buzz_dev_secret".to_string())
+            (
+                "colmenis_dev".to_string(),
+                "colmenis_dev_secret".to_string()
+            )
         );
 
         for (env, expected) in [
             (
-                &[("BUZZ_S3_ACCESS_KEY", " buzz_dev ")][..],
-                ("buzz_dev".to_string(), String::new()),
+                &[("COLMENIS_S3_ACCESS_KEY", " colmenis_dev ")][..],
+                ("colmenis_dev".to_string(), String::new()),
             ),
             (
-                &[("BUZZ_S3_SECRET_KEY", " buzz_dev_secret ")][..],
-                (String::new(), "buzz_dev_secret".to_string()),
-            ),
-            (
-                &[
-                    ("BUZZ_S3_ACCESS_KEY", " buzz_dev "),
-                    ("BUZZ_S3_SECRET_KEY", "   "),
-                ][..],
-                ("buzz_dev".to_string(), String::new()),
+                &[("COLMENIS_S3_SECRET_KEY", " colmenis_dev_secret ")][..],
+                (String::new(), "colmenis_dev_secret".to_string()),
             ),
             (
                 &[
-                    ("BUZZ_S3_ACCESS_KEY", "   "),
-                    ("BUZZ_S3_SECRET_KEY", " buzz_dev_secret "),
+                    ("COLMENIS_S3_ACCESS_KEY", " colmenis_dev "),
+                    ("COLMENIS_S3_SECRET_KEY", "   "),
                 ][..],
-                (String::new(), "buzz_dev_secret".to_string()),
+                ("colmenis_dev".to_string(), String::new()),
+            ),
+            (
+                &[
+                    ("COLMENIS_S3_ACCESS_KEY", "   "),
+                    ("COLMENIS_S3_SECRET_KEY", " colmenis_dev_secret "),
+                ][..],
+                (String::new(), "colmenis_dev_secret".to_string()),
             ),
         ] {
             assert_eq!(s3_key_pair_from(env_of(env)), expected);
@@ -2773,28 +2781,28 @@ mod postgres_tests {
     }
 
     fn deletion_test_media_storage() -> Arc<MediaStorage> {
-        let endpoint = std::env::var("BUZZ_TEST_S3_ENDPOINT")
-            .or_else(|_| std::env::var("BUZZ_S3_ENDPOINT"))
-            .expect("BUZZ_TEST_S3_ENDPOINT or BUZZ_S3_ENDPOINT is required");
-        let access_key = std::env::var("BUZZ_TEST_S3_ACCESS_KEY")
-            .or_else(|_| std::env::var("BUZZ_S3_ACCESS_KEY"))
-            .expect("BUZZ_TEST_S3_ACCESS_KEY or BUZZ_S3_ACCESS_KEY is required");
-        let secret_key = std::env::var("BUZZ_TEST_S3_SECRET_KEY")
-            .or_else(|_| std::env::var("BUZZ_S3_SECRET_KEY"))
-            .expect("BUZZ_TEST_S3_SECRET_KEY or BUZZ_S3_SECRET_KEY is required");
-        let bucket = std::env::var("BUZZ_TEST_S3_BUCKET")
-            .or_else(|_| std::env::var("BUZZ_S3_BUCKET"))
-            .expect("BUZZ_TEST_S3_BUCKET or BUZZ_S3_BUCKET is required");
+        let endpoint = std::env::var("COLMENIS_TEST_S3_ENDPOINT")
+            .or_else(|_| std::env::var("COLMENIS_S3_ENDPOINT"))
+            .expect("COLMENIS_TEST_S3_ENDPOINT or COLMENIS_S3_ENDPOINT is required");
+        let access_key = std::env::var("COLMENIS_TEST_S3_ACCESS_KEY")
+            .or_else(|_| std::env::var("COLMENIS_S3_ACCESS_KEY"))
+            .expect("COLMENIS_TEST_S3_ACCESS_KEY or COLMENIS_S3_ACCESS_KEY is required");
+        let secret_key = std::env::var("COLMENIS_TEST_S3_SECRET_KEY")
+            .or_else(|_| std::env::var("COLMENIS_S3_SECRET_KEY"))
+            .expect("COLMENIS_TEST_S3_SECRET_KEY or COLMENIS_S3_SECRET_KEY is required");
+        let bucket = std::env::var("COLMENIS_TEST_S3_BUCKET")
+            .or_else(|_| std::env::var("COLMENIS_S3_BUCKET"))
+            .expect("COLMENIS_TEST_S3_BUCKET or COLMENIS_S3_BUCKET is required");
         Arc::new(
-            MediaStorage::new(&buzz_media::MediaConfig {
+            MediaStorage::new(&colmenis_media::MediaConfig {
                 s3_endpoint: endpoint,
                 s3_access_key: access_key,
                 s3_secret_key: secret_key,
                 s3_bucket: bucket,
-                s3_region: std::env::var("BUZZ_TEST_S3_REGION")
-                    .or_else(|_| std::env::var("BUZZ_S3_REGION"))
+                s3_region: std::env::var("COLMENIS_TEST_S3_REGION")
+                    .or_else(|_| std::env::var("COLMENIS_S3_REGION"))
                     .unwrap_or_else(|_| "us-east-1".to_string()),
-                s3_addressing_style: buzz_media::S3AddressingStyle::Path,
+                s3_addressing_style: colmenis_media::S3AddressingStyle::Path,
                 max_image_bytes: 1,
                 max_gif_bytes: 1,
                 max_video_bytes: 1,
@@ -2851,7 +2859,7 @@ mod postgres_tests {
     async fn approved_legacy_fence_inventory_accepts_current_catalog() {
         let (_, services, mut claim) = claimed_test_deletion("deletion-legacy-fences").await;
         let mut frozen = validate_frozen_inventory(&claim.request).expect("frozen inventory");
-        frozen.schema.fenced_tables = buzz_db::deletion::EXPECTED_SCOPED_TABLES
+        frozen.schema.fenced_tables = colmenis_db::deletion::EXPECTED_SCOPED_TABLES
             .iter()
             .map(|table| (*table).to_owned())
             .collect();
@@ -2875,16 +2883,16 @@ mod postgres_tests {
 
         // A retiring table the approval froze may be dropped before execution.
         let mut dropped = live.clone();
-        dropped
-            .scoped_tables
-            .retain(|table| !buzz_db::deletion::RETIRING_SCOPED_TABLES.contains(&table.as_str()));
+        dropped.scoped_tables.retain(|table| {
+            !colmenis_db::deletion::RETIRING_SCOPED_TABLES.contains(&table.as_str())
+        });
         assert!(dropped.scoped_tables.len() < live.scoped_tables.len());
         validate_approved_schema(&dropped, &decoded)
             .expect("a dropped retiring table is not drift");
 
         // Only a listed forward table may appear after approval. A required
         // table the approval lacks is drift, and so is a removed frozen table.
-        let forward = buzz_db::deletion::APPROVAL_FORWARD_TABLES[0];
+        let forward = colmenis_db::deletion::APPROVAL_FORWARD_TABLES[0];
         let mut expanded = live.clone();
         expanded.scoped_tables.retain(|table| table != forward);
         expanded.scoped_tables.push(forward.to_owned());
@@ -2925,7 +2933,7 @@ mod postgres_tests {
         // A manifest scoped to another community's prefixes is never the
         // deletion target's, even when internally valid.
         let foreign_manifest =
-            empty_storage_manifest(buzz_core::CommunityId::from_uuid(Uuid::new_v4()));
+            empty_storage_manifest(colmenis_core::CommunityId::from_uuid(Uuid::new_v4()));
         assert!(validate_storage_ownership(&claim.request, &foreign_manifest).is_err());
     }
 
@@ -3048,7 +3056,7 @@ mod postgres_tests {
 
     #[test]
     fn legacy_v4_manifest_chunk_decodes_bare_keys_for_resume_delete() {
-        let chunk = buzz_db::deletion::ManifestKeyChunk {
+        let chunk = colmenis_db::deletion::ManifestKeyChunk {
             chunk_no: 3,
             prefix: "_meta/community/".to_string(),
             keys: vec![
@@ -3075,7 +3083,7 @@ mod postgres_tests {
 
     #[tokio::test]
     async fn partial_delete_ack_fails_before_checkpoint_detail() {
-        let chunk = buzz_db::deletion::ManifestKeyChunk {
+        let chunk = colmenis_db::deletion::ManifestKeyChunk {
             chunk_no: 7,
             prefix: "_meta/community/".to_string(),
             keys: vec![
@@ -3109,7 +3117,7 @@ mod postgres_tests {
         let detail = manifest_chunk_deleted_detail(
             "_meta/community/",
             3,
-            &buzz_media::BulkDeleteOutcome {
+            &colmenis_media::BulkDeleteOutcome {
                 deleted: 2,
                 already_missing: 1,
                 versioned_keys: Vec::new(),
@@ -3128,10 +3136,11 @@ mod postgres_tests {
         let permanent_error = permanent("catalog drift");
         let transient_error = transient("temporary catalog service reset");
         let nested = permanent_source(anyhow::anyhow!("schema mismatch")).context("outer");
-        let db_permanent = anyhow::Error::from(buzz_db::DbError::DeletionSafety(
+        let db_permanent = anyhow::Error::from(colmenis_db::DbError::DeletionSafety(
             "typed catalog drift".to_string(),
         ));
-        let db_transient = anyhow::Error::from(buzz_db::DbError::Sqlx(sqlx::Error::PoolTimedOut));
+        let db_transient =
+            anyhow::Error::from(colmenis_db::DbError::Sqlx(sqlx::Error::PoolTimedOut));
         assert!(is_permanent_error(&permanent_error));
         assert!(is_permanent_error(&nested));
         assert!(is_permanent_error(&db_permanent));
@@ -3141,7 +3150,10 @@ mod postgres_tests {
 
     #[test]
     fn deletion_configuration_requires_every_destructive_dependency() {
-        let variable = format!("BUZZ_DELETION_REQUIRED_TEST_{}", Uuid::new_v4().simple());
+        let variable = format!(
+            "COLMENIS_DELETION_REQUIRED_TEST_{}",
+            Uuid::new_v4().simple()
+        );
         assert!(required_env(&variable).is_err());
         std::env::set_var(&variable, "   ");
         assert!(required_env(&variable).is_err());
@@ -3217,9 +3229,9 @@ mod postgres_tests {
     /// after approval that is not listed still stops the request before fencing.
     /// A retiring table dropped after approval does not stop it.
     async fn approval_before_an_expand_migration_completes() {
-        let redis_url = std::env::var("BUZZ_TEST_REDIS_URL")
+        let redis_url = std::env::var("COLMENIS_TEST_REDIS_URL")
             .or_else(|_| std::env::var("REDIS_URL"))
-            .expect("BUZZ_TEST_REDIS_URL or REDIS_URL is required");
+            .expect("COLMENIS_TEST_REDIS_URL or REDIS_URL is required");
         let services_with_infra = |mut services: Services| {
             services.media = deletion_test_media_storage();
             services.redis = redis_connection(&redis_url).expect("connect Redis");
@@ -3276,7 +3288,7 @@ mod postgres_tests {
             .expect("bystander community")
             .id
             .as_uuid();
-        for table in buzz_db::deletion::PENDING_SCOPED_TABLES {
+        for table in colmenis_db::deletion::PENDING_SCOPED_TABLES {
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "CREATE TABLE {table} (community_id UUID NOT NULL)"
             )))
@@ -3302,7 +3314,7 @@ mod postgres_tests {
             "{:?}",
             output.blocked_reason.or(output.last_error)
         );
-        for table in buzz_db::deletion::PENDING_SCOPED_TABLES {
+        for table in colmenis_db::deletion::PENDING_SCOPED_TABLES {
             for (community, expected) in [(target, 0_i64), (bystander, 1)] {
                 let rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                     "SELECT count(*) FROM {table} WHERE community_id = $1"
@@ -3321,7 +3333,7 @@ mod postgres_tests {
             claimed_test_deletion_in(scratch.clone(), "deletion-removed").await;
         let services = services_with_infra(services);
         let request_id = claim.request.id;
-        for table in buzz_db::deletion::PENDING_SCOPED_TABLES {
+        for table in colmenis_db::deletion::PENDING_SCOPED_TABLES {
             sqlx::query(sqlx::AssertSqlSafe(format!("DROP TABLE {table}")))
                 .execute(db.pool())
                 .await
@@ -3360,7 +3372,7 @@ mod postgres_tests {
             .clone()
             .expect("approval froze an inventory digest");
         let frozen = validate_frozen_inventory(&claim.request).expect("frozen inventory");
-        for table in buzz_db::deletion::RETIRING_SCOPED_TABLES {
+        for table in colmenis_db::deletion::RETIRING_SCOPED_TABLES {
             assert!(
                 frozen
                     .schema
@@ -3422,7 +3434,7 @@ mod postgres_tests {
     #[ignore = "requires Postgres"]
     async fn stale_lease_during_failure_recording_is_lost_ownership() {
         let (_, services, claim) = claimed_test_deletion("deletion-stale-record").await;
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .expect("test database URL");
         let pool = sqlx::PgPool::connect(&database_url)
@@ -3476,7 +3488,7 @@ mod postgres_tests {
             .await
             .expect_err("quiescing must reject newly admitted work");
         assert!(
-            matches!(error, buzz_db::DbError::AccessDenied(_)),
+            matches!(error, colmenis_db::DbError::AccessDenied(_)),
             "{error:?}"
         );
 
@@ -3496,7 +3508,7 @@ mod postgres_tests {
         assert!(completed.load(Ordering::Relaxed));
         assert!(matches!(
             services.store.fence(&claim.lease).await,
-            Err(buzz_db::DbError::ServingWritesNotDrained {
+            Err(colmenis_db::DbError::ServingWritesNotDrained {
                 active_count: 1,
                 ..
             })
@@ -3509,14 +3521,14 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn serving_guard_cancels_protected_operation_when_heartbeat_is_lost() {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .expect("BUZZ_TEST_DATABASE_URL or DATABASE_URL is required");
+            .expect("COLMENIS_TEST_DATABASE_URL or DATABASE_URL is required");
         let pool = sqlx::PgPool::connect(&database_url)
             .await
             .expect("connect serving guard test DB");
         let db = Db::from_pool(pool.clone());
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             db.migrate().await.expect("migrate serving guard test DB");
         }
         let community = db
@@ -3654,10 +3666,10 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres and OpenSearch"]
     async fn community_purge_deletes_and_verifies_opensearch_documents() {
-        let opensearch_url = std::env::var("BUZZ_TEST_OPENSEARCH_URL")
+        let opensearch_url = std::env::var("COLMENIS_TEST_OPENSEARCH_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:9200".to_string());
         let (db, mut services, claim) = claimed_test_deletion("deletion-search-purge").await;
-        buzz_db::search_outbox::enable(db.pool())
+        colmenis_db::search_outbox::enable(db.pool())
             .await
             .expect("enable search outbox");
 
@@ -3669,11 +3681,11 @@ mod postgres_tests {
         assert!(
             missing_client_err
                 .to_string()
-                .contains("BUZZ_OPENSEARCH_URL"),
+                .contains("COLMENIS_OPENSEARCH_URL"),
             "unexpected error: {missing_client_err}"
         );
 
-        let prefix = format!("buzz-test-{}-", Uuid::new_v4().simple());
+        let prefix = format!("colmenis-test-{}-", Uuid::new_v4().simple());
         let index = SearchIndex::new(&OpenSearchConfig {
             url: opensearch_url,
             basic_auth: None,
@@ -3684,8 +3696,8 @@ mod postgres_tests {
         index.ensure().await.expect("ensure test index");
 
         let target = claim.request.community_id;
-        let bystander = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
-        let make_doc = |id_byte: u8, text: &str| buzz_db::search_outbox::SearchDocument {
+        let bystander = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
+        let make_doc = |id_byte: u8, text: &str| colmenis_db::search_outbox::SearchDocument {
             event_id: [id_byte; 32],
             kind: 9,
             pubkey: [0xaa; 32],
@@ -3860,9 +3872,9 @@ mod postgres_tests {
     async fn execute_stage_wires_opensearch_preflight_purge_and_verification() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-        let opensearch_url = std::env::var("BUZZ_TEST_OPENSEARCH_URL")
+        let opensearch_url = std::env::var("COLMENIS_TEST_OPENSEARCH_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:9200".to_string());
-        let redis_url = std::env::var("BUZZ_TEST_REDIS_URL")
+        let redis_url = std::env::var("COLMENIS_TEST_REDIS_URL")
             .or_else(|_| std::env::var("REDIS_URL"))
             .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
 
@@ -3888,17 +3900,17 @@ mod postgres_tests {
 
         let (db, mut services, mut claim) =
             claimed_test_deletion("deletion-search-stage-wiring").await;
-        buzz_db::search_outbox::enable(db.pool())
+        colmenis_db::search_outbox::enable(db.pool())
             .await
             .expect("enable search outbox");
         services.media = Arc::new(
-            MediaStorage::new(&buzz_media::MediaConfig {
+            MediaStorage::new(&colmenis_media::MediaConfig {
                 s3_endpoint,
                 s3_access_key: "test".to_string(),
                 s3_secret_key: "test".to_string(),
                 s3_bucket: "test".to_string(),
                 s3_region: "us-east-1".to_string(),
-                s3_addressing_style: buzz_media::S3AddressingStyle::Path,
+                s3_addressing_style: colmenis_media::S3AddressingStyle::Path,
                 max_image_bytes: 1,
                 max_gif_bytes: 1,
                 max_video_bytes: 1,
@@ -3913,7 +3925,7 @@ mod postgres_tests {
         services.redis = redis_connection(&redis_url).expect("connect test Redis");
 
         // W1: Approved fails closed on OpenSearch preflight before fencing.
-        let unreachable = buzz_search::opensearch::OpenSearchConfig::parse_parts(
+        let unreachable = colmenis_search::opensearch::OpenSearchConfig::parse_parts(
             Some("http://127.0.0.1:1".to_string()),
             None,
             None,
@@ -3941,7 +3953,7 @@ mod postgres_tests {
         );
 
         // Wire real OpenSearch index with 2 target docs and 1 bystander doc.
-        let prefix = format!("buzz-deletion-wiring-{}-", Uuid::new_v4().simple());
+        let prefix = format!("colmenis-deletion-wiring-{}-", Uuid::new_v4().simple());
         let index = SearchIndex::new(&OpenSearchConfig {
             url: opensearch_url,
             basic_auth: None,
@@ -3952,8 +3964,8 @@ mod postgres_tests {
         index.ensure().await.expect("ensure OpenSearch index");
 
         let target = claim.request.community_id;
-        let bystander = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
-        let make_doc = |seed: u8, text: &str| buzz_db::search_outbox::SearchDocument {
+        let bystander = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
+        let make_doc = |seed: u8, text: &str| colmenis_db::search_outbox::SearchDocument {
             event_id: [seed; 32],
             kind: 9,
             pubkey: [0x22; 32],

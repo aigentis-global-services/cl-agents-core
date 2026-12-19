@@ -15,7 +15,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Json, Response},
 };
-use buzz_search::PROFILE_NAMES_PER_PAGE_MAX;
+use colmenis_search::PROFILE_NAMES_PER_PAGE_MAX;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -123,7 +123,7 @@ async fn search_inner(
         .get_events_by_ids_at_routed("profile_search_hydrate", tenant.community(), &hit_keys)
         .await
         .map_err(|e| db_read_error("profile search fetch error", &e).into_response())?;
-    let mut by_id: HashMap<[u8; 32], &buzz_core::StoredEvent> = stored
+    let mut by_id: HashMap<[u8; 32], &colmenis_core::StoredEvent> = stored
         .iter()
         .map(|stored| (stored.event.id.to_bytes(), stored))
         .collect();

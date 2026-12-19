@@ -17,12 +17,12 @@ use std::sync::Arc;
 use nostr::Event;
 use tracing::{info, warn};
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     RELAY_ADMIN_ADD_MEMBER, RELAY_ADMIN_CHANGE_ROLE, RELAY_ADMIN_REMOVE_MEMBER,
     RELAY_ADMIN_SET_WORKSPACE_PROFILE,
 };
-use buzz_core::tenant::TenantContext;
-use buzz_db::relay_members::RemoveResult;
+use colmenis_core::tenant::TenantContext;
+use colmenis_db::relay_members::RemoveResult;
 
 use crate::handlers::side_effects::{
     auto_join_default_channels, fan_out_nip43_membership_list, publish_nip43_member_added,
@@ -160,7 +160,7 @@ pub(super) enum RelayAdminError {
 /// without a live relay: the end-to-end HTTP test proves the transport, this
 /// proves the decision.
 fn admits_relay_admin_command(
-    restriction: &buzz_db::moderation::RestrictionState,
+    restriction: &colmenis_db::moderation::RestrictionState,
 ) -> Result<(), RelayAdminError> {
     if restriction.banned {
         return Err(RelayAdminError::Banned(
@@ -531,7 +531,7 @@ mod postgres_tests {
     /// admission check must fail here, in the default (non-ignored) suite.
     #[test]
     fn banned_actor_is_not_admitted_to_a_relay_admin_command() {
-        let banned = buzz_db::moderation::RestrictionState {
+        let banned = colmenis_db::moderation::RestrictionState {
             banned: true,
             own_banned: true,
             muted_until: None,
@@ -550,7 +550,7 @@ mod postgres_tests {
     /// capability. Widening this gate to timeouts would silently change policy.
     #[test]
     fn timed_out_actor_is_still_admitted() {
-        let timed_out = buzz_db::moderation::RestrictionState {
+        let timed_out = colmenis_db::moderation::RestrictionState {
             banned: false,
             own_banned: false,
             muted_until: Some(chrono::Utc::now() + chrono::Duration::minutes(5)),
@@ -564,7 +564,8 @@ mod postgres_tests {
     #[test]
     fn unrestricted_actor_is_admitted() {
         assert!(
-            admits_relay_admin_command(&buzz_db::moderation::RestrictionState::default()).is_ok()
+            admits_relay_admin_command(&colmenis_db::moderation::RestrictionState::default())
+                .is_ok()
         );
     }
 
@@ -736,7 +737,7 @@ mod postgres_tests {
     // explicitly in CI's Backend Integration job; requires local Postgres
     // (and hard-fails rather than skipping when it is unreachable).
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     /// Build a real `AppState` + tenant for a fresh community on `host`, with
     /// `require_relay_membership` set as given. Mirrors
@@ -746,7 +747,7 @@ mod postgres_tests {
         require_relay_membership: bool,
     ) -> (Arc<AppState>, TenantContext) {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_string());
         config.database_url = database_url.clone();
@@ -757,7 +758,7 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&database_url)
             .await
             .expect("requires reachable Postgres");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
         let record = db
             .ensure_configured_community(host)
             .await
@@ -765,20 +766,21 @@ mod postgres_tests {
         let tenant = TenantContext::resolved(record.id, host);
 
         let redis_pool =
-            buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool config");
+            colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool config");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -1163,11 +1165,13 @@ mod postgres_tests {
             async move {
                 state
                     .db
-                    .count_events(&buzz_db::EventQuery {
-                        kinds: Some(vec![buzz_core::kind::KIND_MEMBER_ADDED_NOTIFICATION as i32]),
+                    .count_events(&colmenis_db::EventQuery {
+                        kinds: Some(vec![
+                            colmenis_core::kind::KIND_MEMBER_ADDED_NOTIFICATION as i32,
+                        ]),
                         p_tag_hex: Some(target_hex),
                         global_only: true,
-                        ..buzz_db::EventQuery::for_community(community)
+                        ..colmenis_db::EventQuery::for_community(community)
                     })
                     .await
                     .expect("count 44100")
@@ -1260,7 +1264,7 @@ mod postgres_tests {
     /// leaves it.
     fn bound_root_socket(
         state: &crate::state::AppState,
-        community: buzz_core::tenant::CommunityId,
+        community: colmenis_core::tenant::CommunityId,
         keys: &Keys,
     ) -> tokio_util::sync::CancellationToken {
         let (tx, _rx) = tokio::sync::mpsc::channel(4);
@@ -1292,7 +1296,7 @@ mod postgres_tests {
     /// root socket in another community.
     struct SelfLeaveFixture {
         state: std::sync::Arc<crate::state::AppState>,
-        tenant: buzz_core::tenant::TenantContext,
+        tenant: colmenis_core::tenant::TenantContext,
         member: Keys,
         agent: Keys,
         closing: Vec<(&'static str, tokio_util::sync::CancellationToken)>,
@@ -1381,7 +1385,7 @@ mod postgres_tests {
 
     fn signed_leave(keys: &Keys) -> nostr::Event {
         EventBuilder::new(
-            Kind::Custom(buzz_core::kind::KIND_NIP43_LEAVE_REQUEST as u16),
+            Kind::Custom(colmenis_core::kind::KIND_NIP43_LEAVE_REQUEST as u16),
             "",
         )
         .tags([nostr::Tag::parse(["-"]).unwrap()])
@@ -1408,7 +1412,7 @@ mod postgres_tests {
         let f = self_leave_fixture().await;
         let auth = crate::handlers::ingest::IngestAuth::Http {
             pubkey: f.member.public_key(),
-            scopes: vec![buzz_auth::Scope::ChannelsRead],
+            scopes: vec![colmenis_auth::Scope::ChannelsRead],
             auth_method: crate::handlers::ingest::HttpAuthMethod::Nip98,
         };
         crate::handlers::ingest::ingest_event(&f.state, &f.tenant, signed_leave(&f.member), auth)
@@ -1426,11 +1430,11 @@ mod postgres_tests {
     #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
     async fn websocket_self_leave_removes_membership_and_closes_sockets() {
         let f = self_leave_fixture().await;
-        let auth = crate::connection::AuthState::Authenticated(buzz_auth::AuthContext {
+        let auth = crate::connection::AuthState::Authenticated(colmenis_auth::AuthContext {
             pubkey: f.member.public_key(),
-            scopes: buzz_auth::Scope::all_known(),
+            scopes: colmenis_auth::Scope::all_known(),
             channel_ids: None,
-            auth_method: buzz_auth::AuthMethod::Nip42,
+            auth_method: colmenis_auth::AuthMethod::Nip42,
             agent_owner_pubkey: None,
         });
         let (mut conn, mut sent) = crate::connection::tests::test_conn_with_auth(auth);
@@ -1511,7 +1515,7 @@ mod postgres_tests {
         .expect("install audit-failure trigger");
 
         let ban = EventBuilder::new(
-            Kind::Custom(buzz_core::kind::KIND_MODERATION_BAN as u16),
+            Kind::Custom(colmenis_core::kind::KIND_MODERATION_BAN as u16),
             "",
         )
         .tags([Tag::public_key(target.public_key())])
@@ -1581,28 +1585,28 @@ mod postgres_tests {
 
         for event in [
             command(
-                buzz_core::kind::KIND_MODERATION_TIMEOUT,
+                colmenis_core::kind::KIND_MODERATION_TIMEOUT,
                 vec![
                     Tag::public_key(target.public_key()),
                     Tag::parse(["expiration", &until.to_string()]).expect("expiration tag"),
                 ],
             ),
             command(
-                buzz_core::kind::KIND_MODERATION_UNTIMEOUT,
+                colmenis_core::kind::KIND_MODERATION_UNTIMEOUT,
                 vec![Tag::public_key(target.public_key())],
             ),
             command(
-                buzz_core::kind::KIND_MODERATION_BAN,
+                colmenis_core::kind::KIND_MODERATION_BAN,
                 vec![Tag::public_key(target.public_key())],
             ),
             command(
-                buzz_core::kind::KIND_MODERATION_UNBAN,
+                colmenis_core::kind::KIND_MODERATION_UNBAN,
                 vec![Tag::public_key(target.public_key())],
             ),
         ] {
             state.seed_restriction(
                 key.clone(),
-                buzz_db::moderation::RestrictionState::default(),
+                colmenis_db::moderation::RestrictionState::default(),
             );
             crate::handlers::moderation_commands::handle_moderation_command(
                 &tenant, &state, &event,

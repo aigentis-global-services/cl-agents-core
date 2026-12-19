@@ -21,7 +21,7 @@ fn wall_now() -> u64 {
     nostr::Timestamp::now().as_secs()
 }
 
-/// Blossom kind:24242 verbs Buzz currently accepts.
+/// Blossom kind:24242 verbs Colmenis currently accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlossomVerb {
     Upload,
@@ -356,14 +356,14 @@ pub fn verify_blossom_auth_event(
 /// A `server` tag may be a bare authority (`relay.example:3100`, what the stock
 /// CLI emits) or a full URL (`https://relay.example/`). We strip an optional
 /// scheme and path down to the authority, then apply the one shared
-/// [`buzz_core::tenant::normalize_host`] rule so the comparison agrees with how
+/// [`colmenis_core::tenant::normalize_host`] rule so the comparison agrees with how
 /// the WS/HTTP/git doors resolve tenants.
 fn normalize_server_host(value: &str) -> String {
     let authority = match value.split_once("://") {
         Some((_scheme, rest)) => rest.split('/').next().unwrap_or(rest),
         None => value.split('/').next().unwrap_or(value),
     };
-    buzz_core::tenant::normalize_host(authority)
+    colmenis_core::tenant::normalize_host(authority)
 }
 
 /// Verify a kind:24242 Blossom upload auth event, including the x tag hash check.
@@ -481,7 +481,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", "relay.example"]).unwrap(),
         ];
-        EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(keys)
             .unwrap()
@@ -496,7 +496,7 @@ mod tests {
             Tag::parse(["x", sha256]).unwrap(),
             Tag::parse(["expiration", &exp_str]).unwrap(),
         ];
-        EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(keys)
             .unwrap()
@@ -563,7 +563,7 @@ mod tests {
             Tag::parse(["x", &sha256]).unwrap(),
             Tag::parse(["expiration", &exp_str]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -594,7 +594,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", "relay.example"]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -622,7 +622,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(), // duplicate
             Tag::parse(["server", "relay.example"]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -650,7 +650,7 @@ mod tests {
             Tag::parse(["server", "relay.example"]).unwrap(),
             Tag::parse(["server", "relay.example"]).unwrap(), // duplicate
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -678,7 +678,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", "relay.example"]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -708,7 +708,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", "relay.example"]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -735,7 +735,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             // no server tag
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -765,7 +765,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             // no server tag
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Get buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Get colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -797,7 +797,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", "relay.example"]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -827,7 +827,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", "relay.example"]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -846,7 +846,7 @@ mod tests {
     // ── Get auth ─────────────────────────────────────────────────────────────
 
     fn build_get_auth(keys: &Keys, tags: Vec<Tag>) -> nostr::Event {
-        EventBuilder::new(Kind::from(24242), "Get buzz-media")
+        EventBuilder::new(Kind::from(24242), "Get colmenis-media")
             .tags(tags)
             .sign_with_keys(keys)
             .unwrap()
@@ -1105,7 +1105,7 @@ mod tests {
             verify_blossom_upload_auth(
                 &event,
                 &sha256,
-                Some("buzz.example.com"),
+                Some("colmenis.example.com"),
                 BlossomStrictness::Permissive
             ),
             Err(MediaError::ServerMismatch)
@@ -1632,7 +1632,7 @@ mod tests {
             Tag::parse(["server", "relay.example"]).unwrap(),
             Tag::parse(["expiration", &exp_str]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Get buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Get colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -1673,7 +1673,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server"]).unwrap(), // valueless — must be ignored in Permissive
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -1708,7 +1708,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server"]).unwrap(), // valueless
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -1757,7 +1757,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", server]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -1792,7 +1792,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", server]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -1827,7 +1827,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", server]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -1854,7 +1854,7 @@ mod tests {
             Tag::parse(["expiration", &exp_str]).unwrap(),
             Tag::parse(["server", server]).unwrap(),
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -1883,7 +1883,7 @@ mod tests {
             Tag::parse(["expiration"]).unwrap(), // valueless first
             Tag::parse(["expiration", &exp_str]).unwrap(), // valued second
         ];
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags(tags)
             .sign_with_keys(&keys)
             .unwrap();
@@ -1911,7 +1911,7 @@ mod tests {
         const SERVER_NOW: u64 = 1_800_000_000;
         let sha256 = "a".repeat(64);
         let created = SERVER_NOW.saturating_add_signed(offset);
-        let event = EventBuilder::new(Kind::from(24242), "Upload buzz-media")
+        let event = EventBuilder::new(Kind::from(24242), "Upload colmenis-media")
             .tags([
                 Tag::parse(["t", "upload"]).unwrap(),
                 Tag::parse(["x", &sha256]).unwrap(),

@@ -9,8 +9,8 @@ use uuid::Uuid;
 const TARGET: &str = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798";
 
 async fn cli(url: &str, community: Uuid, pubkey: &str, args: &[&str], code: i32) -> Vec<Value> {
-    let binary = std::env::var_os("NEXTEST_BIN_EXE_buzz_admin")
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_buzz-admin").into());
+    let binary = std::env::var_os("NEXTEST_BIN_EXE_colmenis_admin")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_colmenis-admin").into());
     let output = tokio::time::timeout(
         Duration::from_secs(20),
         Command::new(binary)
@@ -26,8 +26,8 @@ async fn cli(url: &str, community: Uuid, pubkey: &str, args: &[&str], code: i32)
             ])
             .args(args)
             .env("DATABASE_URL", url)
-            .env("BUZZ_AUTO_MIGRATE", "false")
-            .env("BUZZ_RELAY_PRIVATE_KEY", format!("{:064x}", 1))
+            .env("COLMENIS_AUTO_MIGRATE", "false")
+            .env("COLMENIS_RELAY_PRIVATE_KEY", format!("{:064x}", 1))
             .kill_on_drop(true)
             .output(),
     )
@@ -57,16 +57,17 @@ async fn tokens(pool: &PgPool) -> Value {
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn account_command_modes_cap_and_resume_use_real_database_engine() {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap();
     let pool = PgPool::connect(&url).await.unwrap();
     let community = Uuid::new_v4();
     let other = Uuid::new_v4();
-    let seed = include_str!("../../buzz-db/src/store/user_deletion/account_batches/fixture.sql")
-        .replace("__TARGET__", TARGET)
-        .replace("__COMMUNITY__", &community.to_string())
-        .replace("__OTHER__", &other.to_string());
+    let seed =
+        include_str!("../../colmenis-db/src/store/user_deletion/account_batches/fixture.sql")
+            .replace("__TARGET__", TARGET)
+            .replace("__COMMUNITY__", &community.to_string())
+            .replace("__OTHER__", &other.to_string());
     sqlx::raw_sql(sqlx::AssertSqlSafe(seed))
         .execute(&pool)
         .await
@@ -148,12 +149,12 @@ async fn account_command_modes_cap_and_resume_use_real_database_engine() {
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn global_and_frozen_scope_commands_use_explicit_saved_inputs() {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap();
     let pool = PgPool::connect(&url).await.unwrap();
-    let binary = std::env::var_os("NEXTEST_BIN_EXE_buzz_admin")
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_buzz-admin").into());
+    let binary = std::env::var_os("NEXTEST_BIN_EXE_colmenis_admin")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_colmenis-admin").into());
     let community = Uuid::new_v4();
     sqlx::query("INSERT INTO communities(id,host) VALUES ($1,'scope-cli.example.org')")
         .bind(community)
@@ -167,8 +168,8 @@ async fn global_and_frozen_scope_commands_use_explicit_saved_inputs() {
         cmd.arg("user-deletions")
             .args(args)
             .env("DATABASE_URL", &url)
-            .env("BUZZ_AUTO_MIGRATE", "false")
-            .env("BUZZ_RELAY_PRIVATE_KEY", format!("{:064x}", 1))
+            .env("COLMENIS_AUTO_MIGRATE", "false")
+            .env("COLMENIS_RELAY_PRIVATE_KEY", format!("{:064x}", 1))
             .env_remove("RELAY_OPERATOR_PUBKEYS")
             .env_remove("RELAY_OWNER_PUBKEY")
             .kill_on_drop(true);

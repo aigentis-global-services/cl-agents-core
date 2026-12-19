@@ -239,7 +239,7 @@ mod conformance {
             verify_bytes(
                 &assertion,
                 &transcript,
-                "DE7S2975CH.com.tombrow.buzz.mobile",
+                "DE7S2975CH.com.tombrow.colmenis.mobile",
                 &key,
                 stored["assertion_counter"].as_u64().unwrap() as u32
             ),

@@ -6,8 +6,8 @@
 //! fresh issuer assertion, so a stale name labels only past activity.
 
 use crate::{AdmittedTx, Db, DbError, Result};
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use nostr::{Event, EventBuilder, JsonUtil, Keys, Kind, Tag, Timestamp};
 use sqlx::Row;
 

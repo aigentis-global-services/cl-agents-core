@@ -28,7 +28,9 @@ pub fn pick_authoritative_project_home(
 ) -> Option<PromptProjectInfo> {
     let repos = authoritative_channel_repos(repo_events, channel_id);
     let mut matches = project_events.iter().filter_map(|event| {
-        if event_is_unlisted(event) || !event_has_tag_value(event, "buzz-channel", channel_id) {
+        if event_is_unlisted(event)
+            || !event_has_tag_value(event, colmenis_core::wire::CHANNEL_TAG, channel_id)
+        {
             return None;
         }
         let mut project = parse_prompt_project(event)?;
@@ -66,7 +68,7 @@ fn authoritative_channel_repos(
         .filter_map(|event| {
             if event.get("kind").and_then(Value::as_u64) != Some(30617)
                 || event_is_unlisted(event)
-                || first_tag_value(event, "buzz-channel") != Some(channel_id)
+                || first_tag_value(event, colmenis_core::wire::CHANNEL_TAG) != Some(channel_id)
             {
                 return None;
             }
@@ -117,7 +119,7 @@ fn event_has_tag_value(event: &Value, name: &'static str, value: &str) -> bool {
 }
 
 fn event_is_unlisted(event: &Value) -> bool {
-    event_has_tag_value(event, "buzz-visibility", "unlisted")
+    event_has_tag_value(event, colmenis_core::wire::VISIBILITY_TAG, "unlisted")
 }
 
 fn parse_prompt_project(event: &Value) -> Option<PromptProjectInfo> {
@@ -167,12 +169,15 @@ mod tests {
 
     fn project(owner: &str, slug: &str, repo: &str) -> Value {
         json!({"pubkey": owner, "kind": 30621, "tags": [
-            ["d", slug], ["name", slug], ["buzz-channel", CHANNEL_ID], ["a", repo]
+            ["d", slug], ["name", slug], [colmenis_core::wire::CHANNEL_TAG, CHANNEL_ID], ["a", repo]
         ]})
     }
 
     fn repo(owner: &str, id: &str, channel: &str, extra: Vec<Value>) -> Value {
-        let mut tags = vec![json!(["d", id]), json!(["buzz-channel", channel])];
+        let mut tags = vec![
+            json!(["d", id]),
+            json!([colmenis_core::wire::CHANNEL_TAG, channel]),
+        ];
         tags.extend(extra);
         json!({"pubkey": owner, "kind": 30617, "tags": tags})
     }
@@ -253,7 +258,7 @@ mod tests {
         announcement["tags"]
             .as_array_mut()
             .unwrap()
-            .push(json!(["buzz-channel", CHANNEL_ID]));
+            .push(json!([colmenis_core::wire::CHANNEL_TAG, CHANNEL_ID]));
         assert!(pick_authoritative_project_home(
             &[project(&owner, "game", &coord)],
             &[announcement],

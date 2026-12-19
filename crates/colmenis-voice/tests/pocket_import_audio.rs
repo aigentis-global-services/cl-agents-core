@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use buzz_voice::{
+use colmenis_voice::{
     imported::{write_pcm16_wav, PcmStats, PocketVoiceLibrary},
     pocket::{load_text_to_speech, load_voice_style, DEFAULT_VOICE, SAMPLE_RATE, VOICE_FILE_EXT},
 };
@@ -17,15 +17,14 @@ fn required_path(name: &str) -> PathBuf {
 }
 
 fn checked_in_voice() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/eve.wav")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/eve.wav")
 }
 
 fn evidence_dir() -> PathBuf {
-    std::env::var_os("BUZZ_VOICE_EVIDENCE_DIR")
+    std::env::var_os("COLMENIS_VOICE_EVIDENCE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/buzz-voice-evidence")
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/colmenis-voice-evidence")
         })
 }
 
@@ -53,9 +52,9 @@ fn synthesize(model_dir: &Path, voice_path: &Path, text: &str) -> (Vec<f32>, Pcm
 }
 
 #[test]
-#[ignore = "requires BUZZ_POCKET_MODEL_DIR and runs the installed Pocket ONNX model"]
+#[ignore = "requires COLMENIS_POCKET_MODEL_DIR and runs the installed Pocket ONNX model"]
 fn objective_import_synthesis_delete_and_mary_fallback() {
-    let model_dir = required_path("BUZZ_POCKET_MODEL_DIR");
+    let model_dir = required_path("COLMENIS_POCKET_MODEL_DIR");
     let temp = tempfile::tempdir().expect("temporary voice workspace");
     let source = temp.path().join("Imported Eve.wav");
     fs::copy(checked_in_voice(), &source).expect("copy checked-in voice fixture");

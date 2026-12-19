@@ -4,12 +4,12 @@
 //!
 //! - **Where is a reconcile pass spending its time?** A pass first rescans the
 //!   ready registry, then dials every peer it is not yet connected to, one at
-//!   a time. `buzz_mesh_reconcile_candidates` is set once the scan finishes,
+//!   a time. `colmenis_mesh_reconcile_candidates` is set once the scan finishes,
 //!   so a pass stuck before it is stuck in the scan; the dial counter and
 //!   histogram show progress and cost inside the dial loop.
-//! - **How big and how stale is the peer table?** `buzz_mesh_peer_records`
-//!   and `buzz_mesh_peer_record_max_age_seconds` are refreshed every pass;
-//!   `buzz_mesh_peer_records_expired_total` counts records dropped for age.
+//! - **How big and how stale is the peer table?** `colmenis_mesh_peer_records`
+//!   and `colmenis_mesh_peer_record_max_age_seconds` are refreshed every pass;
+//!   `colmenis_mesh_peer_records_expired_total` counts records dropped for age.
 //!
 //! Label values are closed vocabularies: `outcome` ∈ {`ok`, `error`},
 //! `state` ∈ [`ConnectionState`] in snake_case, `draining` ∈ {`true`,
@@ -20,19 +20,19 @@ use std::time::Duration;
 use crate::status::ConnectionState;
 
 /// Gauge: peers the current reconcile pass will dial.
-pub const RECONCILE_CANDIDATES: &str = "buzz_mesh_reconcile_candidates";
+pub const RECONCILE_CANDIDATES: &str = "colmenis_mesh_reconcile_candidates";
 /// Histogram: wall-clock duration of one full reconcile pass.
-pub const RECONCILE_PASS_SECONDS: &str = "buzz_mesh_reconcile_pass_seconds";
+pub const RECONCILE_PASS_SECONDS: &str = "colmenis_mesh_reconcile_pass_seconds";
 /// Counter: outbound connect attempts by `outcome`.
-pub const DIAL_TOTAL: &str = "buzz_mesh_dial_total";
+pub const DIAL_TOTAL: &str = "colmenis_mesh_dial_total";
 /// Histogram: duration of one outbound connect attempt.
-pub const DIAL_DURATION_SECONDS: &str = "buzz_mesh_dial_duration_seconds";
+pub const DIAL_DURATION_SECONDS: &str = "colmenis_mesh_dial_duration_seconds";
 /// Gauge: peer-table records by effective `state` and `draining`.
-pub const PEER_RECORDS: &str = "buzz_mesh_peer_records";
+pub const PEER_RECORDS: &str = "colmenis_mesh_peer_records";
 /// Gauge: age of the oldest peer-table heartbeat, in seconds.
-pub const PEER_RECORD_MAX_AGE_SECONDS: &str = "buzz_mesh_peer_record_max_age_seconds";
+pub const PEER_RECORD_MAX_AGE_SECONDS: &str = "colmenis_mesh_peer_record_max_age_seconds";
 /// Counter: records dropped for an expired heartbeat, by `reason`.
-pub const PEER_RECORDS_EXPIRED_TOTAL: &str = "buzz_mesh_peer_records_expired_total";
+pub const PEER_RECORDS_EXPIRED_TOTAL: &str = "colmenis_mesh_peer_records_expired_total";
 
 /// Every effective connection state, in `state` label order.
 pub(crate) const CONNECTION_STATES: [ConnectionState; 4] = [

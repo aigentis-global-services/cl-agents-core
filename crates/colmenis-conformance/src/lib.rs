@@ -47,9 +47,9 @@ use serde::{Deserialize, Serialize};
 /// `TenantContext::community()` wraps, carried as a value type in the
 /// trace schema.
 ///
-/// This deliberately does NOT reuse `buzz_core::CommunityId`. Two reasons:
+/// This deliberately does NOT reuse `colmenis_core::CommunityId`. Two reasons:
 ///
-/// 1. **Production fence preservation.** `buzz_core::CommunityId` has no
+/// 1. **Production fence preservation.** `colmenis_core::CommunityId` has no
 ///    `From<Uuid>`, no `Serialize`, no `Deserialize` — by design, so a
 ///    `CommunityId` cannot be conjured from client input. Adding Serde to
 ///    it for our convenience would punch a hole in that fence. Carrying
@@ -66,7 +66,7 @@ use serde::{Deserialize, Serialize};
 pub struct CommunityLabel(pub uuid::Uuid);
 
 impl CommunityLabel {
-    /// Wrap a UUID into a community label. Unlike `buzz_core::CommunityId`
+    /// Wrap a UUID into a community label. Unlike `colmenis_core::CommunityId`
     /// this conversion IS public — but consumers of `CommunityLabel` are
     /// the checker and test fixtures, not the relay's request path. The
     /// relay only constructs `CommunityLabel` from a `TenantContext` it

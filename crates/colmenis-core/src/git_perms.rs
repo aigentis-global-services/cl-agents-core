@@ -1,6 +1,6 @@
 //! Git permission types — ref patterns, protection rules, and policy evaluation inputs.
 //!
-//! This module defines the core data types for the Buzz git permission system.
+//! This module defines the core data types for the Colmenis git permission system.
 //! The permission model: channel role = repo role; `buzz-protect` tags on
 //! kind:30617 add constraints that apply to everyone (including the owner).
 //!
@@ -262,7 +262,7 @@ pub struct RefUpdate {
 
 /// A single protection rule parsed from a `buzz-protect` tag on kind:30617.
 ///
-/// Format: `["buzz-protect", "<ref-pattern>", "<rule>", ...]`
+/// Format: `[crate::wire::PROTECT_TAG, "<ref-pattern>", "<rule>", ...]`
 /// Multiple rules per tag are allowed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProtectionRule {
@@ -314,8 +314,8 @@ impl std::error::Error for RuleParseError {}
 
 /// Parse a single `buzz-protect` tag into a `ProtectionRule`.
 ///
-/// Tag format: `["buzz-protect", "<pattern>", "<rule1>", "<rule2>", ...]`
-/// The first element ("buzz-protect") should already be stripped — pass
+/// Tag format: `[crate::wire::PROTECT_TAG, "<pattern>", "<rule1>", "<rule2>", ...]`
+/// The first element (crate::wire::PROTECT_TAG) should already be stripped — pass
 /// the remaining values starting with the pattern.
 /// Parse a single `buzz-protect` tag (simple API, discards unknown rules).
 pub fn parse_protection_tag(values: &[&str]) -> Result<ProtectionRule, RuleParseError> {
@@ -405,7 +405,7 @@ pub fn parse_protection_tags(tags: &[Vec<String>]) -> Result<ParsedProtection, R
     let mut unknown_rules = Vec::new();
 
     for tag in tags {
-        if tag.first().map(|s| s.as_str()) != Some("buzz-protect") {
+        if tag.first().map(|s| s.as_str()) != Some(crate::wire::PROTECT_TAG) {
             continue;
         }
         if rules.len() >= MAX_PROTECTION_RULES {

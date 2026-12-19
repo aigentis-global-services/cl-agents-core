@@ -4,16 +4,16 @@
 //! nested threads. The `thread_metadata` table is populated when events are
 //! ingested and updated as replies arrive or are deleted.
 
-use buzz_core::StoredEvent;
 use chrono::{DateTime, Utc};
+use colmenis_core::StoredEvent;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::store::recent_pass::Range;
 
-use buzz_datastore_tracing::datastore_span;
+use colmenis_datastore_tracing::datastore_span;
 
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 
 use crate::{
     error::Result, event::row_to_stored_event, route_proof::ChannelScoped, Db, ReadSession,
@@ -1106,12 +1106,12 @@ impl Db {
     ///   offload. NOTE: enabling the budget also breaks read-your-own-writes
     ///   on the GET leg; the client-side WS `since`-overlap union intended
     ///   to cover fresh events has NOT shipped yet — do not enable
-    ///   `BUZZ_REPLICA_HEAD_MAX_AGE_SECS` until it has, proven by a
+    ///   `COLMENIS_REPLICA_HEAD_MAX_AGE_SECS` until it has, proven by a
     ///   post-then-immediately-refetch test.
     ///
     /// Every replica failure except a cancelled statement (57014, which the
     /// writer would only repeat) fails closed to the writer and is recorded
-    /// in `buzz_db_route_decision`. A busy reader rejects the read as
+    /// in `colmenis_db_route_decision`. A busy reader rejects the read as
     /// retryable instead (see [`Db::route_read`]).
     #[datastore_span(name = "get_channel_window", system = "postgresql")]
     pub async fn get_channel_window_with_session(
@@ -1220,10 +1220,10 @@ mod postgres_tests {
     };
     use nostr::{EventBuilder, Keys, Kind};
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
 
@@ -1263,7 +1263,7 @@ mod postgres_tests {
         description: Option<&str>,
         created_by: &[u8],
         ttl_seconds: Option<i32>,
-    ) -> crate::error::Result<(crate::channel::ChannelRecord, buzz_core::CommunityId)> {
+    ) -> crate::error::Result<(crate::channel::ChannelRecord, colmenis_core::CommunityId)> {
         let id = Uuid::new_v4();
         let community_id = make_test_community(pool).await;
 
@@ -1302,9 +1302,13 @@ mod postgres_tests {
         .await
         .expect("insert owner membership");
 
-        crate::channel::get_channel(pool, buzz_core::CommunityId::from_uuid(community_id), id)
-            .await
-            .map(|channel| (channel, buzz_core::CommunityId::from_uuid(community_id)))
+        crate::channel::get_channel(
+            pool,
+            colmenis_core::CommunityId::from_uuid(community_id),
+            id,
+        )
+        .await
+        .map(|channel| (channel, colmenis_core::CommunityId::from_uuid(community_id)))
     }
 
     #[tokio::test]
@@ -1393,8 +1397,8 @@ mod postgres_tests {
         let channel_id = Uuid::new_v4();
         let community_a = make_test_community(&pool).await;
         let community_b = make_test_community(&pool).await;
-        let community_a = buzz_core::CommunityId::from_uuid(community_a);
-        let community_b = buzz_core::CommunityId::from_uuid(community_b);
+        let community_a = colmenis_core::CommunityId::from_uuid(community_a);
+        let community_b = colmenis_core::CommunityId::from_uuid(community_b);
 
         crate::channel::create_channel_with_id(
             &pool,

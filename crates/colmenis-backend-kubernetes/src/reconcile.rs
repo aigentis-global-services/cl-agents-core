@@ -675,9 +675,9 @@ mod tests {
     fn config() -> ProviderConfig {
         ProviderConfig {
             context: None,
-            namespace: "buzz-agents-test".into(),
+            namespace: "colmenis-agents-test".into(),
             image: crate::image::parse(&format!(
-                "ghcr.io/block/buzz-sprig@sha256:{}",
+                "registry.example/colmenis-sprig@sha256:{}",
                 "a".repeat(64)
             ))
             .unwrap(),
@@ -688,7 +688,7 @@ mod tests {
     }
 
     fn env() -> BTreeMap<String, String> {
-        [("BUZZ_RELAY_URL".to_string(), "wss://r".to_string())]
+        [("COLMENIS_RELAY_URL".to_string(), "wss://r".to_string())]
             .into_iter()
             .collect()
     }

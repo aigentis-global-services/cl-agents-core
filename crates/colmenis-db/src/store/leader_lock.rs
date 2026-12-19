@@ -1,6 +1,6 @@
 //! Deployment-wide leader election over PostgreSQL session advisory locks.
 
-use buzz_datastore_tracing::datastore_span;
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::postgres::PgConnection;
 use sqlx::Connection as _;
 
@@ -68,12 +68,12 @@ mod postgres_tests {
         // Use a private scratch database — not the shared TEST_DATABASE_URL.
         // Postgres advisory locks are per-database; hardcoding the production
         // USAGE_METRICS_LOCK_KEY (0x4255_5A5A_4D45_5452) on the shared test DB
-        // races any live buzz-relay on the same database (see #3619).
+        // races any live colmenis-relay on the same database (see #3619).
         let admin_url = crate::test_support::database_url();
         let (pool, _scratch) = ScratchDb::migrated(&admin_url, "usage_metrics_lock").await;
         let first = Db::from_pool(pool.clone());
         let second = Db::from_pool(pool.clone());
-        // Same key as production (`buzz-relay` USAGE_METRICS_LOCK_KEY) — safe here
+        // Same key as production (`colmenis-relay` USAGE_METRICS_LOCK_KEY) — safe here
         // because the scratch DB is empty of other holders.
         let key = 0x4255_5A5A_4D45_5452;
 

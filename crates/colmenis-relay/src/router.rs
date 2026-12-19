@@ -161,7 +161,7 @@ fn nip_fi_unavailable(slot: &crate::access::AccessSlot) -> axum::response::Respo
     slot.finish(AuthResult::Denied(
         crate::access::AuthReason::AuthorizationUnavailable,
     ));
-    http_denial(buzz_auth::DenialClass::AuthorizationUnavailable)
+    http_denial(colmenis_auth::DenialClass::AuthorizationUnavailable)
 }
 
 /// Middleware: full offline assertion guard for NIP-FI protected paths.
@@ -227,11 +227,11 @@ async fn nip_fi_assertion_guard(
                 crate::nip_fi_shadow::record_for(
                     "http",
                     crate::nip_fi_shadow::label(&Err(
-                        buzz_auth::DenialClass::AuthorizationUnavailable,
+                        colmenis_auth::DenialClass::AuthorizationUnavailable,
                     )),
                     Err(crate::nip_fi_shadow::WouldDeny::new(
                         crate::nip_fi_shadow::Stage::Community,
-                        buzz_auth::DenialClass::AuthorizationUnavailable,
+                        colmenis_auth::DenialClass::AuthorizationUnavailable,
                         crate::nip_fi_shadow::UNRESOLVED,
                     )),
                 );
@@ -254,7 +254,7 @@ async fn nip_fi_assertion_guard_with_policy(
     slot: crate::access::AccessSlot,
     request: Request<Body>,
     next: middleware::Next,
-    mode: buzz_auth::NipFiMode,
+    mode: colmenis_auth::NipFiMode,
 ) -> axum::response::Response {
     if mode.is_off() {
         return next.run(request).await;
@@ -265,7 +265,7 @@ async fn nip_fi_assertion_guard_with_policy(
     // Refusals here end the request before any handler, so the guard logs
     // them; shadow mode refuses nothing and logs nothing.
     if mode.denies_unconditionally() {
-        let denial = http_denial(buzz_auth::DenialClass::AuthorizationUnavailable);
+        let denial = http_denial(colmenis_auth::DenialClass::AuthorizationUnavailable);
         slot.method(AuthMethod::NipFi);
         slot.finish(AuthResult::Denied(
             crate::access::AuthReason::AuthorizationUnavailable,
@@ -347,7 +347,7 @@ fn guard_result(request: &Request<Body>, result: AuthResult) -> AuthResult {
 fn nip_fi_guard_steps(
     state: &AppState,
     headers: &axum::http::HeaderMap,
-    community: Result<&buzz_auth::CommunityBinding, &buzz_auth::DenialClass>,
+    community: Result<&colmenis_auth::CommunityBinding, &colmenis_auth::DenialClass>,
 ) -> Result<(), (crate::nip_fi_shadow::WouldDeny, AuthResult)> {
     let community = community.map_err(|class| {
         (
@@ -448,12 +448,19 @@ pub fn build_router(state: Arc<AppState>) -> Router {
     let admin_router = admin_enabled
         .then(|| Router::new().nest("/api/admin/v1", api::admin::router(state.clone())));
 
-    // Unmounted when disabled, so every /buzz/v1 path answers exactly as it
+    // Unmounted when disabled, so every /colmenis/v1 path answers exactly as it
     // did before the accessory API existed.
-    let accessory_router = state
-        .config
-        .buzz_v1_enabled
-        .then(|| Router::new().nest(api::buzz_v1::BASE_PATH, api::buzz_v1::router(state.clone())));
+    let accessory_router = state.config.colmenis_v1_enabled.then(|| {
+        Router::new()
+            .nest(
+                api::colmenis_v1::BASE_PATH,
+                api::colmenis_v1::router(state.clone()),
+            )
+            .nest(
+                api::colmenis_v1::LEGACY_BASE_PATH,
+                api::colmenis_v1::router(state.clone()),
+            )
+    });
 
     let api_router = Router::new()
         // WebSocket + NIP-11
@@ -570,8 +577,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         )
         // Webhook trigger (secret-authenticated, no NIP-98)
         .route("/hooks/{id}", post(api::bridge::workflow_webhook))
-        // Mesh demo echo probe — testbed-only; 404 unless BUZZ_MESH=on and
-        // BUZZ_MESH_DEMO_ECHO=on (see api::mesh_demo).
+        // Mesh demo echo probe — testbed-only; 404 unless COLMENIS_MESH=on and
+        // COLMENIS_MESH_DEMO_ECHO=on (see api::mesh_demo).
         .route("/_mesh/demo/echo", post(api::mesh_demo::demo_echo))
         // Huddle audio WebSocket route
         .route(
@@ -714,7 +721,7 @@ impl ClassifyResponse for RelayResponseClassifier {
 
 fn make_http_span(request: &Request<Body>) -> tracing::Span {
     tracing::info_span!(
-        target: "buzz_relay",
+        target: "colmenis_relay",
         "http.request",
         otel.kind = "server",
         http.request.method = %request.method(),
@@ -1161,7 +1168,7 @@ async fn kubernetes_readiness_handler(State(state): State<Arc<AppState>>) -> imp
 /// balancer simultaneously and left a reconnect burst with nowhere to land.
 /// Those checks now report on `/_status`. The health listener does not bind
 /// until the database, migrations, Redis, and pub/sub are up (see
-/// `buzz-relay/src/main.rs`), so an answering process is a booted process and
+/// `colmenis-relay/src/main.rs`), so an answering process is a booted process and
 /// needs no separate startup state.
 fn readiness_reason(state: &AppState) -> ReadinessReason {
     if state.shutting_down.load(Ordering::Acquire) {
@@ -1186,7 +1193,7 @@ fn readiness_response(reason: ReadinessReason) -> axum::response::Response {
 
 fn status_payload(uptime_secs: u64) -> serde_json::Value {
     json!({
-        "service": "buzz-relay",
+        "service": "colmenis-relay",
         "version": env!("CARGO_PKG_VERSION"),
         "uptime_seconds": uptime_secs,
         "build": {
@@ -1224,7 +1231,7 @@ fn dependency_diagnostics_payload(snapshot: DependencySnapshot) -> serde_json::V
 
 /// Cached partition diagnostics only; a missing or stale audit never changes probes.
 fn partition_diagnostics_payload(
-    audit: Option<&buzz_db::partition::PartitionAudit>,
+    audit: Option<&colmenis_db::partition::PartitionAudit>,
     now: chrono::DateTime<chrono::Utc>,
     interval: std::time::Duration,
 ) -> serde_json::Value {
@@ -1291,7 +1298,7 @@ fn build_cors_layer(cors_origins: &[String]) -> CorsLayer {
 
     if origins.is_empty() {
         tracing::error!(
-            "BUZZ_CORS_ORIGINS set but no valid origins could be parsed — \
+            "COLMENIS_CORS_ORIGINS set but no valid origins could be parsed — \
              refusing to fall back to permissive CORS. Fix the origins or unset \
              the variable for development mode."
         );
@@ -1359,8 +1366,8 @@ mod tests {
     impl readiness::DependencyEvaluator for ScriptedDependencyEvaluator {
         async fn evaluate(
             &self,
-            _db: &buzz_db::Db,
-            _redis_pool: &buzz_pubsub::RedisConnection,
+            _db: &colmenis_db::Db,
+            _redis_pool: &colmenis_pubsub::RedisConnection,
         ) -> DependencyReport {
             self.evaluations_started.fetch_add(1, Ordering::SeqCst);
             self.evaluations
@@ -1435,21 +1442,22 @@ mod tests {
             web_dir: Some(admin_dir.to_path_buf()),
         });
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -1478,24 +1486,25 @@ mod tests {
     async fn unreachable_dependency_state() -> Arc<AppState> {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
         config.require_relay_membership = false;
-        config.database_url = "postgres://buzz:buzz_dev@127.0.0.1:1/buzz".to_string(); // sadscan:disable np.postgres.1 -- local test-only credentials on a closed port
+        config.database_url = "postgres://colmenis:colmenis_dev@127.0.0.1:1/colmenis".to_string(); // sadscan:disable np.postgres.1 -- local test-only credentials on a closed port
         config.redis_url = "redis://127.0.0.1:1".to_string();
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -1584,7 +1593,7 @@ mod tests {
 
     #[tokio::test]
     async fn partition_diagnostics_never_gate_readiness() {
-        use buzz_db::partition::{PartitionAudit, PartitionTableAudit};
+        use colmenis_db::partition::{PartitionAudit, PartitionTableAudit};
 
         let state = unreachable_dependency_state().await;
         let health = build_health_router(state.clone());
@@ -1643,7 +1652,7 @@ mod tests {
         let (status, payload) = status_request(build_health_router(state)).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(payload["service"], "buzz-relay");
+        assert_eq!(payload["service"], "colmenis-relay");
         assert_eq!(
             payload["dependencies"],
             json!({
@@ -1741,8 +1750,8 @@ mod tests {
     impl readiness::DependencyEvaluator for ObservedDependencyEvaluator {
         async fn evaluate(
             &self,
-            _db: &buzz_db::Db,
-            _redis_pool: &buzz_pubsub::RedisConnection,
+            _db: &colmenis_db::Db,
+            _redis_pool: &colmenis_pubsub::RedisConnection,
         ) -> DependencyReport {
             self.started.fetch_add(1, Ordering::SeqCst);
             let in_flight = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1804,7 +1813,7 @@ mod tests {
                 assert_eq!(
                     metric_value(
                         &rendered,
-                        "buzz_readiness_dependency_checks_total{dependency=\"postgres\",outcome=\"success\"}"
+                        "colmenis_readiness_dependency_checks_total{dependency=\"postgres\",outcome=\"success\"}"
                     ),
                     4.0,
                     "every sampling cycle must publish its dependency outcomes"
@@ -1812,12 +1821,12 @@ mod tests {
                 assert_eq!(
                     metric_value(
                         &rendered,
-                        "buzz_readiness_check_duration_seconds_count{check=\"overall\"}"
+                        "colmenis_readiness_check_duration_seconds_count{check=\"overall\"}"
                     ),
                     4.0
                 );
                 assert!(
-                    !rendered.contains("buzz_readiness_checks_total{"),
+                    !rendered.contains("colmenis_readiness_checks_total{"),
                     "sampling is not a readiness probe and must not move probe telemetry"
                 );
             });
@@ -1866,7 +1875,7 @@ mod tests {
     fn readiness_metric_lines(rendered: &str) -> Vec<&str> {
         rendered
             .lines()
-            .filter(|line| line.starts_with("buzz_readiness"))
+            .filter(|line| line.starts_with("colmenis_readiness"))
             .collect()
     }
 
@@ -1924,22 +1933,22 @@ mod tests {
                 );
                 let after_probe = handle.render();
 
-                assert!(after_probe.contains("# TYPE buzz_readiness_checks_total counter"));
-                assert!(after_probe.contains("# TYPE buzz_readiness_state gauge"));
+                assert!(after_probe.contains("# TYPE colmenis_readiness_checks_total counter"));
+                assert!(after_probe.contains("# TYPE colmenis_readiness_state gauge"));
                 assert_eq!(
-                    metric_value(&after_probe, "buzz_readiness_checks_total{reason=\"ready\"}"),
+                    metric_value(&after_probe, "colmenis_readiness_checks_total{reason=\"ready\"}"),
                     1.0
                 );
                 assert_eq!(
-                    metric_value(&after_probe, "buzz_readiness_state{check=\"overall\"}"),
+                    metric_value(&after_probe, "colmenis_readiness_state{check=\"overall\"}"),
                     1.0
                 );
                 assert!(
-                    !after_probe.contains("buzz_readiness_dependency_checks_total{"),
+                    !after_probe.contains("colmenis_readiness_dependency_checks_total{"),
                     "the probe must not touch a shared dependency"
                 );
                 assert!(
-                    !after_probe.contains("buzz_readiness_check_duration_seconds_count"),
+                    !after_probe.contains("colmenis_readiness_check_duration_seconds_count"),
                     "the probe must not record a dependency latency sample"
                 );
 
@@ -1955,32 +1964,32 @@ mod tests {
                 assert_eq!(payload["dependencies"]["reason"], json!("ready"));
                 let after_status = handle.render();
                 assert!(
-                    after_status.contains("# TYPE buzz_readiness_dependency_checks_total counter")
+                    after_status.contains("# TYPE colmenis_readiness_dependency_checks_total counter")
                 );
                 assert!(
-                    after_status.contains("# TYPE buzz_readiness_check_duration_seconds histogram")
+                    after_status.contains("# TYPE colmenis_readiness_check_duration_seconds histogram")
                 );
                 assert_eq!(
                     metric_value(
                         &after_status,
-                        "buzz_readiness_dependency_checks_total{dependency=\"postgres\",outcome=\"success\"}"
+                        "colmenis_readiness_dependency_checks_total{dependency=\"postgres\",outcome=\"success\"}"
                     ),
                     1.0
                 );
                 for bucket in ["2", "2.5", "+Inf"] {
                     assert!(after_status.contains(&format!(
-                        "buzz_readiness_check_duration_seconds_bucket{{check=\"overall\",le=\"{bucket}\"}}"
+                        "colmenis_readiness_check_duration_seconds_bucket{{check=\"overall\",le=\"{bucket}\"}}"
                     )));
                 }
                 assert!(!after_status.contains("result="));
                 assert!(!after_status
                     .lines()
-                    .filter(|line| line.starts_with("buzz_readiness_check_duration_seconds"))
+                    .filter(|line| line.starts_with("colmenis_readiness_check_duration_seconds"))
                     .any(|line| line.contains("outcome=")));
                 for dependency in ["postgres", "redis", "deletion_catalog"] {
                     assert!(
                         !after_status
-                            .contains(&format!("buzz_readiness_state{{check=\"{dependency}\"}}")),
+                            .contains(&format!("colmenis_readiness_state{{check=\"{dependency}\"}}")),
                         "dependency health has no publishable readiness gauge"
                     );
                 }
@@ -2044,7 +2053,7 @@ mod tests {
 
                 let histogram_count_before = metric_value(
                     &handle.render(),
-                    "buzz_readiness_check_duration_seconds_count{check=\"overall\"}",
+                    "colmenis_readiness_check_duration_seconds_count{check=\"overall\"}",
                 );
                 state.begin_shutdown();
                 assert_eq!(
@@ -2061,7 +2070,7 @@ mod tests {
                 assert_eq!(
                     metric_value(
                         &handle.render(),
-                        "buzz_readiness_state{check=\"overall\"}"
+                        "colmenis_readiness_state{check=\"overall\"}"
                     ),
                     1.0,
                     "shutdown and public traffic must not update the private probe gauge"
@@ -2078,7 +2087,7 @@ mod tests {
                 assert_eq!(
                     metric_value(
                         &final_scrape,
-                        "buzz_readiness_check_duration_seconds_count{check=\"overall\"}"
+                        "colmenis_readiness_check_duration_seconds_count{check=\"overall\"}"
                     ),
                     histogram_count_before,
                     "shutdown must not fabricate a dependency latency sample"
@@ -2086,12 +2095,12 @@ mod tests {
                 assert_eq!(
                     metric_value(
                         &final_scrape,
-                        "buzz_readiness_checks_total{reason=\"shutting_down\"}"
+                        "colmenis_readiness_checks_total{reason=\"shutting_down\"}"
                     ),
                     1.0
                 );
                 assert_eq!(
-                    metric_value(&final_scrape, "buzz_readiness_state{check=\"overall\"}"),
+                    metric_value(&final_scrape, "colmenis_readiness_state{check=\"overall\"}"),
                     0.0
                 );
                 assert!(!final_scrape.contains("sensitive-sql-or-url"));
@@ -2101,13 +2110,13 @@ mod tests {
                 // `time() - <gauge>` ages a stalled sampler out from a scrape
                 // alone.
                 assert!(final_scrape.contains(
-                    "# TYPE buzz_readiness_dependency_sample_completed_timestamp_seconds gauge"
+                    "# TYPE colmenis_readiness_dependency_sample_completed_timestamp_seconds gauge"
                 ));
                 assert_eq!(
                     final_scrape
                         .lines()
                         .filter(|line| line.starts_with(
-                            "buzz_readiness_dependency_sample_completed_timestamp_seconds"
+                            "colmenis_readiness_dependency_sample_completed_timestamp_seconds"
                         ))
                         .count(),
                     1
@@ -2115,7 +2124,7 @@ mod tests {
 
                 let exported_reasons = final_scrape
                     .lines()
-                    .filter(|line| line.starts_with("buzz_readiness_checks_total{"))
+                    .filter(|line| line.starts_with("colmenis_readiness_checks_total{"))
                     .count();
                 assert_eq!(exported_reasons, readiness::READINESS_REASON_LABELS.len());
                 assert_eq!(
@@ -2181,12 +2190,14 @@ mod tests {
         std::fs::create_dir_all(&media_dir).unwrap();
         for (name, bytes) in [
             (
-                "buzz-invite-loop-v1.mp4",
-                include_bytes!("../../../previews/invite-video/buzz-invite-loop.mp4").as_slice(),
+                "colmenis-invite-loop-v1.mp4",
+                include_bytes!("../../../previews/invite-video/colmenis-invite-loop.mp4")
+                    .as_slice(),
             ),
             (
-                "buzz-invite-poster-v1.png",
-                include_bytes!("../../../previews/invite-video/buzz-invite-poster.png").as_slice(),
+                "colmenis-invite-poster-v1.png",
+                include_bytes!("../../../previews/invite-video/colmenis-invite-poster.png")
+                    .as_slice(),
             ),
         ] {
             std::fs::write(media_dir.join(name), bytes).unwrap();
@@ -2196,7 +2207,7 @@ mod tests {
             state.tenant_host_cache.insert(
                 host.into(),
                 (
-                    buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::from_u128(id)),
+                    colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::from_u128(id)),
                     std::time::Instant::now(),
                 ),
             );
@@ -2224,7 +2235,7 @@ mod tests {
         assert!(fetched.text().await.unwrap().contains("og:video"));
         let fetched = client
             .get(format!(
-                "http://{address}/assets/invite-preview/buzz-invite-loop-v1.mp4"
+                "http://{address}/assets/invite-preview/colmenis-invite-loop-v1.mp4"
             ))
             .header("range", "bytes=0-31")
             .send()
@@ -2269,8 +2280,8 @@ mod tests {
             .unwrap();
         assert!(!String::from_utf8_lossy(&body).contains("og:video"));
         for (name, mime) in [
-            ("buzz-invite-loop-v1.mp4", "video/mp4"),
-            ("buzz-invite-poster-v1.png", "image/png"),
+            ("colmenis-invite-loop-v1.mp4", "video/mp4"),
+            ("colmenis-invite-poster-v1.png", "image/png"),
         ] {
             let path = format!("/assets/invite-preview/{name}");
             for method in ["GET", "HEAD"] {
@@ -2393,7 +2404,7 @@ mod tests {
     fn status_payload_exposes_source_and_build_identity() {
         let payload = status_payload(42);
 
-        assert_eq!(payload["service"], "buzz-relay");
+        assert_eq!(payload["service"], "colmenis-relay");
         assert_eq!(payload["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(payload["uptime_seconds"], 42);
         for field in ["source_sha", "id", "url"] {
@@ -2424,7 +2435,7 @@ mod tests {
                 |_: axum::http::Request<axum::body::Body>| async {
                     async {}
                         .instrument(tracing::info_span!(
-                            target: "buzz_datastore",
+                            target: "colmenis_datastore",
                             "SELECT",
                             otel.kind = "client",
                             db.system.name = "postgresql",
@@ -2572,13 +2583,46 @@ mod tests {
     /// `AppState::new` compiles; it is never queried by any of these router
     /// tests.
     async fn nip_fi_enforce_state() -> Arc<AppState> {
-        nip_fi_state(buzz_auth::NipFiMode::Enforce).await
+        nip_fi_state(colmenis_auth::NipFiMode::Enforce).await
     }
 
     /// Off-mode twin of [`nip_fi_enforce_state`]: the mode is set directly on
     /// `config.nip_fi`, so no env is involved.
     async fn nip_fi_off_state() -> Arc<AppState> {
-        nip_fi_state(buzz_auth::NipFiMode::Off).await
+        nip_fi_state(colmenis_auth::NipFiMode::Off).await
+    }
+
+    // Clients released before the rename call the accessory API under `/buzz/v1`.
+    #[tokio::test]
+    async fn accessory_api_answers_under_the_legacy_prefix() {
+        use axum::http::Request;
+        use tower::ServiceExt;
+
+        let mut state = (*nip_fi_off_state().await).clone();
+        Arc::make_mut(&mut state.config).colmenis_v1_enabled = true;
+        state.tenant_host_cache.insert(
+            "relay.example".into(),
+            (
+                colmenis_core::CommunityId::from_uuid(uuid::Uuid::nil()),
+                std::time::Instant::now(),
+            ),
+        );
+        let app = build_router(Arc::new(state));
+        let mut statuses = Vec::new();
+        for path in [
+            "/colmenis/v1/me/sidebar",
+            "/buzz/v1/me/sidebar",
+            "/colmenis/v1-never-existed",
+        ] {
+            let req = Request::builder()
+                .uri(path)
+                .header("host", "relay.example")
+                .body(Body::empty())
+                .unwrap();
+            statuses.push(app.clone().oneshot(req).await.unwrap().status());
+        }
+        assert_eq!(statuses[1], statuses[0], "{statuses:?}");
+        assert_ne!(statuses[0], statuses[2], "{statuses:?}");
     }
 
     #[tokio::test]
@@ -2667,9 +2711,9 @@ mod tests {
         }
     }
 
-    async fn nip_fi_state(mode: buzz_auth::NipFiMode) -> Arc<AppState> {
+    async fn nip_fi_state(mode: colmenis_auth::NipFiMode) -> Arc<AppState> {
         use crate::nip_fi_config::NipFiRelayConfig;
-        use buzz_auth::IssuerRegistry;
+        use colmenis_auth::IssuerRegistry;
 
         // Fix 5: use Config::for_test() which holds NIP_FI_ENV_LOCK internally,
         // so this fixture never races nip_fi_config's own tests. [FI-TRACE-ENV-RACE]
@@ -2696,26 +2740,27 @@ mod tests {
         // request that reaches `bind_community` fails the same way (generic
         // 404) regardless of local database contents or host load. sqlx
         // retries refused connects until the acquire timeout, so keep it short.
-        config.database_url = "postgres://buzz:buzz_dev@127.0.0.1:1/buzz".to_string();
+        config.database_url = "postgres://colmenis:colmenis_dev@127.0.0.1:1/colmenis".to_string();
         let pool = sqlx::postgres::PgPoolOptions::new()
             .acquire_timeout(std::time::Duration::from_millis(100))
             .connect_lazy(&config.database_url)
             .expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -3109,7 +3154,7 @@ mod tests {
             ))));
             let mut state = (*base).clone();
             let config = Arc::make_mut(&mut state.config);
-            config.nip_fi.mode = buzz_auth::NipFiMode::Shadow;
+            config.nip_fi.mode = colmenis_auth::NipFiMode::Shadow;
             config.nip_fi.communities = crate::nip_fi_config::NipFiCommunities::for_test(
                 &format!("https://{host}"),
                 &["https://issuer.test"],
@@ -3138,7 +3183,7 @@ mod tests {
                 .snapshot()
                 .into_vec()
                 .into_iter()
-                .filter(|(key, ..)| key.key().name() == "buzz_nip_fi_shadow_total")
+                .filter(|(key, ..)| key.key().name() == "colmenis_nip_fi_shadow_total")
                 .map(|(.., value)| match value {
                     metrics_util::debugging::DebugValue::Counter(n) => n,
                     _ => 0,
@@ -3177,13 +3222,13 @@ mod tests {
                 (Some("Bearer a.b.c"), "admit", "admit"),
             ] {
                 let labels = shadow_matches_off_with_one_record(
-                    with_mode(buzz_auth::NipFiMode::Off),
-                    with_mode(buzz_auth::NipFiMode::Shadow),
+                    with_mode(colmenis_auth::NipFiMode::Off),
+                    with_mode(colmenis_auth::NipFiMode::Shadow),
                     || {
                         let mut req =
                             axum::http::Request::post("/api/invites").header("host", &host);
                         if let Some(token) = assertion {
-                            req = req.header(buzz_auth::CLIENT_ATTACHED_HEADER, token);
+                            req = req.header(colmenis_auth::CLIENT_ATTACHED_HEADER, token);
                         }
                         req.body(axum::body::Body::empty()).unwrap()
                     },
@@ -3226,7 +3271,7 @@ mod tests {
             let mut state = (*base).clone();
             let config = Arc::make_mut(&mut state.config);
             config.require_auth_token = false;
-            config.nip_fi.mode = buzz_auth::NipFiMode::Shadow;
+            config.nip_fi.mode = colmenis_auth::NipFiMode::Shadow;
             config.nip_fi.communities = crate::nip_fi_config::NipFiCommunities::for_test(
                 &format!("https://{host}"),
                 &["https://issuer.test"],
@@ -3236,7 +3281,7 @@ mod tests {
             let req = axum::http::Request::get(format!("/workflows/{}/runs", uuid::Uuid::nil()))
                 .header("host", &host)
                 .header("x-pubkey", key.to_hex())
-                .header(buzz_auth::CLIENT_ATTACHED_HEADER, "Bearer a.b.c")
+                .header(colmenis_auth::CLIENT_ATTACHED_HEADER, "Bearer a.b.c")
                 .body(axum::body::Body::empty())
                 .unwrap();
             let resp = build_router(Arc::new(state)).oneshot(req).await.unwrap();
@@ -3250,7 +3295,7 @@ mod tests {
                 .snapshot()
                 .into_vec()
                 .into_iter()
-                .filter(|(k, ..)| k.key().name() == "buzz_nip_fi_shadow_total")
+                .filter(|(k, ..)| k.key().name() == "colmenis_nip_fi_shadow_total")
                 .filter_map(|(k, ..)| {
                     let stage = k.key().labels().find(|l| l.key() == "stage")?;
                     Some(stage.value().to_owned())
@@ -3281,7 +3326,7 @@ mod tests {
         /// names `key`; each gets its own pool so a row may close it.
         async fn seeded_pair(
             key: nostr::PublicKey,
-        ) -> (String, buzz_core::CommunityId, [Arc<AppState>; 2]) {
+        ) -> (String, colmenis_core::CommunityId, [Arc<AppState>; 2]) {
             let probe = real_db_state().await.expect("PostgreSQL must be available");
             let community_id = uuid::Uuid::new_v4();
             let host = format!("shadow-row-{}.example", community_id.simple());
@@ -3292,7 +3337,10 @@ mod tests {
                 .await
                 .expect("seed community");
             let mut states = Vec::new();
-            for mode in [buzz_auth::NipFiMode::Off, buzz_auth::NipFiMode::Shadow] {
+            for mode in [
+                colmenis_auth::NipFiMode::Off,
+                colmenis_auth::NipFiMode::Shadow,
+            ] {
                 let mut state = (*real_db_state().await.unwrap()).clone();
                 let config = Arc::make_mut(&mut state.config);
                 config.relay_url = "wss://relay.example".to_owned();
@@ -3304,20 +3352,20 @@ mod tests {
                 );
                 // Real Redis so admission reaches the handler, not the
                 // fail-closed rate limiter.
-                let redis = buzz_pubsub::redis_connection(
+                let redis = colmenis_pubsub::redis_connection(
                     &std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into()),
                 )
                 .unwrap();
                 state.admission_rate_limiter = Arc::new(
-                    buzz_pubsub::rate_limiter::RedisRateLimiter::new(redis.clone()),
+                    colmenis_pubsub::rate_limiter::RedisRateLimiter::new(redis.clone()),
                 );
                 state.nip98_replay =
-                    Arc::new(buzz_pubsub::RedisNip98ReplayGuard::new(redis.clone()));
+                    Arc::new(colmenis_pubsub::RedisNip98ReplayGuard::new(redis.clone()));
                 state.redis_pool = redis;
                 state.nip_fi_verifier = Some(Arc::new(ScriptedVerifier::new(Ok(Some(key)))));
                 states.push(Arc::new(state));
             }
-            let community = buzz_core::CommunityId::from_uuid(community_id);
+            let community = colmenis_core::CommunityId::from_uuid(community_id);
             (host, community, states.try_into().ok().unwrap())
         }
 
@@ -3407,7 +3455,7 @@ mod tests {
                             "authorization",
                             proof.map_or_else(|| nip98(&keys, &url, method), str::to_owned),
                         )
-                        .header(buzz_auth::CLIENT_ATTACHED_HEADER, "Bearer a.b.c")
+                        .header(colmenis_auth::CLIENT_ATTACHED_HEADER, "Bearer a.b.c")
                         .body(axum::body::Body::from(body.clone()))
                         .unwrap()
                 })
@@ -3462,7 +3510,7 @@ mod tests {
                         .header("host", &host)
                         .header("content-type", "application/json")
                         .header("authorization", nip98(&keys, &url, method))
-                        .header(buzz_auth::CLIENT_ATTACHED_HEADER, "Bearer a.b.c")
+                        .header(colmenis_auth::CLIENT_ATTACHED_HEADER, "Bearer a.b.c")
                         .body(axum::body::Body::from(body.clone()))
                         .unwrap()
                 })
@@ -3478,22 +3526,23 @@ mod tests {
             config.require_relay_membership = false;
             config.redis_url = "redis://127.0.0.1:1".to_string();
             config.database_url = db_url;
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool =
+                colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .expect("pubsub manager"),
             );
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
             let media_storage =
-                buzz_media::MediaStorage::new(&config.media).expect("media storage");
+                colmenis_media::MediaStorage::new(&config.media).expect("media storage");
             let (state, _shutdown) = AppState::new(
                 config,
                 db,
@@ -3536,7 +3585,7 @@ mod tests {
 
             let state = real_db_state()
                 .await
-                .expect("F6: PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL or start local postgres");
+                .expect("F6: PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL or start local postgres");
             let pool = state.db.pool().clone();
 
             // Seed a community with a unique host.
@@ -3582,20 +3631,21 @@ mod tests {
         /// returns `second`. Counts every call.
         struct TwoStepVerifier {
             key: nostr::PublicKey,
-            second: Result<(), buzz_auth::VerifierError>,
+            second: Result<(), colmenis_auth::VerifierError>,
             calls: std::sync::atomic::AtomicUsize,
         }
-        impl buzz_auth::VerifyAssertion for TwoStepVerifier {
+        impl colmenis_auth::VerifyAssertion for TwoStepVerifier {
             fn verify_assertion(
                 &self,
                 _token: &str,
-                _community: &buzz_auth::CommunityBinding,
-            ) -> Result<buzz_auth::VerifiedAssertion, buzz_auth::VerifierError> {
+                _community: &colmenis_auth::CommunityBinding,
+            ) -> Result<colmenis_auth::VerifiedAssertion, colmenis_auth::VerifierError>
+            {
                 let n = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 if n >= 1 {
                     self.second?;
                 }
-                Ok(buzz_auth::VerifiedAssertion::for_test(
+                Ok(colmenis_auth::VerifiedAssertion::for_test(
                     Some(self.key),
                     vec![chrono::Utc::now() + chrono::Duration::hours(1)],
                 ))
@@ -3606,7 +3656,7 @@ mod tests {
         /// through the real router on a seeded Host. Returns the response and
         /// the verifier call count.
         async fn routed_workflow_runs(
-            second: Result<(), buzz_auth::VerifierError>,
+            second: Result<(), colmenis_auth::VerifierError>,
         ) -> (axum::http::StatusCode, Vec<u8>, usize) {
             use axum::body::Body;
             use axum::http::Request;
@@ -3616,7 +3666,7 @@ mod tests {
 
             let base = real_db_state()
                 .await
-                .expect("PostgreSQL must be available — set BUZZ_TEST_DATABASE_URL");
+                .expect("PostgreSQL must be available — set COLMENIS_TEST_DATABASE_URL");
             let pool = base.db.pool().clone();
             let community_id = Uuid::new_v4();
             let host = format!("reverify-{}.example", community_id.simple());
@@ -3635,7 +3685,7 @@ mod tests {
             });
             let mut state = (*base).clone();
             let mut config = (*state.config).clone();
-            config.nip_fi.mode = buzz_auth::NipFiMode::Enforce;
+            config.nip_fi.mode = colmenis_auth::NipFiMode::Enforce;
             config.nip_fi.communities =
                 crate::nip_fi_core::test_support::any_host("https://relay.example");
             state.config = Arc::new(config);
@@ -3688,7 +3738,7 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
         async fn characterize_routed_request_reverifies_in_admission() {
-            use buzz_auth::VerifierError;
+            use colmenis_auth::VerifierError;
             let rows = [
                 (
                     VerifierError::Expired,
@@ -3749,13 +3799,13 @@ mod tests {
                 .expect("seed community");
             let mut state = (*base).clone();
             let config = Arc::make_mut(&mut state.config);
-            config.nip_fi.mode = buzz_auth::NipFiMode::Shadow;
+            config.nip_fi.mode = colmenis_auth::NipFiMode::Shadow;
             config.nip_fi.communities = crate::nip_fi_config::NipFiCommunities::for_test(
                 &format!("https://{host}"),
                 &["https://issuer.test"],
             );
-            let tenant = buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(community_id),
+            let tenant = colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(community_id),
                 host.clone(),
             );
             let relay_url: nostr::RelayUrl =
@@ -4044,7 +4094,7 @@ mod tests {
     // needing a verifier, making the test self-contained and infrastructure-free.
     #[tokio::test]
     async fn build_router_admin_spa_path_exempt_on_admin_host_denied_on_tenant_host() {
-        use buzz_auth::NipFiMode;
+        use colmenis_auth::NipFiMode;
 
         let admin_dir = tempfile::tempdir().expect("admin bundle dir");
         let web_dir = tempfile::tempdir().expect("public bundle dir");
@@ -4065,21 +4115,22 @@ mod tests {
         config.nip_fi.mode = NipFiMode::DenyProtected;
 
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -4137,7 +4188,7 @@ mod tests {
     // `/feedback` rows to return 503 on the admin host → assertions fire.
     #[tokio::test]
     async fn build_router_admin_spa_full_matrix() {
-        use buzz_auth::NipFiMode;
+        use colmenis_auth::NipFiMode;
 
         // Helper: build a state with a given mode.
         // Returns (state, _admin_dir, _web_dir) — callers must keep the TempDirs
@@ -4164,22 +4215,23 @@ mod tests {
                 crate::nip_fi_core::test_support::any_host("https://relay.example");
 
             let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool =
+                colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .expect("pubsub manager"),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
             let media_storage =
-                buzz_media::MediaStorage::new(&config.media).expect("media storage");
+                colmenis_media::MediaStorage::new(&config.media).expect("media storage");
             let (mut state, _audit_shutdown) = AppState::new(
                 config,
                 db,
@@ -4389,7 +4441,7 @@ mod tests {
     fn guard_rejects_junk_assertion_not_just_absent_header() {
         use crate::nip_fi_core::extract_bearer_token;
         use axum::http::HeaderMap;
-        use buzz_auth::CLIENT_ATTACHED_HEADER;
+        use colmenis_auth::CLIENT_ATTACHED_HEADER;
 
         // Case 1: bare junk value (not Bearer-prefixed).
         let mut headers = HeaderMap::new();
@@ -4514,7 +4566,7 @@ mod tests {
     /// mode, test issuer) and a populated deny map containing `denied_key`.
     async fn nip_fi_deny_state(denied_key: &nostr::PublicKey) -> Arc<AppState> {
         use crate::nip_fi_config::NipFiRelayConfig;
-        use buzz_auth::{
+        use colmenis_auth::{
             FederatedAssertionVerifier, FreshnessClass, HttpJwksFetcher, IssuerCapacity,
             IssuerRegistry, JwksSourceContract, NipFiDenyMap, NipFiMode, ProductionJwksSource,
             TokenClass,
@@ -4527,7 +4579,7 @@ mod tests {
         let jwks_contract =
             JwksSourceContract::new(format!("{DENY_TEST_ISS}/.well-known/jwks.json"), 300, 86400)
                 .expect("valid JWKS contract");
-        let issuer_policy = buzz_auth::IssuerPolicy::new(
+        let issuer_policy = colmenis_auth::IssuerPolicy::new(
             DENY_TEST_ISS.to_owned(),
             vec![DENY_TEST_AUD.to_owned()],
             TokenClass::DedicatedNipFi,
@@ -4540,7 +4592,7 @@ mod tests {
         )
         .expect("valid test issuer policy");
 
-        let jwks_config = buzz_auth::IssuerJwksConfig {
+        let jwks_config = colmenis_auth::IssuerJwksConfig {
             issuer: DENY_TEST_ISS.to_owned(),
             contract: jwks_contract,
         };
@@ -4568,21 +4620,22 @@ mod tests {
             .acquire_timeout(std::time::Duration::from_millis(100))
             .connect_lazy(&config.database_url)
             .expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -4604,9 +4657,9 @@ mod tests {
         };
         let key_source = Arc::new(
             ProductionJwksSource::new(
-                vec![buzz_auth::IssuerJwksConfig {
+                vec![colmenis_auth::IssuerJwksConfig {
                     issuer: DENY_TEST_ISS.to_owned(),
-                    contract: buzz_auth::JwksSourceContract::new(
+                    contract: colmenis_auth::JwksSourceContract::new(
                         format!("{DENY_TEST_ISS}/.well-known/jwks.json"),
                         300,
                         86400,
@@ -4637,7 +4690,7 @@ mod tests {
         let merge_result =
             deny_map.merge_cross_pod_deny(DENY_TEST_ISS, denied_key, until, chrono::Utc::now);
         assert!(
-            matches!(merge_result, buzz_auth::CrossPodMergeResult::Merged),
+            matches!(merge_result, colmenis_auth::CrossPodMergeResult::Merged),
             "deny entry must be inserted for test setup"
         );
         state.nip_fi_deny_map = Some(deny_map);
@@ -4811,7 +4864,7 @@ mod tests {
             let snapshot = snapshotter.snapshot().into_vec();
             let records: Vec<_> = snapshot
                 .iter()
-                .filter(|(key, ..)| key.key().name() == "buzz_nip_fi_shadow_total")
+                .filter(|(key, ..)| key.key().name() == "colmenis_nip_fi_shadow_total")
                 .map(|(key, .., value)| {
                     let labels = format!("{:?}", key.key().labels().collect::<Vec<_>>());
                     (labels, counter(value))
@@ -4819,7 +4872,7 @@ mod tests {
                 .collect();
             let strict: Vec<String> = snapshot
                 .iter()
-                .filter(|(key, ..)| key.key().name() == "buzz_nip_fi_shadow_strict_proof_total")
+                .filter(|(key, ..)| key.key().name() == "colmenis_nip_fi_shadow_strict_proof_total")
                 .flat_map(|(key, .., value)| {
                     let outcome = key.key().labels().find(|l| l.key() == "outcome");
                     let outcome = outcome.map_or("-", |l| l.value()).to_owned();
@@ -4890,8 +4943,8 @@ mod tests {
                 req.body(Body::empty()).unwrap()
             };
             let labels = shadow_matches_off_with_one_record(
-                nip_fi_state(buzz_auth::NipFiMode::Off).await,
-                nip_fi_state(buzz_auth::NipFiMode::Shadow).await,
+                nip_fi_state(colmenis_auth::NipFiMode::Off).await,
+                nip_fi_state(colmenis_auth::NipFiMode::Shadow).await,
                 request,
             )
             .await
@@ -4911,7 +4964,7 @@ mod tests {
     const GUARD_PROTECTED_PATH: &str = "/workflows/wf/runs";
 
     async fn guard_state_with(
-        result: Result<Option<nostr::PublicKey>, buzz_auth::VerifierError>,
+        result: Result<Option<nostr::PublicKey>, colmenis_auth::VerifierError>,
     ) -> (Arc<AppState>, Arc<ScriptedVerifier>) {
         let verifier = Arc::new(ScriptedVerifier::new(result));
         let mut state = (*nip_fi_enforce_state().await).clone();
@@ -4934,7 +4987,7 @@ mod tests {
     // row; deleting the guard's verify call lets the handler answer instead.
     #[tokio::test]
     async fn characterize_guard_verifier_error_classes() {
-        use buzz_auth::VerifierError;
+        use colmenis_auth::VerifierError;
         let rows = [
             (
                 VerifierError::KeySourceUnavailable,
@@ -4975,7 +5028,7 @@ mod tests {
     async fn enforce_guard_denial_is_recorded_once() {
         use crate::nip_fi_shadow::tests::enforce_records;
         let (state, _verifier) =
-            guard_state_with(Err(buzz_auth::VerifierError::InvalidSignatureOrClaims)).await;
+            guard_state_with(Err(colmenis_auth::VerifierError::InvalidSignatureOrClaims)).await;
         let (_resp, lines, counts) = enforce_records(nip_fi_gate_response(
             state,
             GUARD_PROTECTED_PATH,
@@ -5040,7 +5093,7 @@ mod tests {
     #[tokio::test]
     async fn nip_fi_mapped_host_dependency_503_is_not_marked_unresolved() {
         let (state, _verifier) =
-            guard_state_with(Err(buzz_auth::VerifierError::KeySourceUnavailable)).await;
+            guard_state_with(Err(colmenis_auth::VerifierError::KeySourceUnavailable)).await;
         let resp = nip_fi_gate_response(
             state,
             GUARD_PROTECTED_PATH,
@@ -5065,7 +5118,7 @@ mod tests {
     // unserved Host as an `on_failure` error.
     #[test]
     fn relay_response_classifier_skips_only_unresolved_host_denials() {
-        use buzz_auth::DenialClass;
+        use colmenis_auth::DenialClass;
         let classify = |resp: &axum::response::Response| {
             matches!(
                 RelayResponseClassifier.classify_response(resp),

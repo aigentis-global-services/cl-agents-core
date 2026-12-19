@@ -1,6 +1,6 @@
 [package]
-name = "buzz-push-gateway"
-description = "Blind, capability-gated NIP-PL gateway for the Buzz mobile app"
+name = "colmenis-push-gateway"
+description = "Blind, capability-gated NIP-PL gateway for the Colmenis mobile app"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,11 +8,11 @@ license.workspace = true
 repository.workspace = true
 
 [lib]
-name = "buzz_push_gateway"
+name = "colmenis_push_gateway"
 path = "src/lib.rs"
 
 [[bin]]
-name = "buzz-push-gateway"
+name = "colmenis-push-gateway"
 path = "src/main.rs"
 
 [features]
@@ -20,6 +20,7 @@ path = "src/main.rs"
 personal-dev-app-attest = []
 
 [dependencies]
+colmenis-env-compat = { workspace = true }
 aes-gcm = "0.10"
 aws-lc-rs = { version = "1", default-features = false }
 minicbor = { version = "0.25", features = ["std", "half"] }

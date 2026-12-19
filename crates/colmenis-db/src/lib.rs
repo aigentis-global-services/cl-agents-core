@@ -1,6 +1,6 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
-//! buzz-db — Postgres event store for Buzz.
+//! colmenis-db — Postgres event store for Colmenis.
 //!
 //! ## Design invariants
 //! - AUTH events (kind 22242) are never stored — they carry bearer tokens.
@@ -135,7 +135,7 @@ pub struct ReadAt<T> {
     pub read_at: std::time::Instant,
 }
 
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 
 /// Durable NIP-FI verified-profile projection state.
 pub use store::verified_profiles;

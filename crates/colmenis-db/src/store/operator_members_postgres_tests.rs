@@ -2,8 +2,8 @@
 
 use super::{MemberActivity, OperatorChannelRemoval};
 use crate::{Db, DbError};
-use buzz_core::channel::{ChannelType, ChannelVisibility, MemberRole};
-use buzz_core::CommunityId;
+use colmenis_core::channel::{ChannelType, ChannelVisibility, MemberRole};
+use colmenis_core::CommunityId;
 use nostr::Keys;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -20,7 +20,7 @@ impl Fixture {
         let pool = PgPool::connect(&crate::test_support::database_url())
             .await
             .expect("connect to test DB");
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             crate::migration::run_migrations(&pool)
                 .await
                 .expect("migrate test DB");

@@ -1,8 +1,8 @@
-{{- include "buzz.validate" . -}}
+{{- include "colmenis.validate" . -}}
 {{- if .Values.ingress.enabled -}}
-{{- $fullName := include "buzz.fullname" . -}}
+{{- $fullName := include "colmenis.fullname" . -}}
 {{- $svcPort := .Values.service.port -}}
-{{- $defaultHost := include "buzz.relayHost" . -}}
+{{- $defaultHost := include "colmenis.relayHost" . -}}
 {{- $hosts := .Values.ingress.hosts -}}
 {{- if not $hosts -}}
 {{- $hosts = list (dict "host" $defaultHost "paths" (list (dict "path" "/" "pathType" "Prefix"))) -}}
@@ -12,7 +12,7 @@ kind: Ingress
 metadata:
   name: {{ $fullName }}
   labels:
-    {{- include "buzz.labels" . | nindent 4 }}
+    {{- include "colmenis.labels" . | nindent 4 }}
   {{- with .Values.ingress.annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}

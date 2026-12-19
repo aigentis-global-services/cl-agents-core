@@ -1,4 +1,4 @@
-//! Integration tests for buzz-pair-relay.
+//! Integration tests for colmenis-pair-relay.
 //!
 //! Each test spins up a relay on a random port (`:0`), connects one or more
 //! WebSocket clients, and exercises the observable protocol surface.
@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use tokio_tungstenite::{connect_async, tungstenite::Message, MaybeTlsStream, WebSocketStream};
 
-use buzz_pair_relay::{run_server, Relay};
+use colmenis_pair_relay::{run_server, Relay};
 
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 use sha2::{Digest, Sha256};

@@ -29,7 +29,7 @@ pub enum NormalizeRelayUrlError {
 /// the WebSocket scheme, lowercases DNS hosts, folds all loopback spellings to
 /// `127.0.0.1`, removes default ports and a root slash, and preserves non-root
 /// paths and queries. It deliberately is **not** the NIP-42 AUTH comparison
-/// helper in `buzz-auth`: AUTH validation is a security boundary with narrower
+/// helper in `colmenis-auth`: AUTH validation is a security boundary with narrower
 /// equivalence rules and must not be widened by runtime-key canonicalization.
 ///
 /// Connection code may retain the configured URL; this canonical form is for

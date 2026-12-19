@@ -1,6 +1,6 @@
 //! Bounded, primary-only projections of the viewer's canonical memberships.
 
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -128,7 +128,7 @@ impl Db {
             .bind(public)
             .fetch_all(&mut *conn)
             .await?;
-        metrics::histogram!("buzz_membership_snapshot_query_seconds", "mode" => if public {"membership_public"} else {"membership_snapshot"})
+        metrics::histogram!("colmenis_membership_snapshot_query_seconds", "mode" => if public {"membership_public"} else {"membership_snapshot"})
             .record(started.elapsed().as_secs_f64());
         if rows.len() > MAX_CHANNELS {
             return Err(DbError::MembershipSnapshotTooLarge);

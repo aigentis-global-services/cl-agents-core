@@ -4,7 +4,7 @@ use axum::{
     http::Request as HttpRequest,
 };
 use base64::Engine;
-use buzz_core::{
+use colmenis_core::{
     channel::{ChannelType, ChannelVisibility},
     CommunityId,
 };
@@ -32,9 +32,9 @@ impl Fixture {
         let mut state = (*state).clone();
         // Use production after_connect policy (isolation and
         // session timeouts), not raw SQLx pools that mask deployed failures.
-        state.db = production_db(buzz_db::DbConfig::default()).await;
+        state.db = production_db(colmenis_db::DbConfig::default()).await;
         Arc::make_mut(&mut state.config).require_auth_token = true;
-        state.nip98_replay = Arc::new(buzz_pubsub::RedisNip98ReplayGuard::new(
+        state.nip98_replay = Arc::new(colmenis_pubsub::RedisNip98ReplayGuard::new(
             state.redis_pool.clone(),
         ));
         let state = Arc::new(state);
@@ -114,7 +114,7 @@ impl Fixture {
                 self.community,
                 &reply,
                 Some(self.channel),
-                Some(buzz_db::event::ThreadMetadataParams {
+                Some(colmenis_db::event::ThreadMetadataParams {
                     event_id: &reply.id.to_bytes(),
                     event_created_at: ts,
                     channel_id: self.channel,
@@ -202,18 +202,26 @@ impl Fixture {
     }
 }
 
-async fn production_db(config: buzz_db::DbConfig) -> buzz_db::Db {
+async fn production_db(config: colmenis_db::DbConfig) -> colmenis_db::Db {
     production_db_at(crate::test_support::database_url(), config).await
 }
 
 /// [`production_db`] at another URL, such as a proxy in front of the test database.
-async fn production_db_at(database_url: String, mut config: buzz_db::DbConfig) -> buzz_db::Db {
+async fn production_db_at(
+    database_url: String,
+    mut config: colmenis_db::DbConfig,
+) -> colmenis_db::Db {
     config.database_url = database_url;
     config.max_connections = 5;
-    buzz_db::Db::new(&config).await.unwrap()
+    colmenis_db::Db::new(&config).await.unwrap()
 }
 
-async fn private_channel(db: &buzz_db::Db, community: CommunityId, channel: Uuid, owner: &Keys) {
+async fn private_channel(
+    db: &colmenis_db::Db,
+    community: CommunityId,
+    channel: Uuid,
+    owner: &Keys,
+) {
     db.create_channel_with_id(
         community,
         channel,
@@ -582,7 +590,7 @@ async fn private_deletions_reach_only_their_signer_through_windows_and_id_reads(
             .sign_with_keys(&signer)
             .unwrap()
     };
-    let reminder = buzz_core::kind::KIND_EVENT_REMINDER.to_string();
+    let reminder = colmenis_core::kind::KIND_EVENT_REMINDER.to_string();
     let thread_private = deletion(&reply_reaction.id.to_hex(), &reminder);
     let thread_public = deletion(&reply_reaction.id.to_hex(), "7");
     let channel_private = deletion(&root_reaction.id.to_hex(), &reminder);

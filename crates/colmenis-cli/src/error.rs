@@ -18,16 +18,16 @@ pub enum CliError {
     #[error("auth error: {0}")]
     Auth(String),
 
-    /// Nostr key error (NIP-98 signing in `buzz auth`)
+    /// Nostr key error (NIP-98 signing in `colmenis auth`)
     #[error("key error: {0}")]
     Key(String),
 
     /// Relay accepted the event but reported it as superseded by a newer
-    /// head — used by `buzz mem` set/rm to surface NIP-33 LWW conflicts.
+    /// head — used by `colmenis mem` set/rm to surface NIP-33 LWW conflicts.
     #[error("conflict: {0}")]
     Conflict(String),
 
-    /// Requested resource was absent or tombstoned (e.g. `buzz mem get`
+    /// Requested resource was absent or tombstoned (e.g. `colmenis mem get`
     /// for a slug with no head).
     #[error("{0}")]
     NotFound(String),
@@ -52,7 +52,7 @@ pub enum CliError {
     #[error("rate limited: {0}")]
     Throttled(String),
 
-    /// The relay or the Buzz desktop could not be used now (the relay kept
+    /// The relay or the Colmenis desktop could not be used now (the relay kept
     /// closing the WebSocket before sign-in, or the desktop's same-user check
     /// timed out). Nothing was sent, so a later re-run is safe.
     #[error("unavailable: {0}")]

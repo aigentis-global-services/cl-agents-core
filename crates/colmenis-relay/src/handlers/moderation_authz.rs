@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use buzz_core::tenant::TenantContext;
+use colmenis_core::tenant::TenantContext;
 use uuid::Uuid;
 
 use crate::state::AppState;

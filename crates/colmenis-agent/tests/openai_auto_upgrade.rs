@@ -6,7 +6,7 @@
 //!   2. accepts a POST to /responses, replies 200 with a Responses-shaped
 //!      JSON envelope.
 //!
-//! Spawns `buzz-agent` with `provider=openai` + `OPENAI_COMPAT_API=auto`
+//! Spawns `colmenis-agent` with `provider=openai` + `OPENAI_COMPAT_API=auto`
 //! pointed at the fake server, drives one prompt through the ACP wire
 //! protocol, and verifies the prompt completes with `stopReason=end_turn`
 //! — which can only happen if the second (Responses) request succeeded.
@@ -127,24 +127,24 @@ fn spawn_fake_provider() -> (String, Arc<AtomicUsize>, Arc<AtomicUsize>) {
 async fn openai_auto_upgrades_chat_to_responses_on_databricks_signal() {
     let (base_url, chat_hits, resp_hits) = spawn_fake_provider();
 
-    let bin = env!("CARGO_BIN_EXE_buzz-agent");
+    let bin = env!("CARGO_BIN_EXE_colmenis-agent");
     let mut cmd = Command::new(bin);
-    cmd.env("BUZZ_AGENT_PROVIDER", "openai")
+    cmd.env("COLMENIS_AGENT_PROVIDER", "openai")
         .env("OPENAI_COMPAT_API_KEY", "test")
         .env("OPENAI_COMPAT_MODEL", "gpt-5.5")
         .env("OPENAI_COMPAT_BASE_URL", &base_url)
         // No OPENAI_COMPAT_API — must default to "auto" so the upgrade
         // path is enabled.
         .env_remove("OPENAI_COMPAT_API")
-        .env("BUZZ_AGENT_LLM_TIMEOUT_SECS", "5")
-        .env("BUZZ_AGENT_MAX_ROUNDS", "4")
-        .env("BUZZ_AGENT_MCP_INIT_TIMEOUT_SECS", "2")
+        .env("COLMENIS_AGENT_LLM_TIMEOUT_SECS", "5")
+        .env("COLMENIS_AGENT_MAX_ROUNDS", "4")
+        .env("COLMENIS_AGENT_MCP_INIT_TIMEOUT_SECS", "2")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .kill_on_drop(true);
 
-    let mut child = cmd.spawn().expect("spawn buzz-agent");
+    let mut child = cmd.spawn().expect("spawn colmenis-agent");
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
 

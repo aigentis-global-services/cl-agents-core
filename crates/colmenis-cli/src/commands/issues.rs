@@ -1,11 +1,11 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::commands::with_git_provenance;
 use crate::commands::GIT_ORIGIN_CHANNEL_ENV;
 use crate::error::CliError;
 use crate::validate::{read_or_stdin, sdk_err, validate_hex64, validate_repo_id};
-use buzz_sdk::{GitIssueMeta, GitRepoCoord, GitStatusMeta};
+use colmenis_sdk::{GitIssueMeta, GitRepoCoord, GitStatusMeta};
 use nostr::Timestamp;
 use serde::Deserialize;
 
@@ -230,7 +230,7 @@ impl IssueAssignmentOperation {
 }
 
 pub async fn cmd_create_issue(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_owner: &str,
     repo_id: &str,
     subject: &str,
@@ -253,12 +253,12 @@ pub async fn cmd_create_issue(
     };
 
     let builder = with_git_provenance(
-        buzz_sdk::build_git_issue(&repo, subject, &body, &meta).map_err(sdk_err)?,
+        colmenis_sdk::build_git_issue(&repo, subject, &body, &meta).map_err(sdk_err)?,
     )?;
     let event = client.sign_event(builder).await?;
     let event_id = event.id.to_hex();
     let resp = client.submit_event(event).await?;
-    // `link` renders as a rich preview card in Buzz Desktop when included in
+    // `link` renders as a rich preview card in Colmenis Desktop when included in
     // a chat message — agents announce issues with it (see base_prompt.md).
     let link = crate::links::issue_link(&event_id, repo_owner, repo_id);
     crate::client::print_create_response(&resp, "link", &link);
@@ -266,7 +266,7 @@ pub async fn cmd_create_issue(
 }
 
 async fn resolve_issue_repo_target(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_owner: Option<&str>,
     repo_id: Option<&str>,
     channel: Option<&str>,
@@ -283,7 +283,7 @@ async fn resolve_issue_repo_target(
                 .or_else(|| std::env::var(GIT_ORIGIN_CHANNEL_ENV).ok());
             let Some(channel) = channel else {
                 return Err(CliError::Usage(
-                    "provide --repo-owner and --repo-id, or --channel (or set BUZZ_GIT_ORIGIN_CHANNEL_ID)".into(),
+                    "provide --repo-owner and --repo-id, or --channel (or set COLMENIS_GIT_ORIGIN_CHANNEL_ID)".into(),
                 ));
             };
             let resolved = crate::commands::project_channel::resolve_or_ensure_repo_for_channel(
@@ -303,7 +303,7 @@ async fn resolve_issue_repo_target(
 /// Desktop app writes). Clients trust it when signed by the issue author
 /// or repo owner, or when it is a self-assignment.
 pub async fn cmd_assign_issue(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     issue: &str,
     repo_owner: &str,
     repo_id: &str,
@@ -324,7 +324,7 @@ pub async fn cmd_assign_issue(
 
 /// Publish an issue unassignment with the same trust rules as assignment.
 pub async fn cmd_unassign_issue(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     issue: &str,
     repo_owner: &str,
     repo_id: &str,
@@ -345,7 +345,7 @@ pub async fn cmd_unassign_issue(
 
 #[allow(clippy::too_many_arguments)]
 async fn publish_issue_assignment_operation(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     issue: &str,
     repo_owner: &str,
     repo_id: &str,
@@ -373,7 +373,7 @@ async fn publish_issue_assignment_operation(
     let context = issue_assignment_context(client, issue, &repo, &signer, is_self_service).await?;
     let builder = match (operation, is_self_service) {
         (IssueAssignmentOperation::Assign, true) => {
-            buzz_sdk::build_git_issue_assignment_with_prior(
+            colmenis_sdk::build_git_issue_assignment_with_prior(
                 &repo,
                 issue,
                 assignees,
@@ -382,7 +382,7 @@ async fn publish_issue_assignment_operation(
             )
         }
         (IssueAssignmentOperation::Unassign, true) => {
-            buzz_sdk::build_git_issue_unassignment_with_prior(
+            colmenis_sdk::build_git_issue_unassignment_with_prior(
                 &repo,
                 issue,
                 assignees,
@@ -391,10 +391,10 @@ async fn publish_issue_assignment_operation(
             )
         }
         (IssueAssignmentOperation::Assign, false) => {
-            buzz_sdk::build_git_issue_assignment(&repo, issue, assignees, &content)
+            colmenis_sdk::build_git_issue_assignment(&repo, issue, assignees, &content)
         }
         (IssueAssignmentOperation::Unassign, false) => {
-            buzz_sdk::build_git_issue_unassignment(&repo, issue, assignees, &content)
+            colmenis_sdk::build_git_issue_unassignment(&repo, issue, assignees, &content)
         }
     }
     .map(|builder| builder.custom_created_at(Timestamp::from_secs(context.created_at)));
@@ -405,7 +405,7 @@ async fn publish_issue_assignment_operation(
 }
 
 async fn issue_assignment_context(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     issue: &str,
     repo: &GitRepoCoord,
     signer: &str,
@@ -477,7 +477,7 @@ async fn issue_assignment_context(
     Ok(IssueAssignmentContext { created_at, prior })
 }
 
-pub async fn cmd_get_issue(client: &BuzzClient, event: &str) -> Result<(), CliError> {
+pub async fn cmd_get_issue(client: &ColmenisClient, event: &str) -> Result<(), CliError> {
     validate_hex64(event)?;
     let filter = serde_json::json!({
         "kinds": [1621],
@@ -489,7 +489,7 @@ pub async fn cmd_get_issue(client: &BuzzClient, event: &str) -> Result<(), CliEr
 }
 
 pub async fn cmd_list_issues(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     repo_owner: &str,
     repo_id: &str,
     author: Option<&str>,
@@ -523,7 +523,7 @@ pub async fn cmd_list_issues(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_issue_status(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     issue: &str,
     status: &str,
     content: Option<&str>,
@@ -556,7 +556,7 @@ pub async fn cmd_issue_status(
         }
     };
 
-    // Mirrors `buzz patches status`: default a `p` tag to the repo owner
+    // Mirrors `colmenis patches status`: default a `p` tag to the repo owner
     // for discoverability, plus a `--to` escape hatch for the issue author
     // or anyone else who should be notified of the status change.
     let mut recipients = Vec::new();
@@ -581,15 +581,16 @@ pub async fn cmd_issue_status(
         applied_as_commits: vec![],
     };
 
-    let builder =
-        with_git_provenance(buzz_sdk::build_git_status(status, &body, &meta).map_err(sdk_err)?)?;
+    let builder = with_git_provenance(
+        colmenis_sdk::build_git_status(status, &body, &meta).map_err(sdk_err)?,
+    )?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
     println!("{resp}");
     Ok(())
 }
 
-pub async fn dispatch(cmd: crate::IssuesCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::IssuesCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::IssuesCmd;
     match cmd {
         IssuesCmd::Create {

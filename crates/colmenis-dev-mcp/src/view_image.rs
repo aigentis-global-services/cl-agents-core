@@ -268,7 +268,7 @@ fn media_get_event(authority: &str) -> Result<nostr::EventBuilder, String> {
         .map_err(|e| e.to_string())?,
         Tag::parse(["server", authority]).map_err(|e| e.to_string())?,
     ];
-    Ok(EventBuilder::new(Kind::from(24242), "Get buzz-media").tags(tags))
+    Ok(EventBuilder::new(Kind::from(24242), "Get colmenis-media").tags(tags))
 }
 
 fn media_get_header(event: &nostr::Event) -> String {
@@ -281,14 +281,16 @@ fn media_get_header(event: &nostr::Event) -> String {
 
 /// The proof and the federated identity for relay-hosted media, from the
 /// process that holds the key when this one does not
-/// (`BUZZ_CREDENTIAL_PROVIDER`). Fails open like [`relay_media_get_auth`].
+/// (`COLMENIS_CREDENTIAL_PROVIDER`). Fails open like [`relay_media_get_auth`].
 #[cfg(unix)]
 async fn provider_media_auth(url: &reqwest::Url) -> Option<(String, Option<String>)> {
-    use buzz_cli::desktop_provider::{discover, PROVIDER_ENV};
-    if std::env::var_os("BUZZ_PRIVATE_KEY").is_some() || std::env::var_os(PROVIDER_ENV).is_none() {
+    use colmenis_cli::desktop_provider::{discover, PROVIDER_ENV};
+    if std::env::var_os("COLMENIS_PRIVATE_KEY").is_some()
+        || std::env::var_os(PROVIDER_ENV).is_none()
+    {
         return None;
     }
-    let relay = std::env::var("BUZZ_RELAY_URL").ok()?;
+    let relay = std::env::var("COLMENIS_RELAY_URL").ok()?;
     if !is_relay_media_url(url, &reqwest::Url::parse(&relay).ok()?) {
         return None;
     }
@@ -315,7 +317,7 @@ async fn provider_media_auth(url: &reqwest::Url) -> Option<(String, Option<Strin
 /// lookup normalizes Host/RELAY_URL. Explicit non-default ports and IPv6
 /// brackets are preserved; default ports collapse to the bare host.
 fn server_authority(url: &reqwest::Url) -> Option<String> {
-    let authority = buzz_core::tenant::relay_url_authority(url.as_str());
+    let authority = colmenis_core::tenant::relay_url_authority(url.as_str());
     if authority.is_empty() {
         None
     } else {
@@ -324,23 +326,25 @@ fn server_authority(url: &reqwest::Url) -> Option<String> {
 }
 
 /// Mint a `t=get` Authorization header for `url` when it is relay-hosted
-/// media and `BUZZ_PRIVATE_KEY` is available; `None` otherwise.
+/// media and `COLMENIS_PRIVATE_KEY` is available; `None` otherwise.
 ///
 /// Fail-open by design: while the relay's media-read-auth flag is off, an
 /// unauthenticated request still succeeds, so a missing/invalid key degrades
 /// to an unsigned fetch instead of an error. Once the flag is on, the fetch
 /// 403s and the error path below names the missing key.
 fn relay_media_get_auth(url: &reqwest::Url) -> Option<String> {
-    let relay = std::env::var("BUZZ_RELAY_URL").ok()?;
+    let relay = std::env::var("COLMENIS_RELAY_URL").ok()?;
     let relay = reqwest::Url::parse(&relay).ok()?;
     if !is_relay_media_url(url, &relay) {
         return None;
     }
-    let key = std::env::var("BUZZ_PRIVATE_KEY").ok()?;
+    let key = std::env::var("COLMENIS_PRIVATE_KEY").ok()?;
     let keys = match nostr::Keys::parse(&key) {
         Ok(k) => k,
         Err(e) => {
-            tracing::warn!("BUZZ_PRIVATE_KEY invalid; fetching relay media unauthenticated: {e}");
+            tracing::warn!(
+                "COLMENIS_PRIVATE_KEY invalid; fetching relay media unauthenticated: {e}"
+            );
             return None;
         }
     };
@@ -358,15 +362,15 @@ fn relay_media_get_auth(url: &reqwest::Url) -> Option<String> {
 /// environment configures an agent grant for a relay that requires one.
 async fn relay_media_identity() -> Result<Option<String>, ErrorData> {
     let (Ok(relay), Ok(key)) = (
-        std::env::var("BUZZ_RELAY_URL"),
-        std::env::var("BUZZ_PRIVATE_KEY"),
+        std::env::var("COLMENIS_RELAY_URL"),
+        std::env::var("COLMENIS_PRIVATE_KEY"),
     ) else {
         return Ok(None);
     };
     let Ok(keys) = nostr::Keys::parse(&key) else {
         return Ok(None);
     };
-    buzz_cli::agent_grant::assertion_from_env(&relay, &keys)
+    colmenis_cli::agent_grant::assertion_from_env(&relay, &keys)
         .await
         .map(|assertion| assertion.map(|a| format!("Bearer {a}")))
         .map_err(|e| ErrorData::internal_error(format!("federated identity: {e}"), None))
@@ -375,7 +379,7 @@ async fn relay_media_identity() -> Result<Option<String>, ErrorData> {
 /// Fetch an http(s) URL with a streaming read and a hard byte cap.
 /// Refuses up-front if `Content-Length` advertises more than the cap.
 /// Relay-hosted `/media/` URLs get a signed Blossom `t=get` header when
-/// `BUZZ_RELAY_URL` + `BUZZ_PRIVATE_KEY` are configured.
+/// `COLMENIS_RELAY_URL` + `COLMENIS_PRIVATE_KEY` are configured.
 async fn fetch_url(url: &str) -> Result<Vec<u8>, ErrorData> {
     let parsed = reqwest::Url::parse(url)
         .map_err(|e| invalid_params(format!("invalid URL: {url} ({e})")))?;
@@ -390,7 +394,7 @@ async fn fetch_url(url: &str) -> Result<Vec<u8>, ErrorData> {
         .connect_timeout(FETCH_TIMEOUT)
         .timeout(FETCH_TIMEOUT);
     if auth.is_some() {
-        // Do not forward Buzz auth headers to a redirect target. reqwest strips
+        // Do not forward Colmenis auth headers to a redirect target. reqwest strips
         // Authorization cross-host, but `x-auth-tag` is not on reqwest's
         // sensitive-header list.
         client_builder = client_builder.redirect(reqwest::redirect::Policy::none());
@@ -402,7 +406,7 @@ async fn fetch_url(url: &str) -> Result<Vec<u8>, ErrorData> {
     let authed = auth.is_some();
     if let Some(header) = auth {
         req = req.header("Authorization", header);
-        if let Ok(auth_tag) = std::env::var("BUZZ_AUTH_TAG") {
+        if let Ok(auth_tag) = std::env::var("COLMENIS_AUTH_TAG") {
             if !auth_tag.trim().is_empty() {
                 req = req.header("x-auth-tag", auth_tag);
             }
@@ -411,7 +415,7 @@ async fn fetch_url(url: &str) -> Result<Vec<u8>, ErrorData> {
             identity = relay_media_identity().await?;
         }
         if let Some(identity) = identity {
-            req = req.header(buzz_cli::agent_grant::HEADER, identity);
+            req = req.header(colmenis_cli::agent_grant::HEADER, identity);
         }
     }
     let resp = req
@@ -423,7 +427,7 @@ async fn fetch_url(url: &str) -> Result<Vec<u8>, ErrorData> {
         if matches!(status.as_u16(), 401 | 403) && !authed {
             return Err(invalid_params(format!(
                 "fetch {url} returned HTTP {status} — this relay requires authenticated media \
-                 reads; set BUZZ_PRIVATE_KEY (and BUZZ_RELAY_URL) to a member identity"
+                 reads; set COLMENIS_PRIVATE_KEY (and COLMENIS_RELAY_URL) to a member identity"
             )));
         }
         return Err(invalid_params(format!(

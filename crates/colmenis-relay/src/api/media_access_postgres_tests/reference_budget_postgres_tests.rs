@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) async fn run(
     state: &Arc<AppState>,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     host: &str,
     owner: &Keys,
     member: &Keys,
@@ -37,7 +37,7 @@ pub(super) async fn run(
             Tag::parse(["ar", "1"]).unwrap(),
             Tag::parse(["d", &Uuid::new_v4().to_string()]).unwrap(),
             Tag::parse(["h", &channel.to_string()]).unwrap(),
-            Tag::parse(["type", "buzz.task"]).unwrap(),
+            Tag::parse(["type", colmenis_core::wire::TASK_ARTIFACT_TYPE]).unwrap(),
             Tag::parse(["op", "create"]).unwrap(),
             Tag::parse(["title", "Budget fixture"]).unwrap(),
             Tag::parse(["imeta", &format!("x {hash}")]).unwrap(),

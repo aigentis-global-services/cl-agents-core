@@ -2,7 +2,7 @@
 //!
 //! The implicit channel set of a query, from `get_accessible_channel_ids`,
 //! holds only the legacy channel types
-//! ([`buzz_core::channel::LEGACY_CHANNEL_TYPES`]). It leaves out system
+//! ([`colmenis_core::channel::LEGACY_CHANNEL_TYPES`]). It leaves out system
 //! channels (`channel_type = 'system'`, which exist only for access control)
 //! and every type added later. These are **named-only** channels. A filter
 //! adds the named-only channels that the reader can read (member, or open)
@@ -28,7 +28,7 @@ use std::collections::HashSet;
 use nostr::{Alphabet, Filter, SingleLetterTag};
 use uuid::Uuid;
 
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 
 use crate::state::AppState;
 use crate::subscription::SubscriptionScope;
@@ -55,10 +55,10 @@ impl NamedOnlyChannels {
         )
     }
 
-    /// From [`buzz_db::channel_members::get_readable_named_only_channels`],
+    /// From [`colmenis_db::channel_members::get_readable_named_only_channels`],
     /// which says which channels the opt-in may add.
     pub(crate) fn from_readable(
-        rows: &[buzz_db::channel_members::ReadableNamedOnlyChannel],
+        rows: &[colmenis_db::channel_members::ReadableNamedOnlyChannel],
     ) -> Self {
         Self::from_rows(
             rows.iter()
@@ -86,7 +86,7 @@ impl NamedOnlyChannels {
 
     fn push(&mut self, id: Uuid, channel_type: &str, opt_in: bool) {
         self.ids.push(id);
-        if opt_in && channel_type == buzz_core::channel::ChannelType::System.as_str() {
+        if opt_in && channel_type == colmenis_core::channel::ChannelType::System.as_str() {
             self.system.push(id);
         }
     }
@@ -111,8 +111,8 @@ pub(crate) fn filter_is_group_state_only(filter: &Filter) -> bool {
     filter.kinds.as_ref().is_some_and(|kinds| {
         !kinds.is_empty()
             && kinds.iter().all(|kind| {
-                (buzz_core::kind::KIND_NIP29_GROUP_METADATA
-                    ..=buzz_core::kind::KIND_NIP29_GROUP_ROLES)
+                (colmenis_core::kind::KIND_NIP29_GROUP_METADATA
+                    ..=colmenis_core::kind::KIND_NIP29_GROUP_ROLES)
                     .contains(&u32::from(kind.as_u16()))
             })
     })
@@ -199,7 +199,7 @@ fn filter_opts_in(filter: &Filter) -> bool {
         .is_some_and(|values| {
             values
                 .iter()
-                .any(|value| value == buzz_core::channel::ChannelType::System.as_str())
+                .any(|value| value == colmenis_core::channel::ChannelType::System.as_str())
         });
     let creator = filter
         .generic_tags
@@ -315,7 +315,7 @@ pub(crate) async fn readable_named_only_channels_for_filters(
     implicit: &[Uuid],
     cached: Option<&crate::state::ChannelAccess>,
     token_channel_ids: Option<&[Uuid]>,
-) -> Result<NamedOnlyChannels, buzz_db::DbError> {
+) -> Result<NamedOnlyChannels, colmenis_db::DbError> {
     if !filters
         .iter()
         .any(|filter| filter_needs_named_only_channels(filter, implicit))
@@ -328,14 +328,15 @@ pub(crate) async fn readable_named_only_channels_for_filters(
         named.iter().all(|id| ids.contains(id))
     });
     let mut readable = if let Some(cached) = cached {
-        metrics::counter!("buzz_named_only_channel_reads_total", "source" => "cache").increment(1);
+        metrics::counter!("colmenis_named_only_channel_reads_total", "source" => "cache")
+            .increment(1);
         NamedOnlyChannels::from_typed(
             cached
                 .named_only()
                 .map(|(id, channel_type)| (*id, channel_type.as_str())),
         )
     } else {
-        metrics::counter!("buzz_named_only_channel_reads_total", "source" => "db").increment(1);
+        metrics::counter!("colmenis_named_only_channel_reads_total", "source" => "db").increment(1);
         NamedOnlyChannels::from_readable(
             &state
                 .db
@@ -354,7 +355,7 @@ pub(crate) async fn readable_named_only_channels_for_filters(
 /// A request re-checks membership for named channels missing from its first
 /// lookups, and [`super::req::confirm_requested_channel_access`] appends each
 /// confirmed one to the implicit set. Only legacy types
-/// ([`buzz_core::channel::LEGACY_CHANNEL_TYPES`]) may stay there. A named-only
+/// ([`colmenis_core::channel::LEGACY_CHANNEL_TYPES`]) may stay there. A named-only
 /// channel lands in the tail when the reader joins it between the lookups and
 /// the re-check. This moves it to `named_only`, so only the filters that name
 /// it can read it (and, for a system channel, the filters that opt in).
@@ -367,7 +368,7 @@ pub(crate) async fn keep_repaired_named_only_channels_named(
     implicit: &mut Vec<Uuid>,
     repaired_from: usize,
     named_only: &mut NamedOnlyChannels,
-) -> Result<(), buzz_db::DbError> {
+) -> Result<(), colmenis_db::DbError> {
     let Some(repaired) = implicit
         .get(repaired_from..)
         .filter(|tail| !tail.is_empty())
@@ -667,7 +668,7 @@ mod tests {
     #[tokio::test]
     async fn cached_access_answers_named_only_needs_without_a_database_read() {
         let state = crate::state::tests::test_state_with_unreachable_database_url(
-            "postgres://buzz@127.0.0.1:1/buzz",
+            "postgres://colmenis@127.0.0.1:1/colmenis",
         )
         .await;
         let community = CommunityId::from_uuid(Uuid::new_v4());
@@ -675,7 +676,7 @@ mod tests {
         let [stream, member_system, listed_system, unknown] = [(); 4].map(|()| Uuid::new_v4());
         state.seed_member_channels(
             (community, reader.clone()),
-            buzz_db::channel_members::ChannelSet {
+            colmenis_db::channel_members::ChannelSet {
                 implicit: vec![stream],
                 // A member of a listed system channel has it in both halves.
                 named_only: vec![

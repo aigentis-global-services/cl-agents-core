@@ -1,8 +1,8 @@
-const DEFAULT_DATABASE_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1 -- local test-only credentials
+const DEFAULT_DATABASE_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1 -- local test-only credentials
 
 /// Resolve the database URL shared by PostgreSQL-backed unit tests.
 pub(crate) fn database_url() -> String {
-    std::env::var("BUZZ_TEST_DATABASE_URL")
+    std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("TEST_DATABASE_URL"))
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap_or_else(|_| DEFAULT_DATABASE_URL.to_owned())
@@ -187,8 +187,8 @@ fn drop_cluster_object(admin_url: &str, object: &str, statement: String) {
 /// One-session fixture with ordinary triggers disabled, so application
 /// admission is the only community write fence it exercises (as it is in
 /// production after migration 0090). Communities are active, quiescing, fenced.
-pub(crate) async fn admission_fixture() -> (crate::Db, [buzz_core::CommunityId; 3]) {
-    use buzz_core::CommunityId;
+pub(crate) async fn admission_fixture() -> (crate::Db, [colmenis_core::CommunityId; 3]) {
+    use colmenis_core::CommunityId;
     use uuid::Uuid;
 
     let db = crate::Db::new(&crate::DbConfig {
@@ -262,7 +262,10 @@ pub(crate) async fn reject_legacy_sql_fence_predicate(pool: &sqlx::PgPool) -> St
 /// Hold the executor's exclusive lock until a sweep reaches shared admission,
 /// then quiesce in that same transaction before releasing it. The ordinary
 /// second pool keeps lifecycle triggers enabled; the sweep fixture bypasses them.
-pub(crate) async fn fence_while_sweep_waits<F, T>(community: buzz_core::CommunityId, sweep: F) -> T
+pub(crate) async fn fence_while_sweep_waits<F, T>(
+    community: colmenis_core::CommunityId,
+    sweep: F,
+) -> T
 where
     F: std::future::Future<Output = T> + Send + 'static,
     T: Send + 'static,
@@ -318,7 +321,7 @@ where
 #[cfg(test)] // Keep raw fixture SQL visibly test-only to the source-policy scan.
 pub(crate) async fn insert_historical_event(
     pool: &sqlx::PgPool,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     event: &nostr::Event,
     channel: uuid::Uuid,
 ) {
@@ -370,7 +373,7 @@ pub(crate) async fn insert_historical_event(
 #[cfg(test)]
 pub(crate) async fn insert_historical_event_with_thread_metadata(
     pool: &sqlx::PgPool,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     event: &nostr::Event,
     channel: uuid::Uuid,
     meta: crate::event::ThreadMetadataParams<'_>,
@@ -433,7 +436,7 @@ async fn set_deletion_state_in_transaction(
 /// admission must reject new serving writes.
 pub(crate) async fn quiesce_community_for_tests(
     pool: &sqlx::PgPool,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
 ) {
     set_deletion_state(pool, *community.as_uuid(), "quiescing").await;
 }

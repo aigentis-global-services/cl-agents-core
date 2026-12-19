@@ -1,8 +1,8 @@
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
-//! Typed boolean and integer feature flags for Buzz server components.
+//! Typed boolean and integer feature flags for Colmenis server components.
 
-use buzz_core::{CommunityId, PublicKey};
+use colmenis_core::{CommunityId, PublicKey};
 
 pub mod environment;
 pub use environment::{EnvironmentDiagnostic, EnvironmentEvaluator};
@@ -14,11 +14,11 @@ pub use flags::{BooleanFlag, IntegerFlag};
 /// LaunchDarkly-backed evaluator adapter.
 pub mod launchdarkly;
 
-/// Stable targeting context: one Buzz community and an optional actor, or the
+/// Stable targeting context: one Colmenis community and an optional actor, or the
 /// relay process itself.
 ///
 /// Community contexts are the norm, because the same Nostr identity can
-/// participate in multiple isolated Buzz communities. Community-only contexts
+/// participate in multiple isolated Colmenis communities. Community-only contexts
 /// support background and system evaluations that have no actor. The process
 /// context is for settings that belong to the relay process rather than to any
 /// community, such as concurrency caps shared by every community it serves.
@@ -66,13 +66,13 @@ impl EvaluationContext {
 
 /// Evaluates typed feature flags.
 pub trait FlagEvaluator: Send + Sync {
-    /// Resolve a boolean flag for one Buzz evaluation context.
+    /// Resolve a boolean flag for one Colmenis evaluation context.
     ///
     /// Implementations must return [`BooleanFlag::default`] whenever no valid
     /// boolean value is available, including provider absence or failure.
     fn evaluate_bool(&self, flag: BooleanFlag, context: &EvaluationContext) -> bool;
 
-    /// Resolve an integer flag for one Buzz evaluation context.
+    /// Resolve an integer flag for one Colmenis evaluation context.
     ///
     /// Implementations must return [`IntegerFlag::default`] whenever no valid
     /// integer value is available, including provider absence or failure.
@@ -96,7 +96,7 @@ impl FlagEvaluator for StaticEvaluator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::CommunityId;
+    use colmenis_core::CommunityId;
 
     fn community(id: &str) -> CommunityId {
         CommunityId::from_uuid(id.parse().expect("valid community UUID"))

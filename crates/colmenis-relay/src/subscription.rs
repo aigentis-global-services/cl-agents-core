@@ -7,7 +7,7 @@ use dashmap::DashMap;
 use nostr::{Alphabet, Filter, Kind, PublicKey, SingleLetterTag};
 use uuid::Uuid;
 
-use buzz_core::{filter::filters_match, CommunityId, StoredEvent};
+use colmenis_core::{filter::filters_match, CommunityId, StoredEvent};
 
 /// Connection identifier — a UUID assigned to each WebSocket connection.
 pub type ConnId = Uuid;
@@ -332,7 +332,7 @@ impl SubscriptionRegistry {
             .entry(conn_id)
             .or_default()
             .insert(sub_id.clone(), subscription);
-        metrics::gauge!("buzz_subscriptions_active").increment(1.0);
+        metrics::gauge!("colmenis_subscriptions_active").increment(1.0);
 
         for slot in slots {
             self.add_to_slot(community_id, slot, conn_id, &sub_id);
@@ -378,7 +378,7 @@ impl SubscriptionRegistry {
         self.remove_from_index(conn_id, sub_id, &subscription);
         drop(conn_subs);
 
-        metrics::gauge!("buzz_subscriptions_active").decrement(1.0);
+        metrics::gauge!("colmenis_subscriptions_active").decrement(1.0);
         Some(RemovedSubscription {
             community_id: subscription.community_id,
             scope: subscription.topics(),
@@ -397,7 +397,7 @@ impl SubscriptionRegistry {
                     scope: subscription.topics(),
                 });
             }
-            metrics::gauge!("buzz_subscriptions_active").decrement(count as f64);
+            metrics::gauge!("colmenis_subscriptions_active").decrement(count as f64);
         }
         removed
     }
@@ -457,7 +457,7 @@ impl SubscriptionRegistry {
             }
             if removed {
                 conn_subs.remove(&sub_id);
-                metrics::gauge!("buzz_subscriptions_active").decrement(1.0);
+                metrics::gauge!("colmenis_subscriptions_active").decrement(1.0);
             }
             updates.push(ChannelSubscriptionUpdate { sub_id, removed });
         }
@@ -657,7 +657,7 @@ impl SubscriptionRegistry {
 
     /// Snapshot the number of active subscriptions per community.
     ///
-    /// The usage poller sums it into `buzz_total_subscriptions`.
+    /// The usage poller sums it into `colmenis_total_subscriptions`.
     /// Snapshotting avoids gauge drift from mismatched inc/dec across communities.
     pub fn per_community_subscriptions(&self) -> std::collections::HashMap<CommunityId, u64> {
         let mut counts: std::collections::HashMap<CommunityId, u64> =
@@ -890,7 +890,7 @@ fn extract_global_selector_index_keys<'a>(
 fn event_global_selectors(event: &StoredEvent) -> Vec<GlobalSelector> {
     let mut seen = HashSet::new();
     let mut selectors = Vec::new();
-    // Must read `p` tags exactly as `buzz_core::filter::filters_match` does, or
+    // Must read `p` tags exactly as `colmenis_core::filter::filters_match` does, or
     // fan-out silently skips subscriptions that match.
     for tag in event.event.tags.iter() {
         if tag.kind().to_string() != "p" {
@@ -915,8 +915,8 @@ fn test_community() -> CommunityId {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::StoredEvent;
     use chrono::Utc;
+    use colmenis_core::StoredEvent;
     use nostr::{EventBuilder, Keys, Kind, Tag};
     use std::sync::Arc;
     use std::time::{Duration, Instant};
@@ -1741,7 +1741,7 @@ mod tests {
         let registry = SubscriptionRegistry::new();
         let conn_a = Uuid::new_v4();
         let conn_b = Uuid::new_v4();
-        let kind = Kind::Custom(buzz_core::kind::KIND_AGENT_OBSERVER_FRAME as u16);
+        let kind = Kind::Custom(colmenis_core::kind::KIND_AGENT_OBSERVER_FRAME as u16);
         let p_a = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let p_b = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
@@ -1775,7 +1775,7 @@ mod tests {
     fn test_global_selector_index_p_removal_cleanup() {
         let registry = SubscriptionRegistry::new();
         let conn_id = Uuid::new_v4();
-        let kind = Kind::Custom(buzz_core::kind::KIND_AGENT_OBSERVER_FRAME as u16);
+        let kind = Kind::Custom(colmenis_core::kind::KIND_AGENT_OBSERVER_FRAME as u16);
         let p = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let filter = Filter::new().kind(kind).custom_tags(p_tag(), [p]);
         let key = GlobalSelectorIndexKey {
@@ -1812,7 +1812,7 @@ mod tests {
     #[test]
     fn test_global_selector_index_fan_out_targets_matching_author() {
         let registry = SubscriptionRegistry::new();
-        let presence = Kind::Custom(buzz_core::kind::KIND_PRESENCE_UPDATE as u16);
+        let presence = Kind::Custom(colmenis_core::kind::KIND_PRESENCE_UPDATE as u16);
         let alice = Keys::generate();
         let bob = Keys::generate();
         let carol = Keys::generate();
@@ -1860,7 +1860,7 @@ mod tests {
     #[test]
     fn test_global_selector_index_author_removal_paths() {
         let registry = SubscriptionRegistry::new();
-        let presence = Kind::Custom(buzz_core::kind::KIND_PRESENCE_UPDATE as u16);
+        let presence = Kind::Custom(colmenis_core::kind::KIND_PRESENCE_UPDATE as u16);
         let alice = Keys::generate();
         let bob = Keys::generate();
         let conn_id = Uuid::new_v4();
@@ -1908,7 +1908,7 @@ mod tests {
 
     #[test]
     fn index_cleanup_keeps_a_registration_from_another_connection() {
-        let presence = Kind::Custom(buzz_core::kind::KIND_PRESENCE_UPDATE as u16);
+        let presence = Kind::Custom(colmenis_core::kind::KIND_PRESENCE_UPDATE as u16);
         let alice = Keys::generate();
         let channel_id = Uuid::new_v4();
         // (case, filter, channel scope, an event the filter routes)
@@ -2039,7 +2039,7 @@ mod tests {
     #[test]
     fn test_global_selector_index_falls_back_unless_every_filter_is_constrained() {
         let registry = SubscriptionRegistry::new();
-        let presence = Kind::Custom(buzz_core::kind::KIND_PRESENCE_UPDATE as u16);
+        let presence = Kind::Custom(colmenis_core::kind::KIND_PRESENCE_UPDATE as u16);
         let alice = Keys::generate();
         let conn_id = Uuid::new_v4();
 
@@ -2064,7 +2064,7 @@ mod tests {
     #[test]
     fn test_global_selector_index_prefers_p_when_filter_names_both() {
         let registry = SubscriptionRegistry::new();
-        let kind = Kind::Custom(buzz_core::kind::KIND_AGENT_OBSERVER_FRAME as u16);
+        let kind = Kind::Custom(colmenis_core::kind::KIND_AGENT_OBSERVER_FRAME as u16);
         let author = Keys::generate();
         let p = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let conn_id = Uuid::new_v4();
@@ -2104,7 +2104,7 @@ mod tests {
     #[test]
     fn test_global_selector_index_routes_mixed_p_and_author_filters() {
         let registry = SubscriptionRegistry::new();
-        let presence = Kind::Custom(buzz_core::kind::KIND_PRESENCE_UPDATE as u16);
+        let presence = Kind::Custom(colmenis_core::kind::KIND_PRESENCE_UPDATE as u16);
         let alice = Keys::generate();
         let p = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let conn_id = Uuid::new_v4();
@@ -2171,7 +2171,7 @@ mod tests {
         let kinds = [
             Kind::TextNote,
             Kind::Reaction,
-            Kind::Custom(buzz_core::kind::KIND_PRESENCE_UPDATE as u16),
+            Kind::Custom(colmenis_core::kind::KIND_PRESENCE_UPDATE as u16),
         ];
         let authors: Vec<Keys> = (0..3).map(|_| Keys::generate()).collect();
         let author_keys: Vec<PublicKey> = authors.iter().map(Keys::public_key).collect();
@@ -2241,7 +2241,7 @@ mod tests {
     #[test]
     fn test_global_selector_index_kindless_filters_skip_wildcard_scan() {
         let registry = SubscriptionRegistry::new();
-        let presence = Kind::Custom(buzz_core::kind::KIND_PRESENCE_UPDATE as u16);
+        let presence = Kind::Custom(colmenis_core::kind::KIND_PRESENCE_UPDATE as u16);
         let alice = Keys::generate();
         let p = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let mentions = Uuid::new_v4();

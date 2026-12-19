@@ -1,4 +1,4 @@
-use buzz_datastore_tracing::datastore_span;
+use colmenis_datastore_tracing::datastore_span;
 use metrics_util::debugging::{DebugValue, DebuggingRecorder};
 use opentelemetry::trace::{SpanKind, Status, TracerProvider as _};
 use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
@@ -91,7 +91,7 @@ async fn exports_policy_fields_without_error_or_argument_data() {
         .snapshot()
         .into_vec()
         .into_iter()
-        .filter(|(key, ..)| key.key().name() == "buzz_db_operation_duration_seconds")
+        .filter(|(key, ..)| key.key().name() == "colmenis_db_operation_duration_seconds")
         .map(|(key, _, _, value)| {
             let DebugValue::Histogram(samples) = value else {
                 panic!("operation duration must be a histogram");
@@ -136,7 +136,7 @@ async fn exports_policy_fields_without_error_or_argument_data() {
             .iter()
             .map(|attribute| (attribute.key.as_str(), attribute.value.to_string()))
             .collect::<Vec<_>>();
-        assert!(attributes.contains(&("target", "buzz_datastore".to_owned())));
+        assert!(attributes.contains(&("target", "colmenis_datastore".to_owned())));
         assert!(attributes.contains(&("db.system.name", "postgresql".to_owned())));
         assert!(attributes.contains(&("limit", expected_limit.to_string())));
         assert!(!attributes

@@ -7,32 +7,32 @@
 use nostr::nips::nip19::FromBech32;
 
 /// `app.kubernetes.io/managed-by` value: the management marker's identity half.
-pub const MANAGED_BY: &str = "buzz-backend-kubernetes";
+pub const MANAGED_BY: &str = "colmenis-backend-kubernetes";
 
 /// Label key carrying [`MANAGED_BY`].
 pub const LABEL_MANAGED_BY: &str = "app.kubernetes.io/managed-by";
 
 /// Label key carrying [`BINDING_VERSION`] — the marker's schema half.
-pub const LABEL_BINDING_VERSION: &str = "buzz.block.xyz/binding-version";
+pub const LABEL_BINDING_VERSION: &str = "colmenis.ai/binding-version";
 
 /// Schema version of the object layout this provider writes. Bumped when the
 /// pod/Secret shape changes in a way a older provider would mis-handle.
 pub const BINDING_VERSION: &str = "1";
 
 /// Label key: truncated pubkey, the reconciliation and GC selector.
-pub const LABEL_AGENT_PUBKEY: &str = "buzz.block.xyz/agent-pubkey";
+pub const LABEL_AGENT_PUBKEY: &str = "colmenis.ai/agent-pubkey";
 
 /// Annotation key: full pubkey. Load-bearing — the truncated label is
 /// collision-*resistant*, this is what makes it safe (§Deploy State Machine
 /// step 1).
-pub const ANNOTATION_PUBKEY_FULL: &str = "buzz.block.xyz/agent-pubkey-full";
+pub const ANNOTATION_PUBKEY_FULL: &str = "colmenis.ai/agent-pubkey-full";
 
 /// Annotation key: the recorded create-intent fingerprint.
-pub const ANNOTATION_CREATE_INTENT: &str = "buzz.block.xyz/create-intent";
+pub const ANNOTATION_CREATE_INTENT: &str = "colmenis.ai/create-intent";
 
 /// Annotation key: the image reference this generation actually resolved to,
 /// for post-hoc attribution (§Image).
-pub const ANNOTATION_IMAGE: &str = "buzz.block.xyz/image";
+pub const ANNOTATION_IMAGE: &str = "colmenis.ai/image";
 
 /// An agent identity the provider derived itself, plus every name it implies.
 ///
@@ -73,14 +73,14 @@ impl AgentIdentity {
 
     /// Deterministic pod name, also the returned `agent_id`.
     pub fn pod_name(&self) -> String {
-        format!("buzz-agent-{}", &self.pubkey_hex[..12])
+        format!("colmenis-agent-{}", &self.pubkey_hex[..12])
     }
 
     /// Per-attempt Secret name. `generation` is a fresh random token per
     /// create attempt — never reused — which is what makes payload and Secret
     /// atomic at the pod-spec boundary (§K8s Secrets).
     pub fn secret_name(&self, generation: &str) -> String {
-        format!("buzz-agent-{}-{}", &self.pubkey_hex[..12], generation)
+        format!("colmenis-agent-{}-{}", &self.pubkey_hex[..12], generation)
     }
 
     /// Label selector matching this identity's objects *and* our management
@@ -113,7 +113,7 @@ impl AgentIdentity {
 
 /// A fresh generation token: 8 lowercase hex chars from the OS RNG.
 ///
-/// Appears in the Secret name and as `BUZZ_MANAGED_AGENT_START_NONCE`, so the
+/// Appears in the Secret name and as `COLMENIS_MANAGED_AGENT_START_NONCE`, so the
 /// Secret generation and the harness's lifecycle-frame correlator are one
 /// identity (§Launch data tier 3).
 pub fn new_generation() -> String {
@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(id.pod_name(), id.pod_name());
         assert_eq!(
             id.pod_name(),
-            format!("buzz-agent-{}", &id.pubkey_hex()[..12])
+            format!("colmenis-agent-{}", &id.pubkey_hex()[..12])
         );
         assert!(id.pod_name().len() <= 253);
         assert!(id

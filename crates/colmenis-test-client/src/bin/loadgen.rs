@@ -1,20 +1,20 @@
 //! Scenario-driven relay load generator. See `perf/LOADGEN.md`.
 //!
 //! Usage:
-//!   buzz-loadgen seed <scenario.toml>
-//!   buzz-loadgen run <scenario.toml> [--shard i/n] [--report <path>]
-//!   buzz-loadgen teardown <scenario.toml>
+//!   colmenis-loadgen seed <scenario.toml>
+//!   colmenis-loadgen run <scenario.toml> [--shard i/n] [--report <path>]
+//!   colmenis-loadgen teardown <scenario.toml>
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use buzz_test_client::loadgen::{net::Net, run, scenario::Scenario, seed, stats, teardown};
 use clap::{Parser, Subcommand};
+use colmenis_test_client::loadgen::{net::Net, run, scenario::Scenario, seed, stats, teardown};
 
 #[derive(Parser)]
 #[command(
-    name = "buzz-loadgen",
-    about = "Scenario-driven Buzz relay load generator"
+    name = "colmenis-loadgen",
+    about = "Scenario-driven Colmenis relay load generator"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -41,6 +41,7 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     let _ = rustls::crypto::CryptoProvider::install_default(
         rustls::crypto::aws_lc_rs::default_provider(),
     );

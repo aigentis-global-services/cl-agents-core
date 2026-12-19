@@ -10,8 +10,8 @@ podAnnotations:
         "instances": [
           {
             "openmetrics_endpoint": "http://%%host%%:8081/metrics",
-            "service": "buzz-push-gateway",
-            "namespace": "block.buzz_push_gateway",
+            "service": "colmenis-push-gateway",
+            "namespace": "block.colmenis_push_gateway",
             "metrics": ["push_gateway_.*"],
             "histogram_buckets_as_distributions": true,
             "send_distribution_buckets": true,

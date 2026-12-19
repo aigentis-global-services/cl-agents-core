@@ -1,7 +1,7 @@
 //! Setup-mode listener for not-ready agents.
 //!
 //! When the desktop determines an agent is `NotReady` (missing provider,
-//! model, or credentials), it spawns `buzz-acp` with a setup-mode payload
+//! model, or credentials), it spawns `colmenis-acp` with a setup-mode payload
 //! instead of starting the normal agent pool. This module implements that
 //! early-branch path:
 //!
@@ -14,10 +14,10 @@
 //!
 //! # Contract (NON-NEGOTIABLE)
 //!
-//! * **Desktop is the ONLY readiness source.** `buzz-acp` trusts the payload
+//! * **Desktop is the ONLY readiness source.** `colmenis-acp` trusts the payload
 //!   passed by the desktop and does NOT re-derive readiness.
 //! * **Normal startup gains no second readiness path.** The early branch is
-//!   entered only when `BUZZ_ACP_SETUP_PAYLOAD` is set.
+//!   entered only when `COLMENIS_ACP_SETUP_PAYLOAD` is set.
 //! * `spawn_key_refusal`-class identity failures are outside this path: no
 //!   valid key → no safe process to post as the agent.
 //!
@@ -35,7 +35,7 @@
 use std::collections::HashSet;
 
 use anyhow::Result;
-use buzz_core::kind::{
+use colmenis_core::kind::{
     KIND_MEMBER_ADDED_NOTIFICATION, KIND_MEMBER_REMOVED_NOTIFICATION, KIND_STREAM_MESSAGE,
     KIND_STREAM_MESSAGE_EDIT, KIND_WORKFLOW_APPROVAL_REQUESTED,
 };
@@ -52,7 +52,7 @@ use uuid::Uuid;
 /// `RequirementPayload::CliLogin` so the sentinel JSON the desktop parses
 /// contains the exact wire literals the FE expects.
 ///
-/// buzz-acp is a separate crate and must NOT depend on desktop types —
+/// colmenis-acp is a separate crate and must NOT depend on desktop types —
 /// this explicit mirror is the correct pattern (same as the rest of
 /// `RequirementPayload` as "the Rust counterpart to desktop's `Requirement`").
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -81,13 +81,13 @@ use crate::{
 // ── Payload ───────────────────────────────────────────────────────────────────
 
 /// Env var carrying the JSON-encoded setup payload.
-pub(crate) const SETUP_PAYLOAD_ENV_VAR: &str = "BUZZ_ACP_SETUP_PAYLOAD";
+pub(crate) const SETUP_PAYLOAD_ENV_VAR: &str = "COLMENIS_ACP_SETUP_PAYLOAD";
 
 /// A single missing requirement, surface-discriminated so the nudge copy
 /// names exactly what to set and where.
 ///
 /// This is the Rust counterpart to the desktop's `Requirement` type
-/// (`managed_agents/readiness.rs`). Desktop serializes it; `buzz-acp`
+/// (`managed_agents/readiness.rs`). Desktop serializes it; `colmenis-acp`
 /// deserializes and renders copy from it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "surface", rename_all = "snake_case")]
@@ -279,17 +279,17 @@ impl SetupPayload {
             let footer = if has_doctor_requirement {
                 "Open Agent runtimes in Settings, install Git for Windows, then re-check and restart the agent.".to_string()
             } else if all_missing_binary {
-                "Install the missing binary or update PATH, then restart Buzz.".to_string()
+                "Install the missing binary or update PATH, then restart Colmenis.".to_string()
             } else if all_external {
                 // All requirements are external config files — Edit Agent cannot
                 // help. Don't send the user there.
                 "Fix the config file(s) and restart the agent.".to_string()
             } else if any_external {
-                // Mixed: some Buzz-managed fields, some external config.
-                "Open Edit Agent in the Buzz app for the Buzz-managed fields; fix the external CLI config files manually and restart the agent.".to_string()
+                // Mixed: some Colmenis-managed fields, some external config.
+                "Open Edit Agent in the Colmenis app for the Colmenis-managed fields; fix the external CLI config files manually and restart the agent.".to_string()
             } else {
-                // All Buzz-managed — original footer unchanged.
-                "Open Edit Agent in the Buzz app to set these.".to_string()
+                // All Colmenis-managed — original footer unchanged.
+                "Open Edit Agent in the Colmenis app to set these.".to_string()
             };
 
             format!(
@@ -323,16 +323,16 @@ pub(crate) async fn run_setup_listener(mut config: Config, payload: SetupPayload
     tracing::info!(
         agent = %payload.agent_name,
         requirements = payload.requirements.len(),
-        "buzz-acp entering setup mode"
+        "colmenis-acp entering setup mode"
     );
 
     let pubkey_hex = config.keys.public_key().to_hex();
 
-    // Parse BUZZ_AUTH_TAG for relay membership / NIP-OA.
-    let relay_auth_tag: Option<nostr::Tag> = std::env::var("BUZZ_AUTH_TAG")
+    // Parse COLMENIS_AUTH_TAG for relay membership / NIP-OA.
+    let relay_auth_tag: Option<nostr::Tag> = std::env::var("COLMENIS_AUTH_TAG")
         .ok()
         .filter(|s| !s.is_empty())
-        .and_then(|s| buzz_sdk::nip_oa::parse_auth_tag(&s).ok());
+        .and_then(|s| colmenis_sdk::nip_oa::parse_auth_tag(&s).ok());
 
     let startup_watermark: u64 = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -410,7 +410,7 @@ pub(crate) async fn run_setup_listener(mut config: Config, payload: SetupPayload
     let mut nudged_event_ids: HashSet<EventId> = HashSet::new();
 
     loop {
-        let Some(buzz_event) = relay.next_event().await else {
+        let Some(colmenis_event) = relay.next_event().await else {
             tracing::warn!("setup-mode: relay event stream ended — requesting reconnect");
             if let Err(e) = relay.reconnect().await {
                 tracing::error!("setup-mode: relay background task is gone: {e} — exiting");
@@ -419,18 +419,19 @@ pub(crate) async fn run_setup_listener(mut config: Config, payload: SetupPayload
             continue;
         };
 
-        let kind_u32 = buzz_event.event.kind.as_u16() as u32;
+        let kind_u32 = colmenis_event.event.kind.as_u16() as u32;
 
         // Handle membership notifications so we subscribe to new channels
         // and drop removed ones — no session/queue drain needed (no pool).
         if kind_u32 == KIND_MEMBER_ADDED_NOTIFICATION
             || kind_u32 == KIND_MEMBER_REMOVED_NOTIFICATION
         {
-            handle_setup_membership(&mut relay, &buzz_event, &config, &rules, &channel_ids).await;
+            handle_setup_membership(&mut relay, &colmenis_event, &config, &rules, &channel_ids)
+                .await;
             continue;
         }
 
-        if !setup_listener_admits(&buzz_event.event, &pubkey_hex) {
+        if !setup_listener_admits(&colmenis_event.event, &pubkey_hex) {
             continue;
         }
 
@@ -439,7 +440,7 @@ pub(crate) async fn run_setup_listener(mut config: Config, payload: SetupPayload
         // in DMs only owner/siblings get a nudge (fail-closed on unknown type).
         let Some(authorized_event) = authorize_setup_listener_event(
             &mut author_gate_ctx,
-            buzz_event,
+            colmenis_event,
             &config.respond_to,
             &config.respond_to_allowlist,
             &owner_cache,
@@ -499,30 +500,37 @@ async fn nudge_authorized_event(
     keys: &nostr::Keys,
     payload: &SetupPayload,
 ) -> bool {
-    let (buzz_event, effective_author) = authorized_event.into_parts();
+    let (colmenis_event, effective_author) = authorized_event.into_parts();
 
     // Apply channel/kind filter rules.
-    let filter_matched =
-        filter::match_event(&buzz_event.event, buzz_event.channel_id, rules, pubkey_hex)
-            .await
-            .is_some();
+    let filter_matched = filter::match_event(
+        &colmenis_event.event,
+        colmenis_event.channel_id,
+        rules,
+        pubkey_hex,
+    )
+    .await
+    .is_some();
 
-    if !should_nudge_for_event(buzz_event.event.id, filter_matched, nudged_event_ids) {
+    if !should_nudge_for_event(colmenis_event.event.id, filter_matched, nudged_event_ids) {
         return false;
     }
 
     // An edit's nudge follows its original message; resolve it with the same
     // bounded, scoped lookup normal mode uses at admission.
-    let edit =
-        crate::edit_routing::resolve_edit(&buzz_event.event, buzz_event.channel_id, rest_client)
-            .await;
+    let edit = crate::edit_routing::resolve_edit(
+        &colmenis_event.event,
+        colmenis_event.channel_id,
+        rest_client,
+    )
+    .await;
 
     // Build and publish the setup nudge.
     if let Err(e) = publish_setup_nudge(
         publisher,
         keys,
-        buzz_event.channel_id,
-        &buzz_event.event,
+        colmenis_event.channel_id,
+        &colmenis_event.event,
         edit.as_ref(),
         &effective_author,
         payload,
@@ -532,8 +540,8 @@ async fn nudge_authorized_event(
         tracing::warn!("setup-mode: failed to publish nudge: {e}");
     } else {
         tracing::info!(
-            channel_id = %buzz_event.channel_id,
-            event_id = %buzz_event.event.id,
+            channel_id = %colmenis_event.channel_id,
+            event_id = %colmenis_event.event.id,
             "setup-mode: nudge published"
         );
     }
@@ -542,7 +550,7 @@ async fn nudge_authorized_event(
 
 pub(super) async fn authorize_setup_listener_event(
     author_gate: &mut InboundAuthorGate,
-    buzz_event: relay::BuzzEvent,
+    colmenis_event: relay::ColmenisEvent,
     respond_to: &crate::config::RespondTo,
     allowlist: &HashSet<String>,
     owner_cache: &OwnerCache,
@@ -551,7 +559,7 @@ pub(super) async fn authorize_setup_listener_event(
 ) -> Option<AuthorizedListenerEvent> {
     author_gate
         .authorize_listener_event(
-            buzz_event,
+            colmenis_event,
             respond_to,
             allowlist,
             owner_cache,
@@ -634,13 +642,13 @@ fn mentions_rule(kinds: Vec<u32>) -> filter::SubscriptionRule {
 /// teardown — there is no pool.
 async fn handle_setup_membership(
     relay: &mut HarnessRelay,
-    buzz_event: &crate::relay::BuzzEvent,
+    colmenis_event: &crate::relay::ColmenisEvent,
     config: &Config,
     rules: &[filter::SubscriptionRule],
     _initial_channel_ids: &[Uuid],
 ) {
-    let kind_u32 = buzz_event.event.kind.as_u16() as u32;
-    let channel_id = buzz_event.channel_id;
+    let kind_u32 = colmenis_event.event.kind.as_u16() as u32;
+    let channel_id = colmenis_event.channel_id;
 
     if kind_u32 == KIND_MEMBER_ADDED_NOTIFICATION {
         // Subscribe to the newly-joined channel.
@@ -712,7 +720,7 @@ fn build_setup_nudge_event(
             .unwrap_or_else(|| crate::queue::reaction_target_id(triggering_event));
         let anchor_id = nostr::EventId::from_hex(&anchor)
             .map_err(|e| anyhow::anyhow!("invalid nudge anchor event id: {e}"))?;
-        Some(buzz_sdk::ThreadRef {
+        Some(colmenis_sdk::ThreadRef {
             root_event_id: anchor_id,
             parent_event_id: anchor_id,
         })
@@ -720,7 +728,7 @@ fn build_setup_nudge_event(
 
     let body = payload.nudge_body();
 
-    let event_builder = buzz_sdk::build_message(
+    let event_builder = colmenis_sdk::build_message(
         channel_id,
         &body,
         thread_ref.as_ref(),
@@ -781,7 +789,7 @@ mod tests {
     #[test]
     fn setup_payload_deserializes_git_bash_requirement() {
         let payload: SetupPayload = serde_json::from_str(
-            r#"{"agent_name":"Buzz Agent","agent_pubkey":"test","requirements":[{"surface":"git_bash"}]}"#,
+            r#"{"agent_name":"Colmenis Agent","agent_pubkey":"test","requirements":[{"surface":"git_bash"}]}"#,
         )
         .unwrap();
         assert!(matches!(
@@ -803,7 +811,7 @@ mod tests {
         ));
         let body = payload.nudge_body();
         assert!(body.contains("install `buzz-pi-acp` or add it to PATH"));
-        assert!(body.contains("restart Buzz"));
+        assert!(body.contains("restart Colmenis"));
         assert!(!body.contains("Open Edit Agent"));
     }
 
@@ -814,7 +822,7 @@ mod tests {
         let workflow_owner = nostr::Keys::generate().public_key().to_hex();
         let agent = nostr::Keys::generate().public_key().to_hex();
         let channel_id = Uuid::new_v4();
-        let event = relay::BuzzEvent {
+        let event = relay::ColmenisEvent {
             connection_generation: 0,
             channel_id,
             event: crate::author_gate_tests::relay_signed_workflow_dispatch(
@@ -950,7 +958,7 @@ mod tests {
         );
         let authorized = authorize_setup_listener_event(
             &mut gate,
-            relay::BuzzEvent {
+            relay::ColmenisEvent {
                 connection_generation: 0,
                 channel_id,
                 event: edit.clone(),
@@ -1171,7 +1179,7 @@ mod tests {
     #[test]
     fn nudge_body_git_bash_copy_points_to_agent_runtimes() {
         let payload = SetupPayload {
-            agent_name: "Buzz Agent".to_string(),
+            agent_name: "Colmenis Agent".to_string(),
             agent_pubkey: "test".to_string(),
             requirements: vec![RequirementPayload::GitBash],
         };
@@ -1237,7 +1245,7 @@ mod tests {
 
     #[test]
     fn nudge_body_mixed_requirements_uses_split_footer() {
-        // Mixed list: one Buzz-managed env key + one external config invalid.
+        // Mixed list: one Colmenis-managed env key + one external config invalid.
         // Footer must address both sides.
         let payload = SetupPayload {
             agent_name: "Codex".to_string(),
@@ -1261,8 +1269,8 @@ mod tests {
     }
 
     #[test]
-    fn nudge_body_all_buzz_managed_retains_original_footer() {
-        // Pure Buzz-managed requirements → original "Open Edit Agent" footer unchanged.
+    fn nudge_body_all_colmenis_managed_retains_original_footer() {
+        // Pure Colmenis-managed requirements → original "Open Edit Agent" footer unchanged.
         let payload = SetupPayload {
             agent_name: "Fizz".to_string(),
             agent_pubkey: "test".to_string(),
@@ -1272,7 +1280,7 @@ mod tests {
         };
         let body = payload.nudge_body();
         assert!(
-            body.contains("Open Edit Agent in the Buzz app to set these."),
+            body.contains("Open Edit Agent in the Colmenis app to set these."),
             "all-managed nudge must use the original Edit Agent footer; got: {body:?}"
         );
     }
@@ -1418,9 +1426,9 @@ mod tests {
 
     // ── availability round-trip tests ─────────────────────────────────────────
     //
-    // These tests prove the desktop→buzz-acp→sentinel path preserves the
+    // These tests prove the desktop→colmenis-acp→sentinel path preserves the
     // `availability` field. They simulate what actually happens at runtime:
-    // desktop serializes a `cli_login` JSON blob → buzz-acp parses it via
+    // desktop serializes a `cli_login` JSON blob → colmenis-acp parses it via
     // `from_raw_env_value` → `nudge_body()` re-serializes into the sentinel →
     // the sentinel JSON is extracted and checked for the `availability` field.
     //

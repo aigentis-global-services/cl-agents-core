@@ -22,7 +22,7 @@ impl Server {
     fn start_with(meta: Option<Value>, env: &[(&str, &str)]) -> Self {
         let work = tempfile::tempdir().unwrap();
         std::fs::write(work.path().join("fixture.txt"), "sunflower\n").unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_buzz-dev-mcp"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_colmenis-dev-mcp"))
             .current_dir(work.path())
             .envs(env.iter().copied())
             .stdin(Stdio::piped())
@@ -149,7 +149,7 @@ async fn discover_preserves_tools() {
     );
     assert_eq!(
         reply["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
-        "buzz-dev-mcp"
+        "colmenis-dev-mcp"
     );
     server.check_tools_and_shutdown().await;
 }
@@ -182,12 +182,12 @@ async fn view_image_presents_the_agent_identity_to_the_relay_only() {
     let mut server = Server::start_with(
         None,
         &[
-            ("BUZZ_RELAY_URL", &format!("ws://{host}")),
-            ("BUZZ_PRIVATE_KEY", KEY),
-            ("BUZZ_AGENT_GRANT_FILE", grant.to_str().unwrap()),
-            ("BUZZ_FEDERATED_IDENTITY_ADAPTER", "http://127.0.0.1:1"),
+            ("COLMENIS_RELAY_URL", &format!("ws://{host}")),
+            ("COLMENIS_PRIVATE_KEY", KEY),
+            ("COLMENIS_AGENT_GRANT_FILE", grant.to_str().unwrap()),
+            ("COLMENIS_FEDERATED_IDENTITY_ADAPTER", "http://127.0.0.1:1"),
             (
-                "BUZZ_FEDERATED_IDENTITY_ASSERTION_FILE",
+                "COLMENIS_FEDERATED_IDENTITY_ASSERTION_FILE",
                 shared.to_str().unwrap(),
             ),
         ],

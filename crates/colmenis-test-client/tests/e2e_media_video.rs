@@ -6,7 +6,7 @@
 //! # Running
 //!
 //! ```text
-//! cargo test -p buzz-test-client --test e2e_media_video -- --ignored --nocapture
+//! cargo test -p colmenis-test-client --test e2e_media_video -- --ignored --nocapture
 //! ```
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -87,7 +87,7 @@ fn blossom_auth_header(event: &nostr::Event) -> String {
 ///
 /// The trailing `free` box carries a random nonce so every test uploads its own
 /// blob. Tests run in parallel against one relay, and under
-/// `BUZZ_MEDIA_READ_MODE=enforce` any event that publishes a hash records a
+/// `COLMENIS_MEDIA_READ_MODE=enforce` any event that publishes a hash records a
 /// sticky publication marker, even if the event is later rejected. That marker
 /// ends uploader-preview reads of the hash, so a shared blob let one test's
 /// publish turn another test's GET into a 404.
@@ -508,7 +508,7 @@ fn unique_png() -> Vec<u8> {
 #[tokio::test]
 #[ignore]
 async fn test_video_poster_imeta_accepted_via_ws() {
-    use buzz_test_client::BuzzTestClient;
+    use colmenis_test_client::ColmenisTestClient;
 
     let client = http_client();
     let keys = Keys::generate();
@@ -568,7 +568,7 @@ async fn test_video_poster_imeta_accepted_via_ws() {
     assert_eq!(poster_resp.status(), StatusCode::OK, "poster upload failed");
 
     // 4. Send message with imeta referencing both video and poster
-    let mut ws = BuzzTestClient::connect(&relay_ws_url(), &keys)
+    let mut ws = ColmenisTestClient::connect(&relay_ws_url(), &keys)
         .await
         .unwrap();
 
@@ -607,7 +607,7 @@ async fn test_video_poster_imeta_accepted_via_ws() {
 #[tokio::test]
 #[ignore]
 async fn test_video_poster_imeta_rejects_video_as_poster() {
-    use buzz_test_client::BuzzTestClient;
+    use colmenis_test_client::ColmenisTestClient;
 
     let client = http_client();
     let keys = Keys::generate();
@@ -653,7 +653,7 @@ async fn test_video_poster_imeta_rejects_video_as_poster() {
     let video_size = video_desc["size"].as_u64().unwrap();
 
     // 3. Send message with imeta `image` pointing to the VIDEO (not an image)
-    let mut ws = BuzzTestClient::connect(&relay_ws_url(), &keys)
+    let mut ws = ColmenisTestClient::connect(&relay_ws_url(), &keys)
         .await
         .unwrap();
 

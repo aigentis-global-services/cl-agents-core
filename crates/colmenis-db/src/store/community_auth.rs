@@ -3,8 +3,8 @@
 //! Receipts are deployment-global and intentionally survive target deletion:
 //! an operation UUID must never acquire a new meaning after a lost response.
 
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 use serde::Serialize;
 use sqlx::{FromRow, Row};
 use uuid::Uuid;
@@ -169,7 +169,7 @@ impl Db {
         &self,
         host: &str,
     ) -> Result<Option<CommunityAuthPolicy>> {
-        let host = buzz_core::tenant::normalize_host(host);
+        let host = colmenis_core::tenant::normalize_host(host);
         let connection = crate::observability::acquire_writer(
             &self.pool,
             crate::observability::WriterOperation::Authorization,
@@ -359,7 +359,7 @@ impl Db {
         // Lock order: deletion-shared, community row, host lease. Fills take
         // only the shared host lease and never a community row lock. Derive
         // the key from the locked, validated row, not an earlier host snapshot.
-        let lease_host = buzz_core::tenant::normalize_host(&row.try_get::<String, _>("host")?);
+        let lease_host = colmenis_core::tenant::normalize_host(&row.try_get::<String, _>("host")?);
         sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2))")
             .bind(POLICY_LEASE_NAMESPACE)
             .bind(&lease_host)

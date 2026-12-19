@@ -1,12 +1,12 @@
 //! User-deletion routing. The store owns the lock and atomic writes; this module
 //! interprets the saved user inventory, history, and handler results.
 use super::workflow::{decision, invalid, Progress, Step, INITIAL_STAGE};
-use buzz_db::entity_deletion::{
+use colmenis_db::entity_deletion::{
     EntityDeletionStore, EntityLease, EntityRequest, EntityStage, NewEntityStage, NextStage,
     StageTransition,
 };
-use buzz_db::user_deletion::UserDeletionInventory as Inventory;
-use buzz_db::Result;
+use colmenis_db::user_deletion::UserDeletionInventory as Inventory;
+use colmenis_db::Result;
 use uuid::Uuid;
 
 pub(super) struct UserDeletionTransition<'a> {

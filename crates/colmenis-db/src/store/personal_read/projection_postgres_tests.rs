@@ -137,7 +137,7 @@ async fn sidebar_ancestry_fact_matches_shared_nip10_parser() {
     ]);
     for tags in cases {
         let reply =
-            buzz_core::nip10::parse_thread_markers_from_parts(tags.iter().map(Vec::as_slice))
+            colmenis_core::nip10::parse_thread_markers_from_parts(tags.iter().map(Vec::as_slice))
                 .resolve()
                 .is_some();
         sqlx::query("UPDATE events SET tags=$2 WHERE community_id=$1")

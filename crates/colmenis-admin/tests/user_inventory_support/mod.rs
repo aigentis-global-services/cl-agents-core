@@ -11,8 +11,8 @@ async fn workflow_output(url: &str, args: &[&str]) -> Output {
             .arg("user-deletions")
             .args(args)
             .env("DATABASE_URL", url)
-            .env_remove("BUZZ_RELAY_PRIVATE_KEY")
-            .env("BUZZ_DB_POOL_SIZE", "1")
+            .env_remove("COLMENIS_RELAY_PRIVATE_KEY")
+            .env("COLMENIS_DB_POOL_SIZE", "1")
             .kill_on_drop(true)
             .output(),
     )
@@ -56,7 +56,8 @@ pub async fn step_real_workflow_past_gate(url: &str, id: &str) -> Value {
     // Refusing the missing flag must happen before claiming or initializing.
     assert_eq!(workflow_cli(url, &["inspect", id], true).await, approved);
 
-    let path = std::env::temp_dir().join(format!("buzz-cli-rows-{}.ndjson", uuid::Uuid::new_v4()));
+    let path =
+        std::env::temp_dir().join(format!("colmenis-cli-rows-{}.ndjson", uuid::Uuid::new_v4()));
     let report = path.to_str().unwrap();
     workflow_refuses(
         url,

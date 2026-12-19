@@ -3,15 +3,15 @@
 //! The shared search cases in [`search_suite`] run here against Postgres;
 //! the tests below them cover behavior only the Postgres backend has.
 //!
-//! Run through `scripts/postgres-test-run.sh -p buzz-search --tests` for a
+//! Run through `scripts/postgres-test-run.sh -p colmenis-search --tests` for a
 //! fresh desired-state database per test. Outside that lane, point
-//! BUZZ_TEST_DATABASE_URL at a disposable dedicated database; fixtures use
+//! COLMENIS_TEST_DATABASE_URL at a disposable dedicated database; fixtures use
 //! the production migrator and unique community IDs.
 
 mod search_suite;
 
-use buzz_core::CommunityId;
-use buzz_search::{ChannelScope, SearchQuery, SearchService};
+use colmenis_core::CommunityId;
+use colmenis_search::{ChannelScope, SearchQuery, SearchService};
 use search_suite::{
     insert_event, mk_community, rand_bytes32, search_suite_tests, setup, teardown, Backend,
     TEST_DB_URL,
@@ -518,7 +518,8 @@ async fn profile_names_use_verified_name_index() {
         .await
         .expect("analyze heads");
     // One connection, so this backend's statistics hold the search's scans.
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL").unwrap_or_else(|_| TEST_DB_URL.to_string());
+    let url =
+        std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap_or_else(|_| TEST_DB_URL.to_string());
     let pool = PgPoolOptions::new()
         .max_connections(1)
         .connect(&url)
@@ -556,10 +557,11 @@ async fn profile_names_use_verified_name_index() {
     teardown(setup_pool, &schema).await;
 }
 
-/// Connect the way the relay does: [`buzz_search::pool_options`].
+/// Connect the way the relay does: [`colmenis_search::pool_options`].
 async fn search_pool() -> PgPool {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL").unwrap_or_else(|_| TEST_DB_URL.to_string());
-    buzz_search::pool_options()
+    let url =
+        std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap_or_else(|_| TEST_DB_URL.to_string());
+    colmenis_search::pool_options()
         .max_connections(4)
         .connect(&url)
         .await
@@ -603,7 +605,9 @@ async fn await_waiting_searches(pool: &PgPool, want: i64, why: &str) {
 async fn abandon_under_lock<F, Fut>(pool: &PgPool, name: &str, start: F)
 where
     F: Fn() -> Fut,
-    Fut: std::future::Future<Output = Result<buzz_search::SearchResult, buzz_search::SearchError>>,
+    Fut: std::future::Future<
+        Output = Result<colmenis_search::SearchResult, colmenis_search::SearchError>,
+    >,
 {
     let mut lock = pool.begin().await.expect("begin lock");
     sqlx::query("LOCK TABLE events IN ACCESS EXCLUSIVE MODE")
@@ -672,8 +676,8 @@ async fn abandoned_search_cancels_its_statement() {
         until: None,
         page: 1,
         per_page: 10,
-        mode: buzz_search::SearchMode::Prefix,
-        sort: buzz_search::SearchSort::Relevance,
+        mode: colmenis_search::SearchMode::Prefix,
+        sort: colmenis_search::SearchSort::Relevance,
     };
     abandon_under_lock(&pool, "search", || svc.search(&message_query)).await;
     abandon_under_lock(&pool, "search_profile_names", || {
@@ -726,7 +730,7 @@ async fn cancel_signals_only_the_named_backend() {
 
     // A same-pid backend that started at another time (another replica, or a
     // reused pid) is not signalled.
-    let other: Option<bool> = sqlx::query_scalar(buzz_search::cancel::CANCEL_SQL)
+    let other: Option<bool> = sqlx::query_scalar(colmenis_search::cancel::CANCEL_SQL)
         .bind(pid)
         .bind(started_us + 1)
         .fetch_optional(&pool)
@@ -739,7 +743,7 @@ async fn cancel_signals_only_the_named_backend() {
         "an unmatched cancel must not stop the statement"
     );
 
-    let named: Option<bool> = sqlx::query_scalar(buzz_search::cancel::CANCEL_SQL)
+    let named: Option<bool> = sqlx::query_scalar(colmenis_search::cancel::CANCEL_SQL)
         .bind(pid)
         .bind(started_us)
         .fetch_optional(&pool)

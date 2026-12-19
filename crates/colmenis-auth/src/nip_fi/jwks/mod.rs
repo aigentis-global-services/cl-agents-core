@@ -27,8 +27,8 @@
 
 use super::config::MAX_JWKS_KEYS;
 use super::verifier::{AssertionKeySet, IssuerKeySource};
-use buzz_core::network::is_not_global_unicast;
 use chrono::{DateTime, Duration, Utc};
+use colmenis_core::network::is_not_global_unicast;
 use futures_util::StreamExt as _;
 use jsonwebtoken::jwk::JwkSet;
 use sha2::{Digest, Sha256};
@@ -510,7 +510,7 @@ pub enum JwksFetchError {
     KeyCountBoundsViolation,
 }
 
-/// Sealed injection seam for JWKS HTTP fetching. Only types inside `buzz_auth`
+/// Sealed injection seam for JWKS HTTP fetching. Only types inside `colmenis_auth`
 /// may implement it — external types cannot name the private supertrait.
 ///
 /// Raw `fetch_jwks` implementations MUST:
@@ -992,7 +992,7 @@ impl<F> std::fmt::Debug for ProductionJwksSource<F> {
 /// tests. Returns a minimal but valid JWKS document when the toggle is `true`,
 /// and `NetworkError` when `false`.
 ///
-/// This is the only path by which a crate outside `buzz-auth` can build a
+/// This is the only path by which a crate outside `colmenis-auth` can build a
 /// `ProductionJwksSource` with a controllable fetch outcome — `sealed::Sealed`
 /// is crate-private, so downstream crates cannot implement `JwksFetcher`
 /// directly. Because the returned JWKS is real (not a synthetic shortcut), the
@@ -1036,7 +1036,7 @@ impl JwksFetcher for ToggleJwksFetcher {
         _uri: &'a str,
     ) -> impl std::future::Future<Output = Result<String, JwksFetchError>> + Send + 'a {
         // A minimal P-256 JWK.  The coordinates are the same values used in
-        // buzz-auth's own test suite (tests.rs `minimal_jwks_json`).
+        // colmenis-auth's own test suite (tests.rs `minimal_jwks_json`).
         const TOGGLE_JWKS: &str = concat!(
             r#"{"keys":[{"kty":"EC","crv":"P-256","#,
             r#""x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","#,

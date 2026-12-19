@@ -46,7 +46,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 /// Sealing for [`IssuerKeySource`]: only types defined in this crate can name
-/// this private supertrait, so no external `buzz_auth` consumer can implement
+/// this private supertrait, so no external `colmenis_auth` consumer can implement
 /// the key-source trait. Combined with the crate-private [`AssertionKeySet`]
 /// constructor, this makes the accepted issuer→JWKS authority impossible to
 /// synthesize outside the crate's trusted configuration path.
@@ -77,7 +77,7 @@ pub(crate) mod sealed {
 /// even name the constructor, so this fails to compile.
 ///
 /// ```compile_fail
-/// use buzz_auth::AssertionKeySet;
+/// use colmenis_auth::AssertionKeySet;
 /// let _forge = AssertionKeySet::new;
 /// ```
 ///
@@ -130,7 +130,7 @@ impl AssertionKeySet {
 
     /// Test-utils / test-only constructor: same validation as the crate-private
     /// `new`, exposed under the `test-utils` Cargo feature and `cfg(test)` so
-    /// integration tests in dependent crates (e.g., `buzz-relay`) can build
+    /// integration tests in dependent crates (e.g., `colmenis-relay`) can build
     /// snapshots for `StaticIssuerKeySource` without requiring a live JWKS fetch.
     #[cfg(any(test, feature = "test-utils"))]
     pub fn new_for_test(
@@ -185,7 +185,7 @@ impl fmt::Debug for AssertionKeySet {
 /// is a trusted startup act, not per-request input.
 ///
 /// This trait is sealed via a private supertrait, so it cannot be implemented
-/// outside `buzz_auth`. That closes the authority-construction seam: an
+/// outside `colmenis_auth`. That closes the authority-construction seam: an
 /// external consumer cannot supply its own source that returns issuer B's JWKS
 /// labelled as issuer A, because it can neither implement this trait nor build
 /// an [`AssertionKeySet`]. The accepted issuer→JWKS authority is entirely
@@ -195,7 +195,7 @@ impl fmt::Debug for AssertionKeySet {
 /// this trait fails to compile because the private supertrait cannot be named.
 ///
 /// ```compile_fail
-/// use buzz_auth::{AssertionKeySet, IssuerKeySource};
+/// use colmenis_auth::{AssertionKeySet, IssuerKeySource};
 /// struct Forge;
 /// impl IssuerKeySource for Forge {
 ///     fn key_set(&self, _issuer: &str) -> Option<AssertionKeySet> { None }

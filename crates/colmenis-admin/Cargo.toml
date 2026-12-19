@@ -1,26 +1,27 @@
 [package]
-name = "buzz-admin"
+name = "colmenis-admin"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Operator CLI for Buzz relay administration"
+description = "Operator CLI for Colmenis relay administration"
 
 [[bin]]
-name = "buzz-admin"
+name = "colmenis-admin"
 path = "src/main.rs"
 
 [dependencies]
-buzz-db = { workspace = true }
-buzz-deletion = { workspace = true }
-buzz-core = { workspace = true }
-buzz-auth = { workspace = true }
-buzz-pubsub = { workspace = true }
-buzz-search = { workspace = true }
-buzz-audit = { workspace = true }
-buzz-workflow = { workspace = true }
-buzz-media = { workspace = true }
+colmenis-env-compat = { workspace = true }
+colmenis-db = { workspace = true }
+colmenis-deletion = { workspace = true }
+colmenis-core = { workspace = true }
+colmenis-auth = { workspace = true }
+colmenis-pubsub = { workspace = true }
+colmenis-search = { workspace = true }
+colmenis-audit = { workspace = true }
+colmenis-workflow = { workspace = true }
+colmenis-media = { workspace = true }
 nostr = { workspace = true }
 tokio = { workspace = true }
 serde_json = { workspace = true }
@@ -33,7 +34,7 @@ sha2 = { workspace = true }
 # Redis TLS (rediss://, e.g. ElastiCache) uses rustls, which needs a process
 # CryptoProvider installed at startup. The workspace redis TLS feature compiles
 # both aws-lc-rs and ring in transitively, so rustls can't auto-select one — we
-# install ring explicitly in main(). Mirrors buzz-relay's setup.
+# install ring explicitly in main(). Mirrors colmenis-relay's setup.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 tracing = { workspace = true }
 sqlx = { workspace = true }

@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use anyhow::{bail, Result};
-use buzz_db::entity_deletion::{EntityDeletionStore, EntityLease, EntityStage, NextStage};
-use buzz_db::user_deletion::ExecutionMode;
+use colmenis_db::entity_deletion::{EntityDeletionStore, EntityLease, EntityStage, NextStage};
+use colmenis_db::user_deletion::ExecutionMode;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -14,8 +14,8 @@ use crate::{DEFAULT_LEASE_DURATION, HEARTBEAT_INTERVAL};
 
 /// Execution controls for a user deletion or preview.
 pub(super) struct RunOptions {
-    pub db: buzz_db::Db,
-    pub media: Option<std::sync::Arc<buzz_media::MediaStorage>>,
+    pub db: colmenis_db::Db,
+    pub media: Option<std::sync::Arc<colmenis_media::MediaStorage>>,
     pub delete: bool,
     pub row_ids: Option<std::path::PathBuf>,
     pub relay_pubkey: Option<String>,
@@ -62,7 +62,7 @@ pub(super) async fn run(
             request.entity_type
         );
     }
-    buzz_db::user_deletion::UserDeletionInventory::read(&request)?;
+    colmenis_db::user_deletion::UserDeletionInventory::read(&request)?;
     // Preserve opaque account identities in existing inventories. A mode-tagged
     // manifest from an unsupported workflow must never authorize deletion.
     anyhow::ensure!(
@@ -81,7 +81,7 @@ pub(super) async fn run(
         }
     }
     anyhow::ensure!(!options.delete || options.relay_pubkey.is_some(),
-        "delete requires a trusted relay signer for hidden-DM preferences; configure BUZZ_RELAY_PRIVATE_KEY or supply --relay-pubkey");
+        "delete requires a trusted relay signer for hidden-DM preferences; configure COLMENIS_RELAY_PRIVATE_KEY or supply --relay-pubkey");
     let Some(lease) = store
         .claim_for_mode(id, owner, DEFAULT_LEASE_DURATION, options.mode())
         .await?
@@ -98,10 +98,10 @@ pub(super) async fn run(
     finish_claim(result, released)
 }
 
-fn finish_claim(result: Result<i32>, released: buzz_db::Result<bool>) -> Result<i32> {
+fn finish_claim(result: Result<i32>, released: colmenis_db::Result<bool>) -> Result<i32> {
     match (result, released) {
         (Err(error), Err(release_error)) => {
-            // buzz-admin prints Display, so the outer message must include both.
+            // colmenis-admin prints Display, so the outer message must include both.
             let message =
                 format!("{error:#}; also failed to release deletion lease: {release_error}");
             Err(error.context(message))
@@ -221,7 +221,7 @@ mod tests {
         let original = std::io::Error::new(std::io::ErrorKind::BrokenPipe, "handler failed");
         let error = finish_claim(
             Err(original.into()),
-            Err(buzz_db::DbError::InvalidData("release failed".into())),
+            Err(colmenis_db::DbError::InvalidData("release failed".into())),
         )
         .unwrap_err();
         assert_eq!(
@@ -237,7 +237,7 @@ mod tests {
     fn release_failure_after_success_is_not_swallowed() {
         assert!(finish_claim(
             Ok(0),
-            Err(buzz_db::DbError::InvalidData("release failed".into()))
+            Err(colmenis_db::DbError::InvalidData("release failed".into()))
         )
         .is_err());
         assert_eq!(finish_claim(Ok(1), Ok(false)).unwrap(), 1);

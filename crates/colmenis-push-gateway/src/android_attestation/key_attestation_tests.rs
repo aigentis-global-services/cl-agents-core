@@ -17,7 +17,7 @@ use openssl::{
 use std::collections::HashSet;
 
 const NOW: i64 = 1_750_000_000;
-const PACKAGE: &str = "com.example.buzz";
+const PACKAGE: &str = "com.example.colmenis";
 const DIGEST: [u8; 32] = [0xab; 32];
 const BOOT_KEY: [u8; 32] = [0x11; 32];
 const TRANSCRIPT: &[u8] = b"buzz.push.enroll.v1\n{\"challenge\":\"example\"}";

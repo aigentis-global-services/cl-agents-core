@@ -18,7 +18,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -248,9 +248,9 @@ async fn authenticate(
             // A verified agent token gets only NIP-FI's fixed denial, as smart
             // Git transport does, so the response never shows which step refused.
             Some(_) => crate::nip_fi_core::http_denial(if legacy.status().is_server_error() {
-                buzz_auth::DenialClass::AuthorizationUnavailable
+                colmenis_auth::DenialClass::AuthorizationUnavailable
             } else {
-                buzz_auth::DenialClass::AuthorizationDenied
+                colmenis_auth::DenialClass::AuthorizationDenied
             }),
             None => legacy,
         })?;
@@ -326,7 +326,7 @@ async fn authorize_management(
             .get_member_role(community, channel, principal.as_bytes())
             .await
             .map_err(backend)?;
-        if role.is_some_and(|r| r.parse::<buzz_core::channel::MemberRole>().is_ok())
+        if role.is_some_and(|r| r.parse::<colmenis_core::channel::MemberRole>().is_ok())
             && (named_manager(principal)
                 || state
                     .db
@@ -392,7 +392,7 @@ async fn set_default_branch(
     })?;
     let snapshot =
         DefaultBranchSnapshot::load(&state.git_store, &auth.tenant, &owner, repo_name).await?;
-    let serving_write = buzz_deletion::acquire_serving_write(
+    let serving_write = colmenis_deletion::acquire_serving_write(
         &state.db,
         auth.tenant.community(),
         "git_default_branch",

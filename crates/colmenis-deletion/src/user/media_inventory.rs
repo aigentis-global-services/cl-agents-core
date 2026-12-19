@@ -1,6 +1,6 @@
 //! Disposable, bounded in-memory inventory. Never used as a restart journal.
 use anyhow::{bail, Context, Result};
-use buzz_media::{ObjectVersionEntry, ObjectVersionKind};
+use colmenis_media::{ObjectVersionEntry, ObjectVersionKind};
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem::size_of;
 use std::ops::Bound::{Excluded, Included, Unbounded};

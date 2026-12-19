@@ -1,6 +1,6 @@
 //! Use-limited relay invite persistence (v2 opaque tokens).
 //!
-//! Unlike the stateless v1 HMAC invite tokens in `buzz-relay::invite_token`,
+//! Unlike the stateless v1 HMAC invite tokens in `colmenis-relay::invite_token`,
 //! v2 invites are backed by durable rows in `relay_invites`. The table stores
 //! only `SHA-256(code)` — never the reusable bearer secret — so a leaked
 //! database does not immediately yield valid invite codes.
@@ -17,12 +17,12 @@
 //! `FOR UPDATE` serializes concurrent claims for one invite across relay
 //! processes — exactly one claimant can win the final slot.
 
-use buzz_core::invite::{
+use chrono::{DateTime, Utc};
+use colmenis_core::invite::{
     encode_v2_code, hash_v2_code, MAX_INVITE_TTL_SECS, MAX_INVITE_USES, MIN_INVITE_TTL_SECS,
     V2_SECRET_LEN,
 };
-use buzz_datastore_tracing::datastore_span;
-use chrono::{DateTime, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 

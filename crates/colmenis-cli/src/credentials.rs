@@ -8,7 +8,7 @@
 //! code path serves relays with and without NIP-FI.
 //!
 //! [`resolve`] tries each link in order; the first configured link wins. An
-//! explicit key (`--private-key` / `BUZZ_PRIVATE_KEY`) is the first link, so a
+//! explicit key (`--private-key` / `COLMENIS_PRIVATE_KEY`) is the first link, so a
 //! caller that chooses a key always gets that key.
 
 use std::sync::Arc;
@@ -27,17 +27,17 @@ pub use crate::federated_identity::{
 /// Raw credential settings, from flags and the environment.
 #[derive(Default)]
 pub struct Settings {
-    /// `--private-key` / `BUZZ_PRIVATE_KEY`.
+    /// `--private-key` / `COLMENIS_PRIVATE_KEY`.
     pub private_key: Option<String>,
-    /// `--auth-tag` / `BUZZ_AUTH_TAG` (NIP-OA owner attestation).
+    /// `--auth-tag` / `COLMENIS_AUTH_TAG` (NIP-OA owner attestation).
     pub auth_tag: Option<String>,
-    /// `BUZZ_FEDERATED_IDENTITY_TOKEN` (NIP-FA adapter session token).
+    /// `COLMENIS_FEDERATED_IDENTITY_TOKEN` (NIP-FA adapter session token).
     pub federated_identity_token: Option<String>,
-    /// `BUZZ_FEDERATED_IDENTITY_ADAPTER` (NIP-FA adapter base URL).
+    /// `COLMENIS_FEDERATED_IDENTITY_ADAPTER` (NIP-FA adapter base URL).
     pub federated_identity_adapter: Option<String>,
-    /// `BUZZ_AGENT_GRANT_FILE` (an agent's grant, instead of a session token).
+    /// `COLMENIS_AGENT_GRANT_FILE` (an agent's grant, instead of a session token).
     pub agent_grant_file: Option<String>,
-    /// `BUZZ_FEDERATED_IDENTITY_ASSERTION_FILE` (the harness's assertion).
+    /// `COLMENIS_FEDERATED_IDENTITY_ASSERTION_FILE` (the harness's assertion).
     pub assertion_file: Option<String>,
 }
 
@@ -69,13 +69,13 @@ pub struct Credentials {
     local_keys: Option<Keys>,
     auth_tag: Option<AuthTag>,
     evidence: Option<AdapterSession>,
-    /// The Buzz desktop, when it is the link that holds the key.
+    /// The Colmenis desktop, when it is the link that holds the key.
     #[cfg(unix)]
     desktop: Option<Arc<crate::desktop_provider::Provider>>,
 }
 
 /// Walk the credential chain for `relay_url` and return the first link that
-/// applies: the explicit key, then (on Unix) the Buzz desktop through an
+/// applies: the explicit key, then (on Unix) the Colmenis desktop through an
 /// inherited or paired token.
 pub async fn resolve(settings: Settings, relay_url: &str) -> Result<Credentials, CliError> {
     if let Some(credentials) = resolve_explicit(&settings, relay_url)? {
@@ -98,8 +98,8 @@ pub async fn resolve(settings: Settings, relay_url: &str) -> Result<Credentials,
 /// The error for a relay no link serves, naming it and the relays this CLI
 /// is paired for, so a missing `--relay` is plain.
 fn no_credentials(relay_url: &str, paired: &[String]) -> CliError {
-    let fix = "set BUZZ_PRIVATE_KEY, pass --private-key, or run `buzz auth desktop pair` \
-               with Buzz running";
+    let fix = "set COLMENIS_PRIVATE_KEY, pass --private-key, or run `colmenis auth desktop pair` \
+               with Colmenis running";
     #[cfg(unix)]
     let this_one = crate::desktop_provider::provider_relay_url(relay_url)
         .is_ok_and(|relay| paired.contains(&relay));
@@ -109,13 +109,13 @@ fn no_credentials(relay_url: &str, paired: &[String]) -> CliError {
         format!("no credentials for {relay_url}: {fix}")
     } else if this_one {
         format!(
-            "no credentials for {relay_url}: this CLI is paired for it, but no running Buzz \
-             desktop accepts the pairing; open Buzz and retry, or check `buzz auth desktop list`"
+            "no credentials for {relay_url}: this CLI is paired for it, but no running Colmenis \
+             desktop accepts the pairing; open Colmenis and retry, or check `colmenis auth desktop list`"
         )
     } else {
         format!(
-            "no credentials for {relay_url}: this CLI is paired with Buzz only for {}; pass \
-             --relay (or set BUZZ_RELAY_URL) to use a pairing, or {fix}",
+            "no credentials for {relay_url}: this CLI is paired with Colmenis only for {}; pass \
+             --relay (or set COLMENIS_RELAY_URL) to use a pairing, or {fix}",
             paired.join(", ")
         )
     })
@@ -150,14 +150,14 @@ fn ignored_headless_settings(settings: &Settings) -> Option<String> {
     .collect();
     (!ignored.is_empty()).then(|| {
         format!(
-            "warning: the Buzz desktop link supplies this identity's evidence; ignoring {} \
-             (set BUZZ_PRIVATE_KEY to use them)",
+            "warning: the Colmenis desktop link supplies this identity's evidence; ignoring {} \
+             (set COLMENIS_PRIVATE_KEY to use them)",
             ignored.join(" and ")
         )
     })
 }
 
-/// Link 1: an explicit key from `--private-key` or `BUZZ_PRIVATE_KEY`.
+/// Link 1: an explicit key from `--private-key` or `COLMENIS_PRIVATE_KEY`.
 fn explicit_key(
     settings: &Settings,
     evidence: Option<AdapterSession>,
@@ -165,8 +165,8 @@ fn explicit_key(
     let Some(raw) = settings.private_key.as_deref() else {
         return Ok(None);
     };
-    let keys =
-        Keys::parse(raw).map_err(|e| CliError::Key(format!("invalid BUZZ_PRIVATE_KEY: {e}")))?;
+    let keys = Keys::parse(raw)
+        .map_err(|e| CliError::Key(format!("invalid COLMENIS_PRIVATE_KEY: {e}")))?;
     let auth_tag = settings
         .auth_tag
         .as_deref()
@@ -208,24 +208,24 @@ fn evidence_source(
 
 /// Parse and verify a NIP-OA auth tag for `public_key`.
 ///
-/// `BUZZ_AUTH_TAG` is hand-authored configuration, so the unquoted raw
+/// `COLMENIS_AUTH_TAG` is hand-authored configuration, so the unquoted raw
 /// shorthand `[auth,hex,,hex]` is normalized to JSON here — at this input
 /// edge only. The SDK grammar and the `x-auth-tag` wire format stay strict
 /// JSON; all validation and signature verification happen on the strict path.
 fn parse_auth_tag(input: &str, public_key: &PublicKey) -> Result<AuthTag, CliError> {
     let json = crate::normalize_auth_tag_input(input);
-    let tag = buzz_sdk::nip_oa::parse_auth_tag(&json)
-        .map_err(|e| CliError::Auth(format!("BUZZ_AUTH_TAG is malformed: {e}")))?;
-    buzz_sdk::nip_oa::verify_auth_tag(&json, public_key).map_err(|e| {
+    let tag = colmenis_sdk::nip_oa::parse_auth_tag(&json)
+        .map_err(|e| CliError::Auth(format!("COLMENIS_AUTH_TAG is malformed: {e}")))?;
+    colmenis_sdk::nip_oa::verify_auth_tag(&json, public_key).map_err(|e| {
         CliError::Auth(format!(
-            "BUZZ_AUTH_TAG verification failed for pubkey {}: {e}",
+            "COLMENIS_AUTH_TAG verification failed for pubkey {}: {e}",
             public_key.to_hex()
         ))
     })?;
     // Canonical wire form derives from the parsed-and-verified tag
-    // (same shape as buzz-acp's RestClient), never from raw input.
+    // (same shape as colmenis-acp's RestClient), never from raw input.
     let canonical = serde_json::to_string(tag.as_slice())
-        .map_err(|e| CliError::Auth(format!("BUZZ_AUTH_TAG serialization failed: {e}")))?;
+        .map_err(|e| CliError::Auth(format!("COLMENIS_AUTH_TAG serialization failed: {e}")))?;
     Ok(AuthTag {
         tag,
         json: canonical,
@@ -351,7 +351,7 @@ impl Credentials {
         }
     }
 
-    /// Credentials backed by the Buzz desktop: it signs, encrypts and supplies
+    /// Credentials backed by the Colmenis desktop: it signs, encrypts and supplies
     /// NIP-FI evidence; the private key never reaches this process.
     #[cfg(unix)]
     pub(crate) async fn from_desktop(
@@ -415,16 +415,17 @@ impl Credentials {
         }
         let keys = self.local_keys.as_ref().ok_or_else(|| {
             CliError::Auth(
-                "buzz mem needs a local key: set BUZZ_PRIVATE_KEY or pass --private-key".into(),
+                "colmenis mem needs a local key: set COLMENIS_PRIVATE_KEY or pass --private-key"
+                    .into(),
             )
         })?;
-        let k_c = buzz_core::engram::conversation_key(keys.secret_key(), peer);
-        Ok(buzz_core::engram::d_tag(&k_c, slug))
+        let k_c = colmenis_core::engram::conversation_key(keys.secret_key(), peer);
+        Ok(colmenis_core::engram::d_tag(&k_c, slug))
     }
 
     /// A stable, anonymous, relay-scoped id for the GIF provider (see
     /// [`customer_id`]). A link without local key material gets a random
-    /// per-process id instead, as Buzz Desktop does per install.
+    /// per-process id instead, as Colmenis Desktop does per install.
     pub fn relay_scoped_customer_id(&self, relay_url: &str) -> String {
         match self.local_keys.as_ref() {
             Some(keys) => customer_id(keys.secret_key().as_secret_bytes(), relay_url),
@@ -437,7 +438,7 @@ impl Credentials {
         }
     }
 
-    /// Whether the Buzz desktop is the link that holds the key.
+    /// Whether the Colmenis desktop is the link that holds the key.
     pub fn is_desktop(&self) -> bool {
         #[cfg(unix)]
         return self.desktop.is_some();
@@ -473,7 +474,7 @@ impl Credentials {
     }
 
     /// Sign `builder` as this identity. Callers own the tags; auth-tag
-    /// injection is [`crate::client::BuzzClient::sign_event`]'s job.
+    /// injection is [`crate::client::ColmenisClient::sign_event`]'s job.
     pub async fn sign(&self, builder: EventBuilder) -> Result<Event, CliError> {
         self.sign_unsigned(builder.build(self.public_key)).await
     }
@@ -744,8 +745,8 @@ mod tests {
         let owner = Keys::generate();
         let credentials = Credentials::from_keys(agent.clone());
         // NIP-AE: either side of the pair derives the same d tag.
-        let owner_side = buzz_core::engram::d_tag(
-            &buzz_core::engram::conversation_key(owner.secret_key(), &agent.public_key()),
+        let owner_side = colmenis_core::engram::d_tag(
+            &colmenis_core::engram::conversation_key(owner.secret_key(), &agent.public_key()),
             "core",
         );
         assert_eq!(
@@ -866,11 +867,13 @@ mod tests {
             }
         };
         let none = message("http://localhost:3000", &[]);
-        assert!(none.starts_with("no credentials for http://localhost:3000: set BUZZ_PRIVATE_KEY"));
+        assert!(
+            none.starts_with("no credentials for http://localhost:3000: set COLMENIS_PRIVATE_KEY")
+        );
 
         let elsewhere = message("http://localhost:3000", &["wss://team.example/"]);
         assert!(
-            elsewhere.contains("paired with Buzz only for wss://team.example/"),
+            elsewhere.contains("paired with Colmenis only for wss://team.example/"),
             "{elsewhere}"
         );
         assert!(elsewhere.contains("pass --relay"), "{elsewhere}");
@@ -879,7 +882,7 @@ mod tests {
         {
             let here = message("https://team.example", &["wss://team.example/"]);
             assert!(
-                here.contains("no running Buzz desktop accepts the pairing"),
+                here.contains("no running Colmenis desktop accepts the pairing"),
                 "{here}"
             );
         }

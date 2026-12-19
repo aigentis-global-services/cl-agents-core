@@ -22,8 +22,8 @@
 
 use std::collections::BTreeSet;
 
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -110,7 +110,7 @@ pub(crate) async fn refresh_channel_ttls(
                     "error"
                 };
                 metrics::counter!(
-                    "buzz_db_channel_ttl_refresh_failures_total",
+                    "colmenis_db_channel_ttl_refresh_failures_total",
                     "reason" => reason,
                 )
                 .increment(1);

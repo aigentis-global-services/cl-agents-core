@@ -14,14 +14,14 @@
 //! [NIP-FI.md §HTTP ingress, protected surfaces note]
 //!
 //! Authentication is entirely by the signed command JWT verified inside
-//! [`buzz_auth::CommandVerifier::verify`]; no NIP-98 or relay-membership check
+//! [`colmenis_auth::CommandVerifier::verify`]; no NIP-98 or relay-membership check
 //! is performed.
 //!
 //! ## Environment variables
 //!
-//! The command API is enabled when `BUZZ_NIP_FI_MODE` is `enforce` or
+//! The command API is enabled when `COLMENIS_NIP_FI_MODE` is `enforce` or
 //! `shadow` (shadow keeps the deny entry but closes no session).  S4 fields
-//! are read from the same `BUZZ_NIP_FI_ISSUERS` JSON array as the assertion
+//! are read from the same `COLMENIS_NIP_FI_ISSUERS` JSON array as the assertion
 //! policy; in both modes every issuer entry must carry them:
 //!
 //! ```json
@@ -48,7 +48,7 @@ use axum::{
 use serde::Deserialize;
 use tracing::{debug, warn};
 
-use buzz_auth::{
+use colmenis_auth::{
     CommandError, CommandIssuerPolicy, CommandVerifier, IssuerCapacity, JwksFetcher, NipFiDenyMap,
     NipFiMode, ProductionJwksSource,
 };
@@ -168,10 +168,16 @@ pub async fn disconnect(
                 debug!(closed, "nip-fi disconnect: closed sessions");
             }
             let mode = state.config.nip_fi.mode;
-            count_disconnect_event(mode, "buzz_nip_fi_disconnect_total", "admin", "accepted", 1);
+            count_disconnect_event(
+                mode,
+                "colmenis_nip_fi_disconnect_total",
+                "admin",
+                "accepted",
+                1,
+            );
             if !mode.observes_only() {
                 metrics::counter!(
-                    "buzz_nip_fi_sessions_closed_total",
+                    "colmenis_nip_fi_sessions_closed_total",
                     "reason" => "admin_disconnect"
                 )
                 .increment(closed as u64);
@@ -190,7 +196,7 @@ pub async fn disconnect(
                         tracing::warn!("nip-fi: cross-pod propagation publish failed: {e}");
                         count_disconnect_event(
                             mode,
-                            "buzz_nip_fi_disconnect_propagation_failures_total",
+                            "colmenis_nip_fi_disconnect_propagation_failures_total",
                             "admin",
                             "propagation_failure",
                             1,
@@ -206,7 +212,7 @@ pub async fn disconnect(
                 warn!("nip-fi disconnect: deny set full — command rejected, no sessions closed");
                 count_disconnect_event(
                     state.config.nip_fi.mode,
-                    "buzz_nip_fi_disconnect_capacity_rejections_total",
+                    "colmenis_nip_fi_disconnect_capacity_rejections_total",
                     "admin",
                     "capacity",
                     1,
@@ -219,7 +225,7 @@ pub async fn disconnect(
 
 // ── Startup component builder ─────────────────────────────────────────────────
 
-/// Per-issuer command configuration parsed from the `BUZZ_NIP_FI_ISSUERS` JSON.
+/// Per-issuer command configuration parsed from the `COLMENIS_NIP_FI_ISSUERS` JSON.
 ///
 /// In enforce and shadow modes `maximum_command_age_seconds` and
 /// `authorized_principals` are required on every issuer and startup
@@ -238,7 +244,7 @@ pub struct CommandIssuerEnvConfig {
 }
 
 /// The `NipFiDenyMap` + `CommandVerifier` pair built at startup.
-pub struct NipFiCommandComponents<F: JwksFetcher = buzz_auth::HttpJwksFetcher> {
+pub struct NipFiCommandComponents<F: JwksFetcher = colmenis_auth::HttpJwksFetcher> {
     /// The shared deny map consumed by WS admission and S5 HTTP admission.
     pub deny_map: Arc<NipFiDenyMap>,
     /// The command verifier for the `POST /api/nip-fi/disconnect` endpoint.
@@ -249,21 +255,23 @@ pub struct NipFiCommandComponents<F: JwksFetcher = buzz_auth::HttpJwksFetcher> {
 /// channel, so no enforce pod (of any build) ever acts on a shadow command.
 pub fn disconnect_publish_channel(mode: NipFiMode) -> &'static str {
     if mode.observes_only() {
-        buzz_pubsub::conn_control::NIP_FI_SHADOW_DISCONNECT_CHANNEL
+        colmenis_pubsub::conn_control::NIP_FI_SHADOW_DISCONNECT_CHANNEL
     } else {
-        buzz_pubsub::conn_control::NIP_FI_DISCONNECT_CHANNEL
+        colmenis_pubsub::conn_control::NIP_FI_DISCONNECT_CHANNEL
     }
 }
 
 /// Channels this pod receives disconnects on.  Shadow also hears enforce's
 /// real disconnects so its deny record matches.  An enforce pod hears shadow
-/// disconnects only with `accept_shadow` (`BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS`),
+/// disconnects only with `accept_shadow` (`COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS`),
 /// for the deploy that switches shadow → enforce.
 pub fn disconnect_subscribe_channels(
     mode: NipFiMode,
     accept_shadow: bool,
 ) -> &'static [&'static str] {
-    use buzz_pubsub::conn_control::{NIP_FI_DISCONNECT_CHANNEL, NIP_FI_SHADOW_DISCONNECT_CHANNEL};
+    use colmenis_pubsub::conn_control::{
+        NIP_FI_DISCONNECT_CHANNEL, NIP_FI_SHADOW_DISCONNECT_CHANNEL,
+    };
     if mode.observes_only() || accept_shadow {
         &[NIP_FI_DISCONNECT_CHANNEL, NIP_FI_SHADOW_DISCONNECT_CHANNEL]
     } else {
@@ -275,15 +283,17 @@ pub fn disconnect_subscribe_channels(
 /// [`disconnect_subscribe_channels`]: always the enforce store, plus the
 /// shadow store on a shadow pod or with `accept_shadow`.
 pub fn restore_sources(
-    pool: buzz_pubsub::RedisConnection,
+    pool: colmenis_pubsub::RedisConnection,
     mode: NipFiMode,
     accept_shadow: bool,
-) -> Vec<Arc<dyn buzz_auth::CommandReplayGuard>> {
-    let mut sources: Vec<Arc<dyn buzz_auth::CommandReplayGuard>> = vec![Arc::new(
-        buzz_pubsub::RedisCommandReplayGuard::new(pool.clone()),
+) -> Vec<Arc<dyn colmenis_auth::CommandReplayGuard>> {
+    let mut sources: Vec<Arc<dyn colmenis_auth::CommandReplayGuard>> = vec![Arc::new(
+        colmenis_pubsub::RedisCommandReplayGuard::new(pool.clone()),
     )];
     if mode.observes_only() || accept_shadow {
-        sources.push(Arc::new(buzz_pubsub::RedisCommandReplayGuard::shadow(pool)));
+        sources.push(Arc::new(colmenis_pubsub::RedisCommandReplayGuard::shadow(
+            pool,
+        )));
     }
     sources
 }
@@ -300,7 +310,7 @@ pub fn restore_sources(
 /// first failure is returned.
 pub async fn restore_nip_fi_denies(
     state: &crate::state::AppState,
-    sources: &[Arc<dyn buzz_auth::CommandReplayGuard>],
+    sources: &[Arc<dyn colmenis_auth::CommandReplayGuard>],
 ) -> Result<(), &'static str> {
     let Some(deny_map) = state.nip_fi_deny_map.as_deref() else {
         return Ok(());
@@ -315,11 +325,11 @@ pub async fn restore_nip_fi_denies(
 
 async fn merge_stored_denies(
     state: &crate::state::AppState,
-    deny_map: &buzz_auth::NipFiDenyMap,
-    sources: &[Arc<dyn buzz_auth::CommandReplayGuard>],
-    changed: &mut Vec<buzz_pubsub::NipFiDisconnect>,
+    deny_map: &colmenis_auth::NipFiDenyMap,
+    sources: &[Arc<dyn colmenis_auth::CommandReplayGuard>],
+    changed: &mut Vec<colmenis_pubsub::NipFiDisconnect>,
 ) -> Result<(), &'static str> {
-    use buzz_auth::CrossPodMergeResult;
+    use colmenis_auth::CrossPodMergeResult;
     // Keep going past a failure so every reachable target is closed in this
     // pass; the first failure still fails the restore.
     let mut result = Ok(());
@@ -328,18 +338,18 @@ async fn merge_stored_denies(
             let now = chrono::Utc::now();
             let entries = match source.load_denies(&issuer, now).await {
                 Ok(entries) => entries,
-                Err(buzz_auth::LoadDeniesError::Store(_)) => {
+                Err(colmenis_auth::LoadDeniesError::Store(_)) => {
                     result = result.and(Err("store"));
                     continue;
                 }
                 // Apply the records that decoded; the restore still fails.
-                Err(buzz_auth::LoadDeniesError::Unreadable { readable, .. }) => {
+                Err(colmenis_auth::LoadDeniesError::Unreadable { readable, .. }) => {
                     result = result.and(Err("unreadable"));
                     readable
                 }
             };
             for (key, entry) in entries {
-                let message = buzz_pubsub::NipFiDisconnect {
+                let message = colmenis_pubsub::NipFiDisconnect {
                     issuer: issuer.clone(),
                     pubkey_bytes: key.to_bytes().to_vec(),
                     until_unix: entry.until.timestamp(),
@@ -379,9 +389,9 @@ async fn merge_stored_denies(
 /// arrived meanwhile → reopen.  Never returns while the broadcast is open.
 pub async fn run_nip_fi_disconnect_consumer(
     state: Arc<crate::state::AppState>,
-    mut rx: tokio::sync::broadcast::Receiver<buzz_pubsub::NipFiDisconnect>,
-    mut subscription: tokio::sync::watch::Receiver<buzz_pubsub::NipFiSubscription>,
-    sources: Vec<Arc<dyn buzz_auth::CommandReplayGuard>>,
+    mut rx: tokio::sync::broadcast::Receiver<colmenis_pubsub::NipFiDisconnect>,
+    mut subscription: tokio::sync::watch::Receiver<colmenis_pubsub::NipFiSubscription>,
+    sources: Vec<Arc<dyn colmenis_auth::CommandReplayGuard>>,
 ) {
     use tokio::sync::broadcast::error::{RecvError, TryRecvError};
     let mode = state.config.nip_fi.mode;
@@ -403,7 +413,7 @@ pub async fn run_nip_fi_disconnect_consumer(
         };
         // Restore; retry while the subscription stays the same.
         while let Err(reason) = restore_nip_fi_denies(&state, &sources).await {
-            metrics::counter!("buzz_nip_fi_deny_restore_failures_total", "reason" => reason)
+            metrics::counter!("colmenis_nip_fi_deny_restore_failures_total", "reason" => reason)
                 .increment(1);
             tracing::warn!(
                 reason,
@@ -423,7 +433,7 @@ pub async fn run_nip_fi_disconnect_consumer(
                             }
                         }
                         Err(RecvError::Lagged(n)) => {
-                            count_disconnect_event(mode, "buzz_nip_fi_disconnect_lag_total", "cross_pod", "lag", n);
+                            count_disconnect_event(mode, "colmenis_nip_fi_disconnect_lag_total", "cross_pod", "lag", n);
                             continue 'generation;
                         }
                         Err(RecvError::Closed) => return,
@@ -446,7 +456,7 @@ pub async fn run_nip_fi_disconnect_consumer(
                 Err(TryRecvError::Lagged(n)) => {
                     count_disconnect_event(
                         mode,
-                        "buzz_nip_fi_disconnect_lag_total",
+                        "colmenis_nip_fi_disconnect_lag_total",
                         "cross_pod",
                         "lag",
                         n,
@@ -469,7 +479,7 @@ pub async fn run_nip_fi_disconnect_consumer(
                         }
                     }
                     Err(RecvError::Lagged(n)) => {
-                        count_disconnect_event(mode, "buzz_nip_fi_disconnect_lag_total", "cross_pod", "lag", n);
+                        count_disconnect_event(mode, "colmenis_nip_fi_disconnect_lag_total", "cross_pod", "lag", n);
                         tracing::warn!("NIP-FI disconnect consumer lagged by {n} messages; restoring");
                         continue 'generation;
                     }
@@ -497,14 +507,14 @@ fn retained(result: NipFiDisconnectApplyResult) -> bool {
     !matches!(
         result,
         NipFiDisconnectApplyResult::Applied(
-            buzz_auth::CrossPodMergeResult::CapacityExceeded
-                | buzz_auth::CrossPodMergeResult::ShardPoisoned
+            colmenis_auth::CrossPodMergeResult::CapacityExceeded
+                | colmenis_auth::CrossPodMergeResult::ShardPoisoned
         )
     )
 }
 
 /// Count a disconnect-path event on its `real` counter, or in shadow on
-/// `buzz_nip_fi_shadow_disconnect_total{route, outcome}` instead, so a
+/// `colmenis_nip_fi_shadow_disconnect_total{route, outcome}` instead, so a
 /// shadow pod never moves an enforce disconnect metric.
 pub fn count_disconnect_event(
     mode: NipFiMode,
@@ -515,7 +525,7 @@ pub fn count_disconnect_event(
 ) {
     if mode.observes_only() {
         let labels = [("route", route), ("outcome", outcome)];
-        metrics::counter!("buzz_nip_fi_shadow_disconnect_total", &labels).increment(n);
+        metrics::counter!("colmenis_nip_fi_shadow_disconnect_total", &labels).increment(n);
     } else {
         metrics::counter!(real).increment(n);
     }
@@ -524,13 +534,13 @@ pub fn count_disconnect_event(
 /// Command replay guard for this pod.  Shadow claims under its own key
 /// prefix, so a shadow accept never uses up the enforce claim.
 pub fn command_replay_guard(
-    pool: buzz_pubsub::RedisConnection,
+    pool: colmenis_pubsub::RedisConnection,
     mode: NipFiMode,
-) -> Arc<dyn buzz_auth::CommandReplayGuard> {
+) -> Arc<dyn colmenis_auth::CommandReplayGuard> {
     if mode.observes_only() {
-        Arc::new(buzz_pubsub::RedisCommandReplayGuard::shadow(pool))
+        Arc::new(colmenis_pubsub::RedisCommandReplayGuard::shadow(pool))
     } else {
-        Arc::new(buzz_pubsub::RedisCommandReplayGuard::new(pool))
+        Arc::new(colmenis_pubsub::RedisCommandReplayGuard::new(pool))
     }
 }
 
@@ -547,17 +557,19 @@ pub enum NipFiDisconnectApplyResult {
     /// ceiling is not a rejection: it is clamped to the ceiling and applied.
     Rejected,
     /// Message was applied; carries the map's merge result.
-    Applied(buzz_auth::CrossPodMergeResult),
+    Applied(colmenis_auth::CrossPodMergeResult),
 }
 
-/// Build the [`buzz_pubsub::NipFiDisconnect`] bus message from a successfully
+/// Build the [`colmenis_pubsub::NipFiDisconnect`] bus message from a successfully
 /// verified command.
 ///
 /// This is the single publisher mapping — the HTTP success path calls this
 /// function to ensure the nanos precision is always captured correctly.
 /// Reverting either the seconds or the nanos field must red the round-trip oracle.
-pub fn nip_fi_disconnect_message(cmd: &buzz_auth::CommandResult) -> buzz_pubsub::NipFiDisconnect {
-    buzz_pubsub::NipFiDisconnect {
+pub fn nip_fi_disconnect_message(
+    cmd: &colmenis_auth::CommandResult,
+) -> colmenis_pubsub::NipFiDisconnect {
+    colmenis_pubsub::NipFiDisconnect {
         issuer: cmd.caller_iss.clone(),
         pubkey_bytes: cmd.target_pubkey.to_bytes().to_vec(),
         until_unix: cmd.until.timestamp(),
@@ -581,7 +593,7 @@ pub fn nip_fi_disconnect_message(cmd: &buzz_auth::CommandResult) -> buzz_pubsub:
 /// `now` is passed explicitly so tests can supply controlled timestamps.
 pub fn apply_nip_fi_disconnect(
     state: &crate::state::AppState,
-    message: &buzz_pubsub::NipFiDisconnect,
+    message: &colmenis_pubsub::NipFiDisconnect,
     now: impl Fn() -> chrono::DateTime<chrono::Utc>,
 ) -> NipFiDisconnectApplyResult {
     let result = merge_nip_fi_disconnect(state, message, now);
@@ -594,7 +606,7 @@ pub fn apply_nip_fi_disconnect(
 /// Validate, clamp and merge one disconnect into the deny map; closes nothing.
 fn merge_nip_fi_disconnect(
     state: &crate::state::AppState,
-    message: &buzz_pubsub::NipFiDisconnect,
+    message: &colmenis_pubsub::NipFiDisconnect,
     now: impl Fn() -> chrono::DateTime<chrono::Utc>,
 ) -> NipFiDisconnectApplyResult {
     let deny_map = match state.nip_fi_deny_map.as_deref() {
@@ -660,9 +672,9 @@ fn merge_nip_fi_disconnect(
         until = until.min(ceiling);
     }
 
-    let entry = buzz_auth::DenyEntry {
+    let entry = colmenis_auth::DenyEntry {
         until,
-        scope: buzz_auth::DenyScope::from_revoke_through(message.revoke_through),
+        scope: colmenis_auth::DenyScope::from_revoke_through(message.revoke_through),
     };
     NipFiDisconnectApplyResult::Applied(deny_map.merge_cross_pod_deny(
         &message.issuer,
@@ -677,10 +689,10 @@ fn merge_nip_fi_disconnect(
 /// entry the deny map holds for it.
 fn close_nip_fi_sessions(
     state: &crate::state::AppState,
-    message: &buzz_pubsub::NipFiDisconnect,
+    message: &colmenis_pubsub::NipFiDisconnect,
     reason: &str,
 ) {
-    let command = buzz_auth::DenyScope::from_revoke_through(message.revoke_through);
+    let command = colmenis_auth::DenyScope::from_revoke_through(message.revoke_through);
     let scope = match (
         state.nip_fi_deny_map.as_deref(),
         nostr::PublicKey::from_slice(&message.pubkey_bytes),
@@ -712,10 +724,10 @@ fn close_nip_fi_sessions(
 /// `UnknownIssuer`, and log/metric the failsafe outcomes.
 fn close_after_merge(
     state: &crate::state::AppState,
-    message: &buzz_pubsub::NipFiDisconnect,
-    merge_result: buzz_auth::CrossPodMergeResult,
+    message: &colmenis_pubsub::NipFiDisconnect,
+    merge_result: colmenis_auth::CrossPodMergeResult,
 ) {
-    use buzz_auth::CrossPodMergeResult;
+    use colmenis_auth::CrossPodMergeResult;
     let mode = state.config.nip_fi.mode;
     // What a capacity or poison failsafe does to targeted sessions here.
     let action = if mode.observes_only() {
@@ -736,7 +748,7 @@ fn close_after_merge(
                 "nip-fi cross-pod: deny set full for issuer — no map entry (capacity miss; issuer re-push is the recovery path)"
             );
             close_nip_fi_sessions(state, message, "capacity-exceeded");
-            let real = "buzz_nip_fi_cross_pod_capacity_exceeded_total";
+            let real = "colmenis_nip_fi_cross_pod_capacity_exceeded_total";
             count_disconnect_event(mode, real, "cross_pod", "capacity", 1);
         }
         CrossPodMergeResult::ShardPoisoned => {
@@ -745,7 +757,7 @@ fn close_after_merge(
                 "nip-fi cross-pod: issuer shard is poisoned (fail-closed)"
             );
             close_nip_fi_sessions(state, message, "poisoned shard failsafe");
-            let real = "buzz_nip_fi_cross_pod_shard_poison_total";
+            let real = "colmenis_nip_fi_cross_pod_shard_poison_total";
             count_disconnect_event(mode, real, "cross_pod", "poison", 1);
         }
     }
@@ -761,7 +773,7 @@ fn close_after_merge(
 /// `issuer_command_configs` must be in the same order as `registry.all_policies()`.
 pub fn build_nip_fi_command_components<F: JwksFetcher>(
     mode: NipFiMode,
-    registry: &buzz_auth::IssuerRegistry,
+    registry: &colmenis_auth::IssuerRegistry,
     key_source: Arc<ProductionJwksSource<F>>,
     issuer_command_configs: &[(String, CommandIssuerEnvConfig)],
 ) -> Result<Option<NipFiCommandComponents<F>>, String> {
@@ -872,7 +884,7 @@ pub fn install_nip_fi_command_components<F: JwksFetcher>(
     deny_map_slot: &mut Option<Arc<NipFiDenyMap>>,
     command_verifier_slot: &mut Option<Arc<CommandVerifier<Arc<ProductionJwksSource<F>>>>>,
     mode: NipFiMode,
-    registry: &buzz_auth::IssuerRegistry,
+    registry: &colmenis_auth::IssuerRegistry,
     key_source: Arc<ProductionJwksSource<F>>,
     command_configs: &[(String, CommandIssuerEnvConfig)],
 ) -> Result<NipFiCommandStartupReport, String> {
@@ -1026,7 +1038,7 @@ mod tests {
     /// `503` plain responses have the spec-exact body.
     #[test]
     fn deny_set_full_response_body_is_spec_exact() {
-        use buzz_auth::CommandError;
+        use colmenis_auth::CommandError;
         let body = CommandError::DenySetFull.response_body();
         assert_eq!(
             body, "deny set full\n",
@@ -1053,7 +1065,7 @@ mod route_integration_tests {
         body::Body,
         http::{Request, StatusCode},
     };
-    use buzz_auth::{
+    use colmenis_auth::{
         CommandIssuerPolicy, CommandVerifier, IssuerCapacity, IssuerRegistry, NipFiDenyMap,
         ProductionJwksSource, CLIENT_ATTACHED_HEADER,
     };
@@ -1095,12 +1107,12 @@ mod route_integration_tests {
         }
     }
 
-    fn test_issuer_policy() -> buzz_auth::IssuerPolicy {
+    fn test_issuer_policy() -> colmenis_auth::IssuerPolicy {
         issuer_policy(TEST_ISS)
     }
 
-    fn issuer_policy(iss: &str) -> buzz_auth::IssuerPolicy {
-        use buzz_auth::{FreshnessClass, IssuerPolicy, JwksSourceContract, TokenClass};
+    fn issuer_policy(iss: &str) -> colmenis_auth::IssuerPolicy {
+        use colmenis_auth::{FreshnessClass, IssuerPolicy, JwksSourceContract, TokenClass};
         let contract = JwksSourceContract::new(format!("{iss}/.well-known/jwks.json"), 300, 86400)
             .expect("valid JWKS contract");
         IssuerPolicy::new(
@@ -1117,12 +1129,12 @@ mod route_integration_tests {
         .expect("valid issuer policy")
     }
 
-    fn test_jwks_config() -> buzz_auth::IssuerJwksConfig {
+    fn test_jwks_config() -> colmenis_auth::IssuerJwksConfig {
         jwks_config(TEST_ISS)
     }
 
-    fn jwks_config(iss: &str) -> buzz_auth::IssuerJwksConfig {
-        use buzz_auth::{IssuerJwksConfig, JwksSourceContract};
+    fn jwks_config(iss: &str) -> colmenis_auth::IssuerJwksConfig {
+        use colmenis_auth::{IssuerJwksConfig, JwksSourceContract};
         let contract = JwksSourceContract::new(format!("{iss}/.well-known/jwks.json"), 300, 86400)
             .expect("valid JWKS contract");
         IssuerJwksConfig {
@@ -1172,21 +1184,22 @@ mod route_integration_tests {
         use crate::state::AppState;
 
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -1203,7 +1216,7 @@ mod route_integration_tests {
         // Wire NIP-FI S4 components.
         let jwks_configs = vec![test_jwks_config()];
         let key_source = Arc::new(
-            ProductionJwksSource::new(jwks_configs, buzz_auth::HttpJwksFetcher::new())
+            ProductionJwksSource::new(jwks_configs, colmenis_auth::HttpJwksFetcher::new())
                 .expect("key source"),
         );
         // Seed the snapshot without making an HTTP request.
@@ -1233,7 +1246,8 @@ mod route_integration_tests {
 
         state.nip_fi_deny_map = Some(Arc::clone(&deny_map));
         state.nip_fi_command_verifier = Some(verifier);
-        state.nip_fi_command_replay = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        state.nip_fi_command_replay =
+            Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         state
     }
 
@@ -1272,21 +1286,21 @@ mod route_integration_tests {
         let no_verifier_state = {
             let config = crate::config::Config::for_test();
             let pool = sqlx::PgPool::connect_lazy(&config.database_url).unwrap();
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).unwrap();
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).unwrap();
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .unwrap(),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
-            let media_storage = buzz_media::MediaStorage::new(&config.media).unwrap();
+            let media_storage = colmenis_media::MediaStorage::new(&config.media).unwrap();
             let (state, _) = crate::state::AppState::new(
                 config,
                 db,
@@ -1523,7 +1537,7 @@ mod route_integration_tests {
         use super::apply_nip_fi_disconnect;
         use super::NipFiDisconnectApplyResult;
         use crate::state::CommunityConnectionControl;
-        use buzz_auth::CrossPodMergeResult;
+        use colmenis_auth::CrossPodMergeResult;
         use tokio_util::sync::CancellationToken;
 
         let state = {
@@ -1531,21 +1545,21 @@ mod route_integration_tests {
             // Wire TEST_ISS into the NIP-FI registry so the consumer seam accepts it.
             config.nip_fi.registry.insert(test_issuer_policy());
             let pool = sqlx::PgPool::connect_lazy(&config.database_url).unwrap();
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).unwrap();
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).unwrap();
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .unwrap(),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
-            let media_storage = buzz_media::MediaStorage::new(&config.media).unwrap();
+            let media_storage = colmenis_media::MediaStorage::new(&config.media).unwrap();
             let (mut state, _) = crate::state::AppState::new(
                 config,
                 db,
@@ -1559,9 +1573,9 @@ mod route_integration_tests {
                 media_storage,
             );
             // Capacity=1, pre-filled with k_a so the second delivery (k_b) hits capacity.
-            let deny_map = Arc::new(buzz_auth::NipFiDenyMap::new(
+            let deny_map = Arc::new(colmenis_auth::NipFiDenyMap::new(
                 1,
-                vec![buzz_auth::IssuerCapacity {
+                vec![colmenis_auth::IssuerCapacity {
                     issuer: TEST_ISS.to_owned(),
                     capacity: 1,
                 }],
@@ -1578,7 +1592,7 @@ mod route_integration_tests {
         let k_unrelated = nostr::Keys::generate().public_key();
 
         // Pre-fill slot with k_a via the consumer seam.
-        let msg_a = buzz_pubsub::NipFiDisconnect {
+        let msg_a = colmenis_pubsub::NipFiDisconnect {
             issuer: TEST_ISS.to_owned(),
             pubkey_bytes: k_a.to_bytes().to_vec(),
             until_unix,
@@ -1596,7 +1610,7 @@ mod route_integration_tests {
         let cancel_b = CancellationToken::new();
         let cancel_unrelated = CancellationToken::new();
         let registry = &state.community_connections;
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
 
         let ctrl_b = CommunityConnectionControl::new(cancel_b.clone());
         ctrl_b.set_proven_identity(
@@ -1613,7 +1627,7 @@ mod route_integration_tests {
         let _guard_unrelated = registry.register(uuid::Uuid::new_v4(), community, ctrl_unrelated);
 
         // Deliver k_b — capacity exhausted, no map entry added.
-        let msg_b = buzz_pubsub::NipFiDisconnect {
+        let msg_b = colmenis_pubsub::NipFiDisconnect {
             issuer: TEST_ISS.to_owned(),
             pubkey_bytes: k_b.to_bytes().to_vec(),
             until_unix,
@@ -1692,12 +1706,12 @@ mod route_integration_tests {
         use super::NipFiDisconnectApplyResult;
         use crate::audio::handler::audio_post_auth_register;
         use crate::state::CommunityConnectionControl;
-        use buzz_auth::CrossPodMergeResult;
+        use colmenis_auth::CrossPodMergeResult;
         use tokio::sync::mpsc;
         use tokio_util::sync::CancellationToken;
         use uuid::Uuid;
 
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
 
         // ── Helper: register an ordinary WS connection and return (conn_id, cancel). ──
         // Mirrors how connection.rs registers after NIP-42 auth: register first, then
@@ -1736,21 +1750,21 @@ mod route_integration_tests {
             // Wire TEST_ISS into the NIP-FI registry so apply_nip_fi_disconnect accepts it.
             config.nip_fi.registry.insert(test_issuer_policy());
             let pool = sqlx::PgPool::connect_lazy(&config.database_url).unwrap();
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).unwrap();
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).unwrap();
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .unwrap(),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
-            let media_storage = buzz_media::MediaStorage::new(&config.media).unwrap();
+            let media_storage = colmenis_media::MediaStorage::new(&config.media).unwrap();
             let (mut state, _) = crate::state::AppState::new(
                 config,
                 db,
@@ -1763,9 +1777,9 @@ mod route_integration_tests {
                 nostr::Keys::generate(),
                 media_storage,
             );
-            let deny_map = Arc::new(buzz_auth::NipFiDenyMap::new(
+            let deny_map = Arc::new(colmenis_auth::NipFiDenyMap::new(
                 2,
-                vec![buzz_auth::IssuerCapacity {
+                vec![colmenis_auth::IssuerCapacity {
                     issuer: TEST_ISS.to_owned(),
                     capacity: 2,
                 }],
@@ -1811,7 +1825,7 @@ mod route_integration_tests {
         };
 
         // Drive apply_nip_fi_disconnect for the target (Merged case).
-        let msg = buzz_pubsub::NipFiDisconnect {
+        let msg = colmenis_pubsub::NipFiDisconnect {
             issuer: TEST_ISS.to_owned(),
             pubkey_bytes: target.to_bytes().to_vec(),
             until_unix,
@@ -1867,7 +1881,7 @@ mod route_integration_tests {
         // The map is now at capacity (target is in it from the Merged above, plus we need
         // one more to saturate cap=2). Pre-fill the second slot with a filler key.
         let filler = nostr::Keys::generate().public_key();
-        let msg_fill = buzz_pubsub::NipFiDisconnect {
+        let msg_fill = colmenis_pubsub::NipFiDisconnect {
             issuer: TEST_ISS.to_owned(),
             pubkey_bytes: filler.to_bytes().to_vec(),
             until_unix,
@@ -1882,7 +1896,7 @@ mod route_integration_tests {
         );
 
         // Now deliver target2 — capacity exceeded, no map entry.
-        let msg2 = buzz_pubsub::NipFiDisconnect {
+        let msg2 = colmenis_pubsub::NipFiDisconnect {
             issuer: TEST_ISS.to_owned(),
             pubkey_bytes: target2.to_bytes().to_vec(),
             until_unix,
@@ -1924,7 +1938,7 @@ mod route_integration_tests {
     async fn fractional_deadline_survives_publisher_wire_and_consumer_equality_boundary() {
         use super::NipFiDisconnectApplyResult;
         use super::{apply_nip_fi_disconnect, nip_fi_disconnect_message};
-        use buzz_auth::CrossPodMergeResult;
+        use colmenis_auth::CrossPodMergeResult;
 
         // Build a state with TEST_ISS in the registry so apply_nip_fi_disconnect accepts it.
         let state = {
@@ -1932,21 +1946,21 @@ mod route_integration_tests {
             // Wire TEST_ISS into the NIP-FI registry so apply_nip_fi_disconnect accepts it.
             config.nip_fi.registry.insert(test_issuer_policy());
             let pool = sqlx::PgPool::connect_lazy(&config.database_url).unwrap();
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).unwrap();
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).unwrap();
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .unwrap(),
             );
-            let audit = buzz_audit::AuditService::new(pool.clone());
-            let auth = buzz_auth::AuthService::new(config.auth.clone());
-            let search = buzz_search::SearchService::new(pool.clone());
-            let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+            let audit = colmenis_audit::AuditService::new(pool.clone());
+            let auth = colmenis_auth::AuthService::new(config.auth.clone());
+            let search = colmenis_search::SearchService::new(pool.clone());
+            let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
                 db.clone(),
-                buzz_workflow::WorkflowConfig::default(),
+                colmenis_workflow::WorkflowConfig::default(),
             ));
-            let media_storage = buzz_media::MediaStorage::new(&config.media).unwrap();
+            let media_storage = colmenis_media::MediaStorage::new(&config.media).unwrap();
             let (mut state, _) = crate::state::AppState::new(
                 config,
                 db,
@@ -1959,9 +1973,9 @@ mod route_integration_tests {
                 nostr::Keys::generate(),
                 media_storage,
             );
-            let deny_map = Arc::new(buzz_auth::NipFiDenyMap::new(
+            let deny_map = Arc::new(colmenis_auth::NipFiDenyMap::new(
                 1000,
-                vec![buzz_auth::IssuerCapacity {
+                vec![colmenis_auth::IssuerCapacity {
                     issuer: TEST_ISS.to_owned(),
                     capacity: 1000,
                 }],
@@ -1979,12 +1993,12 @@ mod route_integration_tests {
         let t_frac = chrono::DateTime::from_timestamp(1_800_000_000, nanos).unwrap();
 
         // Construct a synthetic CommandResult.
-        let cmd = buzz_auth::CommandResult {
+        let cmd = colmenis_auth::CommandResult {
             caller_iss: TEST_ISS.to_owned(),
             caller_sub: TEST_SUB.to_owned(),
             target_pubkey: target,
             until: t_frac,
-            scope: buzz_auth::DenyScope::WholeKey,
+            scope: colmenis_auth::DenyScope::WholeKey,
         };
 
         // Publisher seam → encode → decode.
@@ -1995,8 +2009,9 @@ mod route_integration_tests {
         );
         assert_eq!(msg.until_unix_nanos, nanos, "publisher must capture nanos");
 
-        let encoded = buzz_pubsub::encode_nip_fi_disconnect(&msg).expect("encode must succeed");
-        let decoded = buzz_pubsub::decode_nip_fi_disconnect(&encoded).expect("decode must succeed");
+        let encoded = colmenis_pubsub::encode_nip_fi_disconnect(&msg).expect("encode must succeed");
+        let decoded =
+            colmenis_pubsub::decode_nip_fi_disconnect(&encoded).expect("decode must succeed");
         assert_eq!(decoded.until_unix_nanos, nanos, "decoded nanos must match");
 
         // Consumer seam: apply with now = t_frac - 1ns (just inside the deadline).
@@ -2059,21 +2074,21 @@ mod route_integration_tests {
         // the S4 fields so we can verify install_nip_fi_command_components populates them.
         let config = crate::config::Config::for_test();
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).unwrap();
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).unwrap();
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).unwrap();
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .unwrap(),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).unwrap();
+        let media_storage = colmenis_media::MediaStorage::new(&config.media).unwrap();
         let (mut state, _) = crate::state::AppState::new(
             config,
             db,
@@ -2092,7 +2107,7 @@ mod route_integration_tests {
 
         let jwks_configs = vec![test_jwks_config()];
         let key_source = Arc::new(
-            ProductionJwksSource::new(jwks_configs.clone(), buzz_auth::HttpJwksFetcher::new())
+            ProductionJwksSource::new(jwks_configs.clone(), colmenis_auth::HttpJwksFetcher::new())
                 .expect("valid key source"),
         );
         // Seed the JWKS snapshot hermetically (no HTTP).
@@ -2115,7 +2130,7 @@ mod route_integration_tests {
         let report = install_nip_fi_command_components(
             &mut state.nip_fi_deny_map,
             &mut state.nip_fi_command_verifier,
-            buzz_auth::NipFiMode::Enforce,
+            colmenis_auth::NipFiMode::Enforce,
             &registry,
             Arc::clone(&key_source),
             &cmd_configs,
@@ -2161,7 +2176,7 @@ mod route_integration_tests {
     async fn installer_performs_no_jwks_fetch() {
         use super::install_nip_fi_command_components;
 
-        let fetcher = buzz_auth::ScriptedJwksFetcher::new([]);
+        let fetcher = colmenis_auth::ScriptedJwksFetcher::new([]);
         let fetches = Arc::clone(&fetcher.call_count);
         let key_source = Arc::new(
             ProductionJwksSource::new(vec![test_jwks_config()], fetcher).expect("valid key source"),
@@ -2182,7 +2197,7 @@ mod route_integration_tests {
         install_nip_fi_command_components(
             &mut deny_map,
             &mut command_verifier,
-            buzz_auth::NipFiMode::Enforce,
+            colmenis_auth::NipFiMode::Enforce,
             &registry,
             key_source,
             &cmd_configs,
@@ -2220,7 +2235,7 @@ mod route_integration_tests {
     async fn installer_shares_jwks_source_with_assertion_verifier() {
         use super::install_nip_fi_command_components;
         use crate::nip_fi_config::NipFiRelayConfig;
-        use buzz_auth::NipFiMode;
+        use colmenis_auth::NipFiMode;
 
         // Build the config with an Enforce NIP-FI section so build_nip_fi_components
         // sets nip_fi_verifier + nip_fi_jwks_source on the AppState.
@@ -2250,21 +2265,21 @@ mod route_integration_tests {
         };
 
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).unwrap();
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).unwrap();
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).unwrap();
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .unwrap(),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).unwrap();
+        let media_storage = colmenis_media::MediaStorage::new(&config.media).unwrap();
         // build_nip_fi_components runs here because mode == Enforce and jwks_configs
         // is non-empty; nip_fi_verifier and nip_fi_jwks_source are set on the state.
         let (mut state, _) = crate::state::AppState::new(
@@ -2333,14 +2348,14 @@ mod route_integration_tests {
         let key_source = Arc::new(
             ProductionJwksSource::new(
                 vec![test_jwks_config()],
-                buzz_auth::ScriptedJwksFetcher::new([]),
+                colmenis_auth::ScriptedJwksFetcher::new([]),
             )
             .expect("valid key source"),
         );
         let err = super::install_nip_fi_command_components(
             &mut None,
             &mut None,
-            buzz_auth::NipFiMode::Shadow,
+            colmenis_auth::NipFiMode::Shadow,
             &IssuerRegistry::new(),
             key_source,
             &[],
@@ -2410,7 +2425,7 @@ mod route_integration_tests {
             use crate::state::CommunityConnectionControl;
             use tokio::sync::mpsc;
             use tokio_util::sync::CancellationToken;
-            let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
             let root = CancellationToken::new();
             let conn_id = uuid::Uuid::new_v4();
             state.conn_manager.register(
@@ -2500,8 +2515,8 @@ mod route_integration_tests {
         chrono::DateTime::from_timestamp(secs, 0).unwrap()
     }
 
-    fn cutoff_message(key: &nostr::PublicKey, c: i64) -> buzz_pubsub::NipFiDisconnect {
-        buzz_pubsub::NipFiDisconnect {
+    fn cutoff_message(key: &nostr::PublicKey, c: i64) -> colmenis_pubsub::NipFiDisconnect {
+        colmenis_pubsub::NipFiDisconnect {
             revoke_through: Some(c),
             ..cross_pod_message(key)
         }
@@ -2555,7 +2570,7 @@ mod route_integration_tests {
         let result = apply_nip_fi_disconnect(&state, &cutoff_message(&key, c), chrono::Utc::now);
         assert_eq!(
             result,
-            NipFiDisconnectApplyResult::Applied(buzz_auth::CrossPodMergeResult::Merged)
+            NipFiDisconnectApplyResult::Applied(colmenis_auth::CrossPodMergeResult::Merged)
         );
         old.assert_closed("old session");
         fresh.assert_open("fresh session");
@@ -2581,7 +2596,7 @@ mod route_integration_tests {
         let c = now.timestamp();
         let old = IssuerSessions::register_issued(&state, TEST_ISS, &key, at(c));
         let fresh = IssuerSessions::register_issued(&state, TEST_ISS, &key, at(c + 1));
-        let message = buzz_pubsub::NipFiDisconnect {
+        let message = colmenis_pubsub::NipFiDisconnect {
             until_unix: c - 1,
             ..cutoff_message(&key, c)
         };
@@ -2601,16 +2616,16 @@ mod route_integration_tests {
     async fn published_cutoff_reaches_another_pod_cutoff_scoped() {
         let key = nostr::Keys::generate().public_key();
         let c = chrono::Utc::now().timestamp();
-        let cmd = buzz_auth::CommandResult {
+        let cmd = colmenis_auth::CommandResult {
             caller_iss: TEST_ISS.to_owned(),
             caller_sub: TEST_SUB.to_owned(),
             target_pubkey: key,
             until: chrono::Utc::now() + chrono::Duration::seconds(300),
-            scope: buzz_auth::DenyScope::IssuedThrough(c),
+            scope: colmenis_auth::DenyScope::IssuedThrough(c),
         };
-        let encoded = buzz_pubsub::encode_nip_fi_disconnect(&nip_fi_disconnect_message(&cmd))
+        let encoded = colmenis_pubsub::encode_nip_fi_disconnect(&nip_fi_disconnect_message(&cmd))
             .expect("encode");
-        let decoded = buzz_pubsub::decode_nip_fi_disconnect(&encoded).expect("decode");
+        let decoded = colmenis_pubsub::decode_nip_fi_disconnect(&encoded).expect("decode");
         let other_pod = cross_pod_state(10).await;
         let old = IssuerSessions::register_issued(&other_pod, TEST_ISS, &key, at(c));
         let fresh = IssuerSessions::register_issued(&other_pod, TEST_ISS, &key, at(c + 1));
@@ -2634,7 +2649,7 @@ mod route_integration_tests {
             .merge_cross_pod_deny(
                 TEST_ISS,
                 &key,
-                buzz_auth::DenyEntry::whole_key(now + chrono::Duration::seconds(300)),
+                colmenis_auth::DenyEntry::whole_key(now + chrono::Duration::seconds(300)),
                 || now,
             );
         let fresh = IssuerSessions::register_issued(&state, TEST_ISS, &key, at(c + 1));
@@ -2660,11 +2675,11 @@ mod route_integration_tests {
     #[test]
     fn legacy_bus_message_without_revoke_through_is_whole_key() {
         let json = r#"{"issuer":"i","pubkey_bytes":[],"until_unix":1}"#;
-        let decoded: buzz_pubsub::NipFiDisconnect = serde_json::from_str(json).unwrap();
+        let decoded: colmenis_pubsub::NipFiDisconnect = serde_json::from_str(json).unwrap();
         assert_eq!(decoded.revoke_through, None);
         assert_eq!(
-            buzz_auth::DenyScope::from_revoke_through(decoded.revoke_through),
-            buzz_auth::DenyScope::WholeKey
+            colmenis_auth::DenyScope::from_revoke_through(decoded.revoke_through),
+            colmenis_auth::DenyScope::WholeKey
         );
     }
 
@@ -2673,21 +2688,21 @@ mod route_integration_tests {
         let mut config = crate::config::Config::for_test();
         config.nip_fi.registry.insert(test_issuer_policy());
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).unwrap();
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).unwrap();
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).unwrap();
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .unwrap(),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).unwrap();
+        let media_storage = colmenis_media::MediaStorage::new(&config.media).unwrap();
         let (mut state, _) = crate::state::AppState::new(
             config,
             db,
@@ -2710,8 +2725,8 @@ mod route_integration_tests {
         Arc::new(state)
     }
 
-    fn cross_pod_message(key: &nostr::PublicKey) -> buzz_pubsub::NipFiDisconnect {
-        buzz_pubsub::NipFiDisconnect {
+    fn cross_pod_message(key: &nostr::PublicKey) -> colmenis_pubsub::NipFiDisconnect {
+        colmenis_pubsub::NipFiDisconnect {
             issuer: TEST_ISS.to_owned(),
             pubkey_bytes: key.to_bytes().to_vec(),
             until_unix: (chrono::Utc::now() + chrono::Duration::seconds(300)).timestamp(),
@@ -2724,7 +2739,7 @@ mod route_integration_tests {
     /// live, and asserts the merge outcome and that only A's sessions close.
     fn assert_cross_pod_closes_only_issuer_a(
         state: &crate::state::AppState,
-        expected: buzz_auth::CrossPodMergeResult,
+        expected: colmenis_auth::CrossPodMergeResult,
     ) {
         let key = nostr::Keys::generate().public_key();
         let under_a = IssuerSessions::register(state, TEST_ISS, &key);
@@ -2740,7 +2755,7 @@ mod route_integration_tests {
     #[tokio::test]
     async fn cross_pod_merged_closes_only_message_issuer_sessions() {
         let state = cross_pod_state(10).await;
-        assert_cross_pod_closes_only_issuer_a(&state, buzz_auth::CrossPodMergeResult::Merged);
+        assert_cross_pod_closes_only_issuer_a(&state, colmenis_auth::CrossPodMergeResult::Merged);
     }
 
     #[tokio::test]
@@ -2749,11 +2764,11 @@ mod route_integration_tests {
         let filler = nostr::Keys::generate().public_key();
         assert_eq!(
             apply_nip_fi_disconnect(&state, &cross_pod_message(&filler), chrono::Utc::now),
-            NipFiDisconnectApplyResult::Applied(buzz_auth::CrossPodMergeResult::Merged),
+            NipFiDisconnectApplyResult::Applied(colmenis_auth::CrossPodMergeResult::Merged),
         );
         assert_cross_pod_closes_only_issuer_a(
             &state,
-            buzz_auth::CrossPodMergeResult::CapacityExceeded,
+            colmenis_auth::CrossPodMergeResult::CapacityExceeded,
         );
     }
 
@@ -2767,7 +2782,7 @@ mod route_integration_tests {
             .poison_shard_for_test(TEST_ISS);
         assert_cross_pod_closes_only_issuer_a(
             &state,
-            buzz_auth::CrossPodMergeResult::ShardPoisoned,
+            colmenis_auth::CrossPodMergeResult::ShardPoisoned,
         );
     }
 
@@ -2780,17 +2795,17 @@ mod route_integration_tests {
     async fn cross_pod_failsafe_counters_stay_off_enforce_series_in_shadow() {
         for (mode, expected) in [
             (
-                buzz_auth::NipFiMode::Enforce,
+                colmenis_auth::NipFiMode::Enforce,
                 vec![
-                    "buzz_nip_fi_cross_pod_capacity_exceeded_total".to_owned(),
-                    "buzz_nip_fi_cross_pod_shard_poison_total".to_owned(),
+                    "colmenis_nip_fi_cross_pod_capacity_exceeded_total".to_owned(),
+                    "colmenis_nip_fi_cross_pod_shard_poison_total".to_owned(),
                 ],
             ),
             (
-                buzz_auth::NipFiMode::Shadow,
+                colmenis_auth::NipFiMode::Shadow,
                 vec![
-                    "buzz_nip_fi_shadow_disconnect_total cross_pod capacity".to_owned(),
-                    "buzz_nip_fi_shadow_disconnect_total cross_pod poison".to_owned(),
+                    "colmenis_nip_fi_shadow_disconnect_total cross_pod capacity".to_owned(),
+                    "colmenis_nip_fi_shadow_disconnect_total cross_pod poison".to_owned(),
                 ],
             ),
         ] {
@@ -2822,7 +2837,7 @@ mod route_integration_tests {
                     let labels = key.labels().map(|l| format!(" {}", l.value()));
                     format!("{}{}", key.name(), labels.collect::<String>())
                 })
-                .filter(|name| name.starts_with("buzz_nip_fi"))
+                .filter(|name| name.starts_with("colmenis_nip_fi"))
                 .collect();
             series.sort();
             assert_eq!(series, expected, "{mode:?}");
@@ -2845,7 +2860,7 @@ mod route_integration_tests {
     fn assert_cross_pod_rejected(
         state: &crate::state::AppState,
         key: &nostr::PublicKey,
-        message: &buzz_pubsub::NipFiDisconnect,
+        message: &colmenis_pubsub::NipFiDisconnect,
     ) {
         let sessions = IssuerSessions::register(state, TEST_ISS, key);
         let now = cross_pod_now();
@@ -2862,7 +2877,7 @@ mod route_integration_tests {
     async fn cross_pod_malformed_pubkey_bytes_rejected() {
         let state = cross_pod_state(10).await;
         let key = nostr::Keys::generate().public_key();
-        let message = buzz_pubsub::NipFiDisconnect {
+        let message = colmenis_pubsub::NipFiDisconnect {
             pubkey_bytes: key.to_bytes()[..31].to_vec(),
             ..cross_pod_message(&key)
         };
@@ -2873,7 +2888,7 @@ mod route_integration_tests {
     async fn cross_pod_unknown_issuer_rejected() {
         let state = cross_pod_state(10).await;
         let key = nostr::Keys::generate().public_key();
-        let message = buzz_pubsub::NipFiDisconnect {
+        let message = colmenis_pubsub::NipFiDisconnect {
             issuer: OTHER_ISS.to_owned(),
             ..cross_pod_message(&key)
         };
@@ -2884,7 +2899,7 @@ mod route_integration_tests {
     async fn cross_pod_unrepresentable_until_rejected() {
         let state = cross_pod_state(10).await;
         let key = nostr::Keys::generate().public_key();
-        let message = buzz_pubsub::NipFiDisconnect {
+        let message = colmenis_pubsub::NipFiDisconnect {
             until_unix: i64::MAX,
             ..cross_pod_message(&key)
         };
@@ -2896,7 +2911,7 @@ mod route_integration_tests {
         let state = cross_pod_state(10).await;
         for c in [i64::MIN, i64::MAX] {
             let key = nostr::Keys::generate().public_key();
-            let message = buzz_pubsub::NipFiDisconnect {
+            let message = colmenis_pubsub::NipFiDisconnect {
                 revoke_through: Some(c),
                 ..cross_pod_message(&key)
             };
@@ -2929,7 +2944,7 @@ mod route_integration_tests {
         let ceiling = now
             + chrono::Duration::seconds(policy.skew_seconds() as i64)
             + chrono::Duration::seconds(policy.maximum_assertion_age_seconds() as i64);
-        let message = buzz_pubsub::NipFiDisconnect {
+        let message = colmenis_pubsub::NipFiDisconnect {
             until_unix: (ceiling + chrono::Duration::days(365)).timestamp(),
             ..cross_pod_message(&key)
         };
@@ -2938,7 +2953,7 @@ mod route_integration_tests {
 
         assert_eq!(
             result,
-            NipFiDisconnectApplyResult::Applied(buzz_auth::CrossPodMergeResult::Merged)
+            NipFiDisconnectApplyResult::Applied(colmenis_auth::CrossPodMergeResult::Merged)
         );
         sessions.assert_closed("clamped message");
         let deny_map = state.nip_fi_deny_map.as_deref().expect("deny map present");
@@ -2965,7 +2980,7 @@ mod route_integration_tests {
     async fn http_enforce_state() -> Arc<crate::state::AppState> {
         let mut config = crate::config::Config::for_test();
         config.require_relay_membership = false;
-        config.nip_fi.mode = buzz_auth::NipFiMode::Enforce;
+        config.nip_fi.mode = colmenis_auth::NipFiMode::Enforce;
         config.nip_fi.communities =
             crate::nip_fi_core::test_support::any_host("https://relay.test.example.com");
         config.nip_fi.registry.insert(issuer_policy(TEST_ISS));
@@ -2975,7 +2990,7 @@ mod route_integration_tests {
         let key_source = Arc::new(
             ProductionJwksSource::new(
                 vec![jwks_config(TEST_ISS), jwks_config(OTHER_ISS)],
-                buzz_auth::HttpJwksFetcher::new(),
+                colmenis_auth::HttpJwksFetcher::new(),
             )
             .expect("key source"),
         );
@@ -2985,7 +3000,7 @@ mod route_integration_tests {
         key_source
             .seed_snapshot_for_test(OTHER_ISS, test_jwks())
             .await;
-        state.nip_fi_verifier = Some(Arc::new(buzz_auth::FederatedAssertionVerifier::new(
+        state.nip_fi_verifier = Some(Arc::new(colmenis_auth::FederatedAssertionVerifier::new(
             state.config.nip_fi.registry.clone(),
             key_source,
         )));
@@ -3000,10 +3015,10 @@ mod route_integration_tests {
             _host: &'a str,
         ) -> futures_util::future::BoxFuture<
             'a,
-            Result<Option<buzz_db::community_auth::CommunityAuthPolicy>, ()>,
+            Result<Option<colmenis_db::community_auth::CommunityAuthPolicy>, ()>,
         > {
             Box::pin(async {
-                Ok(Some(buzz_db::community_auth::CommunityAuthPolicy {
+                Ok(Some(colmenis_db::community_auth::CommunityAuthPolicy {
                     community_id: uuid::Uuid::nil(),
                     requires_nip_fi: true,
                     policy_generation: 1,
@@ -3017,9 +3032,9 @@ mod route_integration_tests {
     async fn required_mode_matrix_validates_crypto_only_when_enabled() {
         use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
         for mode in [
-            buzz_auth::NipFiMode::Off,
-            buzz_auth::NipFiMode::Shadow,
-            buzz_auth::NipFiMode::Enforce,
+            colmenis_auth::NipFiMode::Off,
+            colmenis_auth::NipFiMode::Shadow,
+            colmenis_auth::NipFiMode::Enforce,
         ] {
             let mut state = (*http_enforce_state().await).clone();
             Arc::make_mut(&mut state.config).nip_fi.mode = mode;
@@ -3251,7 +3266,7 @@ mod route_integration_tests {
         let state = Arc::new(state);
         assert!(matches!(
             state.config.nip_fi.mode,
-            buzz_auth::NipFiMode::Off
+            colmenis_auth::NipFiMode::Off
         ));
         let key = nostr::Keys::generate().public_key();
         deny_via_route(&state, &key, 300).await;
@@ -3552,8 +3567,11 @@ mod route_integration_tests {
         // An unseeded key source has no key set for the issuer.
         let mut unseeded = build_test_app_state(1000, crate::config::Config::for_test()).await;
         let key_source = Arc::new(
-            ProductionJwksSource::new(vec![test_jwks_config()], buzz_auth::HttpJwksFetcher::new())
-                .expect("key source"),
+            ProductionJwksSource::new(
+                vec![test_jwks_config()],
+                colmenis_auth::HttpJwksFetcher::new(),
+            )
+            .expect("key source"),
         );
         let mut registry = IssuerRegistry::new();
         registry.insert(test_issuer_policy());
@@ -3600,16 +3618,16 @@ mod route_integration_tests {
             (
                 NipFiMode::Enforce,
                 vec![
-                    "buzz_nip_fi_disconnect_capacity_rejections_total",
-                    "buzz_nip_fi_disconnect_total",
-                    "buzz_nip_fi_sessions_closed_total admin_disconnect",
+                    "colmenis_nip_fi_disconnect_capacity_rejections_total",
+                    "colmenis_nip_fi_disconnect_total",
+                    "colmenis_nip_fi_sessions_closed_total admin_disconnect",
                 ],
             ),
             (
                 NipFiMode::Shadow,
                 vec![
-                    "buzz_nip_fi_shadow_disconnect_total admin accepted",
-                    "buzz_nip_fi_shadow_disconnect_total admin capacity",
+                    "colmenis_nip_fi_shadow_disconnect_total admin accepted",
+                    "colmenis_nip_fi_shadow_disconnect_total admin capacity",
                 ],
             ),
         ] {
@@ -3644,14 +3662,14 @@ mod route_integration_tests {
                     let labels = key.labels().map(|l| format!(" {}", l.value()));
                     format!("{}{}", key.name(), labels.collect::<String>())
                 })
-                .filter(|name| name.starts_with("buzz_nip_fi"))
+                .filter(|name| name.starts_with("colmenis_nip_fi"))
                 .collect();
             series.sort();
             assert_eq!(series, expected, "{mode:?}");
         }
     }
 
-    /// `buzz_nip_fi_disconnect_capacity_rejections_total` counts exactly the
+    /// `colmenis_nip_fi_disconnect_capacity_rejections_total` counts exactly the
     /// `DenySetFull` rejections and no other command-error arm.
     ///
     /// `#[test]` with a current-thread runtime, not `#[tokio::test]`:
@@ -3674,7 +3692,7 @@ mod route_integration_tests {
                 .into_vec()
                 .into_iter()
                 .find(|(key, ..)| {
-                    key.key().name() == "buzz_nip_fi_disconnect_capacity_rejections_total"
+                    key.key().name() == "colmenis_nip_fi_disconnect_capacity_rejections_total"
                 })
                 .map_or(0, |(.., value)| match value {
                     metrics_util::debugging::DebugValue::Counter(n) => n,
@@ -3750,7 +3768,10 @@ mod route_integration_tests {
     // Each "pod" is its own AppState with its own deny map and sessions; the
     // pods share only the command replay guard, as production pods share Redis.
 
-    async fn pod(capacity: usize, replay: Arc<dyn buzz_auth::CommandReplayGuard>) -> Arc<AppState> {
+    async fn pod(
+        capacity: usize,
+        replay: Arc<dyn colmenis_auth::CommandReplayGuard>,
+    ) -> Arc<AppState> {
         let mut state = build_test_app_state(capacity, crate::config::Config::for_test()).await;
         state.nip_fi_command_replay = replay;
         Arc::new(state)
@@ -3790,7 +3811,7 @@ mod route_integration_tests {
     /// channel the pods publish to.  Tests filter by target, so concurrent
     /// tests sharing Redis do not interfere.
     struct PublishObserver {
-        rx: tokio::sync::mpsc::UnboundedReceiver<buzz_pubsub::NipFiDisconnect>,
+        rx: tokio::sync::mpsc::UnboundedReceiver<colmenis_pubsub::NipFiDisconnect>,
         target: Vec<u8>,
         seen: usize,
     }
@@ -3801,7 +3822,7 @@ mod route_integration_tests {
             let client = redis::Client::open(state.config.redis_url.as_str()).expect("redis url");
             let mut conn = client.get_async_pubsub().await.expect("redis pubsub");
             // Acknowledged by Redis before returning, so no later publish is missed.
-            conn.subscribe(buzz_pubsub::conn_control::NIP_FI_DISCONNECT_CHANNEL)
+            conn.subscribe(colmenis_pubsub::conn_control::NIP_FI_DISCONNECT_CHANNEL)
                 .await
                 .expect("subscribe");
             let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -3810,7 +3831,7 @@ mod route_integration_tests {
                 // A decode panic or stream end drops `tx`, which `count` reports.
                 while let Some(msg) = messages.next().await {
                     let payload: String = msg.get_payload().expect("payload");
-                    let cmd = buzz_pubsub::decode_nip_fi_disconnect(&payload).expect("decode");
+                    let cmd = colmenis_pubsub::decode_nip_fi_disconnect(&payload).expect("decode");
                     if tx.send(cmd).is_err() {
                         break;
                     }
@@ -3894,8 +3915,8 @@ mod route_integration_tests {
     }
 
     async fn command_replayed_on_second_pod_is_denied_without_effect(
-        replay_a: Arc<dyn buzz_auth::CommandReplayGuard>,
-        replay_b: Arc<dyn buzz_auth::CommandReplayGuard>,
+        replay_a: Arc<dyn colmenis_auth::CommandReplayGuard>,
+        replay_b: Arc<dyn colmenis_auth::CommandReplayGuard>,
         observe_publishes: bool,
     ) {
         let pod_a = pod(1000, replay_a).await;
@@ -3936,26 +3957,26 @@ mod route_integration_tests {
 
     #[tokio::test]
     async fn command_replay_on_second_pod_is_denied() {
-        let shared: Arc<dyn buzz_auth::CommandReplayGuard> =
-            Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let shared: Arc<dyn colmenis_auth::CommandReplayGuard> =
+            Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         command_replayed_on_second_pod_is_denied_without_effect(Arc::clone(&shared), shared, false)
             .await;
     }
 
     /// Delegates to a real guard and counts `try_claim` calls.
     struct CountingReplayGuard {
-        inner: buzz_auth::InMemoryCommandReplayGuard,
+        inner: colmenis_auth::InMemoryCommandReplayGuard,
         claims: std::sync::atomic::AtomicUsize,
     }
 
-    impl buzz_auth::CommandReplayGuard for CountingReplayGuard {
+    impl colmenis_auth::CommandReplayGuard for CountingReplayGuard {
         fn try_claim<'a>(
             &'a self,
-            claim: buzz_auth::CommandClaim<'a>,
+            claim: colmenis_auth::CommandClaim<'a>,
         ) -> std::pin::Pin<
             Box<
                 dyn std::future::Future<
-                        Output = Result<buzz_auth::ClaimOutcome, buzz_auth::AuthError>,
+                        Output = Result<colmenis_auth::ClaimOutcome, colmenis_auth::AuthError>,
                     > + Send
                     + 'a,
             >,
@@ -3969,7 +3990,7 @@ mod route_integration_tests {
             &'a self,
             issuer: &'a str,
             now: chrono::DateTime<chrono::Utc>,
-        ) -> buzz_auth::LoadDenies<'a> {
+        ) -> colmenis_auth::LoadDenies<'a> {
             self.inner.load_denies(issuer, now)
         }
     }
@@ -3977,7 +3998,7 @@ mod route_integration_tests {
     /// A command whose signature does not verify but which carries a real
     /// command's `(iss, jti)` must not consume that command's shared claim.
     async fn forged_command_leaves_shared_claim_unconsumed(
-        replay: Arc<dyn buzz_auth::CommandReplayGuard>,
+        replay: Arc<dyn colmenis_auth::CommandReplayGuard>,
         claims: Option<&CountingReplayGuard>,
         observe_publishes: bool,
     ) {
@@ -4033,7 +4054,7 @@ mod route_integration_tests {
     #[tokio::test]
     async fn forged_command_does_not_consume_shared_claim() {
         let guard = Arc::new(CountingReplayGuard {
-            inner: buzz_auth::InMemoryCommandReplayGuard::default(),
+            inner: colmenis_auth::InMemoryCommandReplayGuard::default(),
             claims: std::sync::atomic::AtomicUsize::new(0),
         });
         forged_command_leaves_shared_claim_unconsumed(guard.clone(), Some(&guard), false).await;
@@ -4045,7 +4066,7 @@ mod route_integration_tests {
     /// `store` as production pods share Redis.
     async fn store_pod(
         capacity: usize,
-        store: Arc<dyn buzz_auth::CommandReplayGuard>,
+        store: Arc<dyn colmenis_auth::CommandReplayGuard>,
     ) -> Arc<AppState> {
         let mut config = crate::config::Config::for_test();
         config.nip_fi.registry.insert(test_issuer_policy());
@@ -4058,8 +4079,8 @@ mod route_integration_tests {
     /// what other pods accepted.
     #[tokio::test]
     async fn restarted_pod_restores_denies_from_the_shared_store() {
-        let store: Arc<dyn buzz_auth::CommandReplayGuard> =
-            Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store: Arc<dyn colmenis_auth::CommandReplayGuard> =
+            Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let pod_a = store_pod(1000, Arc::clone(&store)).await;
         let key = nostr::Keys::generate().public_key();
         let token = mint_token(&key.to_hex(), 300, serde_json::json!({}));
@@ -4088,13 +4109,13 @@ mod route_integration_tests {
     async fn unavailable_store_keeps_admission_closed() {
         let pod = store_pod(
             1000,
-            Arc::new(buzz_auth::InMemoryCommandReplayGuard::default()),
+            Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default()),
         )
         .await;
         let key = nostr::Keys::generate().public_key();
         pod.nip_fi_deny_map.as_deref().unwrap().begin_restore();
         let (sub_tx, sub_rx) =
-            tokio::sync::watch::channel(buzz_pubsub::NipFiSubscription::default());
+            tokio::sync::watch::channel(colmenis_pubsub::NipFiSubscription::default());
         let consumer = tokio::spawn(run_nip_fi_disconnect_consumer(
             Arc::clone(&pod),
             pod.pubsub.subscribe_nip_fi_disconnect(),
@@ -4130,13 +4151,13 @@ mod route_integration_tests {
     /// closes it again when the subscription is lost.
     #[tokio::test]
     async fn consumer_reopens_only_for_a_live_restored_subscription() {
-        let store: Arc<dyn buzz_auth::CommandReplayGuard> =
-            Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store: Arc<dyn colmenis_auth::CommandReplayGuard> =
+            Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let pod = store_pod(1000, Arc::clone(&store)).await;
         let key = nostr::Keys::generate().public_key();
         pod.nip_fi_deny_map.as_deref().unwrap().begin_restore();
         let (sub_tx, sub_rx) =
-            tokio::sync::watch::channel(buzz_pubsub::NipFiSubscription::default());
+            tokio::sync::watch::channel(colmenis_pubsub::NipFiSubscription::default());
         let consumer = tokio::spawn(run_nip_fi_disconnect_consumer(
             Arc::clone(&pod),
             pod.pubsub.subscribe_nip_fi_disconnect(),
@@ -4168,14 +4189,14 @@ mod route_integration_tests {
     /// A store whose first load misses `hidden` (a deny accepted while that
     /// snapshot was being read), and which counts its loads.
     struct StaleFirstLoad {
-        inner: Arc<buzz_auth::InMemoryCommandReplayGuard>,
+        inner: Arc<colmenis_auth::InMemoryCommandReplayGuard>,
         hidden: std::sync::Mutex<Option<nostr::PublicKey>>,
         loads: tokio::sync::watch::Sender<usize>,
     }
 
     impl StaleFirstLoad {
         fn new(
-            inner: Arc<buzz_auth::InMemoryCommandReplayGuard>,
+            inner: Arc<colmenis_auth::InMemoryCommandReplayGuard>,
             hidden: Option<nostr::PublicKey>,
         ) -> Arc<Self> {
             Arc::new(Self {
@@ -4210,14 +4231,14 @@ mod route_integration_tests {
         .expect("restored");
     }
 
-    impl buzz_auth::CommandReplayGuard for StaleFirstLoad {
+    impl colmenis_auth::CommandReplayGuard for StaleFirstLoad {
         fn try_claim<'a>(
             &'a self,
-            claim: buzz_auth::CommandClaim<'a>,
+            claim: colmenis_auth::CommandClaim<'a>,
         ) -> std::pin::Pin<
             Box<
                 dyn std::future::Future<
-                        Output = Result<buzz_auth::ClaimOutcome, buzz_auth::AuthError>,
+                        Output = Result<colmenis_auth::ClaimOutcome, colmenis_auth::AuthError>,
                     > + Send
                     + 'a,
             >,
@@ -4229,7 +4250,7 @@ mod route_integration_tests {
             &'a self,
             issuer: &'a str,
             now: chrono::DateTime<chrono::Utc>,
-        ) -> buzz_auth::LoadDenies<'a> {
+        ) -> colmenis_auth::LoadDenies<'a> {
             Box::pin(async move {
                 self.loads.send_modify(|loads| *loads += 1);
                 let hidden = self.hidden.lock().unwrap().take();
@@ -4243,19 +4264,19 @@ mod route_integration_tests {
     /// Reads from `inner`, reports the read on `read`, then holds the answer
     /// until `release`, so a test controls the time between read and merge.
     struct GatedLoad {
-        inner: buzz_auth::InMemoryCommandReplayGuard,
+        inner: colmenis_auth::InMemoryCommandReplayGuard,
         read: tokio::sync::Notify,
         release: tokio::sync::Notify,
     }
 
-    impl buzz_auth::CommandReplayGuard for GatedLoad {
+    impl colmenis_auth::CommandReplayGuard for GatedLoad {
         fn try_claim<'a>(
             &'a self,
-            claim: buzz_auth::CommandClaim<'a>,
+            claim: colmenis_auth::CommandClaim<'a>,
         ) -> std::pin::Pin<
             Box<
                 dyn std::future::Future<
-                        Output = Result<buzz_auth::ClaimOutcome, buzz_auth::AuthError>,
+                        Output = Result<colmenis_auth::ClaimOutcome, colmenis_auth::AuthError>,
                     > + Send
                     + 'a,
             >,
@@ -4267,7 +4288,7 @@ mod route_integration_tests {
             &'a self,
             issuer: &'a str,
             now: chrono::DateTime<chrono::Utc>,
-        ) -> buzz_auth::LoadDenies<'a> {
+        ) -> colmenis_auth::LoadDenies<'a> {
             Box::pin(async move {
                 let denies = self.inner.load_denies(issuer, now).await;
                 self.read.notify_one();
@@ -4282,9 +4303,9 @@ mod route_integration_tests {
     /// stored cutoff.
     #[tokio::test]
     async fn restore_judges_expiry_at_the_merge() {
-        use buzz_auth::CommandReplayGuard as _;
+        use colmenis_auth::CommandReplayGuard as _;
         let source = Arc::new(GatedLoad {
-            inner: buzz_auth::InMemoryCommandReplayGuard::default(),
+            inner: colmenis_auth::InMemoryCommandReplayGuard::default(),
             read: tokio::sync::Notify::new(),
             release: tokio::sync::Notify::new(),
         });
@@ -4292,27 +4313,27 @@ mod route_integration_tests {
         let now = chrono::Utc::now();
         let c = now.timestamp();
         let outcome = source
-            .try_claim(buzz_auth::CommandClaim {
+            .try_claim(colmenis_auth::CommandClaim {
                 issuer: TEST_ISS,
                 jti: "cutoff",
                 ttl_secs: 60,
                 target: &key,
                 until: now + chrono::Duration::seconds(120),
-                scope: buzz_auth::DenyScope::IssuedThrough(c),
+                scope: colmenis_auth::DenyScope::IssuedThrough(c),
                 capacity: 10,
                 now,
             })
             .await
             .unwrap();
-        assert_eq!(outcome, buzz_auth::ClaimOutcome::Claimed);
-        let dyn_source: Arc<dyn buzz_auth::CommandReplayGuard> = source.clone();
+        assert_eq!(outcome, colmenis_auth::ClaimOutcome::Claimed);
+        let dyn_source: Arc<dyn colmenis_auth::CommandReplayGuard> = source.clone();
         let pod = store_pod(10, Arc::clone(&dyn_source)).await;
         let deny_map = pod.nip_fi_deny_map.as_deref().unwrap();
         let lapse = chrono::Utc::now() + chrono::Duration::milliseconds(200);
         deny_map.merge_cross_pod_deny(
             TEST_ISS,
             &key,
-            buzz_auth::DenyEntry::whole_key(lapse),
+            colmenis_auth::DenyEntry::whole_key(lapse),
             chrono::Utc::now,
         );
         let generation = deny_map.begin_restore();
@@ -4341,35 +4362,35 @@ mod route_integration_tests {
 
     /// Records a deny for `target` in `store` as another pod's accept would.
     async fn store_deny(
-        store: &buzz_auth::InMemoryCommandReplayGuard,
+        store: &colmenis_auth::InMemoryCommandReplayGuard,
         target: &nostr::PublicKey,
-    ) -> buzz_pubsub::NipFiDisconnect {
+    ) -> colmenis_pubsub::NipFiDisconnect {
         store_deny_for(store, TEST_ISS, target).await
     }
 
     async fn store_deny_for(
-        store: &buzz_auth::InMemoryCommandReplayGuard,
+        store: &colmenis_auth::InMemoryCommandReplayGuard,
         issuer: &str,
         target: &nostr::PublicKey,
-    ) -> buzz_pubsub::NipFiDisconnect {
-        use buzz_auth::CommandReplayGuard as _;
+    ) -> colmenis_pubsub::NipFiDisconnect {
+        use colmenis_auth::CommandReplayGuard as _;
         let until = chrono::Utc::now() + chrono::Duration::seconds(300);
         let jti = uuid::Uuid::new_v4().to_string();
         let outcome = store
-            .try_claim(buzz_auth::CommandClaim {
+            .try_claim(colmenis_auth::CommandClaim {
                 issuer,
                 jti: &jti,
                 ttl_secs: 60,
                 target,
                 until,
-                scope: buzz_auth::DenyScope::WholeKey,
+                scope: colmenis_auth::DenyScope::WholeKey,
                 capacity: 10,
                 now: chrono::Utc::now(),
             })
             .await
             .unwrap();
-        assert_eq!(outcome, buzz_auth::ClaimOutcome::Claimed);
-        buzz_pubsub::NipFiDisconnect {
+        assert_eq!(outcome, colmenis_auth::ClaimOutcome::Claimed);
+        colmenis_pubsub::NipFiDisconnect {
             issuer: issuer.to_owned(),
             pubkey_bytes: target.to_bytes().to_vec(),
             until_unix: until.timestamp(),
@@ -4381,18 +4402,18 @@ mod route_integration_tests {
     /// Runs the consumer for a capacity-one pod over `source`, fed by the
     /// returned broadcast sender, with a live subscription.
     async fn capacity_one_consumer(
-        source: Arc<dyn buzz_auth::CommandReplayGuard>,
+        source: Arc<dyn colmenis_auth::CommandReplayGuard>,
     ) -> (
         Arc<AppState>,
-        tokio::sync::broadcast::Sender<buzz_pubsub::NipFiDisconnect>,
-        tokio::sync::watch::Sender<buzz_pubsub::NipFiSubscription>,
+        tokio::sync::broadcast::Sender<colmenis_pubsub::NipFiDisconnect>,
+        tokio::sync::watch::Sender<colmenis_pubsub::NipFiSubscription>,
         tokio::task::JoinHandle<()>,
     ) {
         let pod = store_pod(1, Arc::clone(&source)).await;
         pod.nip_fi_deny_map.as_deref().unwrap().begin_restore();
         let (tx, rx) = tokio::sync::broadcast::channel(16);
         let (sub_tx, sub_rx) =
-            tokio::sync::watch::channel(buzz_pubsub::NipFiSubscription::default());
+            tokio::sync::watch::channel(colmenis_pubsub::NipFiSubscription::default());
         let consumer = tokio::spawn(run_nip_fi_disconnect_consumer(
             Arc::clone(&pod),
             rx,
@@ -4402,7 +4423,7 @@ mod route_integration_tests {
         (pod, tx, sub_tx, consumer)
     }
 
-    fn go_live(sub_tx: &tokio::sync::watch::Sender<buzz_pubsub::NipFiSubscription>) {
+    fn go_live(sub_tx: &tokio::sync::watch::Sender<colmenis_pubsub::NipFiSubscription>) {
         sub_tx.send_modify(|s| {
             s.epoch += 1;
             s.live = true;
@@ -4440,7 +4461,7 @@ mod route_integration_tests {
         );
         assert_eq!(
             merge_nip_fi_disconnect(&pod, &message, chrono::Utc::now),
-            NipFiDisconnectApplyResult::Applied(buzz_auth::CrossPodMergeResult::Unchanged),
+            NipFiDisconnectApplyResult::Applied(colmenis_auth::CrossPodMergeResult::Unchanged),
             "the readable record was applied"
         );
     }
@@ -4465,7 +4486,7 @@ mod route_integration_tests {
         let sessions = [&revoked, &bystander].map(|k| IssuerSessions::register(&pod, TEST_ISS, k));
         let (_tx, rx) = tokio::sync::broadcast::channel(16);
         let (sub_tx, sub_rx) =
-            tokio::sync::watch::channel(buzz_pubsub::NipFiSubscription::default());
+            tokio::sync::watch::channel(colmenis_pubsub::NipFiSubscription::default());
         let consumer = tokio::spawn(run_nip_fi_disconnect_consumer(
             Arc::clone(&pod),
             rx,
@@ -4496,7 +4517,7 @@ mod route_integration_tests {
     /// the next restore attempt.
     #[tokio::test]
     async fn failing_restore_still_closes_revoked_sessions() {
-        let store = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let failing = Arc::new(FailingReplayGuard {
             load_fails: true,
             ..Default::default()
@@ -4505,7 +4526,7 @@ mod route_integration_tests {
         pod.nip_fi_deny_map.as_deref().unwrap().begin_restore();
         let (tx, rx) = tokio::sync::broadcast::channel(16);
         let (sub_tx, sub_rx) =
-            tokio::sync::watch::channel(buzz_pubsub::NipFiSubscription::default());
+            tokio::sync::watch::channel(colmenis_pubsub::NipFiSubscription::default());
         let consumer = tokio::spawn(run_nip_fi_disconnect_consumer(
             Arc::clone(&pod),
             rx,
@@ -4548,7 +4569,7 @@ mod route_integration_tests {
     /// closed: it restores again and finds the union over capacity.
     #[tokio::test]
     async fn capacity_miss_during_handoff_keeps_admission_closed() {
-        let store = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let (a, b, other) = (
             nostr::Keys::generate().public_key(),
             nostr::Keys::generate().public_key(),
@@ -4574,7 +4595,7 @@ mod route_integration_tests {
     /// admission again until the active union fits.
     #[tokio::test]
     async fn capacity_miss_after_restore_closes_admission() {
-        let store = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let (a, b, other) = (
             nostr::Keys::generate().public_key(),
             nostr::Keys::generate().public_key(),
@@ -4600,7 +4621,7 @@ mod route_integration_tests {
     /// succeeds on retry.
     #[tokio::test]
     async fn store_error_before_apply_returns_503_and_the_command_retries() {
-        let store = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let failing = store_pod(
             1000,
             Arc::new(FailingReplayGuard {
@@ -4627,7 +4648,7 @@ mod route_integration_tests {
     /// replay (403), a fresh command succeeds, and the stored deny restores.
     #[tokio::test]
     async fn lost_reply_returns_503_and_needs_a_fresh_command() {
-        let store = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let lossy = store_pod(
             1000,
             Arc::new(FailingReplayGuard {
@@ -4639,7 +4660,7 @@ mod route_integration_tests {
         .await;
         let healthy = store_pod(
             1000,
-            Arc::clone(&store) as Arc<dyn buzz_auth::CommandReplayGuard>,
+            Arc::clone(&store) as Arc<dyn colmenis_auth::CommandReplayGuard>,
         )
         .await;
         let key = nostr::Keys::generate().public_key();
@@ -4654,7 +4675,7 @@ mod route_integration_tests {
             "same jti is a replay"
         );
 
-        let store: Arc<dyn buzz_auth::CommandReplayGuard> = store;
+        let store: Arc<dyn colmenis_auth::CommandReplayGuard> = store;
         let restarted = store_pod(1000, Arc::clone(&store)).await;
         restore_nip_fi_denies(&restarted, std::slice::from_ref(&store))
             .await
@@ -4672,8 +4693,8 @@ mod route_integration_tests {
     /// shared store refuses the second distinct key.
     #[tokio::test]
     async fn deny_set_capacity_is_enforced_across_pods() {
-        let store: Arc<dyn buzz_auth::CommandReplayGuard> =
-            Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store: Arc<dyn colmenis_auth::CommandReplayGuard> =
+            Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let pod_a = store_pod(1, Arc::clone(&store)).await;
         let pod_b = store_pod(1, store).await;
         let (a, b) = (
@@ -4697,8 +4718,8 @@ mod route_integration_tests {
     /// truncated success.
     #[tokio::test]
     async fn over_capacity_restore_is_not_complete() {
-        let store: Arc<dyn buzz_auth::CommandReplayGuard> =
-            Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store: Arc<dyn colmenis_auth::CommandReplayGuard> =
+            Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let writer = store_pod(10, Arc::clone(&store)).await;
         for _ in 0..2 {
             let key = nostr::Keys::generate().public_key();
@@ -4719,7 +4740,7 @@ mod route_integration_tests {
     /// target whose held entry already covers the stored one stays open.
     #[tokio::test]
     async fn restore_closes_only_added_or_extended_targets() {
-        let store = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let keys: Vec<_> = (0..3)
             .map(|_| nostr::Keys::generate().public_key())
             .collect();
@@ -4727,7 +4748,7 @@ mod route_integration_tests {
         for key in &keys {
             store_deny(&store, key).await;
         }
-        let source: Arc<dyn buzz_auth::CommandReplayGuard> = store;
+        let source: Arc<dyn colmenis_auth::CommandReplayGuard> = store;
         let pod = store_pod(10, Arc::clone(&source)).await;
         let map = pod.nip_fi_deny_map.as_deref().unwrap();
         let now = chrono::Utc::now();
@@ -4756,7 +4777,7 @@ mod route_integration_tests {
     /// sources, and the first failure still fails the restore.
     #[tokio::test]
     async fn failed_restore_still_closes_targets_it_added() {
-        let store = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let keys = [(); 3].map(|()| nostr::Keys::generate().public_key());
         for key in &keys {
             store_deny(&store, key).await;
@@ -4818,7 +4839,7 @@ mod route_integration_tests {
         let (failed, healthy) = (order.next().unwrap(), order.next().unwrap());
         state.nip_fi_deny_map = Some(Arc::new(map));
         let pod = Arc::new(state);
-        let inner = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let inner = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let (a, b) = (
             nostr::Keys::generate().public_key(),
             nostr::Keys::generate().public_key(),
@@ -4862,7 +4883,7 @@ mod route_integration_tests {
     /// Live delivery still closes sessions when the entry is unchanged.
     #[tokio::test]
     async fn live_unchanged_delivery_closes_sessions() {
-        let store = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let key = nostr::Keys::generate().public_key();
         let message = store_deny(&store, &key).await;
         let pod = store_pod(10, store).await;
@@ -4874,7 +4895,7 @@ mod route_integration_tests {
         let sessions = IssuerSessions::register(&pod, TEST_ISS, &key);
         assert_eq!(
             apply_nip_fi_disconnect(&pod, &message, || now),
-            NipFiDisconnectApplyResult::Applied(buzz_auth::CrossPodMergeResult::Unchanged)
+            NipFiDisconnectApplyResult::Applied(colmenis_auth::CrossPodMergeResult::Unchanged)
         );
         sessions.assert_closed("unchanged live delivery");
     }
@@ -4884,7 +4905,7 @@ mod route_integration_tests {
     /// the pod stays closed.
     #[tokio::test]
     async fn lag_after_restore_restores_again() {
-        let store = Arc::new(buzz_auth::InMemoryCommandReplayGuard::default());
+        let store = Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default());
         let a = nostr::Keys::generate().public_key();
         let message = store_deny(&store, &a).await;
         let source = StaleFirstLoad::new(Arc::clone(&store), None);
@@ -4906,10 +4927,11 @@ mod route_integration_tests {
 
     #[test]
     fn subscribe_channels_and_restore_sources_follow_mode_and_bridge() {
-        use buzz_pubsub::conn_control::{
+        use colmenis_pubsub::conn_control::{
             NIP_FI_DISCONNECT_CHANNEL as E, NIP_FI_SHADOW_DISCONNECT_CHANNEL as S,
         };
-        let pool = || buzz_pubsub::redis_connection("redis://127.0.0.1:6379").expect("lazy pool");
+        let pool =
+            || colmenis_pubsub::redis_connection("redis://127.0.0.1:6379").expect("lazy pool");
         for (mode, bridge, channels) in [
             (NipFiMode::Enforce, false, &[E][..]),
             (NipFiMode::Enforce, true, &[E, S][..]),
@@ -4932,7 +4954,7 @@ mod route_integration_tests {
     /// first and only the reply is lost.
     #[derive(Default)]
     struct FailingReplayGuard {
-        inner: Arc<buzz_auth::InMemoryCommandReplayGuard>,
+        inner: Arc<colmenis_auth::InMemoryCommandReplayGuard>,
         applies: bool,
         load_fails: bool,
         /// Fails loads as an undecodable stored record, still returning
@@ -4943,14 +4965,14 @@ mod route_integration_tests {
         loads: std::sync::atomic::AtomicUsize,
     }
 
-    impl buzz_auth::CommandReplayGuard for FailingReplayGuard {
+    impl colmenis_auth::CommandReplayGuard for FailingReplayGuard {
         fn try_claim<'a>(
             &'a self,
-            claim: buzz_auth::CommandClaim<'a>,
+            claim: colmenis_auth::CommandClaim<'a>,
         ) -> std::pin::Pin<
             Box<
                 dyn std::future::Future<
-                        Output = Result<buzz_auth::ClaimOutcome, buzz_auth::AuthError>,
+                        Output = Result<colmenis_auth::ClaimOutcome, colmenis_auth::AuthError>,
                     > + Send
                     + 'a,
             >,
@@ -4959,7 +4981,7 @@ mod route_integration_tests {
                 if self.applies {
                     self.inner.try_claim(claim).await?;
                 }
-                Err(buzz_auth::AuthError::Internal(
+                Err(colmenis_auth::AuthError::Internal(
                     "simulated Redis outage".into(),
                 ))
             })
@@ -4969,11 +4991,11 @@ mod route_integration_tests {
             &'a self,
             issuer: &'a str,
             now: chrono::DateTime<chrono::Utc>,
-        ) -> buzz_auth::LoadDenies<'a> {
+        ) -> colmenis_auth::LoadDenies<'a> {
             self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             if self.load_fails || self.fail_issuer.as_deref() == Some(issuer) {
                 return Box::pin(async {
-                    Err(buzz_auth::AuthError::Internal("simulated Redis outage".into()).into())
+                    Err(colmenis_auth::AuthError::Internal("simulated Redis outage".into()).into())
                 });
             }
             if self
@@ -4981,7 +5003,7 @@ mod route_integration_tests {
                 .load(std::sync::atomic::Ordering::SeqCst)
             {
                 return Box::pin(async move {
-                    Err(buzz_auth::LoadDeniesError::Unreadable {
+                    Err(colmenis_auth::LoadDeniesError::Unreadable {
                         record: "simulated bad record".into(),
                         readable: self.inner.load_denies(issuer, now).await?,
                     })
@@ -5007,7 +5029,7 @@ mod route_integration_tests {
         // healthy pod publishing to the same Redis channel.
         let healthy = pod(
             1000,
-            Arc::new(buzz_auth::InMemoryCommandReplayGuard::default()),
+            Arc::new(colmenis_auth::InMemoryCommandReplayGuard::default()),
         )
         .await;
         assert_publishes(
@@ -5026,7 +5048,7 @@ mod route_integration_tests {
     }
 
     async fn deny_set_full_leaves_command_retryable(
-        replay: Arc<dyn buzz_auth::CommandReplayGuard>,
+        replay: Arc<dyn colmenis_auth::CommandReplayGuard>,
     ) {
         let state = pod(1, replay).await;
         let filler = target_hex();
@@ -5056,7 +5078,7 @@ mod route_integration_tests {
     #[tokio::test]
     async fn command_deny_set_full_leaves_shared_claim_retryable() {
         deny_set_full_leaves_command_retryable(Arc::new(
-            buzz_auth::InMemoryCommandReplayGuard::default(),
+            colmenis_auth::InMemoryCommandReplayGuard::default(),
         ))
         .await;
     }
@@ -5067,12 +5089,12 @@ mod route_integration_tests {
         /// A store on its own connection under `namespace`: pods built with
         /// the same namespace share one store; other cases never share its
         /// capacity.
-        fn redis_guard_in(namespace: &str) -> Arc<dyn buzz_auth::CommandReplayGuard> {
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+        fn redis_guard_in(namespace: &str) -> Arc<dyn colmenis_auth::CommandReplayGuard> {
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let pool = buzz_pubsub::redis_connection(&url).expect("redis pool");
-            Arc::new(buzz_pubsub::RedisCommandReplayGuard::namespaced(
+            let pool = colmenis_pubsub::redis_connection(&url).expect("redis pool");
+            Arc::new(colmenis_pubsub::RedisCommandReplayGuard::namespaced(
                 pool, namespace,
             ))
         }
@@ -5082,7 +5104,7 @@ mod route_integration_tests {
         }
 
         /// A store private to one case.
-        fn redis_guard() -> Arc<dyn buzz_auth::CommandReplayGuard> {
+        fn redis_guard() -> Arc<dyn colmenis_auth::CommandReplayGuard> {
             redis_guard_in(&test_namespace())
         }
 
@@ -5104,10 +5126,10 @@ mod route_integration_tests {
         #[ignore = "requires Redis"]
         async fn app_state_new_in_shadow_builds_verifiers_and_shadow_replay_guard() {
             use crate::nip_fi_config::NipFiRelayConfig;
-            use buzz_auth::CommandReplayGuard as _;
+            use colmenis_auth::CommandReplayGuard as _;
 
             let mut config = crate::config::Config::for_test();
-            config.redis_url = std::env::var("BUZZ_TEST_REDIS_URL")
+            config.redis_url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
             let mut registry = IssuerRegistry::new();
@@ -5133,10 +5155,10 @@ mod route_integration_tests {
                 communities: crate::nip_fi_core::test_support::any_host(TEST_AUD),
             };
             let pool = sqlx::PgPool::connect_lazy(&config.database_url).unwrap();
-            let db = buzz_db::Db::from_pool(pool.clone());
-            let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).unwrap();
+            let db = colmenis_db::Db::from_pool(pool.clone());
+            let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).unwrap();
             let pubsub = Arc::new(
-                buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+                colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                     .await
                     .unwrap(),
             );
@@ -5144,16 +5166,16 @@ mod route_integration_tests {
                 config.clone(),
                 db.clone(),
                 redis_pool.clone(),
-                buzz_audit::AuditService::new(pool.clone()),
+                colmenis_audit::AuditService::new(pool.clone()),
                 pubsub,
-                buzz_auth::AuthService::new(config.auth.clone()),
-                buzz_search::SearchService::new(pool),
-                Arc::new(buzz_workflow::WorkflowEngine::new(
+                colmenis_auth::AuthService::new(config.auth.clone()),
+                colmenis_search::SearchService::new(pool),
+                Arc::new(colmenis_workflow::WorkflowEngine::new(
                     db,
-                    buzz_workflow::WorkflowConfig::default(),
+                    colmenis_workflow::WorkflowConfig::default(),
                 )),
                 nostr::Keys::generate(),
-                buzz_media::MediaStorage::new(&config.media).unwrap(),
+                colmenis_media::MediaStorage::new(&config.media).unwrap(),
             );
             assert!(
                 state.nip_fi_verifier.is_some(),
@@ -5178,23 +5200,23 @@ mod route_integration_tests {
             assert!(verified.is_ok(), "shadow verifies commands: {verified:?}");
 
             let jti = uuid::Uuid::new_v4().to_string();
-            let claim = buzz_auth::CommandClaim {
+            let claim = colmenis_auth::CommandClaim {
                 issuer: TEST_ISS,
                 jti: &jti,
                 ttl_secs: 60,
                 target: &target,
                 until: chrono::Utc::now() + chrono::Duration::seconds(60),
-                scope: buzz_auth::DenyScope::WholeKey,
+                scope: colmenis_auth::DenyScope::WholeKey,
                 capacity: 100,
                 now: chrono::Utc::now(),
             };
-            use buzz_auth::ClaimOutcome::{Claimed, Replay};
+            use colmenis_auth::ClaimOutcome::{Claimed, Replay};
             assert_eq!(
                 state.nip_fi_command_replay.try_claim(claim).await.unwrap(),
                 Claimed
             );
-            let shadow = buzz_pubsub::RedisCommandReplayGuard::shadow(redis_pool.clone());
-            let enforce = buzz_pubsub::RedisCommandReplayGuard::new(redis_pool);
+            let shadow = colmenis_pubsub::RedisCommandReplayGuard::shadow(redis_pool.clone());
+            let enforce = colmenis_pubsub::RedisCommandReplayGuard::new(redis_pool);
             assert_eq!(
                 shadow.try_claim(claim).await.unwrap(),
                 Replay,
@@ -5213,14 +5235,14 @@ mod route_integration_tests {
             target: &'a nostr::PublicKey,
             until: chrono::DateTime<chrono::Utc>,
             capacity: usize,
-        ) -> buzz_auth::CommandClaim<'a> {
-            buzz_auth::CommandClaim {
+        ) -> colmenis_auth::CommandClaim<'a> {
+            colmenis_auth::CommandClaim {
                 issuer,
                 jti,
                 ttl_secs: 60,
                 target,
                 until,
-                scope: buzz_auth::DenyScope::WholeKey,
+                scope: colmenis_auth::DenyScope::WholeKey,
                 capacity,
                 now: chrono::Utc::now(),
             }
@@ -5231,7 +5253,7 @@ mod route_integration_tests {
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_store_prunes_expired_entries_and_never_lowers_a_score() {
-            use buzz_auth::ClaimOutcome::Claimed;
+            use colmenis_auth::ClaimOutcome::Claimed;
             let store = redis_guard();
             let issuer = format!("https://{}.example", uuid::Uuid::new_v4());
             let keys: Vec<_> = (0..3)
@@ -5242,16 +5264,17 @@ mod route_integration_tests {
             let t = chrono::Utc::now();
             let s = chrono::Duration::seconds;
             let ms = chrono::Duration::milliseconds;
-            let at = |jti: &'static str, target, until, capacity, now| buzz_auth::CommandClaim {
-                issuer: &issuer,
-                jti,
-                ttl_secs: 60,
-                target,
-                until,
-                scope: buzz_auth::DenyScope::WholeKey,
-                capacity,
-                now,
-            };
+            let at =
+                |jti: &'static str, target, until, capacity, now| colmenis_auth::CommandClaim {
+                    issuer: &issuer,
+                    jti,
+                    ttl_secs: 60,
+                    target,
+                    until,
+                    scope: colmenis_auth::DenyScope::WholeKey,
+                    capacity,
+                    now,
+                };
             assert_eq!(
                 store
                     .try_claim(at("p1", a, t + ms(300), 1, t))
@@ -5286,7 +5309,7 @@ mod route_integration_tests {
             );
             let mut loaded = store.load_denies(&issuer, t + s(2)).await.unwrap();
             loaded.sort_by_key(|(k, _)| k.to_hex());
-            let w = buzz_auth::DenyEntry::whole_key;
+            let w = colmenis_auth::DenyEntry::whole_key;
             let mut expected = vec![(*b, w(t + s(120))), (*c, w(t + s(90)))];
             expected.sort_by_key(|(k, _)| k.to_hex());
             assert_eq!(loaded, expected, "the longer deny for b survives the prune");
@@ -5297,10 +5320,10 @@ mod route_integration_tests {
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_store_load_fails_on_unreadable_record() {
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let mut conn = buzz_pubsub::redis_connection(&url).expect("redis pool");
+            let mut conn = colmenis_pubsub::redis_connection(&url).expect("redis pool");
             let key = || nostr::Keys::generate().public_key().to_hex();
             let exact = |t: chrono::DateTime<chrono::Utc>| {
                 format!("{}:{}", t.timestamp(), t.timestamp_subsec_nanos())
@@ -5341,7 +5364,7 @@ mod route_integration_tests {
                 let namespace = test_namespace();
                 let store = redis_guard_in(&namespace);
                 let issuer = format!("https://{}.example", uuid::Uuid::new_v4());
-                let (_, hash) = buzz_pubsub::nip_fi_command_replay::deny_store_keys(
+                let (_, hash) = colmenis_pubsub::nip_fi_command_replay::deny_store_keys(
                     &format!("{namespace}:deny"),
                     &issuer,
                 );
@@ -5367,7 +5390,7 @@ mod route_integration_tests {
                         assert!(ok, "{case}: an unreadable record must fail the load");
                         loaded
                     }
-                    Err(buzz_auth::LoadDeniesError::Unreadable { readable, .. }) => {
+                    Err(colmenis_auth::LoadDeniesError::Unreadable { readable, .. }) => {
                         assert!(!ok, "{case}: a readable hash must load");
                         readable
                     }
@@ -5389,10 +5412,10 @@ mod route_integration_tests {
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_restore_applies_readable_records_past_a_bad_one() {
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let mut conn = buzz_pubsub::redis_connection(&url).expect("redis pool");
+            let mut conn = colmenis_pubsub::redis_connection(&url).expect("redis pool");
             let namespace = test_namespace();
             let store = redis_guard_in(&namespace);
             let (revoked, bystander) = (
@@ -5401,20 +5424,20 @@ mod route_integration_tests {
             );
             let now = chrono::Utc::now();
             let outcome = store
-                .try_claim(buzz_auth::CommandClaim {
+                .try_claim(colmenis_auth::CommandClaim {
                     issuer: TEST_ISS,
                     jti: "good",
                     ttl_secs: 60,
                     target: &revoked,
                     until: now + chrono::Duration::seconds(120),
-                    scope: buzz_auth::DenyScope::WholeKey,
+                    scope: colmenis_auth::DenyScope::WholeKey,
                     capacity: 10,
                     now,
                 })
                 .await
                 .unwrap();
-            assert_eq!(outcome, buzz_auth::ClaimOutcome::Claimed);
-            let (_, hash) = buzz_pubsub::nip_fi_command_replay::deny_store_keys(
+            assert_eq!(outcome, colmenis_auth::ClaimOutcome::Claimed);
+            let (_, hash) = colmenis_pubsub::nip_fi_command_replay::deny_store_keys(
                 &format!("{namespace}:deny"),
                 TEST_ISS,
             );
@@ -5439,7 +5462,7 @@ mod route_integration_tests {
             bystander_session.assert_open("unrelated key");
             assert_eq!(
                 deny_map.deny_status(TEST_ISS, &bystander, chrono::Utc::now(), chrono::Utc::now()),
-                buzz_auth::DenyStatus::Unavailable,
+                colmenis_auth::DenyStatus::Unavailable,
                 "admission stays closed while a record is unreadable"
             );
 
@@ -5461,10 +5484,10 @@ mod route_integration_tests {
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_partial_restore_keeps_a_readable_cutoff() {
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let mut conn = buzz_pubsub::redis_connection(&url).expect("redis pool");
+            let mut conn = colmenis_pubsub::redis_connection(&url).expect("redis pool");
             let namespace = test_namespace();
             let store = redis_guard_in(&namespace);
             let (revoked, bystander) = (
@@ -5474,20 +5497,20 @@ mod route_integration_tests {
             let now = chrono::Utc::now();
             let c = now.timestamp();
             let outcome = store
-                .try_claim(buzz_auth::CommandClaim {
+                .try_claim(colmenis_auth::CommandClaim {
                     issuer: TEST_ISS,
                     jti: "good",
                     ttl_secs: 60,
                     target: &revoked,
                     until: now + chrono::Duration::seconds(120),
-                    scope: buzz_auth::DenyScope::IssuedThrough(c),
+                    scope: colmenis_auth::DenyScope::IssuedThrough(c),
                     capacity: 10,
                     now,
                 })
                 .await
                 .unwrap();
-            assert_eq!(outcome, buzz_auth::ClaimOutcome::Claimed);
-            let (_, hash) = buzz_pubsub::nip_fi_command_replay::deny_store_keys(
+            assert_eq!(outcome, colmenis_auth::ClaimOutcome::Claimed);
+            let (_, hash) = colmenis_pubsub::nip_fi_command_replay::deny_store_keys(
                 &format!("{namespace}:deny"),
                 TEST_ISS,
             );
@@ -5518,7 +5541,7 @@ mod route_integration_tests {
             fresh.assert_open("the readable deny is scoped to its cutoff, not the whole key");
             assert_eq!(
                 deny_map.deny_status(TEST_ISS, &bystander, after, chrono::Utc::now()),
-                buzz_auth::DenyStatus::Unavailable,
+                colmenis_auth::DenyStatus::Unavailable,
                 "admission stays fenced while a record is unreadable"
             );
         }
@@ -5569,7 +5592,7 @@ return 'claimed'
 
             /// Writes a whole-key deny as the old writer's `try_claim` did.
             pub async fn accept(
-                conn: &mut buzz_pubsub::RedisConnection,
+                conn: &mut colmenis_pubsub::RedisConnection,
                 prefix: &str,
                 issuer: &str,
                 jti: &str,
@@ -5578,14 +5601,14 @@ return 'claimed'
                 now: DateTime<Utc>,
             ) -> String {
                 let (index, exact) =
-                    buzz_pubsub::nip_fi_command_replay::deny_store_keys(prefix, issuer);
+                    colmenis_pubsub::nip_fi_command_replay::deny_store_keys(prefix, issuer);
                 let ceil_ms = until.timestamp_millis()
                     + i64::from(!until.timestamp_subsec_nanos().is_multiple_of(1_000_000));
                 redis::Script::new(ACCEPT_SCRIPT)
                     .key(format!("{prefix}:claim:{issuer}:{jti}"))
                     .key(index)
                     .key(exact)
-                    .key(buzz_pubsub::nip_fi_command_replay::revoke_through_key(
+                    .key(colmenis_pubsub::nip_fi_command_replay::revoke_through_key(
                         prefix, issuer,
                     ))
                     .arg(60)
@@ -5604,7 +5627,7 @@ return 'claimed'
             /// The old `load_denies` body: the exact-`until` hash only, applying
             /// every record past a bad one but still failing.
             pub async fn load_denies(
-                conn: &mut buzz_pubsub::RedisConnection,
+                conn: &mut colmenis_pubsub::RedisConnection,
                 exact: String,
                 now: DateTime<Utc>,
             ) -> Result<Vec<(PublicKey, DateTime<Utc>)>, String> {
@@ -5655,10 +5678,10 @@ return 'claimed'
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_cutoff_survives_restore_and_old_reader_sees_whole_key() {
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let mut conn = buzz_pubsub::redis_connection(&url).expect("redis pool");
+            let mut conn = colmenis_pubsub::redis_connection(&url).expect("redis pool");
             let namespace = test_namespace();
             let store = redis_guard_in(&namespace);
             let key = nostr::Keys::generate().public_key();
@@ -5666,19 +5689,19 @@ return 'claimed'
             let until = now + chrono::Duration::seconds(120);
             let c = now.timestamp();
             let outcome = store
-                .try_claim(buzz_auth::CommandClaim {
+                .try_claim(colmenis_auth::CommandClaim {
                     issuer: TEST_ISS,
                     jti: "cutoff",
                     ttl_secs: 60,
                     target: &key,
                     until,
-                    scope: buzz_auth::DenyScope::IssuedThrough(c),
+                    scope: colmenis_auth::DenyScope::IssuedThrough(c),
                     capacity: 10,
                     now,
                 })
                 .await
                 .unwrap();
-            assert_eq!(outcome, buzz_auth::ClaimOutcome::Claimed);
+            assert_eq!(outcome, colmenis_auth::ClaimOutcome::Claimed);
 
             let pod = store_pod(10, Arc::clone(&store)).await;
             let deny_map = pod.nip_fi_deny_map.as_deref().unwrap();
@@ -5693,7 +5716,7 @@ return 'claimed'
                 "restored as a cutoff, not a whole-key deny"
             );
 
-            let (_, exact) = buzz_pubsub::nip_fi_command_replay::deny_store_keys(
+            let (_, exact) = colmenis_pubsub::nip_fi_command_replay::deny_store_keys(
                 &format!("{namespace}:deny"),
                 TEST_ISS,
             );
@@ -5703,14 +5726,14 @@ return 'claimed'
             assert_eq!(old, vec![(key, until)], "read as a whole-key deny");
         }
 
-        /// The Redis merge matches [`buzz_auth::DenyEntry::merge`] in both
+        /// The Redis merge matches [`colmenis_auth::DenyEntry::merge`] in both
         /// write orders: a whole key beats a cutoff, two cutoffs keep the
         /// later C even under a shorter `until`, and an expired entry
         /// contributes no scope.
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_scope_merge_matches_the_deny_map() {
-            use buzz_auth::{DenyEntry, DenyScope};
+            use colmenis_auth::{DenyEntry, DenyScope};
             let s = chrono::Duration::seconds;
             let cut = DenyScope::IssuedThrough;
             let whole = DenyScope::WholeKey;
@@ -5741,7 +5764,7 @@ return 'claimed'
                 let store = redis_guard();
                 let key = nostr::Keys::generate().public_key();
                 let t = chrono::Utc::now();
-                let claim = |jti, until, scope| buzz_auth::CommandClaim {
+                let claim = |jti, until, scope| colmenis_auth::CommandClaim {
                     issuer: TEST_ISS,
                     jti,
                     ttl_secs: 60,
@@ -5774,10 +5797,10 @@ return 'claimed'
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_pre_cutoff_writer_then_fresh_restore_is_whole_key() {
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let mut conn = buzz_pubsub::redis_connection(&url).expect("redis pool");
+            let mut conn = colmenis_pubsub::redis_connection(&url).expect("redis pool");
             let namespace = test_namespace();
             let prefix = format!("{namespace}:deny");
             let store = redis_guard_in(&namespace);
@@ -5788,19 +5811,19 @@ return 'claimed'
             let c = now.timestamp();
             for (jti, target) in [("cutoff-a", &equal), ("cutoff-b", &shorter)] {
                 let outcome = store
-                    .try_claim(buzz_auth::CommandClaim {
+                    .try_claim(colmenis_auth::CommandClaim {
                         issuer: TEST_ISS,
                         jti,
                         ttl_secs: 60,
                         target,
                         until,
-                        scope: buzz_auth::DenyScope::IssuedThrough(c),
+                        scope: colmenis_auth::DenyScope::IssuedThrough(c),
                         capacity: 10,
                         now,
                     })
                     .await
                     .unwrap();
-                assert_eq!(outcome, buzz_auth::ClaimOutcome::Claimed);
+                assert_eq!(outcome, colmenis_auth::ClaimOutcome::Claimed);
             }
             let short = until - chrono::Duration::seconds(60);
             for (jti, target, old_until) in [
@@ -5836,7 +5859,7 @@ return 'claimed'
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_accept_judges_expiry_at_the_write() {
-            use buzz_auth::{DenyEntry, DenyScope};
+            use colmenis_auth::{DenyEntry, DenyScope};
             let store = redis_guard();
             let (key, other) = (
                 nostr::Keys::generate().public_key(),
@@ -5844,7 +5867,7 @@ return 'claimed'
             );
             let authenticated = chrono::Utc::now();
             let ms = chrono::Duration::milliseconds;
-            let claim = |jti, target, until, scope| buzz_auth::CommandClaim {
+            let claim = |jti, target, until, scope| colmenis_auth::CommandClaim {
                 issuer: TEST_ISS,
                 jti,
                 ttl_secs: 60,
@@ -5895,10 +5918,10 @@ return 'claimed'
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_store_load_fails_on_unreadable_cutoff() {
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let mut conn = buzz_pubsub::redis_connection(&url).expect("redis pool");
+            let mut conn = colmenis_pubsub::redis_connection(&url).expect("redis pool");
             let key = nostr::Keys::generate().public_key();
             let now = chrono::Utc::now();
             let until = now + chrono::Duration::seconds(120);
@@ -5915,9 +5938,9 @@ return 'claimed'
                 let store = redis_guard_in(&namespace);
                 let prefix = format!("{namespace}:deny");
                 let (_, exact) =
-                    buzz_pubsub::nip_fi_command_replay::deny_store_keys(&prefix, TEST_ISS);
+                    colmenis_pubsub::nip_fi_command_replay::deny_store_keys(&prefix, TEST_ISS);
                 let cutoffs =
-                    buzz_pubsub::nip_fi_command_replay::revoke_through_key(&prefix, TEST_ISS);
+                    colmenis_pubsub::nip_fi_command_replay::revoke_through_key(&prefix, TEST_ISS);
                 let _: () = redis::pipe()
                     .atomic()
                     .cmd("HSET")
@@ -5948,7 +5971,7 @@ return 'claimed'
                 assert!(
                     matches!(
                         store.load_denies(TEST_ISS, now).await,
-                        Err(buzz_auth::LoadDeniesError::Unreadable { .. })
+                        Err(colmenis_auth::LoadDeniesError::Unreadable { .. })
                     ),
                     "{case}"
                 );
@@ -5961,14 +5984,14 @@ return 'claimed'
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_store_accept_and_prune_clear_revoke_through() {
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let conn = buzz_pubsub::redis_connection(&url).expect("redis pool");
+            let conn = colmenis_pubsub::redis_connection(&url).expect("redis pool");
             let namespace = test_namespace();
             let store = redis_guard_in(&namespace);
             let issuer = format!("https://{}.example", uuid::Uuid::new_v4());
-            let cutoffs = buzz_pubsub::nip_fi_command_replay::revoke_through_key(
+            let cutoffs = colmenis_pubsub::nip_fi_command_replay::revoke_through_key(
                 &format!("{namespace}:deny"),
                 &issuer,
             );
@@ -5978,13 +6001,13 @@ return 'claimed'
             );
             let t = chrono::Utc::now();
             let s = chrono::Duration::seconds;
-            let claim = |jti, target, until, now| buzz_auth::CommandClaim {
+            let claim = |jti, target, until, now| colmenis_auth::CommandClaim {
                 issuer: &issuer,
                 jti,
                 ttl_secs: 60,
                 target,
                 until,
-                scope: buzz_auth::DenyScope::WholeKey,
+                scope: colmenis_auth::DenyScope::WholeKey,
                 capacity: 10,
                 now,
             };
@@ -6031,7 +6054,7 @@ return 'claimed'
                 assert!(!held(&a).await, "{case} until clears the cutoff");
             }
             // b's entry already expired when the next accept runs, so it is pruned.
-            let (index, exact) = buzz_pubsub::nip_fi_command_replay::deny_store_keys(
+            let (index, exact) = colmenis_pubsub::nip_fi_command_replay::deny_store_keys(
                 &format!("{namespace}:deny"),
                 &issuer,
             );
@@ -6075,42 +6098,43 @@ return 'claimed'
                 Vec<(String, String)>,
                 Vec<(String, String)>,
             );
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-            let mut conn = buzz_pubsub::redis_connection(&url).expect("redis pool");
+            let mut conn = colmenis_pubsub::redis_connection(&url).expect("redis pool");
             let namespace = test_namespace();
             let prefix = format!("{namespace}:deny");
             let store = redis_guard_in(&namespace);
             let issuer = format!("https://{}.example", uuid::Uuid::new_v4());
             let (index, exact) =
-                buzz_pubsub::nip_fi_command_replay::deny_store_keys(&prefix, &issuer);
-            let cutoffs = buzz_pubsub::nip_fi_command_replay::revoke_through_key(&prefix, &issuer);
+                colmenis_pubsub::nip_fi_command_replay::deny_store_keys(&prefix, &issuer);
+            let cutoffs =
+                colmenis_pubsub::nip_fi_command_replay::revoke_through_key(&prefix, &issuer);
             let now = chrono::Utc::now();
             for (case, bad) in [
                 ("fractional", "12.5"),
                 ("out of range", "9223372036854775807"),
             ] {
                 let key = nostr::Keys::generate().public_key();
-                let base = buzz_auth::CommandClaim {
+                let base = colmenis_auth::CommandClaim {
                     issuer: &issuer,
                     jti: "base",
                     ttl_secs: 60,
                     target: &key,
                     until: now + chrono::Duration::seconds(120),
-                    scope: buzz_auth::DenyScope::IssuedThrough(now.timestamp()),
+                    scope: colmenis_auth::DenyScope::IssuedThrough(now.timestamp()),
                     capacity: 10,
                     now,
                 };
                 let base_jti = format!("base-{key}");
                 let outcome = store
-                    .try_claim(buzz_auth::CommandClaim {
+                    .try_claim(colmenis_auth::CommandClaim {
                         jti: &base_jti,
                         ..base
                     })
                     .await
                     .unwrap();
-                assert_eq!(outcome, buzz_auth::ClaimOutcome::Claimed);
+                assert_eq!(outcome, colmenis_auth::ClaimOutcome::Claimed);
                 let _: () = redis::cmd("HSET")
                     .arg(&cutoffs)
                     .arg(key.to_hex())
@@ -6118,7 +6142,7 @@ return 'claimed'
                     .query_async(&mut conn)
                     .await
                     .unwrap();
-                let snapshot = |conn: &mut buzz_pubsub::RedisConnection| {
+                let snapshot = |conn: &mut colmenis_pubsub::RedisConnection| {
                     let mut conn = conn.clone();
                     let (index, exact, cutoffs) = (index.clone(), exact.clone(), cutoffs.clone());
                     async move {
@@ -6140,13 +6164,13 @@ return 'claimed'
                 };
                 let before = snapshot(&mut conn).await;
                 let jti = format!("bad-cutoff-{key}");
-                let claim = buzz_auth::CommandClaim {
+                let claim = colmenis_auth::CommandClaim {
                     issuer: &issuer,
                     jti: &jti,
                     ttl_secs: 60,
                     target: &key,
                     until: now + chrono::Duration::seconds(60),
-                    scope: buzz_auth::DenyScope::IssuedThrough(now.timestamp()),
+                    scope: colmenis_auth::DenyScope::IssuedThrough(now.timestamp()),
                     capacity: 10,
                     now,
                 };
@@ -6167,7 +6191,7 @@ return 'claimed'
                     .unwrap();
                 assert_eq!(
                     store.try_claim(claim).await.unwrap(),
-                    buzz_auth::ClaimOutcome::Claimed,
+                    colmenis_auth::ClaimOutcome::Claimed,
                     "{case} left the claim unused"
                 );
             }
@@ -6179,7 +6203,7 @@ return 'claimed'
         #[tokio::test]
         #[ignore = "requires Redis"]
         async fn redis_store_checks_before_writing_and_keeps_exact_until() {
-            use buzz_auth::ClaimOutcome::{Claimed, Full, Replay};
+            use colmenis_auth::ClaimOutcome::{Claimed, Full, Replay};
             let store = redis_guard();
             let issuer = format!("https://{}.example", uuid::Uuid::new_v4());
             let (a, b) = (
@@ -6250,7 +6274,7 @@ return 'claimed'
                 .await
                 .unwrap();
             loaded.sort_by_key(|(k, _)| k.to_hex());
-            let w = buzz_auth::DenyEntry::whole_key;
+            let w = colmenis_auth::DenyEntry::whole_key;
             let mut expected = vec![(a, w(later)), (b, w(later))];
             expected.sort_by_key(|(k, _)| k.to_hex());
             assert_eq!(
@@ -6260,7 +6284,7 @@ return 'claimed'
         }
 
         /// The bridge: an enforce pod restores denies accepted by shadow pods
-        /// only with `BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS`; without it the
+        /// only with `COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS`; without it the
         /// shadow store is never read.
         #[tokio::test]
         #[ignore = "requires Redis"]
@@ -6461,7 +6485,7 @@ return 'claimed'
         const DENY_BODY: &[u8] = b"authorization denied\n";
 
         fn redis_url() -> String {
-            std::env::var("BUZZ_TEST_REDIS_URL")
+            std::env::var("COLMENIS_TEST_REDIS_URL")
                 .or_else(|_| std::env::var("REDIS_URL"))
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".into())
         }
@@ -6500,14 +6524,14 @@ return 'claimed'
             let key_source = Arc::new(
                 ProductionJwksSource::new(
                     vec![test_jwks_config()],
-                    buzz_auth::HttpJwksFetcher::new(),
+                    colmenis_auth::HttpJwksFetcher::new(),
                 )
                 .expect("key source"),
             );
             key_source
                 .seed_snapshot_for_test(TEST_ISS, test_jwks())
                 .await;
-            state.nip_fi_verifier = Some(Arc::new(buzz_auth::FederatedAssertionVerifier::new(
+            state.nip_fi_verifier = Some(Arc::new(colmenis_auth::FederatedAssertionVerifier::new(
                 state.config.nip_fi.registry.clone(),
                 key_source,
             )));
@@ -6653,7 +6677,7 @@ return 'claimed'
                 let id = auth.id.to_hex();
                 let frame = serde_json::json!(["AUTH", auth]).to_string();
                 self.socket.send(Message::Text(frame.into())).await.unwrap();
-                let denial = buzz_auth::DenialClass::AuthorizationDenied.nostr_text();
+                let denial = colmenis_auth::DenialClass::AuthorizationDenied.nostr_text();
                 let mut denied = false;
                 loop {
                     let frame =

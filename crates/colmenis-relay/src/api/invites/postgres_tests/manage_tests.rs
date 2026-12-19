@@ -40,7 +40,7 @@ mod postgres_tests {
 
     async fn add_member(
         state: &AppState,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         keys: &Keys,
         role: &str,
     ) {

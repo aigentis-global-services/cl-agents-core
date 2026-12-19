@@ -1,10 +1,10 @@
 //! Redis-backed NIP-98 replay seen-set.
 //!
-//! Implements the [`Nip98ReplayGuard`] trait from `buzz-auth`. Uses Redis
+//! Implements the [`Nip98ReplayGuard`] trait from `colmenis-auth`. Uses Redis
 //! `SET NX EX` for an atomic set-if-absent with TTL — the §5 pre-build gate
 //! for multi-tenant HA replay protection.
 
-use buzz_auth::{
+use colmenis_auth::{
     error::AuthError,
     nip98_replay::{
         nip98_replay_key_for_scope, Nip98ReplayGuard, DEFAULT_REPLAY_TTL_SECS, MAX_REPLAY_TTL_SECS,
@@ -92,7 +92,7 @@ impl Nip98ReplayGuard for RedisNip98ReplayGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::{CommunityId, TenantContext};
+    use colmenis_core::{CommunityId, TenantContext};
     use nostr::{EventBuilder, Keys, Kind};
     use uuid::Uuid;
 
@@ -129,7 +129,7 @@ mod tests {
             .expect("replay mark"));
         // Redis keeps the marker for the full TTL, not just the constant.
         let ttl: i64 = redis::cmd("TTL")
-            .arg(buzz_auth::nip98_replay_key(&ctx, &eid))
+            .arg(colmenis_auth::nip98_replay_key(&ctx, &eid))
             .query_async(&mut redis_pool())
             .await
             .expect("ttl");

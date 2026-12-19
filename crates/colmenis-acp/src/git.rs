@@ -30,7 +30,9 @@ impl GitEnvironment {
     ) -> anyhow::Result<Self> {
         let agent = GitIdentityMode::from_value(std::env::var_os(GIT_IDENTITY_ENV).as_deref())?
             == GitIdentityMode::Agent;
-        let dir = tempfile::Builder::new().prefix("buzz-acp-git-").tempdir()?;
+        let dir = tempfile::Builder::new()
+            .prefix("colmenis-acp-git-")
+            .tempdir()?;
         set_owner_only(dir.path())?;
         symlink(executable, &dir.path().join("git-credential-nostr"))?;
         if agent {
@@ -62,7 +64,7 @@ impl GitEnvironment {
         // `user` mode keeps only relay auth; its commits carry the operator's
         // own identity, so no attribution or signing is installed.
         let managed = if agent {
-            let display_name = std::env::var("BUZZ_ACP_DISPLAY_NAME").ok();
+            let display_name = std::env::var("COLMENIS_ACP_DISPLAY_NAME").ok();
             identity_entries(&info, relay, display_name.as_deref())
         } else {
             vec![("nostr.keyfile".into(), info.keyfile_path.clone())]
@@ -100,15 +102,15 @@ impl GitEnvironment {
         ));
         env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
         // CLI flags must work even when the caller did not export these variables.
-        env.push(("BUZZ_PRIVATE_KEY".into(), secret.to_string()));
-        env.push(("BUZZ_RELAY_URL".into(), relay_url.to_owned()));
+        env.push(("COLMENIS_PRIVATE_KEY".into(), secret.to_string()));
+        env.push(("COLMENIS_RELAY_URL".into(), relay_url.to_owned()));
         // MCP children start from a cleared env; forward the resolved mode so a
         // nested harness keeps it instead of defaulting to `agent`.
         env.push((
             GIT_IDENTITY_ENV.into(),
             if agent { "agent" } else { "user" }.into(),
         ));
-        env.retain(|(name, _)| !apart || !matches!(name.as_str(), "PATH" | "BUZZ_PRIVATE_KEY"));
+        env.retain(|(name, _)| !apart || !matches!(name.as_str(), "PATH" | "COLMENIS_PRIVATE_KEY"));
         Ok(Self { _dir: dir, env })
     }
 }
@@ -137,7 +139,7 @@ fn inherited_config() -> anyhow::Result<Vec<(String, String)>> {
 }
 
 /// Operator selector for commit identity, read once at harness startup.
-const GIT_IDENTITY_ENV: &str = "BUZZ_GIT_IDENTITY";
+const GIT_IDENTITY_ENV: &str = "COLMENIS_GIT_IDENTITY";
 
 #[derive(Debug, PartialEq, Eq)]
 enum GitIdentityMode {
@@ -232,7 +234,7 @@ fn write_keyfile_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
 /// Stable identity contract for git attribution: the bare agent display name,
 /// never channel-qualified, safe to embed in commit history.
 ///
-/// Deliberately distinct from `BUZZ_ACP_SESSION_TITLE`, which is per-session UI
+/// Deliberately distinct from `COLMENIS_ACP_SESSION_TITLE`, which is per-session UI
 /// chrome and may be composed (`Agent · #channel`) by consumers. Commits
 /// outlive sessions, so git attribution must not follow a mutable title.
 ///
@@ -295,7 +297,7 @@ fn is_unicode_format(c: char) -> bool {
     )
 }
 
-/// Normalize a Buzz display name into a git author name, or `None` to fall
+/// Normalize a Colmenis display name into a git author name, or `None` to fall
 /// back to the npub.
 ///
 /// Strips control and Unicode format characters plus angle brackets, collapses
@@ -340,7 +342,7 @@ fn identity_entries(
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
         .filter(|host| !host.starts_with("localhost") && !host.starts_with("127."))
-        .unwrap_or_else(|| "buzz".into());
+        .unwrap_or_else(|| "colmenis".into());
     let mut entries = vec![
         (
             "user.name".into(),
@@ -410,10 +412,10 @@ pub(crate) fn is_managed_env(name: &str) -> bool {
             name,
             "PATH"
                 | "GIT_TERMINAL_PROMPT"
-                | "BUZZ_PRIVATE_KEY"
-                | "BUZZ_RELAY_URL"
-                | "BUZZ_CREDENTIAL_PROVIDER"
-                | "BUZZ_BOUNDARY_SERVICE"
+                | "COLMENIS_PRIVATE_KEY"
+                | "COLMENIS_RELAY_URL"
+                | "COLMENIS_CREDENTIAL_PROVIDER"
+                | "COLMENIS_BOUNDARY_SERVICE"
                 | GIT_IDENTITY_ENV
         )
 }
@@ -723,7 +725,7 @@ mod git_user_name_tests {
         // matching key on — must stay in the email untouched.
         assert_eq!(
             git_config(&env, "user.email").as_deref(),
-            Some(format!("{PUBKEY_HEX}@buzz").as_str())
+            Some(format!("{PUBKEY_HEX}@colmenis").as_str())
         );
         assert_eq!(
             git_config(&env, "user.signingkey").as_deref(),
@@ -739,7 +741,7 @@ mod git_user_name_tests {
         assert_eq!(git_config(&env, "user.name").as_deref(), Some(NPUB));
         assert_eq!(
             git_config(&env, "user.email").as_deref(),
-            Some(format!("{PUBKEY_HEX}@buzz").as_str())
+            Some(format!("{PUBKEY_HEX}@colmenis").as_str())
         );
     }
 

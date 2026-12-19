@@ -6,22 +6,22 @@ use nostr::{Event, EventBuilder, Kind, Tag};
 use tracing::{error, info, warn};
 use uuid::Uuid;
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     event_kind_u32, is_parameterized_replaceable, AUTHOR_ONLY_KINDS, KIND_AGENT_PROFILE,
     KIND_DM_VISIBILITY, KIND_GIT_REPO_ANNOUNCEMENT, KIND_IA_ARCHIVED, KIND_IA_ARCHIVED_LIST,
     KIND_IA_UNARCHIVED, KIND_MEMBER_ADDED_NOTIFICATION, KIND_MEMBER_REMOVED_NOTIFICATION,
     KIND_NIP29_GROUP_ADMINS, KIND_NIP29_GROUP_MEMBERS, KIND_NIP29_GROUP_METADATA,
     KIND_NIP43_MEMBERSHIP_LIST, KIND_REACTION, KIND_THREAD_SUMMARY, KIND_VERIFIED_PROFILE,
 };
-use buzz_core::StoredEvent;
-use buzz_db::channel::{group_members_tags, MemberRecord, MemberRole};
+use colmenis_core::StoredEvent;
+use colmenis_db::channel::{group_members_tags, MemberRecord, MemberRole};
 
 use super::channel_authz::{self, ChannelAuthzError, PutUserDecision, RemoveOtherDecision};
 use super::event::dispatch_persistent_event;
 use crate::protocol::RelayMessage;
 use crate::state::AppState;
-use buzz_core::tenant::TenantContext;
-use buzz_pubsub::EventTopic;
+use colmenis_core::tenant::TenantContext;
+use colmenis_pubsub::EventTopic;
 
 /// Check if a kind is an admin kind (9000-9022) that needs pre-storage validation.
 pub fn is_admin_kind(kind: u32) -> bool {
@@ -81,7 +81,7 @@ pub fn is_side_effect_kind(kind: u32) -> bool {
 /// always safe to drop.
 ///
 /// The workflow-disable UPDATE (SEC-006) runs on the fence's own connection
-/// via [`buzz_db::channel_members::MembershipRemovalFence::commit_disabling_workflows`]
+/// via [`colmenis_db::channel_members::MembershipRemovalFence::commit_disabling_workflows`]
 /// rather than acquiring a second pool connection. This prevents a self-deadlock
 /// when N concurrent kicks ≥ pool size: each kick holds one connection while
 /// the disable would otherwise wait for a second — a cycle the 3 s acquire
@@ -170,8 +170,8 @@ pub(crate) async fn apply_kick_live_side_effects(
     // does not undo the kick.
     if let Err(e) = emit_group_discovery_events(tenant, state, channel_id).await {
         if !matches!(
-            e.downcast_ref::<buzz_db::DbError>(),
-            Some(buzz_db::DbError::ChannelNotFound(_))
+            e.downcast_ref::<colmenis_db::DbError>(),
+            Some(colmenis_db::DbError::ChannelNotFound(_))
         ) {
             return Err(e);
         }
@@ -219,14 +219,14 @@ async fn evict_live_channel_subscriptions(
 /// Used by the inline remove paths (kind 9001 / kind 9022) where the member
 /// removal DB write has already committed and the caller does not hold a fence
 /// connection. For the fenced kick path (`apply_kick_live_side_effects`) use
-/// [`buzz_db::channel_members::MembershipRemovalFence::commit_disabling_workflows`]
+/// [`colmenis_db::channel_members::MembershipRemovalFence::commit_disabling_workflows`]
 /// instead, which runs the UPDATE on the fence's own connection to avoid the
 /// pool-exhaustion self-deadlock.
 ///
 /// A workflow runs with its owner's standing authority; once the owner is no
 /// longer a member their workflows must stop firing on every path — event
 /// triggers, the scheduler, manual triggers, and the webhook endpoint all
-/// honor `enabled = FALSE`. The per-fire authority gate in `buzz-workflow` is
+/// honor `enabled = FALSE`. The per-fire authority gate in `colmenis-workflow` is
 /// the fail-closed backstop; this makes the revocation durable and immediately
 /// visible.
 ///
@@ -300,7 +300,7 @@ pub(crate) async fn evict_conn_channel_subscriptions(
         // A multi-channel sub keeps its other channels (and its map token).
         state
             .pubsub
-            .release_topic(tenant, buzz_pubsub::EventTopic::Channel(channel_id))
+            .release_topic(tenant, colmenis_pubsub::EventTopic::Channel(channel_id))
             .await;
         // A sync cannot keep its other channels: its set is no longer exact,
         // so the whole sync ends with a resync (NIP-AR Sync rule 9).
@@ -497,7 +497,7 @@ async fn may_delete_channel_event(
 
 /// Validate a standard NIP-09 deletion event before it is stored.
 ///
-/// Buzz accepts standard deletions for self-authored events, plus the owning
+/// Colmenis accepts standard deletions for self-authored events, plus the owning
 /// human deleting their agent's events (mirrors `validate_edit_ownership`).
 /// Channel admin deletions continue to use kind 9005.
 pub async fn validate_standard_deletion_event(
@@ -554,7 +554,7 @@ pub async fn validate_standard_deletion_event(
         // A deletion of a private deletion would be stored publicly and reveal
         // the private one's id and timing; NIP-09 gives it no effect anyway.
         if target_event.event.kind.as_u16() == 5
-            && buzz_core::kind::is_author_only_event_kind(&target_event.event)
+            && colmenis_core::kind::is_author_only_event_kind(&target_event.event)
         {
             anyhow::bail!("cannot delete a private deletion request");
         }
@@ -565,14 +565,14 @@ pub async fn validate_standard_deletion_event(
 }
 
 /// A deletion's read privacy follows its `k` tag (see
-/// `buzz_core::kind::is_author_only_event_kind`), so the tag must agree with
+/// `colmenis_core::kind::is_author_only_event_kind`), so the tag must agree with
 /// the target: required when the target is author-only, so the deletion cannot
 /// leak its existence, and otherwise forbidden, so a public deletion cannot be
 /// hidden from the readers who need it.
 fn check_deletion_privacy_k_tag(event: &Event, target_kind: u32) -> anyhow::Result<()> {
     let target_is_author_only = AUTHOR_ONLY_KINDS.contains(&target_kind);
     let mut names_target = false;
-    for k in buzz_core::kind::k_tag_kinds(event) {
+    for k in colmenis_core::kind::k_tag_kinds(event) {
         if k == target_kind {
             names_target = true;
         } else if AUTHOR_ONLY_KINDS.contains(&k) {
@@ -591,7 +591,7 @@ fn check_deletion_privacy_k_tag(event: &Event, target_kind: u32) -> anyhow::Resu
 /// kind:9001 intentionally).
 async fn actor_has_channel_authority(
     state: &Arc<AppState>,
-    community_id: buzz_core::CommunityId,
+    community_id: colmenis_core::CommunityId,
     channel_id: Uuid,
     actor_bytes: &[u8],
 ) -> anyhow::Result<bool> {
@@ -613,8 +613,8 @@ async fn actor_has_channel_authority(
 /// an agent may be promoted to owner later, or multiple agents may co-own a channel.
 async fn actor_owns_any_owner_agent(
     state: &Arc<AppState>,
-    community_id: buzz_core::CommunityId,
-    members: &[buzz_db::channel::MemberRecord],
+    community_id: colmenis_core::CommunityId,
+    members: &[colmenis_db::channel::MemberRecord],
     actor_bytes: &[u8],
 ) -> anyhow::Result<bool> {
     for owner in members.iter().filter(|m| m.role == "owner") {
@@ -775,7 +775,7 @@ pub async fn validate_admin_event(
             for t in event.tags.iter() {
                 if t.kind().to_string() == "name" {
                     let error = match t.content() {
-                        Some(v) => buzz_core::channel::channel_name_error(v),
+                        Some(v) => colmenis_core::channel::channel_name_error(v),
                         None => Some("channel name is required"),
                     };
                     if let Some(error) = error {
@@ -802,12 +802,12 @@ pub async fn validate_admin_event(
             }
 
             // Validate join_role values before storage. NIP-29 9002 is a full
-            // replace, but Buzz's is a partial update: an absent tag leaves the
+            // replace, but Colmenis's is a partial update: an absent tag leaves the
             // setting unchanged, so going back to `member` must be explicit.
             for t in event.tags.iter() {
                 if t.kind().to_string() == "join_role" {
                     match t.content() {
-                        Some(v) if v.parse::<buzz_db::channel::ChannelJoinRole>().is_ok() => {}
+                        Some(v) if v.parse::<colmenis_db::channel::ChannelJoinRole>().is_ok() => {}
                         Some(v) => {
                             return Err(anyhow::anyhow!(
                                 "invalid join_role value: {v} (must be \"member\" or \"guest\")"
@@ -855,7 +855,7 @@ pub async fn validate_admin_event(
                         "actor not authorized: auto_join requires a relay owner or admin"
                     ));
                 }
-                if channel.channel_type != buzz_db::channel::ChannelType::Stream.as_str() {
+                if channel.channel_type != colmenis_db::channel::ChannelType::Stream.as_str() {
                     return Err(anyhow::anyhow!(
                         "auto_join is only available on stream channels"
                     ));
@@ -1017,7 +1017,7 @@ pub async fn validate_admin_event(
             }
             // Deleting the list would clear a channel's pins without a new
             // list for subscribers to replace their copy with.
-            if event_kind_u32(&target_event.event) == buzz_core::kind::KIND_CHANNEL_PINS {
+            if event_kind_u32(&target_event.event) == colmenis_core::kind::KIND_CHANNEL_PINS {
                 return Err(anyhow::anyhow!("the pin list cannot be deleted"));
             }
             Ok(())
@@ -1321,7 +1321,7 @@ pub(crate) mod notice_barrier {
 /// carries its channel's type as `["t", <channel_type>]` (NIP-CL). This is
 /// the only place that reads the channel type for notices. Every read and live
 /// path shows a notice only to a filter that knows its type
-/// (`buzz_core::filter::notice_visible`), so a client never sees a notice
+/// (`colmenis_core::filter::notice_visible`), so a client never sees a notice
 /// about a type it does not know, such as a system channel.
 /// The p tag addresses the target pubkey; the h tag carries the channel UUID as metadata.
 /// Stored with channel_id = None so global subscribers receive it via slow-path fan-out.
@@ -1419,7 +1419,7 @@ async fn emit_typed_membership_notification(
     })
     .to_string();
 
-    let type_tag = Tag::parse([buzz_core::filter::NOTICE_CHANNEL_TYPE_TAG, channel_type])
+    let type_tag = Tag::parse([colmenis_core::filter::NOTICE_CHANNEL_TYPE_TAG, channel_type])
         .map_err(|e| anyhow::anyhow!("failed to build channel type tag: {e}"))?;
     #[cfg(test)]
     notice_barrier::reached(channel_id, target_pubkey).await;
@@ -1515,7 +1515,7 @@ fn is_metadata_tag(kind: &str) -> bool {
 async fn operator_may_rename(
     state: &crate::state::AppState,
     event: &Event,
-    channel: &buzz_db::channel::ChannelRecord,
+    channel: &colmenis_db::channel::ChannelRecord,
 ) -> anyhow::Result<bool> {
     let listed = channel.visibility == "open"
         && !channel.unlisted
@@ -1563,7 +1563,7 @@ async fn emit_addressable_discovery_event(
     kind: u32,
     relay_pubkey_hex: &str,
     build_tags: impl FnOnce(
-        &buzz_db::channel::ChannelRecord,
+        &colmenis_db::channel::ChannelRecord,
         &[MemberRecord],
     ) -> anyhow::Result<Vec<Tag>>,
 ) -> anyhow::Result<()> {
@@ -1612,8 +1612,8 @@ async fn emit_addressable_discovery_event(
 
 async fn store_group_members_event(
     state: &Arc<AppState>,
-    member_snapshot: &mut buzz_db::channel::LockedMemberSnapshot,
-) -> anyhow::Result<Option<buzz_core::StoredEvent>> {
+    member_snapshot: &mut colmenis_db::channel::LockedMemberSnapshot,
+) -> anyhow::Result<Option<colmenis_core::StoredEvent>> {
     let group_id = member_snapshot.channel_id().to_string();
     let tags = group_members_tags(
         &group_id,
@@ -1650,7 +1650,7 @@ async fn store_group_members_event(
 async fn dispatch_group_members_event(
     tenant: &TenantContext,
     state: &Arc<AppState>,
-    stored: Option<buzz_core::StoredEvent>,
+    stored: Option<colmenis_core::StoredEvent>,
     relay_pubkey_hex: &str,
 ) {
     if let Some(stored) = stored {
@@ -1689,7 +1689,7 @@ pub async fn emit_group_discovery_events(
         KIND_NIP29_GROUP_METADATA,
         &relay_pubkey_hex,
         |channel, members| {
-            Ok(buzz_db::channel::group_metadata_tags(channel, members)
+            Ok(colmenis_db::channel::group_metadata_tags(channel, members)
                 .into_iter()
                 .map(Tag::parse)
                 .collect::<Result<Vec<_>, _>>()?)
@@ -1704,7 +1704,7 @@ pub async fn emit_group_discovery_events(
         KIND_NIP29_GROUP_ADMINS,
         &relay_pubkey_hex,
         |channel, members| {
-            Ok(buzz_db::channel::group_admins_tags(
+            Ok(colmenis_db::channel::group_admins_tags(
                 &group_id,
                 &channel.identity(),
                 members,
@@ -1747,7 +1747,7 @@ async fn handle_agent_profile(
         .await?
     {
         metrics::counter!(
-            "buzz_users_created_total",
+            "colmenis_users_created_total",
             "community" => tenant.host().to_owned()
         )
         .increment(1);
@@ -1805,7 +1805,7 @@ async fn handle_kind0_profile(
         .await?
     {
         metrics::counter!(
-            "buzz_users_created_total",
+            "colmenis_users_created_total",
             "community" => tenant.host().to_owned()
         )
         .increment(1);
@@ -1937,7 +1937,7 @@ pub(crate) async fn validate_put_user(
 
     let actor_bytes = event.pubkey.to_bytes().to_vec();
     let mut members = state.db.get_members(tenant.community(), channel_id).await?;
-    let join_role = buzz_db::channel::ChannelJoinRole::parse_fail_closed(&channel.join_role);
+    let join_role = colmenis_db::channel::ChannelJoinRole::parse_fail_closed(&channel.join_role);
 
     // A third-party add also checks the target's channel_add_policy. Read
     // every third party's policy in one query, before deciding anyone.
@@ -2080,7 +2080,7 @@ impl PutUserReport {
 /// event. `put_members_with_event` decides every admission rule again under
 /// the channel's membership lock, so a person validation allowed can still be
 /// refused there; when everyone is refused, nothing is stored and the error is
-/// a [`buzz_db::DbError::AccessDenied`] with the same text validation gives.
+/// a [`colmenis_db::DbError::AccessDenied`] with the same text validation gives.
 ///
 /// An event naming several people reports each person's result; one naming a
 /// single person keeps the empty message a single add has always had. Live
@@ -2091,8 +2091,8 @@ pub(crate) async fn persist_put_user(
     event: &Event,
     state: &Arc<AppState>,
     plan: PutUserPlan,
-    thread_meta: Option<buzz_db::event::ThreadMetadataParams<'_>>,
-) -> anyhow::Result<(buzz_core::StoredEvent, bool, String)> {
+    thread_meta: Option<colmenis_db::event::ThreadMetadataParams<'_>>,
+) -> anyhow::Result<(colmenis_core::StoredEvent, bool, String)> {
     let channel_id = plan.channel_id;
     let batch = plan.targets.len() > 1;
     let actor_bytes = event.pubkey.to_bytes().to_vec();
@@ -2107,7 +2107,7 @@ pub(crate) async fn persist_put_user(
     }
     let puts: Vec<_> = allowed
         .iter()
-        .map(|target| buzz_db::channel_members::MemberPut {
+        .map(|target| colmenis_db::channel_members::MemberPut {
             pubkey: &target.pubkey,
             requested: target.role,
         })
@@ -2117,13 +2117,13 @@ pub(crate) async fn persist_put_user(
         .put_members_with_event(tenant.community(), channel_id, event, &puts, thread_meta)
         .await?
     {
-        buzz_db::channel_members::MemberPutEventWrite::Applied { stored, results } => {
+        colmenis_db::channel_members::MemberPutEventWrite::Applied { stored, results } => {
             (stored, results)
         }
-        buzz_db::channel_members::MemberPutEventWrite::Duplicate(stored) => {
+        colmenis_db::channel_members::MemberPutEventWrite::Duplicate(stored) => {
             return Ok((stored, false, String::new()));
         }
-        buzz_db::channel_members::MemberPutEventWrite::Refused(errors) => {
+        colmenis_db::channel_members::MemberPutEventWrite::Refused(errors) => {
             for (target, error) in allowed.iter().zip(errors) {
                 report.reject(&target.pubkey, put_refusal_reason(error));
             }
@@ -2132,7 +2132,7 @@ pub(crate) async fn persist_put_user(
                 [(reason, _)] if !batch => reason.clone(),
                 _ => report.message(),
             };
-            return Err(buzz_db::DbError::AccessDenied(message).into());
+            return Err(colmenis_db::DbError::AccessDenied(message).into());
         }
     };
 
@@ -2237,9 +2237,9 @@ pub(crate) async fn persist_put_user(
 }
 
 /// The reported reason a person was refused under the membership lock.
-fn put_refusal_reason(error: buzz_db::DbError) -> String {
+fn put_refusal_reason(error: colmenis_db::DbError) -> String {
     match error {
-        buzz_db::DbError::AccessDenied(reason) => reason,
+        colmenis_db::DbError::AccessDenied(reason) => reason,
         other => other.to_string(),
     }
 }
@@ -2250,8 +2250,8 @@ pub(crate) async fn persist_remove_user(
     tenant: &TenantContext,
     event: &Event,
     state: &Arc<AppState>,
-    thread_meta: Option<buzz_db::event::ThreadMetadataParams<'_>>,
-) -> anyhow::Result<(buzz_core::StoredEvent, bool)> {
+    thread_meta: Option<colmenis_db::event::ThreadMetadataParams<'_>>,
+) -> anyhow::Result<(colmenis_core::StoredEvent, bool)> {
     let channel_id =
         extract_h_tag_channel(event).ok_or_else(|| anyhow::anyhow!("missing h tag"))?;
     let target_pubkey = extract_p_tag(event).ok_or_else(|| anyhow::anyhow!("missing p tag"))?;
@@ -2328,7 +2328,7 @@ pub(crate) async fn persist_edit_metadata(
     tenant: &TenantContext,
     event: &Event,
     state: &Arc<AppState>,
-) -> anyhow::Result<(buzz_core::StoredEvent, bool)> {
+) -> anyhow::Result<(colmenis_core::StoredEvent, bool)> {
     let channel_id =
         extract_h_tag_channel(event).ok_or_else(|| anyhow::anyhow!("missing h tag"))?;
     let actor_bytes = event.pubkey.to_bytes().to_vec();
@@ -2336,7 +2336,7 @@ pub(crate) async fn persist_edit_metadata(
 
     // kind:9002 is a partial update: a missing tag means "no change". If a
     // tag repeats, its last value wins.
-    let mut edit = buzz_db::channel::ChannelMetadataEdit::default();
+    let mut edit = colmenis_db::channel::ChannelMetadataEdit::default();
     for tag in event.tags.iter() {
         let Some(val) = tag.content() else { continue };
         match tag.kind().to_string().as_str() {
@@ -2348,7 +2348,7 @@ pub(crate) async fn persist_edit_metadata(
             "join_role" => {
                 // Validated during authorization; parse again so a bad
                 // value can never reach the column.
-                let join_role: buzz_db::channel::ChannelJoinRole =
+                let join_role: colmenis_db::channel::ChannelJoinRole =
                     val.parse().map_err(|e: String| anyhow::anyhow!(e))?;
                 edit.columns.join_role = Some(join_role.as_str().to_string());
             }
@@ -2568,14 +2568,14 @@ async fn resubscribe_members_after_unarchive(
 /// refused.
 pub(crate) fn channel_labels_from_tags(
     event: &Event,
-) -> Option<Result<Vec<String>, buzz_core::channel::ChannelLabelError>> {
+) -> Option<Result<Vec<String>, colmenis_core::channel::ChannelLabelError>> {
     let mut values = Vec::new();
     for tag in event.tags.iter() {
         if tag.kind() == nostr::TagKind::t() {
             match tag.content() {
                 Some(value) => values.push(value),
                 None => {
-                    return Some(Err(buzz_core::channel::ChannelLabelError::Invalid(
+                    return Some(Err(colmenis_core::channel::ChannelLabelError::Invalid(
                         String::new(),
                     )))
                 }
@@ -2585,7 +2585,7 @@ pub(crate) fn channel_labels_from_tags(
     if values.is_empty() {
         None
     } else {
-        Some(buzz_core::channel::parse_channel_labels(values))
+        Some(colmenis_core::channel::parse_channel_labels(values))
     }
 }
 
@@ -2702,10 +2702,10 @@ async fn handle_create_group(
         extract_tag_value(event, "name").ok_or_else(|| anyhow::anyhow!("missing name tag"))?;
     let channel_type_str =
         extract_tag_value(event, "channel_type").unwrap_or_else(|| "stream".to_string());
-    let channel_type: buzz_db::channel::ChannelType = channel_type_str
+    let channel_type: colmenis_db::channel::ChannelType = channel_type_str
         .parse()
         .map_err(|_| anyhow::anyhow!("invalid channel_type: {channel_type_str}"))?;
-    let visibility: buzz_db::channel::ChannelVisibility =
+    let visibility: colmenis_db::channel::ChannelVisibility =
         match extract_tag_value(event, "visibility") {
             Some(visibility_str) => visibility_str
                 .parse()
@@ -2756,7 +2756,7 @@ async fn handle_create_group(
                     )
                     .await?;
                 metrics::counter!(
-                    "buzz_channels_created_total",
+                    "colmenis_channels_created_total",
                     "community" => tenant.host().to_owned(),
                     "type" => channel_type.to_string()
                 )
@@ -2773,7 +2773,7 @@ async fn handle_create_group(
     state.invalidate_membership(tenant, channel.id, &actor_bytes);
     // Open channels appear in everyone's accessible set; a private channel only
     // affects its initial members, whose entries the invalidations here drop.
-    if visibility == buzz_db::channel::ChannelVisibility::Open {
+    if visibility == colmenis_db::channel::ChannelVisibility::Open {
         state.invalidate_all_accessible_channels(tenant);
     }
 
@@ -3028,7 +3028,7 @@ async fn announce_self_join(
         channel_id,
         pubkey,
         pubkey,
-        buzz_core::kind::KIND_MEMBER_ADDED_NOTIFICATION,
+        colmenis_core::kind::KIND_MEMBER_ADDED_NOTIFICATION,
     )
     .await
     {
@@ -3049,7 +3049,7 @@ pub(crate) async fn auto_join_default_channels(
 ) {
     if let Err(e) = finish_default_channel_joins(tenant, state, pubkey_hex, gate).await {
         warn!(member = %pubkey_hex, error = %e, "default-channel joins remain pending");
-        metrics::counter!("buzz_auto_join_failures_total").increment(1);
+        metrics::counter!("colmenis_auto_join_failures_total").increment(1);
     }
 }
 
@@ -3142,7 +3142,7 @@ async fn finish_default_channel_join(
     state: &Arc<AppState>,
     channel: Uuid,
     pubkey: &[u8],
-    admission: &buzz_db::relay_members::PendingDefaultChannelJoin,
+    admission: &colmenis_db::relay_members::PendingDefaultChannelJoin,
 ) -> anyhow::Result<()> {
     match state
         .db
@@ -3154,12 +3154,12 @@ async fn finish_default_channel_join(
             // failure handling; retries must not replay them for active members.
             if let Err(error) = announce_self_join(tenant, state, channel, pubkey).await {
                 warn!(channel = %channel, error = %error, "default-channel announcement failed");
-                metrics::counter!("buzz_auto_join_failures_total").increment(1);
+                metrics::counter!("colmenis_auto_join_failures_total").increment(1);
             }
-            metrics::counter!("buzz_auto_join_channels_total").increment(1);
+            metrics::counter!("colmenis_auto_join_channels_total").increment(1);
         }
         Ok(None) => {}
-        Err(buzz_db::DbError::ChannelNotFound(_)) => {}
+        Err(colmenis_db::DbError::ChannelNotFound(_)) => {}
         Err(error) => return Err(error.into()),
     }
     Ok(())
@@ -3181,7 +3181,7 @@ async fn finish_default_channel_join(
 /// is written once the session has expired or the socket is cancelled; the
 /// task stops at the first refusal. A channel it stops before, or whose
 /// membership write fails, has no row, so the next admission tries it again.
-/// Failures are logged and counted (`buzz_auto_join_failures_total`).
+/// Failures are logged and counted (`colmenis_auto_join_failures_total`).
 pub(crate) async fn auto_join_never_joined_channels(
     tenant: &TenantContext,
     state: &Arc<AppState>,
@@ -3208,7 +3208,7 @@ async fn join_never_joined_channels(
         Ok(channels) => channels,
         Err(e) => {
             warn!(%member, error = %e, "auto-join skipped: listing default channels failed");
-            metrics::counter!("buzz_auto_join_failures_total").increment(1);
+            metrics::counter!("colmenis_auto_join_failures_total").increment(1);
             return;
         }
     };
@@ -3230,11 +3230,11 @@ async fn join_never_joined_channels(
         };
         match joined {
             Ok(()) => {
-                metrics::counter!("buzz_auto_join_channels_total").increment(1);
+                metrics::counter!("colmenis_auto_join_channels_total").increment(1);
                 info!(channel = %channel_id, %member, "auto-joined default channel on admission");
             }
             Err(e) => {
-                metrics::counter!("buzz_auto_join_failures_total").increment(1);
+                metrics::counter!("colmenis_auto_join_failures_total").increment(1);
                 warn!(channel = %channel_id, %member, error = %e, "auto-join of default channel on admission failed");
             }
         }
@@ -3338,7 +3338,7 @@ pub(crate) fn is_workflow_deletion(event: &Event) -> bool {
                     .split(':')
                     .next()
                     .and_then(|kind| kind.parse::<u32>().ok())
-                    == Some(buzz_core::kind::KIND_WORKFLOW_DEF)
+                    == Some(colmenis_core::kind::KIND_WORKFLOW_DEF)
             })
 }
 
@@ -3347,7 +3347,7 @@ pub(crate) async fn persist_workflow_deletion(
     tenant: &TenantContext,
     event: &Event,
     state: &Arc<AppState>,
-) -> anyhow::Result<(buzz_core::StoredEvent, bool)> {
+) -> anyhow::Result<(colmenis_core::StoredEvent, bool)> {
     let coordinate = event
         .tags
         .iter()
@@ -3406,7 +3406,7 @@ async fn handle_a_tag_deletion(
         super::push_lease::KIND_PUSH_LEASE => {
             tracing::debug!(d_tag, "NIP-09 deletion ignored for push lease");
         }
-        buzz_core::kind::KIND_WORKFLOW_DEF => {
+        colmenis_core::kind::KIND_WORKFLOW_DEF => {
             // Workflow deletion belongs to the atomic persistence path in ingest.
             return Err(anyhow::anyhow!(
                 "workflow deletion requires atomic persistence"
@@ -3536,7 +3536,7 @@ pub(crate) async fn persist_deletion(
     event: &Event,
     state: &Arc<AppState>,
     channel_id: Option<Uuid>,
-    thread_meta: Option<buzz_db::event::ThreadMetadataParams<'_>>,
+    thread_meta: Option<colmenis_db::event::ThreadMetadataParams<'_>>,
 ) -> anyhow::Result<(StoredEvent, bool)> {
     let is_group_deletion = event_kind_u32(event) == 9005;
     let planned = if is_group_deletion {
@@ -3544,10 +3544,10 @@ pub(crate) async fn persist_deletion(
     } else {
         plan_standard_deletion_targets(tenant, event, state).await?
     };
-    let targets: Vec<buzz_db::DeletionTarget<'_>> = planned
+    let targets: Vec<colmenis_db::DeletionTarget<'_>> = planned
         .iter()
         .map(|p| {
-            Ok(buzz_db::DeletionTarget {
+            Ok(colmenis_db::DeletionTarget {
                 event_id: &p.id,
                 created_at: chrono::DateTime::from_timestamp(
                     p.target.event.created_at.as_secs() as i64,
@@ -3984,7 +3984,7 @@ pub(crate) async fn handle_git_repo_announcement_inner(
     // object-store pointer CAS (`api::git::cas_publish`, `Inv_NoFork`); this
     // registry only governs name allocation.
     let community = tenant.community();
-    use buzz_db::git_repo::ReserveOutcome;
+    use colmenis_db::git_repo::ReserveOutcome;
 
     // Classify the name first: same-owner re-announce is idempotent; a name
     // held by anyone else is a collision (the relay signs kind:30618 with
@@ -4055,7 +4055,7 @@ pub(crate) async fn handle_git_repo_announcement_inner(
     // and pointer below are external S3 effects, so acquire the durable
     // serving-write lease immediately before that sequence. Once acquired,
     // deletion must drain this lease before it can freeze the final object list.
-    let serving_write = buzz_deletion::acquire_serving_write(
+    let serving_write = colmenis_deletion::acquire_serving_write(
         &state.db,
         tenant.community(),
         "git_repo_announcement",
@@ -4303,11 +4303,11 @@ async fn ensure_manifest_pointer(
 ///
 /// The seeded empty manifest is the source of truth; this event is the
 /// derived notification. Fires once per announce, signed by the relay,
-/// carrying the announcer's pubkey in the `p` tag (buzz extension).
+/// carrying the announcer's pubkey in the `p` tag (colmenis extension).
 async fn emit_initial_ref_state(
     tenant: &TenantContext,
     state: &Arc<AppState>,
-    lease: &buzz_db::deletion::ServingWriteLease,
+    lease: &colmenis_db::deletion::ServingWriteLease,
     owner_hex: &str,
     repo_id: &str,
 ) -> anyhow::Result<()> {
@@ -4354,12 +4354,12 @@ pub struct ReconcileSummary {
 /// Fan a committed NIP-43 membership list (kind:13534) out to live subscribers.
 ///
 /// Membership mutations write the list in their own transaction (see
-/// `buzz_db::relay_members::MembershipWrite`), so this only delivers it; a
+/// `colmenis_db::relay_members::MembershipWrite`), so this only delivers it; a
 /// missed delivery delays live updates and the next fetch is still correct.
 pub async fn fan_out_nip43_membership_list(
     tenant: &TenantContext,
     state: &Arc<AppState>,
-    snapshot: Option<buzz_core::StoredEvent>,
+    snapshot: Option<colmenis_core::StoredEvent>,
 ) {
     let Some(stored) = snapshot else {
         return;
@@ -4486,7 +4486,8 @@ pub async fn reconcile_large_channel_member_snapshots(
             Ok(false) => {}
             Err(error) => {
                 failed += 1;
-                metrics::counter!("buzz_channel_roster_reconciliation_failures_total").increment(1);
+                metrics::counter!("colmenis_channel_roster_reconciliation_failures_total")
+                    .increment(1);
                 warn!(
                     community_id = %candidate.community_id,
                     host = %candidate.host,
@@ -4498,7 +4499,7 @@ pub async fn reconcile_large_channel_member_snapshots(
         }
     }
 
-    metrics::counter!("buzz_channel_roster_reconciliations_total").increment(reconciled as u64);
+    metrics::counter!("colmenis_channel_roster_reconciliations_total").increment(reconciled as u64);
     Ok(ReconcileSummary {
         repaired: reconciled,
         failed,
@@ -4517,7 +4518,7 @@ pub async fn reconcile_channel_events(
     tenant: &TenantContext,
     state: &Arc<AppState>,
 ) -> anyhow::Result<()> {
-    use buzz_db::event::EventQuery;
+    use colmenis_db::event::EventQuery;
 
     let channels = state
         .db
@@ -4584,7 +4585,7 @@ pub async fn reconcile_channel_events(
 /// for the concurrent-publisher test's unique tenant.
 #[cfg(test)]
 pub(crate) mod publish_test_hooks {
-    use buzz_core::tenant::CommunityId;
+    use colmenis_core::tenant::CommunityId;
     use std::sync::{Arc, Mutex};
     use tokio::sync::{oneshot, Notify};
 
@@ -4680,7 +4681,7 @@ pub async fn publish_nipia_archival_list(
                         .custom_created_at(nostr::Timestamp::from(created_at))
                         .sign_with_keys(&state.relay_keypair)
                         .map_err(|e| {
-                            buzz_db::DbError::InvalidData(format!(
+                            colmenis_db::DbError::InvalidData(format!(
                                 "failed to sign kind:{KIND_IA_ARCHIVED_LIST}: {e}"
                             ))
                         })
@@ -4737,7 +4738,7 @@ pub async fn persist_dm_message(
     state: &Arc<AppState>,
     event: &Event,
     channel_id: Uuid,
-    thread_meta: Option<buzz_db::event::ThreadMetadataParams<'_>>,
+    thread_meta: Option<colmenis_db::event::ThreadMetadataParams<'_>>,
 ) -> anyhow::Result<(StoredEvent, bool, Vec<StoredEvent>)> {
     let author = effective_message_author(event, &state.relay_keypair.public_key());
     let mut tx = state
@@ -4751,10 +4752,10 @@ pub async fn persist_dm_message(
             && tag.get(1).map(String::as_str) == Some("agents")
     });
     let hidden =
-        !agents_only && buzz_db::dm::lock_dm_for_unhide(&mut tx, channel_id, &author).await?;
+        !agents_only && colmenis_db::dm::lock_dm_for_unhide(&mut tx, channel_id, &author).await?;
     #[cfg(test)]
     notice_barrier::reached(channel_id, event.id.as_bytes()).await;
-    let (stored, inserted) = buzz_db::event::insert_event_with_thread_metadata_in_transaction(
+    let (stored, inserted) = colmenis_db::event::insert_event_with_thread_metadata_in_transaction(
         &mut tx,
         event,
         Some(channel_id),
@@ -4763,7 +4764,9 @@ pub async fn persist_dm_message(
     .await?;
     let mut snapshots = Vec::new();
     if hidden && inserted {
-        for viewer in buzz_db::dm::unhide_dm_for_recipients(&mut tx, channel_id, &author).await? {
+        for viewer in
+            colmenis_db::dm::unhide_dm_for_recipients(&mut tx, channel_id, &author).await?
+        {
             snapshots.push(write_dm_visibility_snapshot(&mut tx, state, &viewer).await?);
         }
     }
@@ -4795,15 +4798,16 @@ pub async fn publish_dm_visibility_snapshot(
 /// Returns the stored snapshot, for dispatch once `tx` commits. The snapshot
 /// is dated past the last one under its lock, so it always replaces it.
 async fn write_dm_visibility_snapshot(
-    tx: &mut buzz_db::AdmittedTx,
+    tx: &mut colmenis_db::AdmittedTx,
     state: &Arc<AppState>,
     viewer: &[u8],
 ) -> anyhow::Result<StoredEvent> {
-    use buzz_db::replaceable::{ParameterizedReplacePrecondition, ParameterizedReplaceStatus};
+    use colmenis_db::replaceable::{ParameterizedReplacePrecondition, ParameterizedReplaceStatus};
 
     let viewer_hex = hex::encode(viewer);
     let relay_pubkey = state.relay_keypair.public_key();
-    let visibility = buzz_db::dm::lock_dm_visibility(tx, &relay_pubkey.to_bytes(), viewer).await?;
+    let visibility =
+        colmenis_db::dm::lock_dm_visibility(tx, &relay_pubkey.to_bytes(), viewer).await?;
 
     let mut tags: Vec<Tag> = Vec::with_capacity(visibility.hidden.len() + 2);
     tags.push(
@@ -5118,7 +5122,7 @@ mod tests {
             })
             .collect();
 
-        let identity = buzz_db::channel::ChannelIdentity {
+        let identity = colmenis_db::channel::ChannelIdentity {
             channel_type: "forum".to_string(),
             labels: Vec::new(),
             created_by: vec![0xab; 32],

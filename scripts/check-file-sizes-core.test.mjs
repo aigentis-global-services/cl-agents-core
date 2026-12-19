@@ -131,24 +131,6 @@ test("local base resolution uses the branch merge-base and fails without origin/
 
 const entrypointCases = [
   {
-    surface: "desktop",
-    files: [
-      { relativeFile: "src-tauri/src/oversized.rs", maxLines: 1500 },
-      { relativeFile: "src-tauri/crates/oversized.rs", maxLines: 1500 },
-      { relativeFile: "src/app/oversized.ts", maxLines: 1200 },
-      { relativeFile: "src/features/oversized.tsx", maxLines: 1200 },
-      { relativeFile: "src/shared/api/oversized.ts", maxLines: 1200 },
-      { relativeFile: "src/shared/context/oversized.tsx", maxLines: 1200 },
-      { relativeFile: "src/shared/lib/oversized.ts", maxLines: 1200 },
-      { relativeFile: "src/shared/ui/oversized.tsx", maxLines: 1200 },
-      { relativeFile: "src/shared/styles/oversized.css", maxLines: 1200 },
-    ],
-  },
-  {
-    surface: "mobile",
-    files: [{ relativeFile: "lib/oversized.dart", maxLines: 1200 }],
-  },
-  {
     surface: "web",
     files: [
       { relativeFile: "src/app/oversized.ts", maxLines: 1000 },

@@ -226,7 +226,7 @@ async fn desired_state_schema_matches_migrations() {
     // pgschema 1.7.4 joins these flags into an unquoted keyword DSN, so a
     // password or socket path containing whitespace, a quote, `=` or a
     // backslash is not supported here.
-    let base_url = std::env::var("BUZZ_TEST_DATABASE_URL").expect("test database URL");
+    let base_url = std::env::var("COLMENIS_TEST_DATABASE_URL").expect("test database URL");
     let options: PgConnectOptions = base_url.parse().expect("parse test database URL");
     let host = match options.get_socket() {
         Some(dir) => dir.to_str().expect("socket directory utf-8").to_owned(),
@@ -387,7 +387,7 @@ async fn desired_state_schema_matches_migrations() {
             assert_eq!(
                 catalog(&desired, sql).await,
                 catalog(&migrated, sql).await,
-                "{what} parity mismatch: crates/buzz-push-gateway/schema/ has drifted from \
+                "{what} parity mismatch: crates/colmenis-push-gateway/schema/ has drifted from \
                  migrations/; update the table file to the post-migration end state"
             );
         }

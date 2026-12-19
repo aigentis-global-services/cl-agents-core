@@ -1,15 +1,15 @@
 [package]
-name = "buzz-pubsub"
+name = "colmenis-pubsub"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Redis pub/sub fan-out, presence, and typing indicators for Buzz"
+description = "Redis pub/sub fan-out, presence, and typing indicators for Colmenis"
 
 [dependencies]
-buzz-core = { workspace = true }
-buzz-auth = { workspace = true }
+colmenis-core = { workspace = true }
+colmenis-auth = { workspace = true }
 redis = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }

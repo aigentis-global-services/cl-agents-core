@@ -63,7 +63,11 @@ async fn thread_window_unsupported_signed_root_has_no_false_bounds() {
     let root = EventBuilder::new(Kind::Custom(40008), "diff --git a/file b/file")
         .tags([
             Tag::parse(["h", &f.channel.to_string()]).unwrap(),
-            Tag::parse(["repo", "https://github.com/block/buzz"]).unwrap(),
+            Tag::parse([
+                "repo",
+                "https://github.com/aigentis-global-services/cl-agents-core",
+            ])
+            .unwrap(),
             Tag::parse(["commit", "1234567"]).unwrap(),
         ])
         .sign_with_keys(&f.keys)

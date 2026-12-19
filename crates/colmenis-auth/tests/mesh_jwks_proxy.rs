@@ -4,10 +4,10 @@ use std::process::Output;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use buzz_auth::nip_fi::{HttpJwksFetcher, JwksFetcher, JwksSourceContract};
+use colmenis_auth::nip_fi::{HttpJwksFetcher, JwksFetcher, JwksSourceContract};
 
-const CHILD_MARKER: &str = "BUZZ_AUTH_JWKS_PROXY_TEST_CHILD";
-const CHILD_TARGET: &str = "BUZZ_AUTH_JWKS_PROXY_TEST_TARGET";
+const CHILD_MARKER: &str = "COLMENIS_AUTH_JWKS_PROXY_TEST_CHILD";
+const CHILD_TARGET: &str = "COLMENIS_AUTH_JWKS_PROXY_TEST_TARGET";
 const JWKS_BODY: &str = r#"{"keys":[{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0","use":"sig","alg":"ES256","kid":"proxy-test"}]}"#;
 const SHUTDOWN_PATH: &str = "/__mesh_jwks_proxy_test_shutdown__";
 
@@ -48,7 +48,7 @@ fn run_parent_test() {
 
     // The child receives a controlled proxy environment at process creation,
     // before it creates its current-thread Tokio runtime. Its test process
-    // cannot alter or race the environment of the other buzz-auth tests.
+    // cannot alter or race the environment of the other colmenis-auth tests.
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

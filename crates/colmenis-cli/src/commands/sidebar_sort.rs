@@ -1,4 +1,4 @@
-//! `buzz sidebar sort` — how each sidebar group orders its channels, the same
+//! `colmenis sidebar sort` — how each sidebar group orders its channels, the same
 //! synced preference the desktop sidebar edits (kind:30078, d=`channel-sort`,
 //! NIP-44 encrypted to yourself).
 //!
@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use super::sidebar::{fetch_view, resolve};
 use super::sidebar_doc::{self, Edit, MAX_SORT_GROUPS, SORT};
 use super::sidebar_sync::{self, Lane};
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::error::CliError;
 use crate::{SidebarSortCmd, SidebarSortMode};
 
@@ -35,7 +35,7 @@ fn wire(mode: SidebarSortMode) -> &'static str {
 /// section of the same name. Setting a mode needs a live section; resetting
 /// accepts any `section:<id>` so a deleted section's key can be cleared.
 async fn group_key(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     group: &str,
     needs_live_section: bool,
 ) -> Result<String, CliError> {
@@ -64,13 +64,13 @@ async fn group_key(
     Ok(format!("{SECTION_PREFIX}{id}"))
 }
 
-async fn resolve_section(client: &BuzzClient, key: &str) -> Result<String, CliError> {
+async fn resolve_section(client: &ColmenisClient, key: &str) -> Result<String, CliError> {
     let view = fetch_view(client).await?;
     Ok(resolve(&view, key)?.id.clone())
 }
 
 async fn edit(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     apply: impl FnOnce(&mut Edit) -> Result<(), CliError>,
 ) -> Result<Value, CliError> {
     sidebar_sync::edit_tree(
@@ -82,7 +82,7 @@ async fn edit(
                 return Ok(());
             }
             Err(CliError::Usage(format!(
-                "the sidebar keeps at most {MAX_SORT_GROUPS} sort modes; reset unused groups with `buzz sidebar sort reset`"
+                "the sidebar keeps at most {MAX_SORT_GROUPS} sort modes; reset unused groups with `colmenis sidebar sort reset`"
             )))
         },
         |edit, _| apply(edit),
@@ -90,7 +90,7 @@ async fn edit(
     .await
 }
 
-pub(super) async fn run(cmd: SidebarSortCmd, client: &BuzzClient) -> Result<Value, CliError> {
+pub(super) async fn run(cmd: SidebarSortCmd, client: &ColmenisClient) -> Result<Value, CliError> {
     match cmd {
         SidebarSortCmd::List => {
             let (_, tree) = sidebar_sync::fetch_tree(client, LANE, &SORT).await?;
@@ -132,13 +132,18 @@ mod tests {
         label: "sidebar sections",
     };
 
-    fn seed_sort(client: &BuzzClient, relay: &Shared, plaintext: &str, created_at: u64) -> Value {
+    fn seed_sort(
+        client: &ColmenisClient,
+        relay: &Shared,
+        plaintext: &str,
+        created_at: u64,
+    ) -> Value {
         test_support::seed_at(client, relay, LANE, plaintext, created_at)
     }
 
     /// Seeds a sections document; ids are `id-<name>`, and names listed in
     /// `dead` are deleted.
-    fn seed_sections(client: &BuzzClient, relay: &Shared, names: &[&str], dead: &[&str]) {
+    fn seed_sections(client: &ColmenisClient, relay: &Shared, names: &[&str], dead: &[&str]) {
         let mut tree = Tree::new();
         let stamp = Stamp {
             now_ms: 1,
@@ -389,7 +394,7 @@ mod tests {
         assert_eq!(doc["meta"]["g"]["dms"][0], json!(far_v + 1));
 
         // Another author's head is never read as ours.
-        let other = BuzzClient::new(
+        let other = ColmenisClient::new(
             String::new(),
             crate::credentials::Credentials::from_keys(nostr::Keys::generate()),
         )

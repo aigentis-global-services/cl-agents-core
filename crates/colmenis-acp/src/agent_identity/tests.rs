@@ -12,7 +12,7 @@ pub(crate) struct TestIdentity {
 impl TestIdentity {
     pub(crate) fn install(relay_url: &str) -> Self {
         let identity = Arc::new(AgentIdentity::new());
-        let authority = buzz_core::tenant::relay_url_authority(relay_url);
+        let authority = colmenis_core::tenant::relay_url_authority(relay_url);
         IDENTITIES
             .write()
             .unwrap()

@@ -5,7 +5,7 @@
 //!
 //! Prints the JSON auth tag to stdout.
 
-use buzz_sdk::nip_oa;
+use colmenis_sdk::nip_oa;
 use nostr::{Keys, PublicKey};
 
 fn main() {

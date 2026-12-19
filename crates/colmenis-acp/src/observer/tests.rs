@@ -1,5 +1,5 @@
 use super::*;
-use buzz_core::observer::OBSERVER_MAX_PLAINTEXT_LEN;
+use colmenis_core::observer::OBSERVER_MAX_PLAINTEXT_LEN;
 use serde_json::json;
 use tokio::sync::broadcast::error::TryRecvError;
 
@@ -276,11 +276,11 @@ fn publication_metadata_growth_keeps_live_events_bounded() {
 #[test]
 #[ignore = "manual observer retention and emit-time measurement"]
 fn retention_probe() {
-    let count: usize = std::env::var("BUZZ_OBSERVER_PROBE_EVENTS")
+    let count: usize = std::env::var("COLMENIS_OBSERVER_PROBE_EVENTS")
         .unwrap_or_else(|_| "1000".into())
         .parse()
         .unwrap();
-    let payload_bytes: usize = std::env::var("BUZZ_OBSERVER_PROBE_BYTES")
+    let payload_bytes: usize = std::env::var("COLMENIS_OBSERVER_PROBE_BYTES")
         .unwrap_or_else(|_| "1048576".into())
         .parse()
         .unwrap();

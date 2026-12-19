@@ -201,12 +201,12 @@ fn decode_ready_record(key: &str, raw: &str) -> Option<ReadyRecord> {
 /// Redis-backed mesh bootstrap registry.
 #[derive(Clone)]
 pub struct ReadyRegistry {
-    redis: buzz_pubsub::RedisConnection,
+    redis: colmenis_pubsub::RedisConnection,
     refresh: Duration,
 }
 
 impl ReadyRegistry {
-    pub fn new(redis: buzz_pubsub::RedisConnection, refresh: Duration) -> Self {
+    pub fn new(redis: colmenis_pubsub::RedisConnection, refresh: Duration) -> Self {
         Self { redis, refresh }
     }
 
@@ -402,8 +402,8 @@ mod tests {
         nostr::Keys::generate()
     }
 
-    fn lazy_redis(url: &str) -> buzz_pubsub::RedisConnection {
-        buzz_pubsub::redis_connection(url).expect("redis connection")
+    fn lazy_redis(url: &str) -> colmenis_pubsub::RedisConnection {
+        colmenis_pubsub::redis_connection(url).expect("redis connection")
     }
 
     fn ready_record(byte: u8) -> ReadyRecord {
@@ -466,13 +466,13 @@ mod tests {
     }
 
     /// Redis-backed registry tests. CI runs them in the relay integration lane
-    /// (`--run-ignored ignored-only`, `BUZZ_TEST_REDIS_URL`). They share the
+    /// (`--run-ignored ignored-only`, `COLMENIS_TEST_REDIS_URL`). They share the
     /// fleet-wide index key, so they assert only on their own records.
     mod external_infra_redis {
         use super::*;
 
-        fn pool() -> buzz_pubsub::RedisConnection {
-            let url = std::env::var("BUZZ_TEST_REDIS_URL")
+        fn pool() -> colmenis_pubsub::RedisConnection {
+            let url = std::env::var("COLMENIS_TEST_REDIS_URL")
                 .unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
             lazy_redis(&url)
         }
@@ -486,7 +486,7 @@ mod tests {
             records.iter().map(|r| r.runtime_id).collect()
         }
 
-        async fn index_score(pool: &buzz_pubsub::RedisConnection, member: &str) -> Option<f64> {
+        async fn index_score(pool: &colmenis_pubsub::RedisConnection, member: &str) -> Option<f64> {
             let mut conn = pool.clone();
             redis::cmd("ZSCORE")
                 .arg(READY_INDEX_KEY)

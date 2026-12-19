@@ -34,7 +34,7 @@ mod postgres_tests {
         channel_count: usize,
     ) -> (
         Arc<AppState>,
-        buzz_core::TenantContext,
+        colmenis_core::TenantContext,
         Keys,
         Keys,
         Vec<Uuid>,
@@ -48,7 +48,7 @@ mod postgres_tests {
             .unwrap()
             .unwrap()
             .id;
-        let tenant = buzz_core::TenantContext::resolved(community, &host);
+        let tenant = colmenis_core::TenantContext::resolved(community, &host);
         let (owner, member) = (Keys::generate(), Keys::generate());
         let _ = state
             .db
@@ -198,7 +198,7 @@ mod postgres_tests {
             .unwrap()
             .unwrap()
             .id;
-        let tenant = buzz_core::TenantContext::resolved(community, &host);
+        let tenant = colmenis_core::TenantContext::resolved(community, &host);
         let owner = Keys::generate();
         let _ = state
             .db
@@ -244,7 +244,7 @@ mod postgres_tests {
                         let mut auth = http_auth(&owner);
                         if let crate::handlers::ingest::IngestAuth::Http { scopes, .. } = &mut auth
                         {
-                            scopes.push(buzz_auth::Scope::AdminUsers);
+                            scopes.push(colmenis_auth::Scope::AdminUsers);
                         }
                         let result = ingest_event(&state, &tenant, add, auth).await.unwrap();
                         assert!(result.accepted, "{:?}", result.message);
@@ -340,7 +340,7 @@ mod postgres_tests {
             .unwrap()
             .unwrap()
             .id;
-        let tenant = buzz_core::TenantContext::resolved(community, &host);
+        let tenant = colmenis_core::TenantContext::resolved(community, &host);
         let (owner, member) = (Keys::generate(), Keys::generate());
         let member_hex = member.public_key().to_hex();
         for (keys, role) in [(&owner, "owner"), (&member, "member")] {

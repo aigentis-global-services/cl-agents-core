@@ -1,4 +1,4 @@
-//! Relay acceptance probe behind the `buzz-acceptance` binary.
+//! Relay acceptance probe behind the `colmenis-acceptance` binary.
 //!
 //! One run checks the relay's core jobs once, against one relay, and reports
 //! each job (a "check") with its result, the stage where it failed, and how
@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context};
-use buzz_ws_client::{HeaderMap, HeaderValue, NostrWsConnection, RelayMessage, WsClientError};
+use colmenis_ws_client::{HeaderMap, HeaderValue, NostrWsConnection, RelayMessage, WsClientError};
 use nostr::{
     Alphabet, Event, EventBuilder, EventId, Filter, Keys, Kind, SingleLetterTag, Tag, Timestamp,
 };
@@ -587,7 +587,7 @@ async fn accepted(conn: &mut NostrWsConnection, event: Event) -> anyhow::Result<
 /// Passes only when the relay answered `OK false` with a reason starting
 /// with `expected`. No answer, a closed socket or another reason fails.
 fn denied(
-    outcome: Result<buzz_ws_client::OkResponse, WsClientError>,
+    outcome: Result<colmenis_ws_client::OkResponse, WsClientError>,
     expected: &str,
 ) -> anyhow::Result<()> {
     let ok = outcome.context("no OK for the write that should be refused")?;
@@ -976,7 +976,7 @@ mod tests {
     #[test]
     fn denied_passes_only_on_the_expected_refusal() {
         let ok = |accepted, message: &str| {
-            Ok(buzz_ws_client::OkResponse {
+            Ok(colmenis_ws_client::OkResponse {
                 event_id: "e".into(),
                 accepted,
                 message: message.into(),

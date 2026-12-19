@@ -2,8 +2,8 @@
 
 use crate::error::Result;
 use crate::Db;
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::PgPool;
 use sqlx::Row;
 
@@ -40,7 +40,7 @@ pub struct UserSearchProfile {
 ///
 /// Returns `true` if a new row was inserted, `false` if the user already existed.
 /// The `true` case is the reliable signal for "user was just registered" — used
-/// by callers to increment `buzz_users_created_total`.
+/// by callers to increment `colmenis_users_created_total`.
 pub async fn ensure_user(pool: &PgPool, community_id: CommunityId, pubkey: &[u8]) -> Result<bool> {
     ensure_user_with_operation(
         pool,
@@ -598,7 +598,7 @@ impl Db {
     ///
     /// Returns `true` if a new row was inserted (first time), `false` if it
     /// already existed. Callers use the `true` return to increment
-    /// `buzz_users_created_total`.
+    /// `colmenis_users_created_total`.
     #[datastore_span(name = "ensure_user", system = "postgresql")]
     pub async fn ensure_user(&self, community_id: CommunityId, pubkey: &[u8]) -> Result<bool> {
         crate::user::ensure_user(&self.pool, community_id, pubkey).await

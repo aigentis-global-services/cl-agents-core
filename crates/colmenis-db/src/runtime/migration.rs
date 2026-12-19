@@ -1,4 +1,4 @@
-//! Embedded SQLx migrations for Buzz.
+//! Embedded SQLx migrations for Colmenis.
 //!
 //! Fresh deployments apply the checked-in additive SQL files under
 //! `migrations/`. The multi-tenant rewrite begins from a clean consolidated
@@ -14,7 +14,7 @@ use crate::Result;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
-/// Run all pending Buzz database migrations.
+/// Run all pending Colmenis database migrations.
 ///
 /// The entire run holds the exclusive [`SCHEMA_DESTRUCTION_LOCK_KEY`] session
 /// lock, serializing schema changes against destructive deletion transactions
@@ -329,12 +329,12 @@ mod postgres_tests {
         path::{Path, PathBuf},
     };
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     /// Connection parameters parsed out of a PostgreSQL URL so the parity test
     /// can pass them to the `bin/pgschema` binary, which
     /// takes discrete `--host/--port/--user/--password/--db` flags rather than a
-    /// URL. Only the shapes this test emits (`BUZZ_TEST_DATABASE_URL` /
+    /// URL. Only the shapes this test emits (`COLMENIS_TEST_DATABASE_URL` /
     /// `DATABASE_URL` / `TEST_DB_URL`) are supported.
     struct PgConn {
         host: String,
@@ -1605,7 +1605,7 @@ mod postgres_tests {
         assert_eq!(migrations[18].version, 19);
         let mesh_retention = migrations[18].sql.as_str();
         assert!(mesh_retention.contains("buzz-mesh-member-status:%"));
-        assert!(mesh_retention.contains("buzz-mesh-status"));
+        assert!(mesh_retention.contains(colmenis_core::wire::MESH_STATUS_TAG));
         assert!(mesh_retention
             .contains("CREATE TRIGGER trg_events_purge_soft_deleted_buzz_mesh_status"));
         assert!(!migrations[0]
@@ -1922,7 +1922,7 @@ mod postgres_tests {
         assert!(!desired_schema.contains("app_profile"));
 
         // Drop the Phase-A NIP-FI relay-side authority ledger (0041 + 0042).
-        // OSS Buzz is stateless for identity (spec v2, PR #7214); the durable
+        // OSS Colmenis is stateless for identity (spec v2, PR #7214); the durable
         // ledger tables are dead code. Restores community_write_fence_excluded_table
         // to its pre-0041 body so the deletion catalog no longer includes the
         // removed relations.
@@ -2629,8 +2629,8 @@ mod postgres_tests {
         // never holds relay tenant tables, so it is exempt from the relay
         // schema/destruction lock. The community_id check below keeps that
         // exemption honest.
-        let push_gateway_exception = crates_dir.join("buzz-push-gateway/src/postgres.rs");
-        let push_gateway_migrations = crates_dir.join("buzz-push-gateway/migrations");
+        let push_gateway_exception = crates_dir.join("colmenis-push-gateway/src/postgres.rs");
+        let push_gateway_migrations = crates_dir.join("colmenis-push-gateway/migrations");
         for entry in
             std::fs::read_dir(&push_gateway_migrations).expect("read push gateway migrations")
         {
@@ -2639,7 +2639,7 @@ mod postgres_tests {
             assert!(
                 !sql.to_ascii_lowercase().contains("community_id"),
                 "{} defines community-scoped data; its migrator would bypass the \
-                 schema/destruction lock and must move under buzz-db migrations",
+                 schema/destruction lock and must move under colmenis-db migrations",
                 path.display()
             );
         }
@@ -2667,7 +2667,7 @@ mod postgres_tests {
                     (0, 0, 0),
                     "{} embeds or runs a SQLx migrator outside the schema/destruction \
                      lock contract; route migration execution through \
-                     buzz_db migration::run_migrations",
+                     colmenis_db migration::run_migrations",
                     path.display()
                 );
             }
@@ -3209,10 +3209,10 @@ mod postgres_tests {
 
         // Dedicated database: the probe table and the orphaned backend must
         // stay invisible to concurrent tests in the shared database.
-        let base_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let base_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
-        let probe_db = ScratchDb::create(&base_url, "buzz_lock_cancel").await;
+        let probe_db = ScratchDb::create(&base_url, "colmenis_lock_cancel").await;
         let pool = PgPool::connect(probe_db.url())
             .await
             .expect("connect probe database");
@@ -3349,7 +3349,7 @@ mod postgres_tests {
     }
 
     pub(super) async fn connect_test_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
 
@@ -3511,13 +3511,13 @@ mod postgres_tests {
             .expect("read events key definitions")
         }
 
-        let base_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let base_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_owned());
         let conn = parse_pg_url(&base_url);
 
-        let desired_db = ScratchDb::create(&base_url, "buzz_admin_desired").await;
-        let migrated_db = ScratchDb::create(&base_url, "buzz_admin_migrated").await;
+        let desired_db = ScratchDb::create(&base_url, "colmenis_admin_desired").await;
+        let migrated_db = ScratchDb::create(&base_url, "colmenis_admin_migrated").await;
 
         // Bootstrap the desired-state probe the way the test-relay launchers do:
         // the real pgschema binary, then the post-apply reconcile script.
@@ -3714,7 +3714,7 @@ mod postgres_tests {
 
         let base_url = crate::test_support::database_url();
         let conn = parse_pg_url(&base_url);
-        let database = ScratchDb::create(&base_url, "buzz_pgschema_reapply").await;
+        let database = ScratchDb::create(&base_url, "colmenis_pgschema_reapply").await;
 
         let pool = PgPool::connect(database.url())
             .await
@@ -4770,7 +4770,7 @@ mod postgres_tests {
     /// Migration 0055's `relay_admin_actions_direct_shape` rejects a direct
     /// timeout carrying only one of duration and expiry on the migrated
     /// schema. The desired-state (pgschema + reconcile) path is covered by
-    /// `direct_timeout_shape_check_holds_on_desired_state_schema` in buzz-relay.
+    /// `direct_timeout_shape_check_holds_on_desired_state_schema` in colmenis-relay.
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn migration_0055_rejects_half_filled_direct_timeout() {

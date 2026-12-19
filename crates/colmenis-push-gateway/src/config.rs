@@ -78,6 +78,8 @@ pub struct Config {
     pub android: Option<AndroidConfig>,
     pub database_url: String,
     pub app_attest_root_cert_path: PathBuf,
+    /// App Attest audiences, from `COLMENIS_PUSH_AUDIENCE_ORIGIN`.
+    pub audiences: Audiences,
     /// Ordered current key first, followed by decrypt-only predecessors.
     pub grant_keys: Vec<KeyConfig>,
     /// Independent token-custody keyring. These keys MUST NOT be reused for
@@ -85,17 +87,61 @@ pub struct Config {
     pub token_keys: Vec<KeyConfig>,
 }
 
-// Registered NIP-PL v1 App Attest audiences are protocol constants, not routing URLs.
-/// Fixed NIP-PL v1 App Attest audience for installation enrollment.
-pub const ENROLL_AUDIENCE: &str = "https://push.buzz.xyz/v1/installations";
-/// Fixed NIP-PL v1 App Attest audience for creating a delegation.
-pub const DELEGATE_AUDIENCE: &str = "https://push.buzz.xyz/v1/delegations";
-/// Fixed NIP-PL v1 App Attest audience for rotating an installation endpoint.
-pub const ROTATE_ENDPOINT_AUDIENCE: &str = "https://push.buzz.xyz/v1/installations/endpoint";
-/// Fixed NIP-PL v1 App Attest audience for revoking a delegation.
-pub const REVOKE_DELEGATION_AUDIENCE: &str = "https://push.buzz.xyz/v1/delegations/revoke";
-/// Fixed NIP-PL v1 App Attest audience for revoking an installation.
-pub const REVOKE_INSTALLATION_AUDIENCE: &str = "https://push.buzz.xyz/v1/installations/revoke";
+/// Origin of the NIP-PL v1 App Attest audiences when `COLMENIS_PUSH_AUDIENCE_ORIGIN` is unset.
+/// Audiences are labels the app signs, not routing URLs.
+pub const DEFAULT_AUDIENCE_ORIGIN: &str = "https://push.colmenis.ai";
+/// Default App Attest audience for installation enrollment.
+pub const ENROLL_AUDIENCE: &str = "https://push.colmenis.ai/v1/installations";
+/// Default App Attest audience for creating a delegation.
+pub const DELEGATE_AUDIENCE: &str = "https://push.colmenis.ai/v1/delegations";
+/// Default App Attest audience for rotating an installation endpoint.
+pub const ROTATE_ENDPOINT_AUDIENCE: &str = "https://push.colmenis.ai/v1/installations/endpoint";
+/// Default App Attest audience for revoking a delegation.
+pub const REVOKE_DELEGATION_AUDIENCE: &str = "https://push.colmenis.ai/v1/delegations/revoke";
+/// Default App Attest audience for revoking an installation.
+pub const REVOKE_INSTALLATION_AUDIENCE: &str = "https://push.colmenis.ai/v1/installations/revoke";
+
+/// The NIP-PL v1 App Attest audiences the app signs into each installation call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Audiences {
+    pub enroll: String,
+    pub delegate: String,
+    pub rotate_endpoint: String,
+    pub revoke_delegation: String,
+    pub revoke_installation: String,
+}
+
+impl Audiences {
+    /// The audiences under `origin` (scheme and host, no trailing slash).
+    pub fn for_origin(origin: &str) -> Self {
+        Self {
+            enroll: format!("{origin}/v1/installations"),
+            delegate: format!("{origin}/v1/delegations"),
+            rotate_endpoint: format!("{origin}/v1/installations/endpoint"),
+            revoke_delegation: format!("{origin}/v1/delegations/revoke"),
+            revoke_installation: format!("{origin}/v1/installations/revoke"),
+        }
+    }
+}
+
+impl Default for Audiences {
+    fn default() -> Self {
+        Self::for_origin(DEFAULT_AUDIENCE_ORIGIN)
+    }
+}
+
+/// An `https://host[:port]` origin, exactly as written: no path, query, or credentials.
+fn parse_audience_origin(value: &str) -> Option<&str> {
+    let url = url::Url::parse(value).ok()?;
+    let exact = url.scheme() == "https"
+        && url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.origin().ascii_serialization() == value;
+    exact.then_some(value)
+}
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -139,10 +185,10 @@ fn parse_keyring(
 }
 
 fn parse_application(e: &HashMap<String, String>) -> Result<ApplicationConfig, ConfigError> {
-    let app_id_key = "BUZZ_PUSH_APP_ATTEST_APP_ID";
-    let cert_key = "BUZZ_PUSH_APNS_CERT_PATH";
-    let topic_key = "BUZZ_PUSH_APNS_TOPIC";
-    let environment_key = "BUZZ_PUSH_APNS_ENVIRONMENT";
+    let app_id_key = "COLMENIS_PUSH_APP_ATTEST_APP_ID";
+    let cert_key = "COLMENIS_PUSH_APNS_CERT_PATH";
+    let topic_key = "COLMENIS_PUSH_APNS_TOPIC";
+    let environment_key = "COLMENIS_PUSH_APNS_ENVIRONMENT";
     let required = |key: &'static str| {
         e.get(key)
             .map(String::as_str)
@@ -151,13 +197,13 @@ fn parse_application(e: &HashMap<String, String>) -> Result<ApplicationConfig, C
     };
     let app_attest_app_id = required(app_id_key)?.to_owned();
     let app_attest_environment = match e
-        .get("BUZZ_PUSH_APP_ATTEST_ENVIRONMENT")
+        .get("COLMENIS_PUSH_APP_ATTEST_ENVIRONMENT")
         .map(String::as_str)
     {
         None | Some("production") => AppAttestEnvironment::Production,
         #[cfg(feature = "personal-dev-app-attest")]
         Some("development") => AppAttestEnvironment::Development,
-        Some(_) => return Err(ConfigError::Invalid("BUZZ_PUSH_APP_ATTEST_ENVIRONMENT")),
+        Some(_) => return Err(ConfigError::Invalid("COLMENIS_PUSH_APP_ATTEST_ENVIRONMENT")),
     };
     let apns_topic = required(topic_key)?.to_owned();
     let apns_cert_path = PathBuf::from(required(cert_key)?);
@@ -176,16 +222,16 @@ fn parse_application(e: &HashMap<String, String>) -> Result<ApplicationConfig, C
 }
 
 const ANDROID_SETTINGS: [&str; 4] = [
-    "BUZZ_PUSH_ANDROID_PACKAGE_NAME",
-    "BUZZ_PUSH_ANDROID_SIGNING_CERT_DIGESTS",
-    "BUZZ_PUSH_FCM_PROJECT_ID",
-    "BUZZ_PUSH_FCM_CREDENTIALS_PATH",
+    "COLMENIS_PUSH_ANDROID_PACKAGE_NAME",
+    "COLMENIS_PUSH_ANDROID_SIGNING_CERT_DIGESTS",
+    "COLMENIS_PUSH_FCM_PROJECT_ID",
+    "COLMENIS_PUSH_FCM_CREDENTIALS_PATH",
 ];
 
 const ANDROID_OPTIONAL_SETTINGS: [&str; 3] = [
-    "BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS",
-    "BUZZ_PUSH_ANDROID_ATTESTATION_ROOTS_PATH",
-    "BUZZ_PUSH_ANDROID_REVOCATION_GRACE_SECONDS",
+    "COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS",
+    "COLMENIS_PUSH_ANDROID_ATTESTATION_ROOTS_PATH",
+    "COLMENIS_PUSH_ANDROID_REVOCATION_GRACE_SECONDS",
 ];
 
 /// A comma-separated list of SHA-256 digests in hex. Empty means none.
@@ -282,29 +328,31 @@ impl Config {
                 .filter(|v| !v.is_empty())
                 .ok_or(ConfigError::Missing(k))
         }
-        let grant_keys = parse_keyring(e, "BUZZ_PUSH_GRANT_KEYS")?;
-        let token_keys = parse_keyring(e, "BUZZ_PUSH_TOKEN_KEYS")?;
+        let grant_keys = parse_keyring(e, "COLMENIS_PUSH_GRANT_KEYS")?;
+        let token_keys = parse_keyring(e, "COLMENIS_PUSH_TOKEN_KEYS")?;
         if grant_keys.iter().any(|grant| {
             token_keys
                 .iter()
                 .any(|token| grant.id == token.id || grant.key == token.key)
         }) {
-            return Err(ConfigError::Invalid("BUZZ_PUSH_TOKEN_KEYS"));
+            return Err(ConfigError::Invalid("COLMENIS_PUSH_TOKEN_KEYS"));
         }
-        let max_grant_lifetime_seconds = req(e, "BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS")?
+        let max_grant_lifetime_seconds = req(e, "COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS")?
             .parse::<i64>()
             .ok()
             .filter(|seconds| (1..=31_536_000).contains(seconds))
-            .ok_or(ConfigError::Invalid("BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS"))?;
+            .ok_or(ConfigError::Invalid(
+                "COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS",
+            ))?;
         let max_installation_lifetime_seconds = e
-            .get("BUZZ_PUSH_MAX_INSTALLATION_LIFETIME_SECONDS")
+            .get("COLMENIS_PUSH_MAX_INSTALLATION_LIFETIME_SECONDS")
             .map(String::as_str)
             .unwrap_or("7776000")
             .parse::<i64>()
             .ok()
             .filter(|seconds| (1..=31_536_000).contains(seconds))
             .ok_or(ConfigError::Invalid(
-                "BUZZ_PUSH_MAX_INSTALLATION_LIFETIME_SECONDS",
+                "COLMENIS_PUSH_MAX_INSTALLATION_LIFETIME_SECONDS",
             ))?;
         let bounded_positive = |key: &'static str, default: i64, max: i64| {
             e.get(key)
@@ -317,30 +365,38 @@ impl Config {
                 .ok_or(ConfigError::Invalid(key))
         };
         let endpoint_quota_window_seconds =
-            bounded_positive("BUZZ_PUSH_ENDPOINT_QUOTA_WINDOW_SECONDS", 10, 86_400)?;
+            bounded_positive("COLMENIS_PUSH_ENDPOINT_QUOTA_WINDOW_SECONDS", 10, 86_400)?;
         let endpoint_quota_max_deliveries =
-            bounded_positive("BUZZ_PUSH_ENDPOINT_QUOTA_MAX_DELIVERIES", 10, 10_000)?;
+            bounded_positive("COLMENIS_PUSH_ENDPOINT_QUOTA_MAX_DELIVERIES", 10, 10_000)?;
         let signed_call_window_seconds =
-            bounded_positive("BUZZ_PUSH_SIGNED_CALL_WINDOW_SECONDS", 60, 86_400)?;
+            bounded_positive("COLMENIS_PUSH_SIGNED_CALL_WINDOW_SECONDS", 60, 86_400)?;
         let signed_call_max_calls =
-            bounded_positive("BUZZ_PUSH_SIGNED_CALL_MAX_CALLS", 30, 10_000)?;
+            bounded_positive("COLMENIS_PUSH_SIGNED_CALL_MAX_CALLS", 30, 10_000)?;
         let application = parse_application(e)?;
         let android = parse_android(e)?;
         let bind_addr = e
-            .get("BUZZ_PUSH_BIND_ADDR")
+            .get("COLMENIS_PUSH_BIND_ADDR")
             .map(String::as_str)
             .unwrap_or("0.0.0.0:8080")
             .parse::<SocketAddr>()
-            .map_err(|_| ConfigError::Invalid("BUZZ_PUSH_BIND_ADDR"))?;
+            .map_err(|_| ConfigError::Invalid("COLMENIS_PUSH_BIND_ADDR"))?;
         let health_addr = e
-            .get("BUZZ_PUSH_HEALTH_ADDR")
+            .get("COLMENIS_PUSH_HEALTH_ADDR")
             .map(String::as_str)
             .unwrap_or("0.0.0.0:8081")
             .parse::<SocketAddr>()
-            .map_err(|_| ConfigError::Invalid("BUZZ_PUSH_HEALTH_ADDR"))?;
+            .map_err(|_| ConfigError::Invalid("COLMENIS_PUSH_HEALTH_ADDR"))?;
+        let audiences = match e.get("COLMENIS_PUSH_AUDIENCE_ORIGIN") {
+            None => Audiences::default(),
+            Some(value) => Audiences::for_origin(
+                parse_audience_origin(value)
+                    .ok_or(ConfigError::Invalid("COLMENIS_PUSH_AUDIENCE_ORIGIN"))?,
+            ),
+        };
         Ok(Self {
             bind_addr,
             health_addr,
+            audiences,
             max_grant_lifetime_seconds,
             max_installation_lifetime_seconds,
             endpoint_quota_window_seconds,
@@ -350,7 +406,7 @@ impl Config {
             application,
             android,
             database_url: req(e, "DATABASE_URL")?.to_owned(),
-            app_attest_root_cert_path: req(e, "BUZZ_PUSH_APP_ATTEST_ROOT_CERT_PATH")?.into(),
+            app_attest_root_cert_path: req(e, "COLMENIS_PUSH_APP_ATTEST_ROOT_CERT_PATH")?.into(),
             grant_keys,
             token_keys,
         })
@@ -371,11 +427,11 @@ mod tests {
             AppAttestEnvironment::Production
         );
         for value in ["", "sandbox", "Production", "unknown"] {
-            env.insert("BUZZ_PUSH_APP_ATTEST_ENVIRONMENT".into(), value.into());
+            env.insert("COLMENIS_PUSH_APP_ATTEST_ENVIRONMENT".into(), value.into());
             assert!(Config::from_map(&env).is_err());
         }
         env.insert(
-            "BUZZ_PUSH_APP_ATTEST_ENVIRONMENT".into(),
+            "COLMENIS_PUSH_APP_ATTEST_ENVIRONMENT".into(),
             "production".into(),
         );
         assert_eq!(
@@ -386,7 +442,7 @@ mod tests {
             AppAttestEnvironment::Production
         );
         env.insert(
-            "BUZZ_PUSH_APP_ATTEST_ENVIRONMENT".into(),
+            "COLMENIS_PUSH_APP_ATTEST_ENVIRONMENT".into(),
             "development".into(),
         );
         #[cfg(feature = "personal-dev-app-attest")]
@@ -404,7 +460,7 @@ mod tests {
     fn base() -> HashMap<String, String> {
         HashMap::from([
             (
-                "BUZZ_PUSH_GRANT_KEYS".into(),
+                "COLMENIS_PUSH_GRANT_KEYS".into(),
                 format!(
                     "current:{},old:{}",
                     STANDARD.encode([1; 32]),
@@ -412,7 +468,7 @@ mod tests {
                 ),
             ),
             (
-                "BUZZ_PUSH_TOKEN_KEYS".into(),
+                "COLMENIS_PUSH_TOKEN_KEYS".into(),
                 format!(
                     "current-token:{},old-token:{}",
                     STANDARD.encode([3; 32]),
@@ -420,29 +476,32 @@ mod tests {
                 ),
             ),
             (
-                "BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS".into(),
+                "COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS".into(),
                 "2592000".into(),
             ),
             (
                 "DATABASE_URL".into(),
-                "postgres://buzz:test@localhost/buzz".into(), // sadscan:disable np.postgres.1
+                "postgres://colmenis:test@localhost/colmenis".into(), // sadscan:disable np.postgres.1
             ),
             (
-                "BUZZ_PUSH_APP_ATTEST_APP_ID".into(),
-                "TEAM.com.example.buzz".into(),
+                "COLMENIS_PUSH_APP_ATTEST_APP_ID".into(),
+                "TEAM.com.example.colmenis".into(),
             ),
             (
-                "BUZZ_PUSH_APP_ATTEST_ROOT_CERT_PATH".into(),
+                "COLMENIS_PUSH_APP_ATTEST_ROOT_CERT_PATH".into(),
                 "/apple-root.pem".into(),
             ),
             (
-                "BUZZ_PUSH_APNS_CERT_PATH".into(),
+                "COLMENIS_PUSH_APNS_CERT_PATH".into(),
                 "/apns-identity.pem".into(),
             ),
-            ("BUZZ_PUSH_APNS_TOPIC".into(), "com.example.buzz".into()),
-            ("BUZZ_PUSH_APNS_ENVIRONMENT".into(), "production".into()),
-            ("BUZZ_PUSH_BIND_ADDR".into(), "127.0.0.1:8080".into()),
-            ("BUZZ_PUSH_HEALTH_ADDR".into(), "127.0.0.1:8081".into()),
+            (
+                "COLMENIS_PUSH_APNS_TOPIC".into(),
+                "com.example.colmenis".into(),
+            ),
+            ("COLMENIS_PUSH_APNS_ENVIRONMENT".into(), "production".into()),
+            ("COLMENIS_PUSH_BIND_ADDR".into(), "127.0.0.1:8080".into()),
+            ("COLMENIS_PUSH_HEALTH_ADDR".into(), "127.0.0.1:8081".into()),
         ])
     }
 
@@ -453,12 +512,12 @@ mod tests {
             config.application.apns_cert_path,
             PathBuf::from("/apns-identity.pem")
         );
-        assert_eq!(config.application.apns_topic, "com.example.buzz");
+        assert_eq!(config.application.apns_topic, "com.example.colmenis");
 
         for variable in [
-            "BUZZ_PUSH_APNS_CERT_PATH",
-            "BUZZ_PUSH_APNS_TOPIC",
-            "BUZZ_PUSH_APP_ATTEST_APP_ID",
+            "COLMENIS_PUSH_APNS_CERT_PATH",
+            "COLMENIS_PUSH_APNS_TOPIC",
+            "COLMENIS_PUSH_APP_ATTEST_APP_ID",
         ] {
             let mut env = base();
             env.remove(variable);
@@ -470,22 +529,71 @@ mod tests {
 
     #[test]
     fn startup_needs_no_origin_and_transcript_audiences_stay_registered() {
-        assert!(!base().contains_key("BUZZ_PUSH_GATEWAY_ORIGIN"));
+        assert!(!base().contains_key("COLMENIS_PUSH_GATEWAY_ORIGIN"));
         Config::from_map(&base()).unwrap();
-        assert_eq!(ENROLL_AUDIENCE, "https://push.buzz.xyz/v1/installations");
-        assert_eq!(DELEGATE_AUDIENCE, "https://push.buzz.xyz/v1/delegations");
+        assert_eq!(ENROLL_AUDIENCE, "https://push.colmenis.ai/v1/installations");
+        assert_eq!(DELEGATE_AUDIENCE, "https://push.colmenis.ai/v1/delegations");
         assert_eq!(
             ROTATE_ENDPOINT_AUDIENCE,
-            "https://push.buzz.xyz/v1/installations/endpoint"
+            "https://push.colmenis.ai/v1/installations/endpoint"
         );
         assert_eq!(
             REVOKE_DELEGATION_AUDIENCE,
-            "https://push.buzz.xyz/v1/delegations/revoke"
+            "https://push.colmenis.ai/v1/delegations/revoke"
         );
         assert_eq!(
             REVOKE_INSTALLATION_AUDIENCE,
-            "https://push.buzz.xyz/v1/installations/revoke"
+            "https://push.colmenis.ai/v1/installations/revoke"
         );
+    }
+
+    #[test]
+    fn audiences_default_to_the_colmenis_push_origin() {
+        let audiences = Config::from_map(&base()).unwrap().audiences;
+        assert_eq!(audiences, Audiences::default());
+        assert_eq!(audiences.enroll, ENROLL_AUDIENCE);
+        assert_eq!(audiences.delegate, DELEGATE_AUDIENCE);
+        assert_eq!(audiences.rotate_endpoint, ROTATE_ENDPOINT_AUDIENCE);
+        assert_eq!(audiences.revoke_delegation, REVOKE_DELEGATION_AUDIENCE);
+        assert_eq!(audiences.revoke_installation, REVOKE_INSTALLATION_AUDIENCE);
+    }
+
+    #[test]
+    fn audiences_follow_the_configured_origin_and_reject_anything_but_an_https_origin() {
+        let mut env = base();
+        env.insert(
+            "COLMENIS_PUSH_AUDIENCE_ORIGIN".into(),
+            "https://push.dev.example".into(),
+        );
+        let audiences = Config::from_map(&env).unwrap().audiences;
+        assert_eq!(
+            audiences,
+            Audiences {
+                enroll: "https://push.dev.example/v1/installations".into(),
+                delegate: "https://push.dev.example/v1/delegations".into(),
+                rotate_endpoint: "https://push.dev.example/v1/installations/endpoint".into(),
+                revoke_delegation: "https://push.dev.example/v1/delegations/revoke".into(),
+                revoke_installation: "https://push.dev.example/v1/installations/revoke".into(),
+            }
+        );
+        for bad in [
+            "",
+            "push.dev.example",
+            "http://push.dev.example",
+            "https://push.dev.example/",
+            "https://push.dev.example/v1",
+            "https://user@push.dev.example",
+            "https://push.dev.example?x=1",
+        ] {
+            env.insert("COLMENIS_PUSH_AUDIENCE_ORIGIN".into(), bad.into());
+            assert!(
+                matches!(
+                    Config::from_map(&env),
+                    Err(ConfigError::Invalid("COLMENIS_PUSH_AUDIENCE_ORIGIN"))
+                ),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]
@@ -501,13 +609,13 @@ mod tests {
     #[test]
     fn malformed_security_configuration_fails_startup() {
         for (key, value) in [
-            ("BUZZ_PUSH_APP_ATTEST_APP_ID", ""),
-            ("BUZZ_PUSH_APNS_ENVIRONMENT", "staging"),
-            ("BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS", "0"),
-            ("BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS", "31536001"),
-            ("BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS", "2.592e+06"),
-            ("BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS", "2592000.5"),
-            ("BUZZ_PUSH_MAX_INSTALLATION_LIFETIME_SECONDS", "0"),
+            ("COLMENIS_PUSH_APP_ATTEST_APP_ID", ""),
+            ("COLMENIS_PUSH_APNS_ENVIRONMENT", "staging"),
+            ("COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS", "0"),
+            ("COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS", "31536001"),
+            ("COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS", "2.592e+06"),
+            ("COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS", "2592000.5"),
+            ("COLMENIS_PUSH_MAX_INSTALLATION_LIFETIME_SECONDS", "0"),
         ] {
             let mut env = base();
             env.insert(key.into(), value.into());
@@ -518,9 +626,9 @@ mod tests {
     // The chart test supplies actual Helm-rendered environment values. Keep this
     // separate from ordinary unit tests, which do not require Helm or fixtures.
     #[test]
-    #[ignore = "run deploy/charts/buzz-push-gateway/tests/grant-lifetime.sh"]
+    #[ignore = "run deploy/charts/colmenis-push-gateway/tests/grant-lifetime.sh"]
     fn helm_rendered_grant_lifetimes() {
-        let path = std::env::var("BUZZ_TEST_HELM_ENV_FILE").unwrap();
+        let path = std::env::var("COLMENIS_TEST_HELM_ENV_FILE").unwrap();
         let cases: Vec<(String, i64, HashMap<String, String>)> =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert_eq!(cases.len(), 9);
@@ -530,7 +638,7 @@ mod tests {
             let config = Config::from_map(&env).unwrap_or_else(|error| panic!("{label}: {error}"));
             assert_eq!(config.max_grant_lifetime_seconds, expected, "{label}");
             assert_eq!(
-                env["BUZZ_PUSH_MAX_GRANT_LIFETIME_SECONDS"],
+                env["COLMENIS_PUSH_MAX_GRANT_LIFETIME_SECONDS"],
                 expected.to_string(),
                 "{label} must render decimal integer text"
             );
@@ -541,16 +649,19 @@ mod tests {
         let mut env = base();
         env.extend([
             (
-                "BUZZ_PUSH_ANDROID_PACKAGE_NAME".into(),
-                "com.example.buzz".into(),
+                "COLMENIS_PUSH_ANDROID_PACKAGE_NAME".into(),
+                "com.example.colmenis".into(),
             ),
             (
-                "BUZZ_PUSH_ANDROID_SIGNING_CERT_DIGESTS".into(),
+                "COLMENIS_PUSH_ANDROID_SIGNING_CERT_DIGESTS".into(),
                 format!("{},{}", "ab".repeat(32), "CD".repeat(32)),
             ),
-            ("BUZZ_PUSH_FCM_PROJECT_ID".into(), "example-project".into()),
             (
-                "BUZZ_PUSH_FCM_CREDENTIALS_PATH".into(),
+                "COLMENIS_PUSH_FCM_PROJECT_ID".into(),
+                "example-project".into(),
+            ),
+            (
+                "COLMENIS_PUSH_FCM_CREDENTIALS_PATH".into(),
                 "/fcm/credentials.json".into(),
             ),
         ]);
@@ -561,7 +672,7 @@ mod tests {
     fn android_is_disabled_unless_fully_configured() {
         assert_eq!(Config::from_map(&base()).unwrap().android, None);
         let android = Config::from_map(&android_env()).unwrap().android.unwrap();
-        assert_eq!(android.package_name, "com.example.buzz");
+        assert_eq!(android.package_name, "com.example.colmenis");
         assert_eq!(android.signing_cert_digests, vec![[0xab; 32], [0xcd; 32]]);
         assert_eq!(android.fcm_project_id, "example-project");
         assert!(android.boot_key_digests.is_empty());
@@ -570,15 +681,15 @@ mod tests {
         let mut env = android_env();
         env.extend([
             (
-                "BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS".to_owned(),
+                "COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS".to_owned(),
                 format!("{},{}", "01".repeat(32), "02".repeat(32)),
             ),
             (
-                "BUZZ_PUSH_ANDROID_ATTESTATION_ROOTS_PATH".to_owned(),
+                "COLMENIS_PUSH_ANDROID_ATTESTATION_ROOTS_PATH".to_owned(),
                 "/roots.pem".to_owned(),
             ),
             (
-                "BUZZ_PUSH_ANDROID_REVOCATION_GRACE_SECONDS".to_owned(),
+                "COLMENIS_PUSH_ANDROID_REVOCATION_GRACE_SECONDS".to_owned(),
                 "7200".to_owned(),
             ),
         ]);
@@ -587,7 +698,10 @@ mod tests {
         assert_eq!(android.attestation_roots_path, Some("/roots.pem".into()));
         assert_eq!(android.revocation_grace_seconds, 7200);
         // An empty boot-key list is the default, as Helm renders it.
-        env.insert("BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS".into(), String::new());
+        env.insert(
+            "COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS".into(),
+            String::new(),
+        );
         assert!(Config::from_map(&env)
             .unwrap()
             .android
@@ -596,7 +710,10 @@ mod tests {
             .is_empty());
         // An Android option without the required settings is a mistake.
         let mut env = base();
-        env.insert("BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS".into(), String::new());
+        env.insert(
+            "COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS".into(),
+            String::new(),
+        );
         assert!(Config::from_map(&env).is_err());
         for variable in ANDROID_SETTINGS {
             let mut env = android_env();
@@ -611,19 +728,19 @@ mod tests {
     #[test]
     fn malformed_android_configuration_fails_startup() {
         for (key, value) in [
-            ("BUZZ_PUSH_ANDROID_PACKAGE_NAME", "buzz"),
-            ("BUZZ_PUSH_ANDROID_PACKAGE_NAME", "com..buzz"),
-            ("BUZZ_PUSH_ANDROID_PACKAGE_NAME", "com.1buzz"),
-            ("BUZZ_PUSH_ANDROID_SIGNING_CERT_DIGESTS", ""),
-            ("BUZZ_PUSH_ANDROID_SIGNING_CERT_DIGESTS", "abcd"),
-            ("BUZZ_PUSH_ANDROID_SIGNING_CERT_DIGESTS", "zz"),
-            ("BUZZ_PUSH_FCM_PROJECT_ID", ""),
-            ("BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS", "abcd"),
-            ("BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS", "zz"),
-            ("BUZZ_PUSH_ANDROID_REVOCATION_GRACE_SECONDS", "0"),
-            ("BUZZ_PUSH_ANDROID_REVOCATION_GRACE_SECONDS", "soon"),
-            ("BUZZ_PUSH_SIGNED_CALL_MAX_CALLS", "0"),
-            ("BUZZ_PUSH_SIGNED_CALL_WINDOW_SECONDS", "x"),
+            ("COLMENIS_PUSH_ANDROID_PACKAGE_NAME", "colmenis"),
+            ("COLMENIS_PUSH_ANDROID_PACKAGE_NAME", "com..colmenis"),
+            ("COLMENIS_PUSH_ANDROID_PACKAGE_NAME", "com.1colmenis"),
+            ("COLMENIS_PUSH_ANDROID_SIGNING_CERT_DIGESTS", ""),
+            ("COLMENIS_PUSH_ANDROID_SIGNING_CERT_DIGESTS", "abcd"),
+            ("COLMENIS_PUSH_ANDROID_SIGNING_CERT_DIGESTS", "zz"),
+            ("COLMENIS_PUSH_FCM_PROJECT_ID", ""),
+            ("COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS", "abcd"),
+            ("COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS", "zz"),
+            ("COLMENIS_PUSH_ANDROID_REVOCATION_GRACE_SECONDS", "0"),
+            ("COLMENIS_PUSH_ANDROID_REVOCATION_GRACE_SECONDS", "soon"),
+            ("COLMENIS_PUSH_SIGNED_CALL_MAX_CALLS", "0"),
+            ("COLMENIS_PUSH_SIGNED_CALL_WINDOW_SECONDS", "x"),
         ] {
             let mut env = android_env();
             env.insert(key.into(), value.into());
@@ -638,7 +755,7 @@ mod tests {
             format!("other:{}", STANDARD.encode([1; 32])),
         ] {
             let mut env = base();
-            env.insert("BUZZ_PUSH_TOKEN_KEYS".into(), token_keys);
+            env.insert("COLMENIS_PUSH_TOKEN_KEYS".into(), token_keys);
             assert!(Config::from_map(&env).is_err());
         }
     }
@@ -646,8 +763,8 @@ mod tests {
     #[test]
     fn listener_defaults_remain_public_when_addresses_are_absent() {
         let mut env = base();
-        env.remove("BUZZ_PUSH_BIND_ADDR");
-        env.remove("BUZZ_PUSH_HEALTH_ADDR");
+        env.remove("COLMENIS_PUSH_BIND_ADDR");
+        env.remove("COLMENIS_PUSH_HEALTH_ADDR");
 
         let config = Config::from_map(&env).unwrap();
         assert_eq!(config.bind_addr, "0.0.0.0:8080".parse().unwrap());
@@ -657,12 +774,12 @@ mod tests {
     #[test]
     fn malformed_or_empty_keyrings_fail_startup() {
         for (variable, value) in [
-            ("BUZZ_PUSH_GRANT_KEYS", ""),
-            ("BUZZ_PUSH_GRANT_KEYS", "missing_separator"),
-            ("BUZZ_PUSH_GRANT_KEYS", "id:bad-base64"),
-            ("BUZZ_PUSH_TOKEN_KEYS", ""),
-            ("BUZZ_PUSH_TOKEN_KEYS", "missing_separator"),
-            ("BUZZ_PUSH_TOKEN_KEYS", "id:bad-base64"),
+            ("COLMENIS_PUSH_GRANT_KEYS", ""),
+            ("COLMENIS_PUSH_GRANT_KEYS", "missing_separator"),
+            ("COLMENIS_PUSH_GRANT_KEYS", "id:bad-base64"),
+            ("COLMENIS_PUSH_TOKEN_KEYS", ""),
+            ("COLMENIS_PUSH_TOKEN_KEYS", "missing_separator"),
+            ("COLMENIS_PUSH_TOKEN_KEYS", "id:bad-base64"),
         ] {
             let mut env = base();
             env.insert(variable.into(), value.into());

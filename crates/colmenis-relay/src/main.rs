@@ -4,30 +4,30 @@ use tracing::{error, info, warn};
 use tracing_subscriber::{fmt, prelude::*};
 
 fn log_filter<S>(rust_log: Option<&str>) -> telemetry::DirectiveFilter<S> {
-    telemetry::directive_filter(rust_log.unwrap_or("buzz_relay=info"))
+    telemetry::directive_filter(rust_log.unwrap_or("colmenis_relay=info"))
 }
 
-use buzz_audit::AuditService;
-use buzz_auth::AuthService;
-use buzz_db::{
+use colmenis_audit::AuditService;
+use colmenis_auth::AuthService;
+use colmenis_db::{
     partition::{PartitionAudit, PARTITION_MANAGER_MONTHS_AHEAD},
     Db, DbConfig,
 };
-use buzz_pubsub::PubSubManager;
-use buzz_search::SearchService;
+use colmenis_pubsub::PubSubManager;
+use colmenis_search::SearchService;
 
-use buzz_relay::config::{Config, MAX_DRAIN_JITTER_MS};
-use buzz_relay::lifecycle::{BootTracker, LifecycleReason, StartupPhase};
-use buzz_relay::metrics as relay_metrics;
-use buzz_relay::router::{build_health_router, build_router};
-use buzz_relay::startup_steps::{StartupStep, StepTimer};
-use buzz_relay::state::AppState;
-use buzz_relay::storage_sweep;
-use buzz_relay::telemetry;
-use buzz_workflow::WorkflowEngine;
+use colmenis_relay::config::{Config, MAX_DRAIN_JITTER_MS};
+use colmenis_relay::lifecycle::{BootTracker, LifecycleReason, StartupPhase};
+use colmenis_relay::metrics as relay_metrics;
+use colmenis_relay::router::{build_health_router, build_router};
+use colmenis_relay::startup_steps::{StartupStep, StepTimer};
+use colmenis_relay::state::AppState;
+use colmenis_relay::storage_sweep;
+use colmenis_relay::telemetry;
+use colmenis_workflow::WorkflowEngine;
 use tokio_util::sync::CancellationToken;
 
-fn buzz_auto_migrate_enabled(value: Option<&str>) -> bool {
+fn colmenis_auto_migrate_enabled(value: Option<&str>) -> bool {
     value.map(str::trim).is_some_and(|value| {
         matches!(
             value.to_ascii_lowercase().as_str(),
@@ -49,7 +49,7 @@ async fn connect_audit_pool(config: &DbConfig) -> anyhow::Result<sqlx::PgPool> {
 }
 
 /// Publish the search outbox's depth and index lag every
-/// [`buzz_search::outbox_metrics::SAMPLE_INTERVAL`], starting at a random
+/// [`colmenis_search::outbox_metrics::SAMPLE_INTERVAL`], starting at a random
 /// point in the first interval so a fleet restart does not sample in step.
 /// Only while `leading`: the relay holding the indexer lease samples for
 /// the fleet.
@@ -57,7 +57,7 @@ async fn sample_search_outbox(
     pool: sqlx::PgPool,
     leading: std::sync::Arc<std::sync::atomic::AtomicBool>,
 ) {
-    let interval = buzz_search::outbox_metrics::SAMPLE_INTERVAL;
+    let interval = colmenis_search::outbox_metrics::SAMPLE_INTERVAL;
     tokio::time::sleep(interval.mul_f64(rand::random::<f64>())).await;
     let mut ticks = tokio::time::interval(interval);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -66,7 +66,7 @@ async fn sample_search_outbox(
         if !leading.load(std::sync::atomic::Ordering::Relaxed) {
             continue;
         }
-        if let Err(error) = buzz_search::outbox_metrics::record(&pool).await {
+        if let Err(error) = colmenis_search::outbox_metrics::record(&pool).await {
             warn!(error_kind = %error.kind(), "search outbox sample failed");
         }
     }
@@ -82,7 +82,7 @@ fn connect_search_pool(config: &DbConfig) -> anyhow::Result<sqlx::PgPool> {
         .read_database_url
         .as_deref()
         .unwrap_or(&config.database_url);
-    buzz_search::pool_options()
+    colmenis_search::pool_options()
         .acquire_timeout(std::time::Duration::from_secs(config.acquire_timeout_secs))
         .connect_lazy(url)
         .map_err(|e| anyhow::anyhow!("Search DB URL is invalid: {e}"))
@@ -91,28 +91,28 @@ fn connect_search_pool(config: &DbConfig) -> anyhow::Result<sqlx::PgPool> {
 fn relay_keypair_from_config(relay_private_key: Option<&str>) -> anyhow::Result<nostr::Keys> {
     let hex = relay_private_key.ok_or_else(|| {
         anyhow::anyhow!(
-            "BUZZ_RELAY_PRIVATE_KEY must be set. Run `just bootstrap` for local \
+            "COLMENIS_RELAY_PRIVATE_KEY must be set. Run `just bootstrap` for local \
              development or configure a stable 32-byte hex private key."
         )
     })?;
-    nostr::Keys::parse(hex).map_err(|e| anyhow::anyhow!("invalid BUZZ_RELAY_PRIVATE_KEY: {e}"))
+    nostr::Keys::parse(hex).map_err(|e| anyhow::anyhow!("invalid COLMENIS_RELAY_PRIVATE_KEY: {e}"))
 }
 
 const USAGE_METRICS_LOCK_KEY: i64 = 0x4255_5A5A_4D45_5452;
 
 /// Run one explicit partition catalog audit attempt.
 ///
-/// `buzz_partition_audit_failures_total` counts failed explicit attempts: the
+/// `colmenis_partition_audit_failures_total` counts failed explicit attempts: the
 /// startup fallback audit and each periodic audit, or the periodic fallback
 /// audit when advancement runs periodic maintenance. The audit inside
 /// `maintain_partitions` is not an explicit attempt; its failure is counted
 /// only through the fallback that follows it.
 async fn counted_partition_audit(
-    attempt: impl std::future::Future<Output = buzz_db::Result<PartitionAudit>>,
-) -> buzz_db::Result<PartitionAudit> {
+    attempt: impl std::future::Future<Output = colmenis_db::Result<PartitionAudit>>,
+) -> colmenis_db::Result<PartitionAudit> {
     let result = attempt.await;
     if result.is_err() {
-        metrics::counter!("buzz_partition_audit_failures_total").increment(1);
+        metrics::counter!("colmenis_partition_audit_failures_total").increment(1);
     }
     result
 }
@@ -122,11 +122,11 @@ async fn counted_partition_audit(
 /// A maintenance failure alone never counts as an audit failure; a failed
 /// fallback audit counts once.
 async fn startup_partition_audit<F>(
-    maintain: impl std::future::Future<Output = buzz_db::Result<PartitionAudit>>,
+    maintain: impl std::future::Future<Output = colmenis_db::Result<PartitionAudit>>,
     fallback_audit: impl FnOnce() -> F,
 ) -> Option<PartitionAudit>
 where
-    F: std::future::Future<Output = buzz_db::Result<PartitionAudit>>,
+    F: std::future::Future<Output = colmenis_db::Result<PartitionAudit>>,
 {
     match maintain.await {
         Ok(audit) => Some(audit),
@@ -217,6 +217,7 @@ impl PartitionAuditSchedule {
 }
 
 fn main() -> anyhow::Result<()> {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     let (runtime, boot) = BootTracker::start_before_runtime(|| {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()
@@ -251,7 +252,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // If OTEL_EXPORTER_OTLP_ENDPOINT is set, also attach an OpenTelemetry tracing
     // layer that exports spans via OTLP gRPC alongside the JSON stdout logs.
     //
-    // Build a single shared Resource (service.name=buzz-relay by default, overridable
+    // Build a single shared Resource (service.name=colmenis-relay by default, overridable
     // via OTEL_SERVICE_NAME) for the trace provider so that Datadog can identify
     // spans under the correct service identity.
     let tracing_init = boot.start(StartupPhase::TracingInit);
@@ -261,7 +262,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     let otel_layer = match &tracer_init {
         telemetry::TracerInit::Enabled(p) => {
             use opentelemetry::trace::TracerProvider as _;
-            Some(tracing_opentelemetry::layer().with_tracer(p.tracer("buzz-relay")))
+            Some(tracing_opentelemetry::layer().with_tracer(p.tracer("colmenis-relay")))
         }
         _ => None,
     };
@@ -281,7 +282,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         )
         .with(otel_layer.map(|layer| {
             layer.with_filter(telemetry::otel_filter(
-                std::env::var("BUZZ_OTEL_FILTER").ok().as_deref(),
+                std::env::var("COLMENIS_OTEL_FILTER").ok().as_deref(),
             ))
         }))
         .with(trace_context_lookup_layer)
@@ -302,7 +303,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         }
     }
 
-    info!("Starting buzz-relay");
+    info!("Starting colmenis-relay");
 
     let (next_boot, config) = boot
         .run_required(StartupPhase::ConfigLoad, Config::from_env, |_error| {
@@ -336,7 +337,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         "Config loaded"
     );
     info!(
-        mode = buzz_relay::nip_fi_config::mode_name(config.nip_fi.mode),
+        mode = colmenis_relay::nip_fi_config::mode_name(config.nip_fi.mode),
         enforce_percent = config.nip_fi.enforce_percent,
         "NIP-FI config loaded"
     );
@@ -346,7 +347,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         usage_interval_secs.max(config.partition_audit_interval.as_secs());
     let usage_idle_timeout_secs = usage_metrics_idle_timeout_secs(metrics_refresh_interval_secs);
     let dependency_sample_completion_republish_interval =
-        buzz_relay::readiness::dependency_sample_completion_republish_interval(
+        colmenis_relay::readiness::dependency_sample_completion_republish_interval(
             usage_idle_timeout_secs,
         );
     let (boot, ()) = boot.run_required(
@@ -361,8 +362,8 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         },
     )?;
     boot.finish();
-    metrics::gauge!("buzz_audit_enabled").set(if config.audit_enabled { 1.0 } else { 0.0 });
-    metrics::gauge!("buzz_push_enabled").set(if config.push_enabled { 1.0 } else { 0.0 });
+    metrics::gauge!("colmenis_audit_enabled").set(if config.audit_enabled { 1.0 } else { 0.0 });
+    metrics::gauge!("colmenis_push_enabled").set(if config.push_enabled { 1.0 } else { 0.0 });
     info!(
         port = config.metrics_port,
         idle_timeout_secs = usage_idle_timeout_secs,
@@ -371,7 +372,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     );
 
     // Before the database: a provider misconfiguration fails startup at once.
-    let feature_flags = Arc::new(buzz_relay::feature_flags::FeatureFlags::from_env().await?);
+    let feature_flags = Arc::new(colmenis_relay::feature_flags::FeatureFlags::from_env().await?);
 
     let db_config = DbConfig {
         push_enabled: config.push_enabled,
@@ -402,7 +403,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     }
 
     let auto_migrate =
-        buzz_auto_migrate_enabled(std::env::var("BUZZ_AUTO_MIGRATE").ok().as_deref());
+        colmenis_auto_migrate_enabled(std::env::var("COLMENIS_AUTO_MIGRATE").ok().as_deref());
     if auto_migrate {
         let step = StepTimer::start(StartupStep::DbMigrate);
         db.migrate().await.map_err(|e| {
@@ -412,10 +413,10 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         step.finish();
         info!("Database migrations complete");
     } else {
-        info!("Skipping database migrations because BUZZ_AUTO_MIGRATE is not enabled");
+        info!("Skipping database migrations because COLMENIS_AUTO_MIGRATE is not enabled");
     }
 
-    let partition_policy = buzz_db::partition::PartitionMaintenancePolicy {
+    let partition_policy = colmenis_db::partition::PartitionMaintenancePolicy {
         create_enabled: config.partition_manager_create_enabled,
         advance_enabled: config.partition_manager_advance_enabled,
     };
@@ -453,11 +454,11 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // that no one can administer.
     if config.require_relay_membership && config.relay_owner_pubkey.is_none() {
         error!(
-            "BUZZ_REQUIRE_RELAY_MEMBERSHIP=true but RELAY_OWNER_PUBKEY is not set or invalid. \
+            "COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true but RELAY_OWNER_PUBKEY is not set or invalid. \
              Set RELAY_OWNER_PUBKEY to a valid 64-char hex pubkey."
         );
         return Err(anyhow::anyhow!(
-            "RELAY_OWNER_PUBKEY required when BUZZ_REQUIRE_RELAY_MEMBERSHIP=true"
+            "RELAY_OWNER_PUBKEY required when COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true"
         ));
     }
 
@@ -466,7 +467,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // or bootstrapping if we'll reject the config anyway.
     if config.require_relay_membership && config.relay_private_key.is_none() {
         return Err(anyhow::anyhow!(
-            "BUZZ_RELAY_PRIVATE_KEY is required when BUZZ_REQUIRE_RELAY_MEMBERSHIP=true. \
+            "COLMENIS_RELAY_PRIVATE_KEY is required when COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true. \
              NIP-43 events signed with an ephemeral key become unverifiable after restart."
         ));
     }
@@ -484,16 +485,16 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // seeding an empty-host community that no request can ever resolve to.
     let mut step = StepTimer::start(StartupStep::MembershipBootstrap);
     let deployment_community = {
-        use buzz_relay::handlers::community_provisioning::{
+        use colmenis_relay::handlers::community_provisioning::{
             ensure_deployment_community, verify_reserved_hosts_unbound,
         };
         if let Some(policy) = config.nip_fi_provision_binding.as_ref() {
             verify_reserved_hosts_unbound(&db, policy).await?;
         }
-        let host = buzz_relay::tenant::relay_url_authority(&config.relay_url);
+        let host = colmenis_relay::tenant::relay_url_authority(&config.relay_url);
         if host.is_empty() && config.require_relay_membership {
             return Err(anyhow::anyhow!(
-                "Cannot derive a community host from BUZZ_RELAY_URL ({:?}); a resolvable host is required when BUZZ_REQUIRE_RELAY_MEMBERSHIP=true",
+                "Cannot derive a community host from COLMENIS_RELAY_URL ({:?}); a resolvable host is required when COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true",
                 config.relay_url
             ));
         }
@@ -502,7 +503,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         {
             Ok(Some(record)) => {
                 info!(host = %record.host, community = %record.id, "Deployment community ensured");
-                Some(buzz_core::tenant::TenantContext::resolved(
+                Some(colmenis_core::tenant::TenantContext::resolved(
                     record.id,
                     record.host,
                 ))
@@ -519,7 +520,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                 if config.require_relay_membership {
                     error!("Fatal: failed to ensure deployment community with membership enforcement enabled: {e}");
                     return Err(anyhow::anyhow!(
-                        "Failed to ensure deployment community (required when BUZZ_REQUIRE_RELAY_MEMBERSHIP=true): {e}"
+                        "Failed to ensure deployment community (required when COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true): {e}"
                     ));
                 }
                 step.degrade();
@@ -556,7 +557,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                         "Fatal: failed to backfill allowlist with membership enforcement enabled: {e}"
                     );
                     return Err(anyhow::anyhow!(
-                        "Failed to backfill pubkey_allowlist (required when BUZZ_REQUIRE_RELAY_MEMBERSHIP=true): {e}"
+                        "Failed to backfill pubkey_allowlist (required when COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true): {e}"
                     ));
                 } else {
                     step.degrade();
@@ -588,7 +589,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                     // in a broken state.
                     error!("Fatal: failed to bootstrap relay owner with membership enforcement enabled: {e}");
                     return Err(anyhow::anyhow!(
-                        "Failed to bootstrap relay owner (required when BUZZ_REQUIRE_RELAY_MEMBERSHIP=true): {e}"
+                        "Failed to bootstrap relay owner (required when COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true): {e}"
                     ));
                 } else {
                     step.degrade();
@@ -611,7 +612,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         let metrics_pool = audit_pool.clone();
         (Some(AuditService::new(audit_pool)), Some(metrics_pool))
     } else {
-        info!("Audit logging disabled by BUZZ_AUDIT_ENABLED");
+        info!("Audit logging disabled by COLMENIS_AUDIT_ENABLED");
         (None, None)
     };
 
@@ -620,8 +621,8 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // the health listener binds. Post-start Redis failures are dependency
     // failures and must never move readiness; never having connected at all is
     // a broken deployment, not a blip.
-    buzz_relay::state::verify_redis_command_path(&config.redis_url).await?;
-    let redis_pool = buzz_pubsub::redis_connection(&config.redis_url)
+    colmenis_relay::state::verify_redis_command_path(&config.redis_url).await?;
+    let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url)
         .map_err(|e| anyhow::anyhow!("Redis connection setup failed: {e}"))?;
     let redis_health_pool = redis_pool.clone(); // cheap Arc clone — shared with AppState
     info!("Redis command path connected");
@@ -659,7 +660,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     let nip_fi_disconnect_rx = pubsub.subscribe_nip_fi_disconnect();
     let nip_fi_subscription = pubsub.watch_nip_fi_subscription();
     let pubsub_for_nip_fi = Arc::clone(&pubsub);
-    let nip_fi_channels = buzz_relay::api::nip_fi::disconnect_subscribe_channels(
+    let nip_fi_channels = colmenis_relay::api::nip_fi::disconnect_subscribe_channels(
         config.nip_fi.mode,
         config.nip_fi.accept_shadow_disconnects,
     );
@@ -685,9 +686,9 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // serves every search and the flag is never read.
     let search_index = match &config.opensearch {
         Some(opensearch) => {
-            let index = buzz_search::opensearch::SearchIndex::new(opensearch)
+            let index = colmenis_search::opensearch::SearchIndex::new(opensearch)
                 .map_err(|e| anyhow::anyhow!("OpenSearch client: {}", e.kind()))?;
-            buzz_db::search_outbox::enable(db.pool())
+            colmenis_db::search_outbox::enable(db.pool())
                 .await
                 .map_err(|e| anyhow::anyhow!("search outbox: {e}"))?;
             info!(url = %opensearch.url, "search outbox enabled");
@@ -709,11 +710,11 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         "Search service ready"
     );
     let search_indexer = search_index.map(|index| {
-        buzz_search::indexer::Indexer::new(db.clone(), index)
+        colmenis_search::indexer::Indexer::new(db.clone(), index)
             .with_workers(config.search_indexer_workers)
     });
 
-    let workflow_config = buzz_workflow::WorkflowConfig {
+    let workflow_config = colmenis_workflow::WorkflowConfig {
         agent_mentions: config.workflow_agent_mentions,
         ..Default::default()
     };
@@ -723,7 +724,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         .media
         .validate()
         .map_err(|e| anyhow::anyhow!("invalid media config: {e}"))?;
-    let media_storage = buzz_media::MediaStorage::new(&config.media)
+    let media_storage = colmenis_media::MediaStorage::new(&config.media)
         .map_err(|e| anyhow::anyhow!("failed to initialize media storage: {e}"))?;
     info!("Media storage connected");
 
@@ -746,7 +747,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     {
         let nip_fi = &config.nip_fi;
         if let Some(key_source) = app_state.nip_fi_jwks_source.clone() {
-            buzz_relay::api::nip_fi::install_nip_fi_command_components(
+            colmenis_relay::api::nip_fi::install_nip_fi_command_components(
                 &mut app_state.nip_fi_deny_map,
                 &mut app_state.nip_fi_command_verifier,
                 nip_fi.mode,
@@ -782,7 +783,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
             .all_policies()
             .map(|p| p.issuer().to_owned())
             .collect();
-        let resolver = Arc::new(buzz_relay::nip_fi_resolver::DatabaseResolver::new(
+        let resolver = Arc::new(colmenis_relay::nip_fi_resolver::DatabaseResolver::new(
             Arc::new(app_state.db.clone()),
             policy,
             registry,
@@ -796,7 +797,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         info!("NIP-FI: binding snapshot loaded");
         app_state.nip_fi_resolver = Some(resolver);
     }
-    metrics::gauge!("buzz_nip_fi_required_admission_ready").set(
+    metrics::gauge!("colmenis_nip_fi_required_admission_ready").set(
         if app_state.nip_fi_required_admission_ready() {
             1.0
         } else {
@@ -806,16 +807,16 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     let state = Arc::new(app_state);
     // Concurrency caps follow their flags from the first request: apply them
     // once before serving, then keep re-reading them.
-    let concurrency_gates = buzz_relay::concurrency_limits::relay_gates(&state);
-    buzz_relay::concurrency_limits::apply(&feature_flags, &concurrency_gates);
+    let concurrency_gates = colmenis_relay::concurrency_limits::relay_gates(&state);
+    colmenis_relay::concurrency_limits::apply(&feature_flags, &concurrency_gates);
     let concurrency_limits_cancel = CancellationToken::new();
-    tokio::spawn(buzz_relay::concurrency_limits::run(
+    tokio::spawn(colmenis_relay::concurrency_limits::run(
         Arc::clone(&feature_flags),
         concurrency_gates,
         concurrency_limits_cancel.clone(),
     ));
     if let Some(tenant) = &deployment_community {
-        buzz_relay::handlers::side_effects::fan_out_nip43_membership_list(
+        colmenis_relay::handlers::side_effects::fan_out_nip43_membership_list(
             tenant,
             &state,
             startup_membership_list,
@@ -932,19 +933,19 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // the manifest-pointer protocol. This is a deployment gate, not a proof.
     // It runs before the mesh boots so a pod that fails it never publishes a
     // mesh ready record for peers to dial.
-    if std::env::var("BUZZ_GIT_CONFORMANCE_PROBE")
+    if std::env::var("COLMENIS_GIT_CONFORMANCE_PROBE")
         .map(|v| v != "false")
         .unwrap_or(true)
     {
-        let race_width = std::env::var("BUZZ_GIT_PROBE_WRITERS")
+        let race_width = std::env::var("COLMENIS_GIT_PROBE_WRITERS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(32);
-        let race_rounds = std::env::var("BUZZ_GIT_PROBE_ROUNDS")
+        let race_rounds = std::env::var("COLMENIS_GIT_PROBE_ROUNDS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(3);
-        let cfg = buzz_relay::api::git::store::ProbeConfig {
+        let cfg = colmenis_relay::api::git::store::ProbeConfig {
             race_width,
             race_rounds,
         };
@@ -968,13 +969,13 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         );
     }
 
-    // Inter-relay mesh (BUZZ_MESH seam). `boot_mesh` returns None when the
+    // Inter-relay mesh (COLMENIS_MESH seam). `boot_mesh` returns None when the
     // kill switch is off — nothing is bound, published, or spawned, so the
     // relay behaves byte-identically to a build without the mesh. When
     // enabled, a misconfigured mesh is fatal here (bind/Redis failure): an
     // operator who asked for the mesh gets it or gets told why not.
     let step = StepTimer::start(StartupStep::MeshBoot);
-    if let Some(handle) = buzz_relay::mesh_boot::boot_mesh(
+    if let Some(handle) = colmenis_relay::mesh_boot::boot_mesh(
         &state.config,
         state.redis_pool.clone(),
         state.db.clone(),
@@ -986,7 +987,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
         let runtime_id = handle.local_runtime_id;
         // Register the per-profile inbound consumers (huddle datagram fan-in,
         // HuddleControl accept loop, reliable-stream accept + optional
-        // BUZZ_MESH_DEMO_ECHO) before peers can route traffic here.
+        // COLMENIS_MESH_DEMO_ECHO) before peers can route traffic here.
         handle.wire_consumers(
             Arc::clone(&state.audio_rooms),
             state.config.mesh_demo_echo,
@@ -1002,7 +1003,8 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // Repair legacy NIP-29 channel rosters that were persisted while the
     // canonical member query still truncated at 1,000 rows.
     let mut step = StepTimer::start(StartupStep::LargeRosterReconcile);
-    match buzz_relay::handlers::side_effects::reconcile_large_channel_member_snapshots(&state).await
+    match colmenis_relay::handlers::side_effects::reconcile_large_channel_member_snapshots(&state)
+        .await
     {
         Ok(summary) => {
             if summary.failed > 0 {
@@ -1025,16 +1027,16 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
 
     // Emit kind:39000/39002 discovery events for channels that exist in the DB
     // but don't have corresponding events (e.g. seeded via direct SQL inserts).
-    // Only runs when BUZZ_RECONCILE_CHANNELS=true (dev/CI environments).
+    // Only runs when COLMENIS_RECONCILE_CHANNELS=true (dev/CI environments).
     // Production relays create channels through the event pipeline and don't need this.
-    if std::env::var("BUZZ_RECONCILE_CHANNELS").is_ok() {
+    if std::env::var("COLMENIS_RECONCILE_CHANNELS").is_ok() {
         let reconcile_state = Arc::clone(&state);
         tokio::spawn(async move {
             // Resolve the deployment's community from the configured relay URL
             // host (dev/CI runs single-community), failing closed if the host
             // isn't mapped — the reconciler is community-scoped now, so there is
             // no global "all channels" sweep.
-            let tenant = match buzz_relay::tenant::bind_deployment_community(
+            let tenant = match colmenis_relay::tenant::bind_deployment_community(
                 &reconcile_state.db,
                 &reconcile_state.config.relay_url,
             )
@@ -1055,7 +1057,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                 if attempt > 0 {
                     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
                 }
-                match buzz_relay::handlers::side_effects::reconcile_channel_events(
+                match colmenis_relay::handlers::side_effects::reconcile_channel_events(
                     &tenant,
                     &reconcile_state,
                 )
@@ -1072,7 +1074,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
 
     // Wire the action sink — must happen after AppState (which creates
     // sub_registry, conn_manager) and before the cron loop starts.
-    let action_sink = Arc::new(buzz_relay::workflow_sink::RelayActionSink::new(&state));
+    let action_sink = Arc::new(colmenis_relay::workflow_sink::RelayActionSink::new(&state));
     workflow_engine.set_action_sink(action_sink);
 
     // Start the cron loop AFTER the action sink is wired.
@@ -1087,7 +1089,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // together with the workflow engine in a future multi-pod coordination pass.
     {
         let reaper_state = Arc::clone(&state);
-        let reaper_interval_secs: u64 = std::env::var("BUZZ_REAPER_INTERVAL_SECS")
+        let reaper_interval_secs: u64 = std::env::var("COLMENIS_REAPER_INTERVAL_SECS")
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(60);
@@ -1118,13 +1120,13 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                     // archived channel carries its own server-resolved
                     // `(community, host)` from the DB RETURNING. Build the
                     // `TenantContext` from that row — never a default tenant.
-                    let tenant = buzz_core::tenant::TenantContext::resolved(
+                    let tenant = colmenis_core::tenant::TenantContext::resolved(
                         channel.community_id,
                         channel.host.clone(),
                     );
                     let channel_id = channel.channel_id;
                     // Emit a system message so members see why the channel was archived.
-                    if let Err(e) = buzz_relay::handlers::side_effects::emit_system_message(
+                    if let Err(e) = colmenis_relay::handlers::side_effects::emit_system_message(
                         &tenant,
                         &reaper_state,
                         channel_id,
@@ -1137,12 +1139,13 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                     }
 
                     // Update NIP-29 discovery events so clients see the archived state.
-                    if let Err(e) = buzz_relay::handlers::side_effects::emit_group_discovery_events(
-                        &tenant,
-                        &reaper_state,
-                        channel_id,
-                    )
-                    .await
+                    if let Err(e) =
+                        colmenis_relay::handlers::side_effects::emit_group_discovery_events(
+                            &tenant,
+                            &reaper_state,
+                            channel_id,
+                        )
+                        .await
                     {
                         error!(channel = %channel_id, "reaper discovery update failed: {e}");
                     }
@@ -1151,7 +1154,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                     // archived channel immediately (CLOSED is in the client's
                     // drop-set → no reconnect storm). Offline clients are caught
                     // by the archived=true skip in discover_channels on reconnect.
-                    buzz_relay::handlers::side_effects::evict_all_channel_subscriptions(
+                    colmenis_relay::handlers::side_effects::evict_all_channel_subscriptions(
                         &tenant,
                         &reaper_state,
                         channel_id,
@@ -1165,24 +1168,26 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // NIP-PL matcher and worker are enabled as one unit behind the explicit
     // deployment opt-in. The gateway URL alone never enables push.
     let push_workers = if state.config.push_enabled {
-        let matcher = tokio::spawn(buzz_relay::push_runtime::run_matcher(Arc::clone(&state)));
-        let delivery = tokio::spawn(buzz_relay::push_runtime::run_delivery_worker(Arc::clone(
+        let matcher = tokio::spawn(colmenis_relay::push_runtime::run_matcher(Arc::clone(
             &state,
         )));
+        let delivery = tokio::spawn(colmenis_relay::push_runtime::run_delivery_worker(
+            Arc::clone(&state),
+        ));
         info!("NIP-PL push matcher and delivery worker started");
         Some((matcher, delivery))
     } else {
-        info!("NIP-PL push disabled by BUZZ_PUSH_ENABLED");
+        info!("NIP-PL push disabled by COLMENIS_PUSH_ENABLED");
         None
     };
 
     // Registration cleanup is independent of configured routes. Delivery is
     // opt-in, while accepted events populate the outbox transactionally.
-    tokio::spawn(buzz_relay::operator_listener::run_reaper(Arc::clone(
+    tokio::spawn(colmenis_relay::operator_listener::run_reaper(Arc::clone(
         &state,
     )));
     if !state.config.operator_listener_delivery_urls.is_empty() {
-        tokio::spawn(buzz_relay::operator_listener::run_delivery_worker(
+        tokio::spawn(colmenis_relay::operator_listener::run_delivery_worker(
             Arc::clone(&state),
         ));
         info!(
@@ -1190,12 +1195,12 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
             "operator-listener mention delivery worker started"
         );
     } else {
-        info!("operator-listener mention delivery disabled by BUZZ_OPERATOR_LISTENERS");
+        info!("operator-listener mention delivery disabled by COLMENIS_OPERATOR_LISTENERS");
     }
     info!("operator-listener registration cleanup started");
 
     if let Some(url) = state.config.storage_usage_delivery_url.clone() {
-        tokio::spawn(buzz_relay::storage_usage_delivery::run_delivery_worker(
+        tokio::spawn(colmenis_relay::storage_usage_delivery::run_delivery_worker(
             Arc::clone(&state),
             url,
         ));
@@ -1214,9 +1219,9 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // run the worker concurrently without double-delivery.
     {
         let outbox_state = Arc::clone(&state);
-        tokio::spawn(
-            async move { buzz_relay::handlers::admin_outbox_worker::run(outbox_state).await },
-        );
+        tokio::spawn(async move {
+            colmenis_relay::handlers::admin_outbox_worker::run(outbox_state).await
+        });
         info!("Admin outbox delivery worker started");
     }
 
@@ -1227,9 +1232,9 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // step_marker state without re-running the mutation.
     {
         let action_state = Arc::clone(&state);
-        tokio::spawn(
-            async move { buzz_relay::handlers::admin_action_worker::run(action_state).await },
-        );
+        tokio::spawn(async move {
+            colmenis_relay::handlers::admin_action_worker::run(action_state).await
+        });
         info!("Admin action recovery worker started");
     }
 
@@ -1289,7 +1294,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                     // is only ever read as a NULL/non-NULL sentinel (the
                     // due-reminder query guard and the partial index), never as
                     // a wall-clock value, so an opaque stamp is safe to store.
-                    let reminder_tenant = buzz_core::tenant::TenantContext::resolved(
+                    let reminder_tenant = colmenis_core::tenant::TenantContext::resolved(
                         reminder.community_id,
                         reminder.host.clone(),
                     );
@@ -1326,7 +1331,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                         .pubsub
                         .publish_event(
                             &reminder_tenant,
-                            buzz_pubsub::EventTopic::Global,
+                            colmenis_pubsub::EventTopic::Global,
                             &reminder_to_event(&reminder),
                         )
                         .await
@@ -1358,13 +1363,13 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     }
 
     // NIP-AR Sync: a possible loss on the Redis link resyncs every sync.
-    tokio::spawn(buzz_relay::handlers::artifact_sync::watch_link(Arc::clone(
-        &state,
-    )));
+    tokio::spawn(colmenis_relay::handlers::artifact_sync::watch_link(
+        Arc::clone(&state),
+    ));
 
     // Multi-node fan-out: deliver events other relay instances published to
     // Redis to local WS subscribers (see `handlers::multinode_fanout`).
-    buzz_relay::handlers::multinode_fanout::spawn(
+    colmenis_relay::handlers::multinode_fanout::spawn(
         Arc::clone(&state),
         state.pubsub.subscribe_local(),
     );
@@ -1388,7 +1393,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                             .apply_cache_invalidation(scoped.community_id, scoped.invalidation);
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                        metrics::counter!("buzz_cache_invalidation_lag_total").increment(n);
+                        metrics::counter!("colmenis_cache_invalidation_lag_total").increment(n);
                         tracing::warn!("Cache-invalidation consumer lagged by {n} messages");
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => {
@@ -1405,7 +1410,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // so missed archive commands still converge without a global DB scan.
     {
         let lifecycle_state = Arc::clone(&state);
-        let interval_secs = std::env::var("BUZZ_COMMUNITY_REVALIDATE_INTERVAL_SECS")
+        let interval_secs = std::env::var("COLMENIS_COMMUNITY_REVALIDATE_INTERVAL_SECS")
             .ok()
             .and_then(|value| value.parse::<u64>().ok())
             .unwrap_or(30)
@@ -1422,7 +1427,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // sampler and its independent completion-epoch republisher together.
     {
         let diagnostics_state = Arc::clone(&state);
-        buzz_relay::readiness::start_dependency_sampler_and_completion_publisher(
+        colmenis_relay::readiness::start_dependency_sampler_and_completion_publisher(
             diagnostics_state,
             dependency_sample_completion_republish_interval,
         );
@@ -1445,12 +1450,12 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // rule, closing matching sessions), and restores again after any lost
     // subscription or lag.  See `run_nip_fi_disconnect_consumer`.
     {
-        let sources = buzz_relay::api::nip_fi::restore_sources(
+        let sources = colmenis_relay::api::nip_fi::restore_sources(
             state.redis_pool.clone(),
             state.config.nip_fi.mode,
             state.config.nip_fi.accept_shadow_disconnects,
         );
-        tokio::spawn(buzz_relay::api::nip_fi::run_nip_fi_disconnect_consumer(
+        tokio::spawn(colmenis_relay::api::nip_fi::run_nip_fi_disconnect_consumer(
             Arc::clone(&state),
             nip_fi_disconnect_rx,
             nip_fi_subscription,
@@ -1465,7 +1470,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     // the shared Redis command connection.
     {
         let pool_state = Arc::clone(&state);
-        let interval_secs = std::env::var("BUZZ_POOL_METRICS_INTERVAL_SECS")
+        let interval_secs = std::env::var("COLMENIS_POOL_METRICS_INTERVAL_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(10)
@@ -1481,8 +1486,8 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                     reader: read_stats,
                     audit: audit_metrics_pool
                         .as_ref()
-                        .map(buzz_db::DbPoolStats::from_pool),
-                    search: buzz_db::DbPoolStats::from_pool(&search_metrics_pool),
+                        .map(colmenis_db::DbPoolStats::from_pool),
+                    search: colmenis_db::DbPoolStats::from_pool(&search_metrics_pool),
                 });
                 pool_state.db.refresh_pool_waiter_metrics();
 
@@ -1493,17 +1498,18 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                     match pool_state.db.fence().verified_through() {
                         Some(fence_ts) => {
                             let lag = (chrono::Utc::now() - fence_ts).num_seconds();
-                            metrics::gauge!("buzz_db_replica_fence_open").set(1.0);
-                            metrics::gauge!("buzz_db_replica_fence_lag_seconds").set(lag as f64);
+                            metrics::gauge!("colmenis_db_replica_fence_open").set(1.0);
+                            metrics::gauge!("colmenis_db_replica_fence_lag_seconds")
+                                .set(lag as f64);
                         }
                         None => {
-                            metrics::gauge!("buzz_db_replica_fence_open").set(0.0);
+                            metrics::gauge!("colmenis_db_replica_fence_open").set(0.0);
                         }
                     }
                     // Probe liveness, ungated by staleness: how long since
                     // the probe last committed a heartbeat token.
                     if let Some(age) = pool_state.db.fence().heartbeat_age() {
-                        metrics::gauge!("buzz_db_replica_heartbeat_age_seconds")
+                        metrics::gauge!("colmenis_db_replica_heartbeat_age_seconds")
                             .set(age.as_secs_f64());
                     }
                 }
@@ -1512,17 +1518,19 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
 
                 let deletion_store = pool_state.db.deletion_store();
                 match deletion_store.reap_expired_serving_write_leases(1000).await {
-                    Ok(reaped) => metrics::counter!("buzz_deletion_serving_leases_reaped_total")
-                        .increment(reaped),
+                    Ok(reaped) => {
+                        metrics::counter!("colmenis_deletion_serving_leases_reaped_total")
+                            .increment(reaped)
+                    }
                     Err(error) => tracing::warn!(%error, "serving-lease reaper failed"),
                 }
                 match deletion_store.serving_lease_stats().await {
                     Ok(stats) => {
-                        metrics::gauge!("buzz_deletion_serving_leases_active")
+                        metrics::gauge!("colmenis_deletion_serving_leases_active")
                             .set(stats.active as f64);
-                        metrics::gauge!("buzz_deletion_serving_leases_expired")
+                        metrics::gauge!("colmenis_deletion_serving_leases_expired")
                             .set(stats.expired as f64);
-                        metrics::gauge!("buzz_deletion_serving_leases_dead_tuples")
+                        metrics::gauge!("colmenis_deletion_serving_leases_dead_tuples")
                             .set(stats.dead_tuples as f64);
                     }
                     Err(error) => tracing::warn!(%error, "serving-lease metrics failed"),
@@ -1539,7 +1547,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
     //
     // Multi-pod semantics:
     //   Storage:   leader-only; dashboards must filter by
-    //              buzz_usage_poller_is_leader == 1 before aggregating.
+    //              colmenis_usage_poller_is_leader == 1 before aggregating.
     //   In-memory: each pod exports its partition → dashboard uses sum().
     {
         let usage_state = Arc::clone(&state);
@@ -1564,7 +1572,7 @@ async fn run_relay_main(boot: BootTracker) -> anyhow::Result<()> {
                 if let Err(e) = run_usage_metrics_tick(&usage_state, &mut leader).await {
                     error!(error = %e, "Usage metrics tick failed — skipping");
                 }
-                metrics::gauge!("buzz_usage_poller_is_leader").set(if leader.is_some() {
+                metrics::gauge!("colmenis_usage_poller_is_leader").set(if leader.is_some() {
                     1.0
                 } else {
                     0.0
@@ -1686,7 +1694,7 @@ async fn run_jwks_refresh_supervisor<F, Fut>(
 #[cfg(test)]
 mod env_filter_tests {
     use super::log_filter;
-    use buzz_relay::telemetry::{otel_filter, DirectiveFilter};
+    use colmenis_relay::telemetry::{otel_filter, DirectiveFilter};
     use std::io;
     use std::sync::{Arc, Mutex};
     use tracing_subscriber::{fmt, prelude::*, Registry};
@@ -1719,8 +1727,8 @@ mod env_filter_tests {
     }
 
     fn info_from_relay_and_datastore() {
-        tracing::info!(target: "buzz_relay", "relay-info");
-        tracing::info!(target: "buzz_datastore", "datastore-info");
+        tracing::info!(target: "colmenis_relay", "relay-info");
+        tracing::info!(target: "colmenis_datastore", "datastore-info");
     }
 
     #[test]
@@ -1736,7 +1744,7 @@ mod env_filter_tests {
             "{otel}"
         );
         let access = logged(otel_filter(None), || {
-            tracing::warn!(target: "buzz_relay::access", "access-warn");
+            tracing::warn!(target: "colmenis_relay::access", "access-warn");
         });
         assert!(access.is_empty(), "{access}");
     }
@@ -1753,8 +1761,8 @@ mod env_filter_tests {
             .to_owned();
         for filter in [log_filter(None), log_filter(Some(&example))] {
             let logs = logged(filter, || {
-                tracing::info!(target: buzz_workflow::AGENT_MENTIONS_LOG_TARGET, "withheld");
-                tracing::info!(target: "buzz_workflow::executor", "workflow-noise");
+                tracing::info!(target: colmenis_workflow::AGENT_MENTIONS_LOG_TARGET, "withheld");
+                tracing::info!(target: "colmenis_workflow::executor", "workflow-noise");
             });
             assert!(
                 logs.contains("withheld") && !logs.contains("workflow-noise"),
@@ -1766,20 +1774,20 @@ mod env_filter_tests {
     #[test]
     fn explicit_filters_replace_the_defaults() {
         let off = logged(
-            otel_filter(Some("buzz_datastore=off")),
+            otel_filter(Some("colmenis_datastore=off")),
             info_from_relay_and_datastore,
         );
         assert!(
             !off.contains("relay-info") && !off.contains("datastore-info"),
             "{off}"
         );
-        let debug = logged(otel_filter(Some("buzz_datastore=debug")), || {
-            tracing::debug!(target: "buzz_datastore", "datastore-debug");
+        let debug = logged(otel_filter(Some("colmenis_datastore=debug")), || {
+            tracing::debug!(target: "colmenis_datastore", "datastore-debug");
         });
         assert!(debug.contains("datastore-debug"), "{debug}");
         let warn = logged(log_filter(Some("warn")), || {
-            tracing::info!(target: "buzz_relay", "relay-info");
-            tracing::warn!(target: "buzz_relay", "relay-warn");
+            tracing::info!(target: "colmenis_relay", "relay-info");
+            tracing::warn!(target: "colmenis_relay", "relay-warn");
         });
         assert!(
             warn.contains("relay-warn") && !warn.contains("relay-info"),
@@ -1810,11 +1818,11 @@ mod env_filter_tests {
     }
 
     emit_matrix!(
-        "buzz_relay",
-        "buzz_relay::state",
-        "buzz_relayx",
-        "buzz_datastore",
-        "buzz_db::store",
+        "colmenis_relay",
+        "colmenis_relay::state",
+        "colmenis_relayx",
+        "colmenis_datastore",
+        "colmenis_db::store",
         "sqlx"
     );
 
@@ -1827,20 +1835,20 @@ mod env_filter_tests {
             "warn",
             "trace",
             "off",
-            "buzz_relay",
-            "buzz_relay=",
-            "buzz_relay=info",
-            "buzz_relay=info,buzz_datastore=info",
-            "buzz_relay=info,buzz_datastore=",
-            "buzz_relay=debug,sqlx=warn",
-            "info,buzz_relay=trace",
-            "buzz_relay=off,info",
-            "buzz_relay::state=trace,buzz_relay=warn",
-            "buzz_relay=warn,buzz_relay::state=trace",
-            "warn,buzz_relay=info,buzz_relay=debug",
-            "buzz_relay=ERROR,buzz_datastore=Debug",
-            "buzz_relay=info,buzz_db::store=DEBUG,off",
-            "BUZZ_RELAY=info",
+            "colmenis_relay",
+            "colmenis_relay=",
+            "colmenis_relay=info",
+            "colmenis_relay=info,colmenis_datastore=info",
+            "colmenis_relay=info,colmenis_datastore=",
+            "colmenis_relay=debug,sqlx=warn",
+            "info,colmenis_relay=trace",
+            "colmenis_relay=off,info",
+            "colmenis_relay::state=trace,colmenis_relay=warn",
+            "colmenis_relay=warn,colmenis_relay::state=trace",
+            "warn,colmenis_relay=info,colmenis_relay=debug",
+            "colmenis_relay=ERROR,colmenis_datastore=Debug",
+            "colmenis_relay=info,colmenis_db::store=DEBUG,off",
+            "COLMENIS_RELAY=info",
         ] {
             let enabled = |filter: DirectiveFilter<Registry>| {
                 let logs = logged(filter, emit_matrix_events);
@@ -1851,7 +1859,7 @@ mod env_filter_tests {
                     .collect::<Vec<_>>()
             };
             assert_eq!(
-                enabled(buzz_relay::telemetry::directive_filter(directives)),
+                enabled(colmenis_relay::telemetry::directive_filter(directives)),
                 enabled(Box::new(tracing_subscriber::EnvFilter::new(directives))),
                 "{directives}"
             );
@@ -1863,10 +1871,10 @@ mod env_filter_tests {
     #[test]
     fn span_directives_keep_env_filter_semantics() {
         let logs = logged(log_filter(Some("[conn]=debug")), || {
-            tracing::debug!(target: "buzz_relay", "outside");
-            let span = tracing::info_span!(target: "buzz_relay", "conn");
+            tracing::debug!(target: "colmenis_relay", "outside");
+            let span = tracing::info_span!(target: "colmenis_relay", "conn");
             let _entered = span.enter();
-            tracing::debug!(target: "buzz_relay", "inside");
+            tracing::debug!(target: "colmenis_relay", "inside");
         });
         assert!(
             logs.contains("inside") && !logs.contains("outside"),
@@ -1888,8 +1896,8 @@ mod env_filter_tests {
 ///
 /// Extracted from `run_relay_main` for unit-testability.
 /// [FI-TRACE-DEPENDENCY-FAIL-CLOSED]
-async fn warm_nip_fi_jwks_snapshots<F: buzz_auth::JwksFetcher>(
-    source: &buzz_auth::ProductionJwksSource<F>,
+async fn warm_nip_fi_jwks_snapshots<F: colmenis_auth::JwksFetcher>(
+    source: &colmenis_auth::ProductionJwksSource<F>,
     issuer_ids: &[String],
 ) -> Vec<bool> {
     futures_util::future::join_all(
@@ -2045,8 +2053,8 @@ async fn run_periodic_until_cancelled<Tick, TickFuture>(
 ///
 /// ```text
 /// ┌─────────────────────────────────────────────────────────┐
-/// │  Listener 1: TCP BUZZ_BIND_ADDR:3000  (app router)   │
-/// │  Listener 2: UDS BUZZ_UDS_PATH        (app, optional)│
+/// │  Listener 1: TCP COLMENIS_BIND_ADDR:3000  (app router)   │
+/// │  Listener 2: UDS COLMENIS_UDS_PATH        (app, optional)│
 /// │  Listener 3: TCP 0.0.0.0:8080           (health only)  │
 /// │  Listener 4: TCP 0.0.0.0:9102           (metrics, via  │
 /// │              PrometheusBuilder — already bound)         │
@@ -2071,7 +2079,7 @@ async fn run_periodic_until_cancelled<Tick, TickFuture>(
 /// budget:
 ///
 /// - up to 20s jitter before the relay sends its restart Close
-///   ([`buzz_relay::config::MAX_DRAIN_JITTER_MS`]);
+///   ([`colmenis_relay::config::MAX_DRAIN_JITTER_MS`]);
 /// - up to 5s for the writer to acknowledge sending that Close
 ///   (`RESTART_CLOSE_ACK_TIMEOUT` in `state.rs`). If the acknowledgement
 ///   times out, the connection is cancelled and its teardown can spend a
@@ -2085,9 +2093,9 @@ async fn run_periodic_until_cancelled<Tick, TickFuture>(
 /// does not go straight into the peer wait. The 30s hard drain is what bounds
 /// every socket. The configured process shutdown budget, from SIGTERM to
 /// forced exit, is 5s + 30s = 35s, which fits within the chart's
-/// `terminationGracePeriodSeconds: 60` (`deploy/charts/buzz/values.yaml`).
+/// `terminationGracePeriodSeconds: 60` (`deploy/charts/colmenis/values.yaml`).
 /// That leaves headroom but assumes no `preStop` hook adds further delay.
-/// With jitter off (`BUZZ_DRAIN_JITTER_MS=0`, the default), `drain_all()`
+/// With jitter off (`COLMENIS_DRAIN_JITTER_MS=0`, the default), `drain_all()`
 /// queues every restart Close right after the grace and cancels the
 /// connections immediately, without waiting for any acknowledgement. The
 /// terminal-flush and peer-wait budgets then apply only to sockets whose
@@ -2184,7 +2192,7 @@ async fn serve(
     let tcp_listener = tokio::net::TcpListener::bind(&config.bind_addr)
         .await
         .map_err(|e| anyhow::anyhow!("Failed to bind {}: {e}", config.bind_addr))?;
-    info!(addr = %config.bind_addr, "buzz-relay TCP listening");
+    info!(addr = %config.bind_addr, "colmenis-relay TCP listening");
     step.finish();
 
     #[cfg(unix)]
@@ -2196,14 +2204,14 @@ async fn serve(
             }
             Ok(_) => {
                 return Err(anyhow::anyhow!(
-                    "BUZZ_UDS_PATH {uds_path} exists but is not a socket"
+                    "COLMENIS_UDS_PATH {uds_path} exists but is not a socket"
                 ));
             }
             Err(_) => {}
         }
         let uds_listener = tokio::net::UnixListener::bind(uds_path)
             .map_err(|e| anyhow::anyhow!("Failed to bind UDS {uds_path}: {e}"))?;
-        info!(path = %uds_path, "buzz-relay UDS listening");
+        info!(path = %uds_path, "colmenis-relay UDS listening");
 
         let router_uds = router.clone();
         let mut uds_rx = shutdown_tx.subscribe();
@@ -2245,7 +2253,7 @@ async fn serve(
 
     #[cfg(not(unix))]
     if config.uds_path.is_some() {
-        tracing::warn!("BUZZ_UDS_PATH set but UDS not supported on this platform");
+        tracing::warn!("COLMENIS_UDS_PATH set but UDS not supported on this platform");
     }
 
     // TCP-only path.
@@ -2292,7 +2300,7 @@ async fn shutdown_signal() {
     }
 }
 /// Reconstruct a `nostr::Event` from a [`DueReminder`] row for Redis pub/sub.
-fn reminder_to_event(reminder: &buzz_db::event::DueReminder) -> nostr::Event {
+fn reminder_to_event(reminder: &colmenis_db::event::DueReminder) -> nostr::Event {
     let event_json = serde_json::json!({
         "id": hex::encode(&reminder.id),
         "pubkey": hex::encode(&reminder.pubkey),
@@ -2308,7 +2316,7 @@ fn reminder_to_event(reminder: &buzz_db::event::DueReminder) -> nostr::Event {
 
 /// Return the usage poll interval, with a floor that prevents a busy loop.
 fn usage_metrics_interval_secs() -> u64 {
-    std::env::var("BUZZ_USAGE_METRICS_INTERVAL_SECS")
+    std::env::var("COLMENIS_USAGE_METRICS_INTERVAL_SECS")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(300)
@@ -2317,7 +2325,7 @@ fn usage_metrics_interval_secs() -> u64 {
 
 /// Return a gauge lifetime that always outlives several usage-poller ticks.
 fn usage_metrics_idle_timeout_secs(interval_secs: u64) -> u64 {
-    let configured = std::env::var("BUZZ_USAGE_METRICS_IDLE_TIMEOUT_SECS")
+    let configured = std::env::var("COLMENIS_USAGE_METRICS_IDLE_TIMEOUT_SECS")
         .ok()
         .and_then(|value| value.parse().ok());
     idle_timeout_secs(configured, interval_secs)
@@ -2337,9 +2345,9 @@ fn idle_timeout_secs(configured: Option<u64>, interval_secs: u64) -> u64 {
 /// that generation, so this retains a steady gauge without a snapshot `set()`
 /// racing the lifecycle-relative increments and decrements.
 fn refresh_legacy_active_gauge_recency() {
-    metrics::gauge!("buzz_ws_connections_active").increment(0.0);
-    metrics::gauge!("buzz_ws_authenticated_connections_active").increment(0.0);
-    metrics::gauge!("buzz_subscriptions_active").increment(0.0);
+    metrics::gauge!("colmenis_ws_connections_active").increment(0.0);
+    metrics::gauge!("colmenis_ws_authenticated_connections_active").increment(0.0);
+    metrics::gauge!("colmenis_subscriptions_active").increment(0.0);
 }
 
 /// Emit pod-local fleet totals from live in-memory state.
@@ -2360,9 +2368,9 @@ fn emit_in_memory_usage_metrics(state: &AppState) {
         .values()
         .sum::<u64>();
 
-    metrics::gauge!("buzz_total_ws_connections").set(total_connections as f64);
-    metrics::gauge!("buzz_total_users_online_pod").set(users_online as f64);
-    metrics::gauge!("buzz_total_subscriptions").set(total_subscriptions as f64);
+    metrics::gauge!("colmenis_total_ws_connections").set(total_connections as f64);
+    metrics::gauge!("colmenis_total_users_online_pod").set(users_online as f64);
+    metrics::gauge!("colmenis_total_subscriptions").set(total_subscriptions as f64);
     refresh_legacy_active_gauge_recency();
 }
 
@@ -2371,7 +2379,7 @@ fn emit_in_memory_usage_metrics(state: &AppState) {
 /// publishes the stored storage snapshot.
 async fn run_usage_metrics_tick(
     state: &AppState,
-    leader: &mut Option<buzz_db::SessionLeader>,
+    leader: &mut Option<colmenis_db::SessionLeader>,
 ) -> anyhow::Result<()> {
     emit_in_memory_usage_metrics(state);
 
@@ -2443,13 +2451,13 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        buzz_auto_migrate_enabled, connect_audit_pool, connect_search_pool,
+        colmenis_auto_migrate_enabled, connect_audit_pool, connect_search_pool,
         counted_partition_audit, idle_timeout_secs, jwks_next_retry_after_failed_refresh,
         nip_fi_jwks_refresh_loop, refresh_legacy_active_gauge_recency, relay_keypair_from_config,
         run_jwks_refresh_supervisor, run_periodic_until_cancelled, startup_partition_audit,
         PartitionAuditSchedule,
     };
-    use buzz_db::DbConfig;
+    use colmenis_db::DbConfig;
     use metrics::GaugeFn;
     use metrics_util::{
         debugging::DebugValue,
@@ -2691,15 +2699,17 @@ mod tests {
         );
     }
 
-    fn partition_audit_ok() -> buzz_db::Result<buzz_db::partition::PartitionAudit> {
-        Ok(buzz_db::partition::PartitionAudit {
+    fn partition_audit_ok() -> colmenis_db::Result<colmenis_db::partition::PartitionAudit> {
+        Ok(colmenis_db::partition::PartitionAudit {
             audited_at: chrono::Utc::now(),
             tables: Vec::new(),
         })
     }
 
-    fn partition_audit_err(detail: &str) -> buzz_db::Result<buzz_db::partition::PartitionAudit> {
-        Err(buzz_db::DbError::InvalidData(detail.to_string()))
+    fn partition_audit_err(
+        detail: &str,
+    ) -> colmenis_db::Result<colmenis_db::partition::PartitionAudit> {
+        Err(colmenis_db::DbError::InvalidData(detail.to_string()))
     }
 
     /// One recorded counter: name, labels, and value.
@@ -2740,7 +2750,7 @@ mod tests {
     fn aggregate_audit_failures(counters: &[CounterSample]) -> u64 {
         counters
             .iter()
-            .filter(|(name, _, _)| name == "buzz_partition_audit_failures_total")
+            .filter(|(name, _, _)| name == "colmenis_partition_audit_failures_total")
             .map(|(_, _, value)| value)
             .sum()
     }
@@ -2794,11 +2804,11 @@ mod tests {
         let (audit, counters) = with_partition_counters(async {
             let pool = sqlx::postgres::PgPoolOptions::new()
                 .acquire_timeout(Duration::from_millis(200))
-                .connect_lazy("postgres://127.0.0.1:1/buzz")
+                .connect_lazy("postgres://127.0.0.1:1/colmenis")
                 .expect("lazy test pool");
-            let db = buzz_db::Db::from_pool(pool);
-            let months_ahead = buzz_db::partition::PARTITION_MANAGER_MONTHS_AHEAD;
-            let policy = buzz_db::partition::PartitionMaintenancePolicy {
+            let db = colmenis_db::Db::from_pool(pool);
+            let months_ahead = colmenis_db::partition::PARTITION_MANAGER_MONTHS_AHEAD;
+            let policy = colmenis_db::partition::PartitionMaintenancePolicy {
                 create_enabled: true,
                 advance_enabled: false,
             };
@@ -2814,7 +2824,7 @@ mod tests {
         let errors: u64 = counters
             .iter()
             .filter(|(name, labels, _)| {
-                name == "buzz_partition_audit_runs_total"
+                name == "colmenis_partition_audit_runs_total"
                     && labels.contains(&("table".to_string(), "events".to_string()))
                     && labels.contains(&("outcome".to_string(), "error".to_string()))
             })
@@ -2824,18 +2834,18 @@ mod tests {
     }
 
     #[test]
-    fn buzz_auto_migrate_is_opt_in() {
-        assert!(!buzz_auto_migrate_enabled(None));
-        assert!(!buzz_auto_migrate_enabled(Some("")));
-        assert!(!buzz_auto_migrate_enabled(Some("false")));
-        assert!(!buzz_auto_migrate_enabled(Some("0")));
-        assert!(!buzz_auto_migrate_enabled(Some("no")));
+    fn colmenis_auto_migrate_is_opt_in() {
+        assert!(!colmenis_auto_migrate_enabled(None));
+        assert!(!colmenis_auto_migrate_enabled(Some("")));
+        assert!(!colmenis_auto_migrate_enabled(Some("false")));
+        assert!(!colmenis_auto_migrate_enabled(Some("0")));
+        assert!(!colmenis_auto_migrate_enabled(Some("no")));
 
-        assert!(buzz_auto_migrate_enabled(Some("true")));
-        assert!(buzz_auto_migrate_enabled(Some("TRUE")));
-        assert!(buzz_auto_migrate_enabled(Some(" 1 ")));
-        assert!(buzz_auto_migrate_enabled(Some("yes")));
-        assert!(buzz_auto_migrate_enabled(Some("on")));
+        assert!(colmenis_auto_migrate_enabled(Some("true")));
+        assert!(colmenis_auto_migrate_enabled(Some("TRUE")));
+        assert!(colmenis_auto_migrate_enabled(Some(" 1 ")));
+        assert!(colmenis_auto_migrate_enabled(Some("yes")));
+        assert!(colmenis_auto_migrate_enabled(Some("on")));
     }
 
     #[test]
@@ -2861,9 +2871,9 @@ mod tests {
         let snapshotter = recorder.snapshotter();
 
         metrics::with_local_recorder(&recorder, || {
-            let connections = metrics::gauge!("buzz_ws_connections_active");
-            let authenticated = metrics::gauge!("buzz_ws_authenticated_connections_active");
-            let subscriptions = metrics::gauge!("buzz_subscriptions_active");
+            let connections = metrics::gauge!("colmenis_ws_connections_active");
+            let authenticated = metrics::gauge!("colmenis_ws_authenticated_connections_active");
+            let subscriptions = metrics::gauge!("colmenis_subscriptions_active");
             connections.increment(1.0);
             authenticated.increment(1.0);
             subscriptions.increment(1.0);
@@ -2887,12 +2897,12 @@ mod tests {
             })
             .collect::<std::collections::HashMap<_, _>>();
 
-        assert_eq!(values.get("buzz_ws_connections_active"), Some(&0.0));
+        assert_eq!(values.get("colmenis_ws_connections_active"), Some(&0.0));
         assert_eq!(
-            values.get("buzz_ws_authenticated_connections_active"),
+            values.get("colmenis_ws_authenticated_connections_active"),
             Some(&0.0)
         );
-        assert_eq!(values.get("buzz_subscriptions_active"), Some(&2.0));
+        assert_eq!(values.get("colmenis_subscriptions_active"), Some(&2.0));
     }
 
     #[test]
@@ -3014,7 +3024,7 @@ mod tests {
     //    assertion fails.
     #[tokio::test(start_paused = true)]
     async fn f1_supervisor_loop_drives_recovery_and_restores_admission() {
-        use buzz_auth::{
+        use colmenis_auth::{
             IssuerJwksConfig, IssuerKeySource, JwksSourceContract, ProductionJwksSource,
             ToggleJwksFetcher,
         };
@@ -3450,7 +3460,7 @@ mod tests {
 // These tests are in `mod composition_tests` to isolate their `use` declarations.
 #[cfg(test)]
 mod composition_tests {
-    use buzz_auth::{
+    use colmenis_auth::{
         IssuerJwksConfig, JwksFetchError, JwksSourceContract, ProductionJwksSource,
         ScriptedJwksFetcher,
     };

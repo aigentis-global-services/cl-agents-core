@@ -5,11 +5,13 @@
 //! unpin commands of a channel, and the deletes that remove a pinned message,
 //! apply one at a time.
 
-use buzz_core::channel::MAX_CHANNEL_PINS;
-use buzz_core::kind::{KIND_CHANNEL_PINS, KIND_PIN_MESSAGE, KIND_UNPIN_MESSAGE, PINNABLE_KINDS};
-use buzz_core::{CommunityId, StoredEvent};
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_core::channel::MAX_CHANNEL_PINS;
+use colmenis_core::kind::{
+    KIND_CHANNEL_PINS, KIND_PIN_MESSAGE, KIND_UNPIN_MESSAGE, PINNABLE_KINDS,
+};
+use colmenis_core::{CommunityId, StoredEvent};
+use colmenis_datastore_tracing::datastore_span;
 use uuid::Uuid;
 
 use crate::error::{DbError, Result};

@@ -13,14 +13,14 @@ use user_inventory_support::{step_real_workflow_past_gate, workflow_cli};
 fn admin_binary() -> std::ffi::OsString {
     // Nextest relocates binaries when extracting an archive. Cargo's build-time
     // path remains the fallback for local cargo test runs.
-    std::env::var_os("NEXTEST_BIN_EXE_buzz_admin")
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_buzz-admin").into())
+    std::env::var_os("NEXTEST_BIN_EXE_colmenis_admin")
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_colmenis-admin").into())
 }
 
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn cluster_global_inventory_cli_uses_select_only_source_tables_without_workflow_tables() {
-    let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
         .or_else(|_| std::env::var("DATABASE_URL"))
         .unwrap();
     let pool = PgPool::connect(&database_url).await.unwrap();
@@ -183,7 +183,7 @@ fn invalid_inventory_key_fails_before_database_connection() {
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn inventory_submission_and_approval_use_the_saved_public_key_scope() {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL").unwrap();
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap();
     let pool = PgPool::connect(&url).await.unwrap();
     let key = "ab".repeat(32);
     let npub = nostr::PublicKey::parse(&key).unwrap().to_bech32().unwrap();
@@ -296,7 +296,7 @@ async fn inventory_submission_and_approval_use_the_saved_public_key_scope() {
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn inventory_approval_and_resume_use_saved_account_identity_without_resolution() {
-    let url = std::env::var("BUZZ_TEST_DATABASE_URL").unwrap();
+    let url = std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap();
     let pool = PgPool::connect(&url).await.unwrap();
     let saved = workflow_cli(
         &url,

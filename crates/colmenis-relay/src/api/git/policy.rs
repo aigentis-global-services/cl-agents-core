@@ -8,7 +8,7 @@
 //! 3. Grants owner authority to the repo key or its verified managed-agent owner
 //! 4. Otherwise resolves the pusher's channel role via buzz-channel binding
 //! 5. Promotes Bot → Member (bots in a channel push as members)
-//! 6. Calls `buzz_core::git_perms::evaluate_push()`
+//! 6. Calls `colmenis_core::git_perms::evaluate_push()`
 //! 7. Returns 200 (allow) or 403 (deny with reasons)
 //!
 //! # Bot Role Model
@@ -41,12 +41,12 @@ use tracing::{error, warn};
 
 use uuid::Uuid;
 
-use buzz_core::channel::MemberRole;
-use buzz_core::git_perms::{
+use colmenis_core::channel::MemberRole;
+use colmenis_core::git_perms::{
     evaluate_push, parse_protection_tags, Denial, RefUpdate, UpdateKind,
     GIT_NO_CHANNEL_BINDING_BODY,
 };
-use buzz_db::EventQuery;
+use colmenis_db::EventQuery;
 
 use crate::state::AppState;
 
@@ -202,7 +202,7 @@ pub async fn hook_policy_check(
         Ok(id) => id,
         Err(_) => return (StatusCode::FORBIDDEN, "invalid community_id").into_response(),
     };
-    let community = buzz_core::CommunityId::from_uuid(community_uuid);
+    let community = colmenis_core::CommunityId::from_uuid(community_uuid);
     if req.ref_updates.is_empty() || req.ref_updates.len() > 500 {
         return (StatusCode::FORBIDDEN, "invalid ref_updates count").into_response();
     }
@@ -381,7 +381,7 @@ pub async fn hook_policy_check(
             None => {
                 warn!(repo = %req.repo_id, "hook callback: no buzz-channel binding");
                 // Declared cross-component contract — see the const docs in
-                // buzz-core::git_perms for who consumes the token and why
+                // colmenis-core::git_perms for who consumes the token and why
                 // the body also repeats the legacy phrase.
                 return (StatusCode::FORBIDDEN, GIT_NO_CHANNEL_BINDING_BODY).into_response();
             }
@@ -529,7 +529,7 @@ mod postgres_tests {
         assert!(
             GIT_NO_CHANNEL_BINDING_BODY.starts_with(&format!(
                 "{}: ",
-                buzz_core::git_perms::GIT_NO_CHANNEL_BINDING_TOKEN
+                colmenis_core::git_perms::GIT_NO_CHANNEL_BINDING_TOKEN
             )),
             "new structured consumers match the token prefix"
         );
@@ -696,11 +696,11 @@ mod postgres_tests {
         let bash_script = format!(
             r#"
 export LC_ALL=C
-BUZZ_REPO_ID="{repo_id}"
-BUZZ_REPO_OWNER="{repo_owner}"
-BUZZ_COMMUNITY_ID="{community_id}"
-BUZZ_PUSHER_PUBKEY="{pusher}"
-BUZZ_HOOK_SECRET="{secret}"
+COLMENIS_REPO_ID="{repo_id}"
+COLMENIS_REPO_OWNER="{repo_owner}"
+COLMENIS_COMMUNITY_ID="{community_id}"
+COLMENIS_PUSHER_PUBKEY="{pusher}"
+COLMENIS_HOOK_SECRET="{secret}"
 TIMESTAMP="{timestamp}"
 
 # Simulate the HMAC_FILE with two refs (unsorted, like the hook writes them)
@@ -713,8 +713,8 @@ echo "refs/heads/main {old1} {new1} 1" >> "$HMAC_FILE"
 echo "refs/heads/feature {old2} {new2} 0" >> "$HMAC_FILE"
 
 # Build HMAC input — exact logic from hook script
-REPO_ID_LEN=${{#BUZZ_REPO_ID}}
-HMAC_INPUT="${{REPO_ID_LEN}}:${{BUZZ_REPO_ID}}|${{BUZZ_REPO_OWNER}}|${{BUZZ_COMMUNITY_ID}}|${{BUZZ_PUSHER_PUBKEY}}|"
+REPO_ID_LEN=${{#COLMENIS_REPO_ID}}
+HMAC_INPUT="${{REPO_ID_LEN}}:${{COLMENIS_REPO_ID}}|${{COLMENIS_REPO_OWNER}}|${{COLMENIS_COMMUNITY_ID}}|${{COLMENIS_PUSHER_PUBKEY}}|"
 sort "$HMAC_FILE" | while IFS=' ' read -r ref_name old_oid new_oid is_anc; do
     REF_LEN=${{#ref_name}}
     printf '%s%s%s:%s%s' "$old_oid" "$new_oid" "$REF_LEN" "$ref_name" "$is_anc"
@@ -722,7 +722,7 @@ done > "$HMAC_FILE.concat"
 HMAC_INPUT="${{HMAC_INPUT}}$(cat "$HMAC_FILE.concat")|${{TIMESTAMP}}"
 
 # Compute HMAC-SHA256
-printf '%s' "$HMAC_INPUT" | openssl dgst -sha256 -hmac "$BUZZ_HOOK_SECRET" -hex 2>/dev/null | sed 's/.*= //'
+printf '%s' "$HMAC_INPUT" | openssl dgst -sha256 -hmac "$COLMENIS_HOOK_SECRET" -hex 2>/dev/null | sed 's/.*= //'
 "#,
             repo_id = repo_id,
             repo_owner = repo_owner,
@@ -791,9 +791,9 @@ WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
 HMAC_FILE="$WORK_DIR/hmac"
 echo "refs/heads/main {old} {new} 1" >> "$HMAC_FILE"
-BUZZ_REPO_ID="{repo_id}"
-REPO_ID_LEN=${{#BUZZ_REPO_ID}}
-HMAC_INPUT="${{REPO_ID_LEN}}:${{BUZZ_REPO_ID}}|{owner}|{community_id}|{pusher}|"
+COLMENIS_REPO_ID="{repo_id}"
+REPO_ID_LEN=${{#COLMENIS_REPO_ID}}
+HMAC_INPUT="${{REPO_ID_LEN}}:${{COLMENIS_REPO_ID}}|{owner}|{community_id}|{pusher}|"
 sort "$HMAC_FILE" | while IFS=' ' read -r ref_name old_oid new_oid is_anc; do
     REF_LEN=${{#ref_name}}
     printf '%s%s%s:%s%s' "$old_oid" "$new_oid" "$REF_LEN" "$ref_name" "$is_anc"
@@ -832,33 +832,34 @@ printf '%s' "$HMAC_INPUT" | openssl dgst -sha256 -hmac "{secret}" -hex 2>/dev/nu
 
     // ── hook_policy_check binding gate (requires Postgres) ──────────────
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     async fn policy_test_state() -> Arc<AppState> {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
         config.require_relay_membership = false;
         config.redis_url = "redis://127.0.0.1:1".to_string();
-        config.database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        config.database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_string());
         let pool = sqlx::PgPool::connect(&config.database_url)
             .await
             .expect("connect test DB");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -878,7 +879,7 @@ printf '%s' "$HMAC_INPUT" | openssl dgst -sha256 -hmac "{secret}" -hex 2>/dev/nu
     /// announcement author and return the response.
     async fn owner_push_response(
         state: &Arc<AppState>,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         keys: &nostr::Keys,
         repo_id: &str,
         binding_tags: Vec<nostr::Tag>,
@@ -957,8 +958,12 @@ printf '%s' "$HMAC_INPUT" | openssl dgst -sha256 -hmac "{secret}" -hex 2>/dev/nu
             &keys,
             &format!("repo-{}", uuid::Uuid::new_v4().simple()),
             vec![
-                Tag::parse(["buzz-channel", "not-a-uuid"]).unwrap(),
-                Tag::parse(["buzz-channel", &uuid::Uuid::new_v4().to_string()]).unwrap(),
+                Tag::parse([colmenis_core::wire::CHANNEL_TAG, "not-a-uuid"]).unwrap(),
+                Tag::parse([
+                    colmenis_core::wire::CHANNEL_TAG,
+                    &uuid::Uuid::new_v4().to_string(),
+                ])
+                .unwrap(),
             ],
         )
         .await;
@@ -969,7 +974,7 @@ printf '%s' "$HMAC_INPUT" | openssl dgst -sha256 -hmac "{secret}" -hex 2>/dev/nu
             "owner pushing through a broken binding must be denied generically"
         );
         assert!(
-            !body.contains(buzz_core::git_perms::GIT_NO_CHANNEL_BINDING_TOKEN),
+            !body.contains(colmenis_core::git_perms::GIT_NO_CHANNEL_BINDING_TOKEN),
             "remediation token is NotBound-only; Broken must never earn it"
         );
 

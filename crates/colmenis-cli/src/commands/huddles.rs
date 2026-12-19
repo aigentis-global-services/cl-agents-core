@@ -1,4 +1,4 @@
-//! Read-only huddle inspection: `buzz huddles list` and `buzz huddles participants`.
+//! Read-only huddle inspection: `colmenis huddles list` and `colmenis huddles participants`.
 //!
 //! State is derived exactly as desktop derives it (see [`super::huddle_tracker`]).
 //! A huddle with no valid end event is `active` until its start is older than
@@ -7,14 +7,14 @@
 
 use std::collections::HashSet;
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     KIND_HUDDLE_ENDED, KIND_HUDDLE_PARTICIPANT_JOINED, KIND_HUDDLE_PARTICIPANT_LEFT,
     KIND_HUDDLE_STARTED,
 };
 use serde_json::{json, Value};
 
 use super::huddle_tracker::{HuddleSession, HuddleTracker, LifecycleEvent};
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::error::CliError;
 use crate::validate::parse_uuid;
 
@@ -71,7 +71,7 @@ impl Window {
     }
 }
 
-async fn fetch_relay_self(client: &BuzzClient) -> Result<String, CliError> {
+async fn fetch_relay_self(client: &ColmenisClient) -> Result<String, CliError> {
     let raw = client.get_public("/").await?;
     let info: Value = serde_json::from_str(&raw)
         .map_err(|e| CliError::Other(format!("relay info document is not valid JSON: {e}")))?;
@@ -84,7 +84,11 @@ async fn fetch_relay_self(client: &BuzzClient) -> Result<String, CliError> {
     super::agents::normalize_relay_self_hex(self_hex)
 }
 
-async fn fetch_window(client: &BuzzClient, channel: &str, bound: u32) -> Result<Window, CliError> {
+async fn fetch_window(
+    client: &ColmenisClient,
+    channel: &str,
+    bound: u32,
+) -> Result<Window, CliError> {
     let filter = json!({
         "kinds": [
             KIND_HUDDLE_STARTED,
@@ -218,7 +222,7 @@ fn now_seconds() -> Result<u64, CliError> {
 }
 
 async fn run_list(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &str,
     active_only: bool,
     limit: u32,
@@ -240,7 +244,7 @@ async fn run_list(
 }
 
 async fn run_participants(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &str,
     huddle: &str,
     bound: u32,
@@ -254,7 +258,7 @@ async fn run_participants(
 }
 
 pub async fn cmd_list(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &str,
     active_only: bool,
     limit: u32,
@@ -273,7 +277,7 @@ pub async fn cmd_list(
 }
 
 pub async fn cmd_participants(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &str,
     huddle: &str,
 ) -> Result<(), CliError> {
@@ -289,7 +293,7 @@ pub async fn cmd_participants(
     Ok(())
 }
 
-pub async fn dispatch(cmd: crate::HuddlesCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::HuddlesCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::HuddlesCmd;
     match cmd {
         HuddlesCmd::List {
@@ -762,8 +766,8 @@ mod tests {
         (format!("http://{addr}"), relay)
     }
 
-    fn client(base: &str) -> BuzzClient {
-        BuzzClient::new(
+    fn client(base: &str) -> ColmenisClient {
+        ColmenisClient::new(
             base.to_string(),
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -890,7 +894,7 @@ mod tests {
     #[test]
     fn arguments_parse_to_the_documented_commands() {
         let cli = crate::Cli::try_parse_from([
-            "buzz",
+            "colmenis",
             "huddles",
             "list",
             "--channel",
@@ -909,7 +913,7 @@ mod tests {
             })
         ));
         assert!(crate::Cli::try_parse_from([
-            "buzz",
+            "colmenis",
             "huddles",
             "list",
             "--channel",
@@ -919,7 +923,7 @@ mod tests {
         ])
         .is_err());
         assert!(crate::Cli::try_parse_from([
-            "buzz",
+            "colmenis",
             "huddles",
             "participants",
             "--channel",

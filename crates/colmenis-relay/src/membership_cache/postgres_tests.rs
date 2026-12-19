@@ -1,5 +1,5 @@
 use super::*;
-use buzz_pubsub::cache_invalidation::CacheInvalidation;
+use colmenis_pubsub::cache_invalidation::CacheInvalidation;
 
 #[tokio::test(flavor = "current_thread")]
 #[ignore = "requires Postgres"]
@@ -13,7 +13,7 @@ async fn channel_checks_share_one_database_read_and_follow_membership_changes() 
             .snapshot()
             .into_vec()
             .into_iter()
-            .filter(|(key, ..)| key.key().name() == "buzz_membership_cache_misses_total")
+            .filter(|(key, ..)| key.key().name() == "colmenis_membership_cache_misses_total")
             .map(|(.., value)| match value {
                 metrics_util::debugging::DebugValue::Counter(n) => n,
                 _ => 0,

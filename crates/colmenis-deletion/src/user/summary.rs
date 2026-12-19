@@ -1,6 +1,6 @@
 //! Final workflow review and read-only inspection of the saved observations.
 
-use buzz_db::entity_deletion::{EntityDeletionStore, EntityInspection, EntityStage};
+use colmenis_db::entity_deletion::{EntityDeletionStore, EntityInspection, EntityStage};
 use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -42,7 +42,7 @@ pub struct UnfinishedStage {
 pub async fn summarize_request(
     store: &EntityDeletionStore,
     request_id: Uuid,
-) -> buzz_db::Result<RequestSummary> {
+) -> colmenis_db::Result<RequestSummary> {
     let saved = store.inspect(request_id).await?;
     let completed_stages = saved
         .stage_history
@@ -118,7 +118,7 @@ pub(super) struct FinalSummary {
 /// request again after the independent community workflows make progress.
 pub(super) async fn final_review(
     store: &EntityDeletionStore,
-    lease: &buzz_db::entity_deletion::EntityLease,
+    lease: &colmenis_db::entity_deletion::EntityLease,
     current: &EntityStage,
     options: &super::worker::RunOptions,
     current_result: &Value,

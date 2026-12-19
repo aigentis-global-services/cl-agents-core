@@ -13,7 +13,7 @@ use tower::ServiceExt;
 // The namespace is a fleet protocol constant, deliberately pinned by the test.
 const LEASE_NAMESPACE: i32 = 0x4649504c;
 
-async fn host_lock_pid(db: &buzz_db::Db, host: &str, granted: bool) -> i32 {
+async fn host_lock_pid(db: &colmenis_db::Db, host: &str, granted: bool) -> i32 {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let pid: Option<i32> = sqlx::query_scalar(
@@ -37,7 +37,7 @@ async fn host_lock_pid(db: &buzz_db::Db, host: &str, granted: bool) -> i32 {
     .expect("acceptance must reach the host lease barrier")
 }
 
-async fn wait_for_blocker(db: &buzz_db::Db, waiter: i32, blocker: i32) {
+async fn wait_for_blocker(db: &colmenis_db::Db, waiter: i32, blocker: i32) {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
             let blocked: bool = sqlx::query_scalar("SELECT $2 = ANY(pg_blocking_pids($1))")
@@ -60,7 +60,7 @@ async fn wait_for_blocker(db: &buzz_db::Db, waiter: i32, blocker: i32) {
 #[ignore = "requires Postgres"]
 #[allow(clippy::result_large_err)] // Exercise the real Axum admission response.
 async fn optional_leases_on_another_pod_expire_before_acceptance_with_or_without_invalidation() {
-    use buzz_db::community_auth::{PolicyOutcome, PolicyRequest, UpgradeRequest};
+    use colmenis_db::community_auth::{PolicyOutcome, PolicyRequest, UpgradeRequest};
     let base = crate::api::bridge::postgres_tests::bridge_handler_test_state()
         .await
         .unwrap();
@@ -79,7 +79,7 @@ async fn optional_leases_on_another_pod_expire_before_acceptance_with_or_without
             )
             .await
             .unwrap();
-        let buzz_db::CreateCommunityWithOwnerResult::Created(row) = created.outcome else {
+        let colmenis_db::CreateCommunityWithOwnerResult::Created(row) = created.outcome else {
             panic!("fixture");
         };
         let mut pod_a = (*base).clone();
@@ -92,12 +92,12 @@ async fn optional_leases_on_another_pod_expire_before_acceptance_with_or_without
         pod_a.nip_fi_verifier = Some(Arc::new(crate::nip_fi_core::tests::ScriptedVerifier::new(
             Ok(Some(key)),
         )));
-        pod_a.nip_fi_deny_map = Some(Arc::new(buzz_auth::NipFiDenyMap::new(100, vec![])));
+        pod_a.nip_fi_deny_map = Some(Arc::new(colmenis_auth::NipFiDenyMap::new(100, vec![])));
         pod_a.nip_fi_policy = Arc::new(base.db.clone());
         pod_a.tenant_host_cache = Arc::new(crate::host_cache::HostCache::new());
         let mut pod_b = pod_a.clone();
         // A single connection makes the refused-fill rollback witness real.
-        pod_b.db = buzz_db::Db::from_pool(
+        pod_b.db = colmenis_db::Db::from_pool(
             sqlx::postgres::PgPoolOptions::new()
                 .max_connections(1)
                 .connect(&crate::test_support::database_url())
@@ -250,10 +250,10 @@ async fn optional_leases_on_another_pod_expire_before_acceptance_with_or_without
         );
         assert!(pod_b.tenant_host_cache.policy(&remapped).is_none());
         if notify {
-            pod_a.invalidate_community_host(&buzz_core::TenantContext::resolved(row.id, &host));
+            pod_a.invalidate_community_host(&colmenis_core::TenantContext::resolved(row.id, &host));
             pod_b.apply_cache_invalidation(
                 row.id,
-                buzz_pubsub::cache_invalidation::CacheInvalidation::CommunityHost {
+                colmenis_pubsub::cache_invalidation::CacheInvalidation::CommunityHost {
                     host: host.clone(),
                 },
             );
@@ -288,20 +288,20 @@ async fn optional_leases_on_another_pod_expire_before_acceptance_with_or_without
 }
 
 struct Replay(Mutex<HashSet<[u8; 32]>>);
-impl buzz_auth::Nip98ReplayGuard for Replay {
+impl colmenis_auth::Nip98ReplayGuard for Replay {
     fn try_mark_in_scope<'a>(
         &'a self,
         _scope: &'a str,
         id: &'a nostr::EventId,
         _ttl: u64,
-    ) -> BoxFuture<'a, Result<bool, buzz_auth::AuthError>> {
+    ) -> BoxFuture<'a, Result<bool, colmenis_auth::AuthError>> {
         let inserted = self.0.lock().unwrap().insert(*id.as_bytes());
         async move { Ok(inserted) }.boxed()
     }
 }
 
 struct PausedPolicyRead {
-    db: buzz_db::Db,
+    db: colmenis_db::Db,
     read: tokio::sync::Notify,
     resume: tokio::sync::Notify,
 }
@@ -384,10 +384,10 @@ async fn bound_row_policy_wins_when_required_host_becomes_serving_after_initial_
                         crate::nip_fi_core::test_support::any_host(TEST_COMMUNITY_URI);
                     state.nip_fi_policy = pause.clone();
                     state.nip_fi_verifier = Some(Arc::new(assertion_verifier(
-                        buzz_auth::TokenClass::DedicatedNipFi,
+                        colmenis_auth::TokenClass::DedicatedNipFi,
                     )));
                     state.nip_fi_deny_map =
-                        Some(Arc::new(buzz_auth::NipFiDenyMap::new(100, vec![])));
+                        Some(Arc::new(colmenis_auth::NipFiDenyMap::new(100, vec![])));
                     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
                     let address = listener.local_addr().unwrap();
                     let app = crate::router::build_router(Arc::new(state))
@@ -477,9 +477,9 @@ async fn real_required_root_audio_upgrades_retain_policy_during_pending_deletion
         config.nip_fi.max_connection_lifetime_secs = 3600;
         config.nip_fi.communities = crate::nip_fi_core::test_support::any_host(TEST_COMMUNITY_URI);
         state.nip_fi_verifier = Some(Arc::new(assertion_verifier(
-            buzz_auth::TokenClass::DedicatedNipFi,
+            colmenis_auth::TokenClass::DedicatedNipFi,
         )));
-        state.nip_fi_deny_map = Some(Arc::new(buzz_auth::NipFiDenyMap::new(100, vec![])));
+        state.nip_fi_deny_map = Some(Arc::new(colmenis_auth::NipFiDenyMap::new(100, vec![])));
         if global.is_off() {
             state.nip_fi_verifier = None;
             state.nip_fi_deny_map = None;
@@ -591,7 +591,7 @@ async fn signed_unsigned_free_controls_and_required_discovery_use_real_host_rows
     state.nip_fi_verifier = Some(Arc::new(crate::nip_fi_core::tests::ScriptedVerifier::new(
         Ok(Some(keys.public_key())),
     )));
-    state.nip_fi_deny_map = Some(Arc::new(buzz_auth::NipFiDenyMap::new(100, vec![])));
+    state.nip_fi_deny_map = Some(Arc::new(colmenis_auth::NipFiDenyMap::new(100, vec![])));
     let state = Arc::new(state);
     let app = crate::router::build_router(state.clone());
     let body = br#"[{"kinds":[1]}]"#;

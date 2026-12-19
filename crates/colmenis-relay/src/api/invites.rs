@@ -34,7 +34,7 @@ use crate::handlers::side_effects::{
     auto_join_default_channels, fan_out_nip43_membership_list, publish_nip43_member_added,
 };
 use crate::nip_fi_http::admit_nip_fi_http_on_state;
-use buzz_core::invite::{
+use colmenis_core::invite::{
     hash_v2_code, validate_v2_code, DEFAULT_INVITE_TTL_SECS, MAX_INVITE_TTL_SECS, MAX_INVITE_USES,
     MIN_INVITE_TTL_SECS, V2_PREFIX,
 };
@@ -238,17 +238,20 @@ pub async fn accept_policy(
     Ok(Json(serde_json::json!({ "receipt": receipt })))
 }
 
-pub(crate) fn map_mint_error(error: buzz_db::DbError) -> (StatusCode, Json<Value>) {
+pub(crate) fn map_mint_error(error: colmenis_db::DbError) -> (StatusCode, Json<Value>) {
     match error {
-        buzz_db::DbError::InviteRestricted => api_error(StatusCode::FORBIDDEN, "invite_restricted"),
-        buzz_db::DbError::InviteIssuerNotAdmin => api_error(
+        colmenis_db::DbError::InviteRestricted => {
+            api_error(StatusCode::FORBIDDEN, "invite_restricted")
+        }
+        colmenis_db::DbError::InviteIssuerNotAdmin => api_error(
             StatusCode::FORBIDDEN,
             "only relay owners and admins can create invites",
         ),
-        buzz_db::DbError::InvalidData(message) | buzz_db::DbError::DeletionSafety(message) => {
+        colmenis_db::DbError::InvalidData(message)
+        | colmenis_db::DbError::DeletionSafety(message) => {
             api_error(StatusCode::BAD_REQUEST, &message)
         }
-        buzz_db::DbError::AccessDenied(_) => api_error(
+        colmenis_db::DbError::AccessDenied(_) => api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "community writes are temporarily unavailable",
         ),
@@ -319,7 +322,7 @@ pub(crate) async fn admit_invite_caller(
     path_and_query: &str,
     body: &axum::body::Bytes,
     gate: InviteGate,
-) -> Result<(buzz_core::TenantContext, nostr::PublicKey), axum::response::Response> {
+) -> Result<(colmenis_core::TenantContext, nostr::PublicKey), axum::response::Response> {
     use axum::response::IntoResponse as _;
 
     let Some(tenant) = crate::nip_fi_shadow::bind_tenant(state, headers).await else {
@@ -417,7 +420,7 @@ pub(crate) async fn admit_invite_caller(
 async fn mint_invite_inner(
     state: &AppState,
     body: axum::body::Bytes,
-    tenant: buzz_core::TenantContext,
+    tenant: colmenis_core::TenantContext,
     pubkey: nostr::PublicKey,
 ) -> Result<(Json<Value>, crate::access::Detail), (StatusCode, Json<Value>)> {
     let sender_hex = pubkey.to_hex();
@@ -459,7 +462,7 @@ async fn mint_invite_inner(
 pub(crate) fn minted_invite_json(
     state: &AppState,
     host: &str,
-    invite: &buzz_db::relay_invite::MintedInvite,
+    invite: &colmenis_db::relay_invite::MintedInvite,
 ) -> Value {
     // Same TLS-posture logic as nip98_expected_url: wss deployments get an
     // https landing page URL, ws dev/test deployments get http.
@@ -506,7 +509,7 @@ pub async fn claim_invite(
 async fn claim_invite_authed(
     state: &Arc<AppState>,
     slot: &AccessSlot,
-    tenant: buzz_core::TenantContext,
+    tenant: colmenis_core::TenantContext,
     pubkey: nostr::PublicKey,
     verified_owner: Option<nostr::PublicKey>,
     body: &[u8],
@@ -561,7 +564,7 @@ async fn claim_invite_authed(
             )
             .await
             .map_err(|e| map_claim_error(slot, e))?;
-        metrics::counter!("buzz_users_created_total", "community" => tenant.host().to_owned())
+        metrics::counter!("colmenis_users_created_total", "community" => tenant.host().to_owned())
             .increment(write.outcome.users_created);
         if write.outcome.owner_link_created {
             state.disconnect_unowned_agent_clusterwide(&tenant, pubkey.as_bytes());
@@ -570,23 +573,23 @@ async fn claim_invite_authed(
         // claims may still have durable default-channel work to finish.
         let joined = matches!(
             write.outcome.outcome,
-            buzz_db::relay_invite::ClaimOutcome::Joined { .. }
+            colmenis_db::relay_invite::ClaimOutcome::Joined { .. }
         );
         if matches!(
             write.outcome.outcome,
-            buzz_db::relay_invite::ClaimOutcome::Joined { .. }
-                | buzz_db::relay_invite::ClaimOutcome::AlreadyMember { .. }
+            colmenis_db::relay_invite::ClaimOutcome::Joined { .. }
+                | colmenis_db::relay_invite::ClaimOutcome::AlreadyMember { .. }
         ) {
             finish_committed_claim(&tenant, state, &claimer_hex, write.snapshot, joined).await;
         }
         return match write.outcome.outcome {
-            buzz_db::relay_invite::ClaimOutcome::Joined { .. } => Ok(Json(serde_json::json!({
+            colmenis_db::relay_invite::ClaimOutcome::Joined { .. } => Ok(Json(serde_json::json!({
                 "status": "joined",
                 "community_id": tenant.community().to_string(),
                 "host": tenant.host(),
                 "role": "member",
             }))),
-            buzz_db::relay_invite::ClaimOutcome::AlreadyMember { .. } => {
+            colmenis_db::relay_invite::ClaimOutcome::AlreadyMember { .. } => {
                 Ok(Json(serde_json::json!({
                     "status": "already_member",
                     "community_id": tenant.community().to_string(),
@@ -594,24 +597,24 @@ async fn claim_invite_authed(
                     "role": "member",
                 })))
             }
-            buzz_db::relay_invite::ClaimOutcome::Expired => {
+            colmenis_db::relay_invite::ClaimOutcome::Expired => {
                 Err(api_error(StatusCode::FORBIDDEN, "invite_expired"))
             }
-            buzz_db::relay_invite::ClaimOutcome::Exhausted => {
+            colmenis_db::relay_invite::ClaimOutcome::Exhausted => {
                 Err(api_error(StatusCode::FORBIDDEN, "invite_exhausted"))
             }
             // Deliberately indistinguishable, even for an issuer timeout whose
             // link works again later: a claim never reveals the issuer's
             // moderation state.
-            buzz_db::relay_invite::ClaimOutcome::Revoked
-            | buzz_db::relay_invite::ClaimOutcome::IssuerRestricted => {
+            colmenis_db::relay_invite::ClaimOutcome::Revoked
+            | colmenis_db::relay_invite::ClaimOutcome::IssuerRestricted => {
                 Err(api_error(StatusCode::FORBIDDEN, "invite_invalid"))
             }
-            buzz_db::relay_invite::ClaimOutcome::Restricted => {
+            colmenis_db::relay_invite::ClaimOutcome::Restricted => {
                 slot.finish(AuthResult::Denied(AuthReason::Restricted));
                 Err(api_error(StatusCode::FORBIDDEN, "invite_restricted"))
             }
-            buzz_db::relay_invite::ClaimOutcome::Invalid => {
+            colmenis_db::relay_invite::ClaimOutcome::Invalid => {
                 Err(api_error(StatusCode::FORBIDDEN, "invite_invalid"))
             }
         };
@@ -656,7 +659,7 @@ async fn claim_invite_authed(
         )
         .await
         .map_err(|e| map_claim_error(slot, e))?;
-    metrics::counter!("buzz_users_created_total", "community" => tenant.host().to_owned())
+    metrics::counter!("colmenis_users_created_total", "community" => tenant.host().to_owned())
         .increment(write.outcome.users_created);
     if write.outcome.owner_link_created {
         state.disconnect_unowned_agent_clusterwide(&tenant, pubkey.as_bytes());
@@ -681,10 +684,10 @@ async fn claim_invite_authed(
 /// drop the handler's future: that detaches the task rather than cancelling
 /// it partway. The durable token also survives a relay restart.
 async fn finish_committed_claim(
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     state: &Arc<AppState>,
     claimer_hex: &str,
-    snapshot: Option<buzz_core::StoredEvent>,
+    snapshot: Option<colmenis_core::StoredEvent>,
     joined: bool,
 ) {
     let follow_up = tokio::spawn({
@@ -714,7 +717,7 @@ async fn finish_committed_claim(
 /// an unbounded-memory denial-of-service vector.
 fn claim_rate_limited(
     state: &AppState,
-    community: buzz_core::tenant::CommunityId,
+    community: colmenis_core::tenant::CommunityId,
     pubkey: &nostr::PublicKey,
 ) -> bool {
     claim_key_rate_limited(
@@ -761,20 +764,24 @@ mod postgres_tests {
 
     struct AlwaysFreshReplayGuard;
 
-    impl buzz_auth::Nip98ReplayGuard for AlwaysFreshReplayGuard {
+    impl colmenis_auth::Nip98ReplayGuard for AlwaysFreshReplayGuard {
         fn try_mark_in_scope<'a>(
             &'a self,
             _scope: &'a str,
             _event_id: &'a nostr::EventId,
             _ttl_secs: u64,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>> + Send + 'a>,
+            Box<
+                dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
+                    + Send
+                    + 'a,
+            >,
         > {
             Box::pin(async { Ok(true) })
         }
     }
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     fn claim_cache(
         capacity: u64,
@@ -789,7 +796,7 @@ mod postgres_tests {
     #[test]
     fn claim_limiter_rejects_after_limit() {
         let cache = claim_cache(100, Duration::from_secs(60));
-        let key = (buzz_core::CommunityId::from_uuid(Uuid::nil()), [7; 32]);
+        let key = (colmenis_core::CommunityId::from_uuid(Uuid::nil()), [7; 32]);
 
         for _ in 0..CLAIM_RATE_LIMIT {
             assert!(!claim_key_rate_limited(&cache, key));
@@ -800,7 +807,7 @@ mod postgres_tests {
     #[test]
     fn claim_limiter_expires_entries() {
         let cache = claim_cache(100, Duration::from_millis(10));
-        let key = (buzz_core::CommunityId::from_uuid(Uuid::nil()), [8; 32]);
+        let key = (colmenis_core::CommunityId::from_uuid(Uuid::nil()), [8; 32]);
         assert!(!claim_key_rate_limited(&cache, key));
         assert!(cache.get(&key).is_some());
 
@@ -815,8 +822,8 @@ mod postgres_tests {
     fn claim_limiter_isolates_communities_for_same_pubkey() {
         let cache = claim_cache(100, Duration::from_secs(60));
         let pubkey = [9; 32];
-        let community_a = buzz_core::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
-        let community_b = buzz_core::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
+        let community_a = colmenis_core::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
+        let community_b = colmenis_core::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
 
         for _ in 0..CLAIM_RATE_LIMIT {
             assert!(!claim_key_rate_limited(&cache, (community_a, pubkey)));
@@ -832,7 +839,7 @@ mod postgres_tests {
         for id in 0..100_u64 {
             let mut pubkey = [0; 32];
             pubkey[..8].copy_from_slice(&id.to_le_bytes());
-            let key = (buzz_core::CommunityId::from_uuid(Uuid::nil()), pubkey);
+            let key = (colmenis_core::CommunityId::from_uuid(Uuid::nil()), pubkey);
             assert!(!claim_key_rate_limited(&cache, key));
         }
         cache.run_pending_tasks();
@@ -860,7 +867,7 @@ mod postgres_tests {
     /// a fresh community on `host`; returns `None` when Postgres is unavailable.
     async fn invite_test_state(host: &str) -> Option<Arc<AppState>> {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap_or_else(|_| TEST_DB_URL.to_string());
         config.database_url = database_url.clone();
@@ -871,23 +878,23 @@ mod postgres_tests {
         config.require_relay_membership = true;
 
         let pool = sqlx::PgPool::connect(&database_url).await.ok()?;
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
         db.ensure_configured_community(host).await.ok()?;
 
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).ok()?;
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).ok()?;
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .ok()?,
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).ok()?;
+        let media_storage = colmenis_media::MediaStorage::new(&config.media).ok()?;
         let (mut state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -946,13 +953,17 @@ mod postgres_tests {
             .to_string()
     }
 
-    async fn event_count(state: &AppState, community: buzz_core::CommunityId, kind: i32) -> i64 {
+    async fn event_count(
+        state: &AppState,
+        community: colmenis_core::CommunityId,
+        kind: i32,
+    ) -> i64 {
         state
             .db
-            .count_events(&buzz_db::EventQuery {
+            .count_events(&colmenis_db::EventQuery {
                 kinds: Some(vec![kind]),
                 global_only: true,
-                ..buzz_db::EventQuery::for_community(community)
+                ..colmenis_db::EventQuery::for_community(community)
             })
             .await
             .expect("count side-effect events")
@@ -1111,7 +1122,7 @@ mod postgres_tests {
 
     #[test]
     fn mint_fence_errors_map_to_temporary_unavailability() {
-        let (status, body) = super::map_mint_error(buzz_db::DbError::AccessDenied(
+        let (status, body) = super::map_mint_error(colmenis_db::DbError::AccessDenied(
             "community is write-fenced".to_string(),
         ));
 
@@ -1191,13 +1202,13 @@ mod postgres_tests {
         let before_delta_count = event_count(
             &state,
             community.id,
-            buzz_core::kind::KIND_NIP43_MEMBER_ADDED as i32,
+            colmenis_core::kind::KIND_NIP43_MEMBER_ADDED as i32,
         )
         .await;
         let before_list_count = event_count(
             &state,
             community.id,
-            buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
+            colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
         )
         .await;
         let code = mint_code(
@@ -1228,13 +1239,13 @@ mod postgres_tests {
         let delta_count = event_count(
             &state,
             community.id,
-            buzz_core::kind::KIND_NIP43_MEMBER_ADDED as i32,
+            colmenis_core::kind::KIND_NIP43_MEMBER_ADDED as i32,
         )
         .await;
         let list_count = event_count(
             &state,
             community.id,
-            buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
+            colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
         )
         .await;
         assert_eq!(delta_count, before_delta_count + 1);
@@ -1260,7 +1271,7 @@ mod postgres_tests {
             event_count(
                 &state,
                 community.id,
-                buzz_core::kind::KIND_NIP43_MEMBER_ADDED as i32,
+                colmenis_core::kind::KIND_NIP43_MEMBER_ADDED as i32,
             )
             .await,
             delta_count
@@ -1269,7 +1280,7 @@ mod postgres_tests {
             event_count(
                 &state,
                 community.id,
-                buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
+                colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
             )
             .await,
             list_count
@@ -1295,7 +1306,7 @@ mod postgres_tests {
             event_count(
                 &state,
                 community.id,
-                buzz_core::kind::KIND_NIP43_MEMBER_ADDED as i32,
+                colmenis_core::kind::KIND_NIP43_MEMBER_ADDED as i32,
             )
             .await,
             delta_count
@@ -1304,7 +1315,7 @@ mod postgres_tests {
             event_count(
                 &state,
                 community.id,
-                buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
+                colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
             )
             .await,
             list_count
@@ -1315,16 +1326,18 @@ mod postgres_tests {
     /// community, one per channel the relay joined them to.
     async fn added_notification_count(
         state: &AppState,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         member_hex: &str,
     ) -> i64 {
         state
             .db
-            .count_events(&buzz_db::EventQuery {
-                kinds: Some(vec![buzz_core::kind::KIND_MEMBER_ADDED_NOTIFICATION as i32]),
+            .count_events(&colmenis_db::EventQuery {
+                kinds: Some(vec![
+                    colmenis_core::kind::KIND_MEMBER_ADDED_NOTIFICATION as i32,
+                ]),
                 p_tag_hex: Some(member_hex.to_string()),
                 global_only: true,
-                ..buzz_db::EventQuery::for_community(community)
+                ..colmenis_db::EventQuery::for_community(community)
             })
             .await
             .expect("count 44100")
@@ -1334,16 +1347,16 @@ mod postgres_tests {
     /// `member_hex`.
     async fn member_joined_notice_count(
         state: &AppState,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         channel_id: Uuid,
         member_hex: &str,
     ) -> usize {
         state
             .db
-            .query_events(&buzz_db::EventQuery {
+            .query_events(&colmenis_db::EventQuery {
                 kinds: Some(vec![40099]),
                 channel_id: Some(channel_id),
-                ..buzz_db::EventQuery::for_community(community)
+                ..colmenis_db::EventQuery::for_community(community)
             })
             .await
             .expect("query 40099")
@@ -1356,7 +1369,7 @@ mod postgres_tests {
     /// The channel roles the relay holds for `keys` in `channels`, in order.
     async fn channel_roles(
         state: &AppState,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         channels: &[Uuid],
         keys: &Keys,
     ) -> Vec<Option<String>> {
@@ -1438,7 +1451,7 @@ mod postgres_tests {
             .expect("lookup")
             .expect("community exists")
             .id;
-        let tenant = buzz_core::TenantContext::resolved(community, &host);
+        let tenant = colmenis_core::TenantContext::resolved(community, &host);
         state
             .db
             .add_relay_member(
@@ -1626,7 +1639,7 @@ mod postgres_tests {
             .expect("lookup")
             .expect("community exists")
             .id;
-        let tenant = buzz_core::TenantContext::resolved(community, &host);
+        let tenant = colmenis_core::TenantContext::resolved(community, &host);
         let joiner = Keys::generate();
         let joiner_hex = joiner.public_key().to_hex();
         let _ = state
@@ -1734,7 +1747,7 @@ mod postgres_tests {
             .expect("lookup")
             .expect("community exists")
             .id;
-        let tenant = buzz_core::TenantContext::resolved(community, &host);
+        let tenant = colmenis_core::TenantContext::resolved(community, &host);
         state
             .db
             .add_relay_member(
@@ -2374,7 +2387,7 @@ mod postgres_tests {
     /// hand at the token layer.
     fn forge_v1_invite_code(
         state: &AppState,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         expires_at: u64,
     ) -> String {
         let key = derive_invite_key(&state.relay_keypair);
@@ -2451,14 +2464,18 @@ mod postgres_tests {
         }
     }
 
-    impl buzz_auth::Nip98ReplayGuard for SeenOnceReplayGuard {
+    impl colmenis_auth::Nip98ReplayGuard for SeenOnceReplayGuard {
         fn try_mark_in_scope<'a>(
             &'a self,
             _scope: &'a str,
             event_id: &'a EventId,
             _ttl_secs: u64,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>> + Send + 'a>,
+            Box<
+                dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
+                    + Send
+                    + 'a,
+            >,
         > {
             let bytes = *event_id.as_bytes();
             let inserted = self.seen.lock().expect("replay set").insert(bytes);
@@ -2716,7 +2733,7 @@ mod postgres_tests {
     /// ES256 verifier over the static test key is injected so a signed
     /// assertion passes the router guard and reaches the handler.
     fn nip_fi_enforce_state(base: &AppState, with_verifier: bool) -> Arc<AppState> {
-        use buzz_auth::{
+        use colmenis_auth::{
             AssertionKeySet, FederatedAssertionVerifier, FreshnessClass, IssuerPolicy,
             IssuerRegistry, StaticIssuerKeySource, TokenClass, VerifyAssertion,
         };
@@ -2725,7 +2742,7 @@ mod postgres_tests {
         let mut state = base.clone();
         let mut config = (*state.config).clone();
         config.require_auth_token = true;
-        config.nip_fi.mode = buzz_auth::NipFiMode::Enforce;
+        config.nip_fi.mode = colmenis_auth::NipFiMode::Enforce;
         config.nip_fi.communities =
             crate::nip_fi_core::test_support::any_host("https://relay.example");
         state.config = Arc::new(config);
@@ -2746,7 +2763,7 @@ mod postgres_tests {
         let key_set =
             AssertionKeySet::new_for_test(NIP_FI_TEST_ISSUER.to_owned(), 1, jwks, hard_deadline)
                 .expect("valid test key set");
-        let jwks_contract = buzz_auth::JwksSourceContract::new(
+        let jwks_contract = colmenis_auth::JwksSourceContract::new(
             format!("{NIP_FI_TEST_ISSUER}/.well-known/jwks.json"),
             300,
             3600,

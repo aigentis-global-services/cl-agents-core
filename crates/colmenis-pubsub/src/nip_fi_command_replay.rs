@@ -1,6 +1,6 @@
 //! Redis-backed NIP-FI command replay seen-set and durable deny store.
 //!
-//! Implements [`CommandReplayGuard`] from `buzz-auth`.  One Lua script checks
+//! Implements [`CommandReplayGuard`] from `colmenis-auth`.  One Lua script checks
 //! replay and the issuer's shared capacity, and only when both pass sets the
 //! claim (`SET … EX`, same TTL clamp as [`crate::RedisNip98ReplayGuard`]) and
 //! records the deny entry.  Per issuer, entries live in three keys that expire
@@ -21,14 +21,14 @@
 //! Only the issuer's hash is stored; readers map it back through configured
 //! issuers.
 
-use buzz_auth::nip_fi::{
+use chrono::{DateTime, Utc};
+use colmenis_auth::nip_fi::{
     namespaced_command_replay_key, COMMAND_REPLAY_PREFIX, SHADOW_COMMAND_REPLAY_PREFIX,
 };
-use buzz_auth::{
+use colmenis_auth::{
     error::AuthError, ClaimOutcome, CommandClaim, CommandReplayGuard, DenyEntry, DenyScope,
     LoadDeniesError, DEFAULT_REPLAY_TTL_SECS, MAX_REPLAY_TTL_SECS,
 };
-use chrono::{DateTime, Utc};
 use nostr::PublicKey;
 use sha2::{Digest, Sha256};
 use std::{future::Future, pin::Pin};
@@ -223,7 +223,11 @@ impl CommandReplayGuard for RedisCommandReplayGuard {
         })
     }
 
-    fn load_denies<'a>(&'a self, issuer: &'a str, now: DateTime<Utc>) -> buzz_auth::LoadDenies<'a> {
+    fn load_denies<'a>(
+        &'a self,
+        issuer: &'a str,
+        now: DateTime<Utc>,
+    ) -> colmenis_auth::LoadDenies<'a> {
         Box::pin(async move {
             let (_, exact) = deny_store_keys(&self.deny_prefix, issuer);
             let mut conn = self.pool.clone();

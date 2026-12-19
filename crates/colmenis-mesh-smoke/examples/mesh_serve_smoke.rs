@@ -1,13 +1,13 @@
 //! Local mesh-serve inference smoke test.
 //!
-//! Serves a GGUF model through the same `mesh_llm_sdk::serve` path Buzz
+//! Serves a GGUF model through the same `mesh_llm_sdk::serve` path Colmenis
 //! desktop uses in "Share compute" mode, then drives one chat completion
 //! against the node's local OpenAI-compatible endpoint. No mesh publish, no
 //! auto-join, no Nostr discovery — pure single-node serve-and-self-consume,
 //! which is exactly the loopback variant we can prove on one box.
 //!
 //! Usage:
-//!   cargo run -p buzz-relay --example mesh_serve_smoke -- <path-to.gguf>
+//!   cargo run -p colmenis-relay --example mesh_serve_smoke -- <path-to.gguf>
 use std::time::Duration;
 
 use mesh_llm_sdk::{serve, MeshDiscoveryMode};

@@ -37,7 +37,7 @@ use super::cas_publish::ParentState;
 use super::manifest::{is_hex_oid, is_safe_refname, pointer_key, Manifest, ManifestError};
 use super::pack_cache::GitPackCache;
 use super::store::{ETag, GitStore, StoreError};
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 
 /// Manifests should stay small after ref/pack cardinality validation. Bound
 /// the object read itself so malformed historical state cannot allocate an
@@ -132,8 +132,8 @@ pub async fn hydrate_for_read(
     let result = hydrate_for_read_inner(store, ctx, owner, repo, options).await;
     let outcome = match &result {
         Ok(Some(repo)) => {
-            metrics::histogram!("buzz_git_hydrate_bytes").record(repo.hydrated_bytes() as f64);
-            metrics::histogram!("buzz_git_hydrate_packs").record(repo.hydrated_packs() as f64);
+            metrics::histogram!("colmenis_git_hydrate_bytes").record(repo.hydrated_bytes() as f64);
+            metrics::histogram!("colmenis_git_hydrate_packs").record(repo.hydrated_packs() as f64);
             "success"
         }
         Ok(None) => "missing",
@@ -143,8 +143,8 @@ pub async fn hydrate_for_read(
         Err(HydrateError::Hydrate(_)) => "hydrate_error",
         Err(HydrateError::ResourceLimit(_)) => "resource_limit",
     };
-    metrics::counter!("buzz_git_hydrations_total", "outcome" => outcome).increment(1);
-    metrics::histogram!("buzz_git_hydrate_seconds", "outcome" => outcome)
+    metrics::counter!("colmenis_git_hydrations_total", "outcome" => outcome).increment(1);
+    metrics::histogram!("colmenis_git_hydrate_seconds", "outcome" => outcome)
         .record(started_at.elapsed().as_secs_f64());
     result
 }
@@ -535,7 +535,7 @@ mod tests {
 
     fn tenant() -> TenantContext {
         TenantContext::resolved(
-            buzz_core::CommunityId::from_uuid(uuid::Uuid::from_u128(1)),
+            colmenis_core::CommunityId::from_uuid(uuid::Uuid::from_u128(1)),
             "git.example",
         )
     }
@@ -549,7 +549,7 @@ mod tests {
             "x",
             "x",
             "us-east-1",
-            buzz_media::config::S3AddressingStyle::Path,
+            colmenis_media::config::S3AddressingStyle::Path,
         )
         .expect("construct store");
         let manifest = Manifest {
@@ -581,21 +581,21 @@ mod tests {
     // -------- Live MinIO + real git roundtrip ----------------------------------
     //
     // Run manually:
-    //   BUZZ_GIT_S3_PROBE=1 cargo test -p buzz-relay --lib \
+    //   COLMENIS_GIT_S3_PROBE=1 cargo test -p colmenis-relay --lib \
     //     api::git::hydrate::tests::live -- --nocapture --test-threads=1
 
     fn probe_enabled() -> bool {
-        std::env::var("BUZZ_GIT_S3_PROBE").as_deref() == Ok("1")
+        std::env::var("COLMENIS_GIT_S3_PROBE").as_deref() == Ok("1")
     }
 
     fn store() -> GitStore {
         GitStore::new(
             "http://localhost:9000",
-            "buzz_dev",
-            "buzz_dev_secret",
-            "buzz-git",
+            "colmenis_dev",
+            "colmenis_dev_secret",
+            "colmenis-git",
             "us-east-1",
-            buzz_media::config::S3AddressingStyle::Path,
+            colmenis_media::config::S3AddressingStyle::Path,
         )
         .expect("connect local MinIO")
     }

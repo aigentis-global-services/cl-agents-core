@@ -9,7 +9,7 @@ use axum::{
     body::Body,
     http::{header, Request, StatusCode},
 };
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use serde_json::Value;
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -242,7 +242,7 @@ async fn event_preview_answers_a_malformed_id_as_not_found() {
 }
 
 async fn community(pool: &sqlx::PgPool, host: &str) -> CommunityId {
-    buzz_db::Db::from_pool(pool.clone())
+    colmenis_db::Db::from_pool(pool.clone())
         .ensure_configured_community(host)
         .await
         .expect("create community")
@@ -296,7 +296,7 @@ async fn community_reads_serve_operators_and_moderators_and_refuse_non_staff() {
     let host = unique_host("reads-auth");
     community(&pool, &host).await;
     let moderator = nostr::Keys::generate();
-    buzz_db::Db::from_pool(pool.clone())
+    colmenis_db::Db::from_pool(pool.clone())
         .upsert_relay_operator(
             &moderator.public_key().to_bytes(),
             "moderator",
@@ -574,7 +574,7 @@ async fn member_lookup_reports_staff_only_to_a_signed_caller() {
     let host = unique_host("lookup-staff");
     community(&pool, &host).await;
     let moderator = nostr::Keys::generate();
-    buzz_db::Db::from_pool(pool.clone())
+    colmenis_db::Db::from_pool(pool.clone())
         .upsert_relay_operator(
             &moderator.public_key().to_bytes(),
             "moderator",
@@ -715,7 +715,7 @@ async fn event_preview_reports_the_stored_event_and_its_deletion() {
 #[tokio::test]
 #[ignore = "requires Postgres"]
 async fn event_preview_hides_every_private_kind() {
-    use buzz_core::kind::{
+    use colmenis_core::kind::{
         AUTHOR_ONLY_KINDS, P_GATED_KINDS, RESULT_GATED_KINDS, SHARED_GATED_KINDS,
     };
     let (pool, state) = fixture().await;
@@ -767,7 +767,7 @@ async fn admin_queries_reject_unknown_fields() {
     let host = unique_host("unknown-field");
     let c = community(&pool, &host).await;
     let target = [0x91u8; 32];
-    let db = buzz_db::Db::from_pool(pool.clone());
+    let db = colmenis_db::Db::from_pool(pool.clone());
     db.ban_community_member(c, &target, &keys.public_key().to_bytes(), None, None)
         .await
         .expect("seed ban");
@@ -959,7 +959,7 @@ async fn every_route_makes_its_check_in_both_auth_modes() {
                 (status, body["error"]["message"].as_str()),
                 (
                     StatusCode::FORBIDDEN,
-                    Some("this endpoint requires BUZZ_ADMIN_AUTH=nip98")
+                    Some("this endpoint requires COLMENIS_ADMIN_AUTH=nip98")
                 ),
                 "disabled {method} {uri} ({check:?})"
             );

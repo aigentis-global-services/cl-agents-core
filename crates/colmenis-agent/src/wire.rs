@@ -28,7 +28,7 @@ pub enum Inbound {
         params: Value,
     },
     /// A bare JSON-RPC response (id present, no method) — the client's answer
-    /// to a request buzz-agent issued. Today the only such request is
+    /// to a request colmenis-agent issued. Today the only such request is
     /// `session/request_permission`. `result` carries the JSON-RPC `result`
     /// field ONLY when the frame is a structurally valid response — no `method`
     /// member and exactly one of `result`/`error`. Any malformed shape (present
@@ -80,7 +80,7 @@ pub struct SessionCancelParams {
 
 /// Params for goose's non-standard `_goose/unstable/session/steer` request:
 /// inject user input into the *currently active* prompt without starting a new
-/// one. `expected_run_id` must match the run id buzz-agent advertised via
+/// one. `expected_run_id` must match the run id colmenis-agent advertised via
 /// `params.update._meta.goose.activeRunId` on a `session/update`, so a steer
 /// can't race a turn that already ended or hasn't started.
 #[derive(Debug, Deserialize)]
@@ -94,7 +94,7 @@ pub struct SessionSteerParams {
 
 /// Params for `session/set_model`: override the active model for an existing
 /// session without respawning. Applied immediately; subsequent prompts on this
-/// session use `model_id` instead of the configured `BUZZ_AGENT_MODEL`.
+/// session use `model_id` instead of the configured `COLMENIS_AGENT_MODEL`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSetModelParams {
@@ -121,7 +121,7 @@ pub fn classify(msg: &Value) -> Inbound {
             params,
         },
         (Some(m), None) => Inbound::Notification { method: m, params },
-        // Bare responses (id present, no method) answer a request buzz-agent
+        // Bare responses (id present, no method) answer a request colmenis-agent
         // issued — today only `session/request_permission`. Route to the
         // permission broker, which matches a live correlation id or ignores an
         // unknown one. Forward the `result` ONLY when the frame is a
@@ -151,7 +151,7 @@ pub fn classify(msg: &Value) -> Inbound {
 }
 
 /// `optionId`/`kind` of the single allow option offered on every
-/// `session/request_permission`. buzz-acp's answering side selects the option
+/// `session/request_permission`. colmenis-acp's answering side selects the option
 /// whose `kind == "allow_once"` (never by hardcoded `optionId`), and the
 /// authorization predicate on this side requires the returned `optionId` to
 /// equal exactly this value. Keeping option id and kind identical means both
@@ -173,7 +173,7 @@ fn permission_options() -> Value {
 /// negotiated at `initialize`, or a strict client can reject it before policy
 /// is applied.
 ///
-/// - **v2** (what buzz-agent negotiates with current buzz-acp): tool context
+/// - **v2** (what colmenis-agent negotiates with current colmenis-acp): tool context
 ///   lives under `subject: {type: "tool_call", toolCall}` with top-level
 ///   `title` and `options`.
 /// - **v1** (still negotiated when a client requests it): the legacy shape with
@@ -240,9 +240,9 @@ pub fn session_update(sid: &str, update: Value) -> Value {
 }
 
 /// A `_goose/unstable/session/update` notification — the separate top-level
-/// method goose uses for custom usage and status events.  Used by buzz-agent
-/// to emit the `usage_update` payload so buzz-acp's `UsageTracker` can treat
-/// buzz-agent and goose symmetrically.
+/// method goose uses for custom usage and status events.  Used by colmenis-agent
+/// to emit the `usage_update` payload so colmenis-acp's `UsageTracker` can treat
+/// colmenis-agent and goose symmetrically.
 pub fn goose_session_update(sid: &str, update: Value) -> Value {
     json!({
         "jsonrpc": "2.0",
@@ -261,7 +261,7 @@ pub fn goose_session_update(sid: &str, update: Value) -> Value {
 /// show up as tokens silently vanishing, which is the failure this reporting
 /// exists to prevent.
 ///
-/// All counts are SESSION-cumulative, matching goose, so buzz-acp's
+/// All counts are SESSION-cumulative, matching goose, so colmenis-acp's
 /// `UsageTracker` can compute per-turn deltas symmetrically for both agents.
 ///
 /// ## `_goose/unstable/session/update` contract (ACP)
@@ -270,7 +270,7 @@ pub fn goose_session_update(sid: &str, update: Value) -> Value {
 /// |---|---|---|
 /// | `sessionUpdate` | `"usage_update"` | Discriminant |
 /// | `used` | `u64` | `input + output`; context-usage proxy |
-/// | `contextLimit` | `u64` | `0` — buzz-agent has no context limit tracking |
+/// | `contextLimit` | `u64` | `0` — colmenis-agent has no context limit tracking |
 /// | `accumulatedInputTokens` | `u64?` | Session-cumulative inclusive input tokens; **absent** when overflow-poisoned |
 /// | `accumulatedOutputTokens` | `u64?` | Session-cumulative output tokens; **absent** when overflow-poisoned |
 /// | `accumulatedCachedInputTokens` | `u64?` | Session-cumulative cache-read tokens; **absent** when never observed (harness restart, goose, or first turn); `0` when provider confirmed no cache hits |
@@ -309,7 +309,7 @@ pub fn usage_update_payload(
         "sessionUpdate": "usage_update",
         // used: total tokens as a context-usage proxy; saturate when either
         // side is absent or poisoned (display-only, ACP treats it as dead code).
-        // contextLimit: 0 (buzz-agent has no context limit tracking).
+        // contextLimit: 0 (colmenis-agent has no context limit tracking).
         "used": accumulated_input_tokens.unwrap_or(0).saturating_add(accumulated_output_tokens.unwrap_or(0)),
         "contextLimit": 0u64,
         "model": model,
@@ -667,7 +667,7 @@ mod tests {
 
     // ── request_permission_params: version-aware wire shape ──────────────────
 
-    /// v2 (what buzz-agent negotiates with current buzz-acp): tool context is
+    /// v2 (what colmenis-agent negotiates with current colmenis-acp): tool context is
     /// nested under `subject: {type: "tool_call", toolCall}` with top-level
     /// `title` and `options`, matching the ACP v2 `RequestPermissionRequest`.
     #[test]
@@ -705,7 +705,7 @@ mod tests {
     }
 
     /// Both offered options are exactly allow-once and reject-once, with
-    /// `optionId == kind` so buzz-acp's `kind`-based selector and this side's
+    /// `optionId == kind` so colmenis-acp's `kind`-based selector and this side's
     /// `optionId`-based predicate agree without a lookup table.
     fn assert_options(options: &Value) {
         let opts = options.as_array().expect("options is an array");
@@ -733,7 +733,7 @@ mod tests {
     // ── classify: bare responses route to the broker ─────────────────────────
 
     /// A bare JSON-RPC response (id, no method) is the client's answer to a
-    /// request buzz-agent issued; it routes to the broker with its `result`.
+    /// request colmenis-agent issued; it routes to the broker with its `result`.
     #[test]
     fn classify_bare_response_routes_to_broker() {
         let msg = json!({
@@ -752,7 +752,7 @@ mod tests {
 
     /// A JSON-RPC error response (id, `error`, no `result`) still routes to the
     /// broker but with `result == Null`, which the authorization predicate
-    /// fails closed. buzz-agent never leaves the waiter hanging on an error.
+    /// fails closed. colmenis-agent never leaves the waiter hanging on an error.
     #[test]
     fn classify_error_response_routes_with_null_result() {
         let msg = json!({

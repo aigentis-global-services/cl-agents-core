@@ -14,8 +14,8 @@
 //! The DB ban row remains the durable backstop: even if a disconnect message is
 //! dropped, the next auth attempt is refused at the auth seam.
 
-use buzz_core::{CommunityId, TenantContext};
 use chrono::{DateTime, Utc};
+use colmenis_core::{CommunityId, TenantContext};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
@@ -24,7 +24,7 @@ use tokio::time::{Duration, Instant};
 use uuid::Uuid;
 
 use crate::keepalive::Keepalive;
-use crate::topic::BUZZ_PREFIX;
+use crate::topic::KEY_PREFIX;
 
 /// Tenant-local Redis pub/sub channel suffix for connection-control messages.
 pub const CONN_CONTROL_SUFFIX: &str = "conn-control";
@@ -35,7 +35,7 @@ pub const CONN_CONTROL_PATTERN: &str = "buzz:*:conn-control";
 
 /// Redis pub/sub channel for connection-control messages under `ctx`.
 pub fn conn_control_channel(ctx: &TenantContext) -> String {
-    format!("{BUZZ_PREFIX}:{}:{CONN_CONTROL_SUFFIX}", ctx.community())
+    format!("{KEY_PREFIX}:{}:{CONN_CONTROL_SUFFIX}", ctx.community())
 }
 
 // ── NIP-FI global disconnect channel ─────────────────────────────────────────
@@ -117,7 +117,7 @@ pub fn decode_nip_fi_disconnect(payload: &str) -> Result<NipFiDisconnect, serde_
 /// Parse a connection-control Redis channel into its scoped community id.
 pub fn parse_conn_control_channel(channel: &str) -> Option<CommunityId> {
     let mut parts = channel.split(':');
-    if parts.next()? != BUZZ_PREFIX {
+    if parts.next()? != KEY_PREFIX {
         return None;
     }
     let community_id = Uuid::parse_str(parts.next()?).ok()?;

@@ -2,7 +2,7 @@ mod postgres_tests {
     use super::super::restriction_tests::postgres_tests::{fixture, post_with_owner_tag};
     use super::super::*;
 
-    async fn users(state: &AppState, community: buzz_core::CommunityId) -> i64 {
+    async fn users(state: &AppState, community: colmenis_core::CommunityId) -> i64 {
         sqlx::query_scalar("SELECT count(*) FROM users WHERE community_id=$1")
             .bind(community.as_uuid())
             .fetch_one(state.db.pool())
@@ -33,7 +33,7 @@ mod postgres_tests {
             .unwrap());
         let other_owner = Keys::generate();
         let tag =
-            buzz_sdk::nip_oa::compute_auth_tag(&other_owner, &agent.public_key(), "").unwrap();
+            colmenis_sdk::nip_oa::compute_auth_tag(&other_owner, &agent.public_key(), "").unwrap();
         let (guard, out) = crate::access::tests::capture_scoped();
         let response = post_with_owner_tag(
             state.clone(),
@@ -73,8 +73,8 @@ mod postgres_tests {
         );
 
         // Healthy storage and the recorded owner still admit a signed mint.
-        let tag =
-            buzz_sdk::nip_oa::compute_auth_tag(&recorded_owner, &agent.public_key(), "").unwrap();
+        let tag = colmenis_sdk::nip_oa::compute_auth_tag(&recorded_owner, &agent.public_key(), "")
+            .unwrap();
         assert_eq!(
             post_with_owner_tag(state, &host, "/api/invites", &agent, "{}".into(), &tag)
                 .await
@@ -88,11 +88,12 @@ mod postgres_tests {
     async fn invalid_signed_claims_do_not_materialize_fresh_owner_identities() {
         let (state, host, community, _issuer) = fixture().await;
         let before = users(&state, community).await;
-        let unknown_v2 = buzz_core::invite::encode_v2_code(&[42; 32]);
+        let unknown_v2 = colmenis_core::invite::encode_v2_code(&[42; 32]);
         for code in ["garbage", "v2.bad", &unknown_v2] {
             let owner = Keys::generate();
             let agent = Keys::generate();
-            let tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
+            let tag =
+                colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
             let response = post_with_owner_tag(
                 state.clone(),
                 &host,
@@ -112,7 +113,7 @@ mod postgres_tests {
         }
         let owner = Keys::generate();
         let agent = Keys::generate();
-        let tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
+        let tag = colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
         for attempt in 0..=CLAIM_RATE_LIMIT {
             let response = post_with_owner_tag(
                 state.clone(),
@@ -151,7 +152,8 @@ mod postgres_tests {
         for code in [v1, v2] {
             let owner = Keys::generate();
             let agent = Keys::generate();
-            let tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
+            let tag =
+                colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
             let response = post_with_owner_tag(
                 state.clone(),
                 &host,
@@ -187,7 +189,7 @@ mod postgres_tests {
             assert_eq!(users(&state, community).await, before);
             let impostor_owner = Keys::generate();
             let mismatched =
-                buzz_sdk::nip_oa::compute_auth_tag(&impostor_owner, &agent.public_key(), "")
+                colmenis_sdk::nip_oa::compute_auth_tag(&impostor_owner, &agent.public_key(), "")
                     .unwrap();
             let response = post_with_owner_tag(
                 state.clone(),
@@ -232,7 +234,8 @@ mod postgres_tests {
         let before = users(&state, community).await;
         for code in [v1, v2] {
             let agent = Keys::generate();
-            let tag = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
+            let tag =
+                colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), "").unwrap();
             let response = post_with_owner_tag(
                 state.clone(),
                 &host,

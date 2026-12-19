@@ -2,7 +2,7 @@
 //! fixture preconditions, while account dispatch, persistence and release are real.
 
 use super::*;
-use buzz_db::{entity_deletion::EntityInspection, Db};
+use colmenis_db::{entity_deletion::EntityInspection, Db};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -18,12 +18,12 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
-        let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .unwrap();
         let pool = PgPool::connect(&url).await.unwrap();
         let db = Db::from_pool(pool.clone());
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             db.migrate().await.unwrap();
         }
         let community = Uuid::new_v4();
@@ -207,7 +207,7 @@ impl Fixture {
 #[ignore = "requires Postgres"]
 async fn real_account_cap_saves_failure_then_retry_saves_success() {
     let f = Fixture::new().await;
-    let path = std::env::temp_dir().join(format!("buzz-rows-{}.ndjson", Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("colmenis-rows-{}.ndjson", Uuid::new_v4()));
     let mut options = f.options(1);
     options.row_ids = Some(path.clone());
     let error = tokio::time::timeout(

@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 
 use crate::{
     api::{api_error, bridge, internal_error, parse_query_or_400},
@@ -110,7 +110,7 @@ async fn authorize_workflow_read(
     let not_found = || api_error(StatusCode::NOT_FOUND, "workflow not found").into_response();
     let workflow = match state.db.get_workflow(tenant.community(), workflow_id).await {
         Ok(workflow) => workflow,
-        Err(buzz_db::error::DbError::NotFound(_)) => return Err(not_found()),
+        Err(colmenis_db::error::DbError::NotFound(_)) => return Err(not_found()),
         Err(other) => {
             return Err(
                 internal_error(&format!("get workflow for run read: {other}")).into_response(),
@@ -262,7 +262,7 @@ async fn run_approvals_inner(
         .get_workflow_run(tenant.community(), run_id)
         .await
         .map_err(|error| match error {
-            buzz_db::error::DbError::NotFound(_) => {
+            colmenis_db::error::DbError::NotFound(_) => {
                 api_error(StatusCode::NOT_FOUND, "workflow run not found").into_response()
             }
             other => internal_error(&format!("get workflow run for approval read: {other}"))
@@ -282,7 +282,7 @@ async fn run_approvals_inner(
     })))
 }
 
-fn run_json(run: &buzz_db::workflow::WorkflowRunRecord) -> Value {
+fn run_json(run: &colmenis_db::workflow::WorkflowRunRecord) -> Value {
     serde_json::json!({
         "id": run.id,
         "workflow_id": run.workflow_id,
@@ -297,7 +297,7 @@ fn run_json(run: &buzz_db::workflow::WorkflowRunRecord) -> Value {
     })
 }
 
-fn approval_json(approval: &buzz_db::workflow::ApprovalRecord) -> Value {
+fn approval_json(approval: &colmenis_db::workflow::ApprovalRecord) -> Value {
     serde_json::json!({
         "approval_ref": hex::encode(&approval.token),
         "workflow_id": approval.workflow_id,
@@ -331,14 +331,14 @@ mod tests {
 
     #[test]
     fn approval_wire_does_not_expose_hash_as_token() {
-        let approval = buzz_db::workflow::ApprovalRecord {
+        let approval = colmenis_db::workflow::ApprovalRecord {
             token: vec![0xab; 32],
             workflow_id: Uuid::new_v4(),
             run_id: Uuid::new_v4(),
             step_id: "review".to_string(),
             step_index: 1,
             approver_spec: "any".to_string(),
-            status: buzz_db::workflow::ApprovalStatus::Pending,
+            status: colmenis_db::workflow::ApprovalStatus::Pending,
             approver_pubkey: None,
             note: None,
             expires_at: Utc::now(),

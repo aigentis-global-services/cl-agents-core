@@ -1,7 +1,7 @@
 #[test]
 fn database_metrics_and_slow_logs_exclude_sensitive_or_unbounded_fields() {
     let implementation = include_str!("../src/runtime/observability.rs");
-    let datastore_macro = include_str!("../../buzz-datastore-tracing/src/lib.rs");
+    let datastore_macro = include_str!("../../colmenis-datastore-tracing/src/lib.rs");
     let instrumentation = format!("{implementation}\n{datastore_macro}");
 
     for forbidden in [
@@ -46,7 +46,7 @@ fn database_metrics_and_slow_logs_exclude_sensitive_or_unbounded_fields() {
         .expect("event-keyed locks must have one observer")
         .1;
     assert!(
-        event_lock_observer.contains("buzz_core::kind::registered_kind_label(kind)"),
+        event_lock_observer.contains("colmenis_core::kind::registered_kind_label(kind)"),
         "the kind label must come from the kind registry"
     );
     for outside in [before_lock_observer, after_lock_observer, datastore_macro] {
@@ -122,7 +122,7 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
     assert!(!observability.contains("AtomicU64"));
     assert!(!observability.contains("DbOperation::Other"));
     assert!(!observability.contains("\"other\""));
-    assert!(!observability.contains("buzz_db_pool_acquire_timeouts_total"));
+    assert!(!observability.contains("colmenis_db_pool_acquire_timeouts_total"));
     assert!(!observability.contains("\"result\" =>"));
     let legacy_transaction = observability
         .split_once("pub(crate) async fn begin_transaction(")
@@ -195,7 +195,7 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
     assert!(soft_delete_discovery.contains("begin_community_event_write_transaction("));
     assert!(soft_delete_discovery.contains("execute(tx.conn())"));
 
-    let side_effects = include_str!("../../buzz-relay/src/handlers/side_effects.rs");
+    let side_effects = include_str!("../../colmenis-relay/src/handlers/side_effects.rs");
     // The DM visibility snapshot reads its prior version in its write transaction.
     let dm_snapshot = side_effects
         .split_once("async fn write_dm_visibility_snapshot(")
@@ -204,8 +204,8 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
         .split_once("\n}\n")
         .expect("the DM snapshot writer must end")
         .0;
-    assert!(dm_snapshot.contains("tx: &mut buzz_db::AdmittedTx"));
-    assert!(dm_snapshot.contains("buzz_db::dm::lock_dm_visibility(tx,"));
+    assert!(dm_snapshot.contains("tx: &mut colmenis_db::AdmittedTx"));
+    assert!(dm_snapshot.contains("colmenis_db::dm::lock_dm_visibility(tx,"));
     assert!(side_effects.contains("query_events_for_bootstrap"));
     assert!(side_effects.contains(".list_channels_for_bootstrap("));
 
@@ -333,19 +333,19 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
         .0;
     assert!(huddle_link.contains("acquire_writer(pool, operation)"));
     assert!(event.contains("pub async fn huddle_started_link_exists_for_event_write("));
-    let ingest = include_str!("../../buzz-relay/src/handlers/ingest.rs");
+    let ingest = include_str!("../../colmenis-relay/src/handlers/ingest.rs");
     assert!(ingest.contains(".huddle_started_link_exists_for_event_write("));
-    let audio = include_str!("../../buzz-relay/src/audio/handler.rs");
+    let audio = include_str!("../../colmenis-relay/src/audio/handler.rs");
     assert!(audio.contains(".huddle_started_link_exists("));
 
-    let workflow_sink = include_str!("../../buzz-relay/src/workflow_sink.rs");
+    let workflow_sink = include_str!("../../colmenis-relay/src/workflow_sink.rs");
     assert!(workflow_sink.contains(".get_members_for_event_write("));
     assert!(workflow_sink.contains(".get_users_bulk_for_event_write("));
 
     for write_caller in [
-        include_str!("../../buzz-relay/src/handlers/side_effects.rs"),
-        include_str!("../../buzz-relay/src/handlers/ingest.rs"),
-        include_str!("../../buzz-relay/src/handlers/command_executor.rs"),
+        include_str!("../../colmenis-relay/src/handlers/side_effects.rs"),
+        include_str!("../../colmenis-relay/src/handlers/ingest.rs"),
+        include_str!("../../colmenis-relay/src/handlers/command_executor.rs"),
         workflow_sink,
     ] {
         assert!(!write_caller.contains(".get_channel("));
@@ -467,10 +467,10 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
     assert!(!archived_identity_production.contains("fetch_all(pool)"));
     assert!(!archived_identity_production.contains("execute(pool)"));
 
-    let relay_main = include_str!("../../buzz-relay/src/main.rs");
+    let relay_main = include_str!("../../colmenis-relay/src/main.rs");
     assert!(relay_main.contains("pool_state.db.refresh_pool_waiter_metrics();"));
     assert!(relay_main.contains("ensure_deployment_community(&db,"));
-    let provisioning = include_str!("../../buzz-relay/src/handlers/community_provisioning.rs");
+    let provisioning = include_str!("../../colmenis-relay/src/handlers/community_provisioning.rs");
     assert!(provisioning.contains(".ensure_configured_community_for_bootstrap("));
 
     let runtime = include_str!("../src/runtime/mod.rs");
@@ -596,7 +596,7 @@ fn p0_pool_acquisitions_use_typed_operation_pairs_without_other() {
         .expect("authorization owner write must precede policy reads")
         .0;
     assert!(set_owner_authorization.contains("WriterOperation::Authorization"));
-    let relay_api = include_str!("../../buzz-relay/src/api/mod.rs");
+    let relay_api = include_str!("../../colmenis-relay/src/api/mod.rs");
     assert!(relay_api.contains(".ensure_user_for_authorization("));
     assert!(relay_api.contains(".set_agent_owner_for_authorization("));
 
@@ -1355,13 +1355,13 @@ fn serving_table_policy_skips_standalone_test_modules() {
 fn serving_table_writes_expose_syntactic_chokepoint_or_guarded_tx_routes() {
     use std::path::Path;
 
-    // `buzz-relay` is scanned too: relay code reaches fenced tables only through
-    // `buzz-db` helpers, and a direct relay write must meet the same rule.
+    // `colmenis-relay` is scanned too: relay code reaches fenced tables only through
+    // `colmenis-db` helpers, and a direct relay write must meet the same rule.
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut checked_guarded_files = 0usize;
     for (crate_name, src_root) in [
-        ("buzz-db", manifest.join("src")),
-        ("buzz-relay", manifest.join("../buzz-relay/src")),
+        ("colmenis-db", manifest.join("src")),
+        ("colmenis-relay", manifest.join("../colmenis-relay/src")),
     ] {
         let mut files = Vec::new();
         collect_production_rs_files(&src_root, &mut files);
@@ -1979,7 +1979,7 @@ fn every_production_event_insert_runs_the_follow_up_hook() {
         "production `INSERT INTO events` writers must call `event_follow_up` because no \
          trigger does the push enqueue or channel TTL refresh: {violations:?}"
     );
-    // The seven writers at the time of BUZZ-176. A lower count means the scan
+    // The seven writers at the time of COLMENIS-176. A lower count means the scan
     // stopped seeing a writer, not that one was removed safely.
     assert!(
         hooked_writers >= 7,
@@ -2267,15 +2267,15 @@ fn every_production_event_insert_names_d_tag() {
 fn every_search_hydrator_preserves_the_exact_hit_timestamp() {
     for (source, path) in [
         (
-            include_str!("../../buzz-relay/src/handlers/req.rs"),
+            include_str!("../../colmenis-relay/src/handlers/req.rs"),
             "req_search_hydrate",
         ),
         (
-            include_str!("../../buzz-relay/src/api/bridge.rs"),
+            include_str!("../../colmenis-relay/src/api/bridge.rs"),
             "bridge_search_hydrate",
         ),
         (
-            include_str!("../../buzz-relay/src/api/profiles.rs"),
+            include_str!("../../colmenis-relay/src/api/profiles.rs"),
             "profile_search_hydrate",
         ),
     ] {
@@ -2955,7 +2955,7 @@ pub(crate) async fn write_nip43_membership_snapshot(tx: &mut AdmittedTx) {
 
 #[test]
 fn event_floor_policy_fails_closed_on_sql_it_cannot_attribute() {
-    let dir = std::env::temp_dir().join(format!("buzz-floor-policy-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("colmenis-floor-policy-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).expect("fixture dir");
     std::fs::write(
         dir.join("insert_event.sql"),
@@ -2966,7 +2966,7 @@ fn event_floor_policy_fails_closed_on_sql_it_cannot_attribute() {
     let path = dir.join("writer.rs");
     let source = r##"
 const LEADING_INSERT: &str = "INSERT INTO events (id) VALUES ($1)";
-const USER_AGENT: &str = concat!("buzz-agent/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("colmenis-agent/", env!("CARGO_PKG_VERSION"));
 static NOTES: &str = include_str!("notes.md");
 async fn joined_insert(tx: &mut AdmittedTx) {
     sqlx::query(concat!("INSERT INTO ", "events (id) VALUES ($1)"));
@@ -3148,7 +3148,7 @@ fn every_production_channel_event_insert_checks_the_floor_and_never_rewrites_it(
         .parent()
         .expect("crates root");
     assert!(
-        files.contains(&crates_root.join("buzz-relay/src/state.rs")),
+        files.contains(&crates_root.join("colmenis-relay/src/state.rs")),
         "floor policy must scan the workspace, including relay writers"
     );
     let mut guarded_writers = 0;
@@ -3201,7 +3201,7 @@ fn event_floor_guard_uses_the_database_statement_clock_and_shared_floor() {
 #[test]
 fn admin_seed_refuses_remote_database_before_invoking_psql() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("buzz-seed-policy-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("colmenis-seed-policy-{}", uuid::Uuid::new_v4()));
     let scripts = root.join("scripts");
     std::fs::create_dir_all(&scripts).expect("scratch scripts directory");
     let script = scripts.join("seed-admin-dashboard.sh");
@@ -3239,7 +3239,7 @@ fn admin_seed_refuses_remote_database_before_invoking_psql() {
     // Control: a local host with a plain database name reaches psql, so the
     // refusals below come from the guard rather than an unrunnable fixture.
     // It must also pass -X so a psqlrc cannot \connect after the guard.
-    let (_, control_args) = run("localhost", "", "", "buzz");
+    let (_, control_args) = run("localhost", "", "", "colmenis");
     let cases = [
         ("remote host", "shared-db.example.invalid", "", "", ""),
         ("address override", "localhost", "192.0.2.1", "", ""),
@@ -3263,28 +3263,28 @@ fn admin_seed_refuses_remote_database_before_invoking_psql() {
             "localhost",
             "",
             "",
-            "postgresql://buzz@shared-db.example.invalid/buzz",
+            "postgresql://colmenis@shared-db.example.invalid/colmenis",
         ),
         (
             "short database URI",
             "localhost",
             "",
             "",
-            "postgres://shared-db.example.invalid/buzz",
+            "postgres://shared-db.example.invalid/colmenis",
         ),
         (
             "database key/value host",
             "localhost",
             "",
             "",
-            "host=shared-db.example.invalid dbname=buzz",
+            "host=shared-db.example.invalid dbname=colmenis",
         ),
         (
             "database key/value hostaddr",
             "localhost",
             "",
             "",
-            "hostaddr=192.0.2.1 dbname=buzz",
+            "hostaddr=192.0.2.1 dbname=colmenis",
         ),
         (
             "database key/value service",
@@ -3324,7 +3324,7 @@ const SINGLE_TABLE_GUARD_TABLES: [&str; 5] = [
     "community_deletion_approvals",
     "community_deletion_manifest_keys",
 ];
-const DELETION_STORE_PATH: &str = "buzz-db/src/store/deletion.rs";
+const DELETION_STORE_PATH: &str = "colmenis-db/src/store/deletion.rs";
 
 /// The text after each occurrence of `marker` that sits on identifier
 /// boundaries, so `on conflict` matches before a space or `(` alike.
@@ -3847,7 +3847,7 @@ fn single_table_policy_rejects_community_lifecycle_bypasses() {
         .is_empty());
         assert_eq!(
             single_table_guard_violations(
-                "buzz-relay/src/bypass.rs",
+                "colmenis-relay/src/bypass.rs",
                 &transition,
                 &mut Default::default()
             )
@@ -3954,7 +3954,7 @@ fn single_table_policy_rejects_unguarded_manifest_writers() {
         .is_empty());
         assert_eq!(
             single_table_guard_violations(
-                "buzz-relay/src/bypass.rs",
+                "colmenis-relay/src/bypass.rs",
                 &guarded,
                 &mut Default::default()
             )
@@ -4026,8 +4026,12 @@ fn single_table_policy_holds_the_manifest_stamp_to_plain_conjuncts() {
         1
     );
     assert_eq!(
-        single_table_guard_violations("buzz-relay/src/bypass.rs", stamp, &mut Default::default())
-            .len(),
+        single_table_guard_violations(
+            "colmenis-relay/src/bypass.rs",
+            stamp,
+            &mut Default::default()
+        )
+        .len(),
         1
     );
 }

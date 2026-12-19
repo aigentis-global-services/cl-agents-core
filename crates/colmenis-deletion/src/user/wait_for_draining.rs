@@ -1,13 +1,13 @@
 //! Read-only observation of current upload tickets.
 
 use anyhow::Result;
-use buzz_db::{deletion::MediaUploadActivity, Db, DbConfig};
+use colmenis_db::{deletion::MediaUploadActivity, Db, DbConfig};
 
 /// Inspect media upload activity without waiting, polling, or deleting data.
 #[derive(Debug, clap::Args)]
 pub struct Args {
     /// Human public key (hex or npub); includes community-scoped owned agents.
-    #[arg(long, value_parser = buzz_db::user_deletion::normalize_user_deletion_pubkey)]
+    #[arg(long, value_parser = colmenis_db::user_deletion::normalize_user_deletion_pubkey)]
     pub pubkey: String,
 }
 
@@ -27,7 +27,7 @@ pub struct MediaDrainReport {
 }
 
 pub(super) async fn observe(db: &Db, pubkey: &str) -> Result<MediaDrainReport> {
-    let pubkey = buzz_db::user_deletion::normalize_user_deletion_pubkey(pubkey)?;
+    let pubkey = colmenis_db::user_deletion::normalize_user_deletion_pubkey(pubkey)?;
     let (activity, truncated) = db
         .deletion_store()
         .user_media_upload_activity(&pubkey)

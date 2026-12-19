@@ -197,7 +197,7 @@ impl Drop for TempFile {
 
 /// Write `content` to a fresh file that lives as long as the returned guard.
 fn temp_file(content: &str) -> TempFile {
-    let path = std::env::temp_dir().join(format!("buzz-fcm-test-{}", uuid::Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("colmenis-fcm-test-{}", uuid::Uuid::new_v4()));
     std::fs::write(&path, content).unwrap();
     TempFile(path)
 }
@@ -493,7 +493,8 @@ async fn each_hop_failure_is_classified_rejected_or_unavailable() {
 async fn an_unreadable_aws_token_file_is_rejected_not_retried() {
     let fake = new_fake();
     let base = serve_fake(&fake).await;
-    let missing = std::env::temp_dir().join(format!("buzz-fcm-missing-{}", uuid::Uuid::new_v4()));
+    let missing =
+        std::env::temp_dir().join(format!("colmenis-fcm-missing-{}", uuid::Uuid::new_v4()));
     let transport = federated(&base, pod_env(&base, &missing), || NOW).unwrap();
     assert_eq!(
         transport.tokens.access_token().await.err(),

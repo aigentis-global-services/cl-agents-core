@@ -9,15 +9,15 @@
 //!
 //! | Variable | Required | Description |
 //! |---|---|---|
-//! | `BUZZ_NIP_FI_MODE` | No | `off` (default), `shadow`, `enforce`, or `deny_protected`. `shadow` requires everything `enforce` does. |
-//! | `BUZZ_NIP_FI_ISSUERS` | If enforce | JSON array of issuer configs (see [`IssuerEnvConfig`]). |
-//! | `BUZZ_NIP_FI_COMMUNITIES` | If enforce | JSON array mapping each community's canonical URI to its authorized issuers (see [`CommunityEnvConfig`]). |
-//! | `BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS` | If enforce | Per-partition limit on session lifetime. |
-//! | `BUZZ_NIP_FI_ENFORCE_PERCENT` | No | Integer 0-100 (default 0), validated in every mode. In `shadow`, communities whose stable [`rollout_bucket`] is below it are required as if stored Required. |
-//! | `BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS` | No | `true` lets an enforce pod honor disconnects accepted by shadow pods, for the deploy that switches shadow → enforce. Default `false`; rejected unless the mode is `enforce`. |
-//! | `BUZZ_NIP_FI_PROVISION_BINDING` | No | JSON `{"host_suffix", "authorized_issuers"}` binding communities created one label under the suffix; read in every mode (see [`buzz_auth::ProvisionBindingPolicy`]). |
+//! | `COLMENIS_NIP_FI_MODE` | No | `off` (default), `shadow`, `enforce`, or `deny_protected`. `shadow` requires everything `enforce` does. |
+//! | `COLMENIS_NIP_FI_ISSUERS` | If enforce | JSON array of issuer configs (see [`IssuerEnvConfig`]). |
+//! | `COLMENIS_NIP_FI_COMMUNITIES` | If enforce | JSON array mapping each community's canonical URI to its authorized issuers (see [`CommunityEnvConfig`]). |
+//! | `COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS` | If enforce | Per-partition limit on session lifetime. |
+//! | `COLMENIS_NIP_FI_ENFORCE_PERCENT` | No | Integer 0-100 (default 0), validated in every mode. In `shadow`, communities whose stable [`rollout_bucket`] is below it are required as if stored Required. |
+//! | `COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS` | No | `true` lets an enforce pod honor disconnects accepted by shadow pods, for the deploy that switches shadow → enforce. Default `false`; rejected unless the mode is `enforce`. |
+//! | `COLMENIS_NIP_FI_PROVISION_BINDING` | No | JSON `{"host_suffix", "authorized_issuers"}` binding communities created one label under the suffix; read in every mode (see [`colmenis_auth::ProvisionBindingPolicy`]). |
 //!
-//! Each `BUZZ_NIP_FI_ISSUERS` entry also carries the S4 command-API fields.
+//! Each `COLMENIS_NIP_FI_ISSUERS` entry also carries the S4 command-API fields.
 //! Enforce-mode startup fails if any issuer lacks the required ones:
 //!
 //! | Field | Required | Constraint |
@@ -30,20 +30,20 @@
 //! the issuer JSON array), not a relay-level env var. A relay-level duplicate that could
 //! disagree with the enforced per-issuer value was removed in this PR.
 //!
-//! Absent or empty `BUZZ_NIP_FI_MODE` defaults to `off`, keeping the relay
+//! Absent or empty `COLMENIS_NIP_FI_MODE` defaults to `off`, keeping the relay
 //! backward-compatible until an operator explicitly enables enforcement.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use buzz_auth::nip_fi::provision::canonical_authority;
-use buzz_auth::{
+use colmenis_auth::nip_fi::provision::canonical_authority;
+use colmenis_auth::{
     validate_nip_fi_config, CommunityBinding, FreshnessClass, IssuerJwksConfig, IssuerPolicy,
     IssuerPolicyError, IssuerRegistry, JwksSourceContract, NipFiMode, NipFiStartupError,
     TokenClass,
 };
-use buzz_core::tenant::normalize_host;
+use colmenis_core::tenant::normalize_host;
 use jsonwebtoken::Algorithm;
 
 use crate::config::ConfigError;
@@ -53,7 +53,7 @@ const MAX_CONNECTION_LIFETIME_SECS: u64 = 30 * 24 * 3600;
 
 // ── Per-issuer JSON config shape ─────────────────────────────────────────────
 
-/// One entry in the `BUZZ_NIP_FI_ISSUERS` JSON array.
+/// One entry in the `COLMENIS_NIP_FI_ISSUERS` JSON array.
 ///
 /// **Example** (one issuer, `nip-fi+jwt` dedicated assertions):
 /// ```json
@@ -92,13 +92,13 @@ const MAX_CONNECTION_LIFETIME_SECS: u64 = 30 * 24 * 3600;
 ///   "jwks_transport": "mesh" }
 /// ```
 /// The `require_attested_key` field is not part of this schema; S2 removed it
-/// from buzz-auth. S3 enforces key pairing structurally for every issuer.
+/// from colmenis-auth. S3 enforces key pairing structurally for every issuer.
 #[derive(Debug, serde::Deserialize)]
 pub(super) struct IssuerEnvConfig {
     /// Exact `iss` value.
     pub issuer: String,
     /// One or more accepted `aud` values for S4 command JWTs. Assertion `aud`
-    /// is the community's canonical URI from `BUZZ_NIP_FI_COMMUNITIES`.
+    /// is the community's canonical URI from `COLMENIS_NIP_FI_COMMUNITIES`.
     pub command_audiences: Vec<String>,
     /// Removed field. Present only so a stale config fails loudly instead of
     /// being silently ignored.
@@ -169,7 +169,7 @@ pub(super) enum JwksTransportEnvConfig {
     Mesh,
 }
 
-/// One entry in the `BUZZ_NIP_FI_COMMUNITIES` JSON array.
+/// One entry in the `COLMENIS_NIP_FI_COMMUNITIES` JSON array.
 ///
 /// ```json
 /// [{ "canonical_uri": "https://acme.relay.example",
@@ -234,7 +234,7 @@ impl NipFiCommunities {
             {
                 return Err(format!(
                     "community at index {idx}: authorized issuer at index {i} \
-                     is not configured in BUZZ_NIP_FI_ISSUERS"
+                     is not configured in COLMENIS_NIP_FI_ISSUERS"
                 ));
             }
             let binding = CommunityBinding::new(entry.canonical_uri, entry.authorized_issuers)
@@ -261,11 +261,12 @@ impl NipFiCommunities {
     }
 }
 
-/// Parse `BUZZ_NIP_FI_PROVISION_BINDING`, independent of `BUZZ_NIP_FI_MODE`.
-/// [`buzz_auth::ProvisionBindingPolicy::from_env`] also refuses a suffix that
-/// covers a `BUZZ_NIP_FI_COMMUNITIES` host, for `buzz-admin` too.
-pub fn parse_provision_binding() -> Result<Option<buzz_auth::ProvisionBindingPolicy>, ConfigError> {
-    buzz_auth::ProvisionBindingPolicy::from_env()
+/// Parse `COLMENIS_NIP_FI_PROVISION_BINDING`, independent of `COLMENIS_NIP_FI_MODE`.
+/// [`colmenis_auth::ProvisionBindingPolicy::from_env`] also refuses a suffix that
+/// covers a `COLMENIS_NIP_FI_COMMUNITIES` host, for `colmenis-admin` too.
+pub fn parse_provision_binding(
+) -> Result<Option<colmenis_auth::ProvisionBindingPolicy>, ConfigError> {
+    colmenis_auth::ProvisionBindingPolicy::from_env()
         .map_err(|e| ConfigError::InvalidValue(e.to_string()))
 }
 
@@ -278,9 +279,9 @@ pub fn parse_provision_binding() -> Result<Option<buzz_auth::ProvisionBindingPol
 /// session-lifetime bound.
 #[derive(Debug, Clone)]
 pub struct NipFiRelayConfig {
-    /// The enforcement mode selected by `BUZZ_NIP_FI_MODE`.
+    /// The enforcement mode selected by `COLMENIS_NIP_FI_MODE`.
     pub mode: NipFiMode,
-    /// Where community bindings come from (`BUZZ_NIP_FI_COMMUNITY_SOURCE`).
+    /// Where community bindings come from (`COLMENIS_NIP_FI_COMMUNITY_SOURCE`).
     pub source: CommunitySource,
     /// Validated per-issuer assertion-policy registry.
     pub registry: IssuerRegistry,
@@ -296,10 +297,10 @@ pub struct NipFiRelayConfig {
     /// Empty when mode is Off/DenyProtected.
     pub command_configs: Vec<(String, crate::api::nip_fi::CommandIssuerEnvConfig)>,
     /// Output-only publication policies; independent of authorization capabilities.
-    pub profile_policies: Vec<buzz_db::verified_profiles::ProfilePolicy>,
-    /// `BUZZ_NIP_FI_ENFORCE_PERCENT`: share of communities required in shadow.
+    pub profile_policies: Vec<colmenis_db::verified_profiles::ProfilePolicy>,
+    /// `COLMENIS_NIP_FI_ENFORCE_PERCENT`: share of communities required in shadow.
     pub enforce_percent: u8,
-    /// `BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS`: an enforce pod also receives
+    /// `COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS`: an enforce pod also receives
     /// and restores disconnects accepted by shadow pods.  Enforce mode only.
     pub accept_shadow_disconnects: bool,
 }
@@ -307,28 +308,28 @@ pub struct NipFiRelayConfig {
 impl NipFiRelayConfig {
     /// Parse NIP-FI relay configuration from the process environment.
     ///
-    /// Returns `Err` when `BUZZ_NIP_FI_MODE=enforce` but required config is
+    /// Returns `Err` when `COLMENIS_NIP_FI_MODE=enforce` but required config is
     /// missing or invalid (fail-closed: no token is accepted until this passes).
     pub fn from_env() -> Result<Self, ConfigError> {
         let mode = parse_mode()?;
         let enforce_percent = parse_enforce_percent()?;
         let accept_shadow_disconnects =
-            crate::config::parse_bool("BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS", false)?;
+            crate::config::parse_bool("COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS", false)?;
         if accept_shadow_disconnects && mode != NipFiMode::Enforce {
             return Err(ConfigError::InvalidValue(
-                "BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS requires BUZZ_NIP_FI_MODE=enforce"
+                "COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS requires COLMENIS_NIP_FI_MODE=enforce"
                     .to_string(),
             ));
         }
         let source = parse_community_source()?;
         if source == CommunitySource::Database
-            && !std::env::var("BUZZ_NIP_FI_COMMUNITIES")
+            && !std::env::var("COLMENIS_NIP_FI_COMMUNITIES")
                 .unwrap_or_default()
                 .trim()
                 .is_empty()
         {
             return Err(ConfigError::InvalidValue(
-                "BUZZ_NIP_FI_COMMUNITY_SOURCE=database but BUZZ_NIP_FI_COMMUNITIES is set; \
+                "COLMENIS_NIP_FI_COMMUNITY_SOURCE=database but COLMENIS_NIP_FI_COMMUNITIES is set; \
                  database-sourced communities are read from community_nip_fi_issuers"
                     .to_string(),
             ));
@@ -353,15 +354,15 @@ impl NipFiRelayConfig {
         }
 
         // Enforce and Shadow: all fields required.
-        let issuers_json = std::env::var("BUZZ_NIP_FI_ISSUERS").map_err(|_| {
+        let issuers_json = std::env::var("COLMENIS_NIP_FI_ISSUERS").map_err(|_| {
             mode_requires(
                 mode,
-                "BUZZ_NIP_FI_ISSUERS is not set; set it to a JSON array of issuer configs",
+                "COLMENIS_NIP_FI_ISSUERS is not set; set it to a JSON array of issuer configs",
             )
         })?;
         if issuers_json.trim().is_empty() {
             return Err(ConfigError::InvalidValue(
-                "BUZZ_NIP_FI_ISSUERS must not be empty in enforce mode".to_string(),
+                "COLMENIS_NIP_FI_ISSUERS must not be empty in enforce mode".to_string(),
             ));
         }
 
@@ -371,7 +372,7 @@ impl NipFiRelayConfig {
                 // include the unexpected field value verbatim (issuer URLs, etc).
                 // Use classify() and positional info only.  [NIP-FI.md:777-779]
                 ConfigError::InvalidValue(format!(
-                    "BUZZ_NIP_FI_ISSUERS is not valid JSON: {:?} at line {} column {}",
+                    "COLMENIS_NIP_FI_ISSUERS is not valid JSON: {:?} at line {} column {}",
                     e.classify(),
                     e.line(),
                     e.column(),
@@ -380,18 +381,19 @@ impl NipFiRelayConfig {
 
         if issuer_entries.is_empty() {
             return Err(ConfigError::InvalidValue(
-                "BUZZ_NIP_FI_ISSUERS must contain at least one issuer in enforce mode".to_string(),
+                "COLMENIS_NIP_FI_ISSUERS must contain at least one issuer in enforce mode"
+                    .to_string(),
             ));
         }
 
-        // `BUZZ_NIP_FI_MAXIMUM_ASSERTION_AGE_SECS` is intentionally NOT parsed
+        // `COLMENIS_NIP_FI_MAXIMUM_ASSERTION_AGE_SECS` is intentionally NOT parsed
         // here. The authoritative `maximum_assertion_age` comes from each issuer's
         // JSON config entry (field `maximum_assertion_age_seconds`). A relay-level
         // duplicate that could disagree with the per-issuer value is a config-drift
         // trap — removed in this PR.
 
         let max_connection_lifetime_secs = match parse_u64_bounded(
-            "BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS",
+            "COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS",
             1,
             MAX_CONNECTION_LIFETIME_SECS,
         )? {
@@ -400,7 +402,7 @@ impl NipFiRelayConfig {
             None => {
                 return Err(mode_requires(
                     mode,
-                    "BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS is not set; \
+                    "COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS is not set; \
                      every enforce deployment must configure a positive finite value",
                 ))
             }
@@ -416,7 +418,7 @@ impl NipFiRelayConfig {
                 ConfigError::InvalidValue(format!(
                     // issuer_idx is a non-identifying diagnostic code.
                     // Raw `iss` is excluded per NIP-FI.md:777-779.
-                    "BUZZ_NIP_FI_ISSUERS: issuer at index {issuer_idx}: {e}"
+                    "COLMENIS_NIP_FI_ISSUERS: issuer at index {issuer_idx}: {e}"
                 ))
             })?;
             let refresh = entry.verified_at_refresh_seconds.unwrap_or(3600);
@@ -430,12 +432,12 @@ impl NipFiRelayConfig {
                 .as_ref()
                 .filter(|label| {
                     entry.public_profile
-                        && buzz_auth::nip_fi::public_profile::valid_display_name(label)
+                        && colmenis_auth::nip_fi::public_profile::valid_display_name(label)
                         && !label.contains("://")
                         && *label != &entry.issuer
                 })
                 .cloned();
-            profile_policies.push(buzz_db::verified_profiles::ProfilePolicy {
+            profile_policies.push(colmenis_db::verified_profiles::ProfilePolicy {
                 issuer: entry.issuer.clone(),
                 label,
                 refresh_seconds: i64::from(refresh),
@@ -449,14 +451,14 @@ impl NipFiRelayConfig {
                 // Malformed S4 fields in enforce mode must reject startup.
                 if principals.is_empty() {
                     return Err(ConfigError::InvalidValue(format!(
-                        "BUZZ_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
+                        "COLMENIS_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
                          maximum_command_age_seconds is set but authorized_principals is \
                          absent or empty — command API requires at least one authorized principal"
                     )));
                 }
                 if cmd_age == 0 || cmd_age > 60 {
                     return Err(ConfigError::InvalidValue(format!(
-                        "BUZZ_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
+                        "COLMENIS_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
                          maximum_command_age_seconds must be in [1, 60]; got {cmd_age}"
                     )));
                 }
@@ -465,7 +467,7 @@ impl NipFiRelayConfig {
                     .unwrap_or(crate::api::nip_fi::DEFAULT_DENY_SET_CAPACITY);
                 if capacity == 0 {
                     return Err(ConfigError::InvalidValue(format!(
-                        "BUZZ_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
+                        "COLMENIS_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
                          deny_set_capacity must be positive (non-zero)"
                     )));
                 }
@@ -497,14 +499,14 @@ impl NipFiRelayConfig {
                 // error feedback before the all-or-nothing rejection fires.
                 if entry.authorized_principals.is_some() {
                     return Err(ConfigError::InvalidValue(format!(
-                        "BUZZ_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
+                        "COLMENIS_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
                          authorized_principals is set but maximum_command_age_seconds is absent — \
                          S4 command API requires maximum_command_age_seconds"
                     )));
                 }
                 if entry.deny_set_capacity.is_some() {
                     return Err(ConfigError::InvalidValue(format!(
-                        "BUZZ_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
+                        "COLMENIS_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
                          deny_set_capacity is set but maximum_command_age_seconds is absent — \
                          S4 command API requires maximum_command_age_seconds"
                     )));
@@ -512,11 +514,11 @@ impl NipFiRelayConfig {
                 // No orphan fields: reject because enforce mode requires every issuer
                 // to be command-capable (NIP-FI.md:405-409).
                 return Err(ConfigError::InvalidValue(format!(
-                    "BUZZ_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
+                    "COLMENIS_NIP_FI_ISSUERS: issuer [index {issuer_idx}]: \
                      maximum_command_age_seconds is required in enforce mode — \
                      every configured issuer must be command-capable. \
                      Add maximum_command_age_seconds and authorized_principals, \
-                     or remove this issuer from BUZZ_NIP_FI_ISSUERS"
+                     or remove this issuer from COLMENIS_NIP_FI_ISSUERS"
                 )));
             }
         }
@@ -531,8 +533,8 @@ impl NipFiRelayConfig {
                 for (issuer_idx, policy) in policies.iter().enumerate() {
                     if !communities.authorizes_anywhere(policy.issuer()) {
                         return Err(ConfigError::InvalidValue(format!(
-                            "BUZZ_NIP_FI_ISSUERS: issuer at index {issuer_idx} is not \
-                             authorized by any community in BUZZ_NIP_FI_COMMUNITIES"
+                            "COLMENIS_NIP_FI_ISSUERS: issuer at index {issuer_idx} is not \
+                             authorized by any community in COLMENIS_NIP_FI_COMMUNITIES"
                         )));
                     }
                 }
@@ -546,7 +548,7 @@ impl NipFiRelayConfig {
             registry.insert(policy);
         }
 
-        // Delegate final validation to buzz-auth startup gate.
+        // Delegate final validation to colmenis-auth startup gate.
         // The database source validates the registry in every mode, since
         // creation paths bind against it even while admission is off.
         let validation_mode = match source {
@@ -572,29 +574,29 @@ impl NipFiRelayConfig {
     }
 }
 
-/// Parse and validate `BUZZ_NIP_FI_COMMUNITIES` against `registry`.
+/// Parse and validate `COLMENIS_NIP_FI_COMMUNITIES` against `registry`.
 fn parse_communities(
     mode: NipFiMode,
     configured: &BTreeSet<&str>,
 ) -> Result<NipFiCommunities, ConfigError> {
-    let raw = std::env::var("BUZZ_NIP_FI_COMMUNITIES").unwrap_or_default();
+    let raw = std::env::var("COLMENIS_NIP_FI_COMMUNITIES").unwrap_or_default();
     if raw.trim().is_empty() {
         return Err(mode_requires(
             mode,
-            "BUZZ_NIP_FI_COMMUNITIES is not set; \
+            "COLMENIS_NIP_FI_COMMUNITIES is not set; \
              set it to a JSON array of {canonical_uri, authorized_issuers}",
         ));
     }
     let entries: Vec<CommunityEnvConfig> = serde_json::from_str(&raw).map_err(|e| {
         ConfigError::InvalidValue(format!(
-            "BUZZ_NIP_FI_COMMUNITIES is not valid JSON: {:?} at line {} column {}",
+            "COLMENIS_NIP_FI_COMMUNITIES is not valid JSON: {:?} at line {} column {}",
             e.classify(),
             e.line(),
             e.column(),
         ))
     })?;
     NipFiCommunities::from_entries(entries, configured)
-        .map_err(|e| ConfigError::InvalidValue(format!("BUZZ_NIP_FI_COMMUNITIES: {e}")))
+        .map_err(|e| ConfigError::InvalidValue(format!("COLMENIS_NIP_FI_COMMUNITIES: {e}")))
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -602,7 +604,7 @@ fn parse_communities(
 /// Where the Host → community bindings come from.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CommunitySource {
-    /// The static `BUZZ_NIP_FI_COMMUNITIES` map (the default).
+    /// The static `COLMENIS_NIP_FI_COMMUNITIES` map (the default).
     #[default]
     Env,
     /// The `community_nip_fi_issuers` table, via the snapshot resolver.
@@ -610,7 +612,7 @@ pub enum CommunitySource {
 }
 
 fn parse_community_source() -> Result<CommunitySource, ConfigError> {
-    match std::env::var("BUZZ_NIP_FI_COMMUNITY_SOURCE")
+    match std::env::var("COLMENIS_NIP_FI_COMMUNITY_SOURCE")
         .ok()
         .as_deref()
         .map(str::trim)
@@ -618,13 +620,13 @@ fn parse_community_source() -> Result<CommunitySource, ConfigError> {
         None | Some("") | Some("env") => Ok(CommunitySource::Env),
         Some("database") => Ok(CommunitySource::Database),
         Some(other) => Err(ConfigError::InvalidValue(format!(
-            "BUZZ_NIP_FI_COMMUNITY_SOURCE must be \"env\" or \"database\"; got {other:?}"
+            "COLMENIS_NIP_FI_COMMUNITY_SOURCE must be \"env\" or \"database\"; got {other:?}"
         ))),
     }
 }
 
 fn parse_mode() -> Result<NipFiMode, ConfigError> {
-    match std::env::var("BUZZ_NIP_FI_MODE")
+    match std::env::var("COLMENIS_NIP_FI_MODE")
         .ok()
         .as_deref()
         .map(str::trim)
@@ -634,28 +636,27 @@ fn parse_mode() -> Result<NipFiMode, ConfigError> {
         Some("deny_protected") => Ok(NipFiMode::DenyProtected),
         Some("shadow") => Ok(NipFiMode::Shadow),
         Some(other) => Err(ConfigError::InvalidValue(format!(
-            "BUZZ_NIP_FI_MODE must be \"enforce\", \"shadow\", \"deny_protected\", or \"off\"; \
+            "COLMENIS_NIP_FI_MODE must be \"enforce\", \"shadow\", \"deny_protected\", or \"off\"; \
              got {other:?}"
         ))),
     }
 }
 
 fn parse_enforce_percent() -> Result<u8, ConfigError> {
-    let raw = match std::env::var("BUZZ_NIP_FI_ENFORCE_PERCENT") {
-        Ok(raw) => raw,
-        Err(std::env::VarError::NotPresent) => String::new(),
-        Err(std::env::VarError::NotUnicode(_)) => {
-            return Err(ConfigError::InvalidValue(
-                "BUZZ_NIP_FI_ENFORCE_PERCENT must be an integer from 0 to 100; got non-UTF-8"
+    let raw =
+        match std::env::var("COLMENIS_NIP_FI_ENFORCE_PERCENT") {
+            Ok(raw) => raw,
+            Err(std::env::VarError::NotPresent) => String::new(),
+            Err(std::env::VarError::NotUnicode(_)) => return Err(ConfigError::InvalidValue(
+                "COLMENIS_NIP_FI_ENFORCE_PERCENT must be an integer from 0 to 100; got non-UTF-8"
                     .to_string(),
-            ))
-        }
-    };
+            )),
+        };
     match raw.trim() {
         "" => Ok(0),
         value => value.parse().ok().filter(|p| *p <= 100).ok_or_else(|| {
             ConfigError::InvalidValue(format!(
-                "BUZZ_NIP_FI_ENFORCE_PERCENT must be an integer from 0 to 100; got {value:?}"
+                "COLMENIS_NIP_FI_ENFORCE_PERCENT must be an integer from 0 to 100; got {value:?}"
             ))
         }),
     }
@@ -675,7 +676,7 @@ pub(crate) fn rollout_bucket(community_id: uuid::Uuid) -> u8 {
 
 impl NipFiRelayConfig {
     /// A community's requirement: stored Required, or, in shadow only, inside
-    /// the `BUZZ_NIP_FI_ENFORCE_PERCENT` cohort. Stored policy stays raw.
+    /// the `COLMENIS_NIP_FI_ENFORCE_PERCENT` cohort. Stored policy stays raw.
     pub(crate) fn policy_required(&self, community_id: uuid::Uuid, stored: bool) -> bool {
         stored || (self.mode.observes_only() && rollout_bucket(community_id) < self.enforce_percent)
     }
@@ -701,7 +702,7 @@ pub fn mode_name(mode: NipFiMode) -> &'static str {
 /// A missing-setting startup error naming the configured mode.
 fn mode_requires(mode: NipFiMode, missing: &str) -> ConfigError {
     let value = mode_name(mode);
-    ConfigError::InvalidValue(format!("BUZZ_NIP_FI_MODE={value} but {missing}"))
+    ConfigError::InvalidValue(format!("COLMENIS_NIP_FI_MODE={value} but {missing}"))
 }
 
 /// Parse an optional positive `u64` env var bounded to `[min_val, max_val]`.
@@ -757,7 +758,7 @@ fn build_issuer(entry: &IssuerEnvConfig) -> Result<(IssuerPolicy, IssuerJwksConf
     if entry.audiences {
         return Err("\"audiences\" was removed: list command-JWT audiences in \
              \"command_audiences\" and map assertion audiences per community in \
-             BUZZ_NIP_FI_COMMUNITIES"
+             COLMENIS_NIP_FI_COMMUNITIES"
             .to_string());
     }
     let algorithms: Vec<Algorithm> = entry
@@ -919,18 +920,18 @@ mod tests {
         }
     }
 
-    /// Set `BUZZ_NIP_FI_ISSUERS` to `json` and, when it parses, map one
+    /// Set `COLMENIS_NIP_FI_ISSUERS` to `json` and, when it parses, map one
     /// community authorizing every listed issuer.
     fn set_issuers(json: impl AsRef<std::ffi::OsStr>) {
         let json = json.as_ref();
-        std::env::set_var("BUZZ_NIP_FI_ISSUERS", json);
+        std::env::set_var("COLMENIS_NIP_FI_ISSUERS", json);
         let Ok(entries) = serde_json::from_str::<Vec<serde_json::Value>>(&json.to_string_lossy())
         else {
             return;
         };
         let issuers: Vec<_> = entries.iter().filter_map(|e| e.get("issuer")).collect();
         std::env::set_var(
-            "BUZZ_NIP_FI_COMMUNITIES",
+            "COLMENIS_NIP_FI_COMMUNITIES",
             serde_json::json!([{
                 "canonical_uri": "https://relay.test",
                 "authorized_issuers": issuers,
@@ -940,12 +941,12 @@ mod tests {
     }
 
     const NIP_FI_VARS: &[&str] = &[
-        "BUZZ_NIP_FI_MODE",
-        "BUZZ_NIP_FI_ISSUERS",
-        "BUZZ_NIP_FI_COMMUNITIES",
-        "BUZZ_NIP_FI_MAXIMUM_ASSERTION_AGE_SECS",
-        "BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS",
-        "BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS",
+        "COLMENIS_NIP_FI_MODE",
+        "COLMENIS_NIP_FI_ISSUERS",
+        "COLMENIS_NIP_FI_COMMUNITIES",
+        "COLMENIS_NIP_FI_MAXIMUM_ASSERTION_AGE_SECS",
+        "COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS",
+        "COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS",
     ];
 
     /// Same-process witness (plain libtest, not nextest): a fixture's
@@ -958,8 +959,8 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let env = EnvGuard::new(NIP_FI_VARS);
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::remove_var("BUZZ_NIP_FI_ISSUERS");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::remove_var("COLMENIS_NIP_FI_ISSUERS");
 
         let reader = std::thread::spawn(|| crate::config::Config::for_test().nip_fi.mode);
         let reader_id = reader.thread().id();
@@ -1068,14 +1069,14 @@ mod tests {
         let _guard = super::NIP_FI_ENV_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _env = EnvGuard::new(&["BUZZ_NIP_FI_MODE", "BUZZ_NIP_FI_ENFORCE_PERCENT"]);
+        let _env = EnvGuard::new(&["COLMENIS_NIP_FI_MODE", "COLMENIS_NIP_FI_ENFORCE_PERCENT"]);
         for mode in ["off", "deny_protected", "shadow", "enforce"] {
-            std::env::set_var("BUZZ_NIP_FI_MODE", mode);
+            std::env::set_var("COLMENIS_NIP_FI_MODE", mode);
             for value in ["101", "-1", "abc", "1.5"] {
-                std::env::set_var("BUZZ_NIP_FI_ENFORCE_PERCENT", value);
+                std::env::set_var("COLMENIS_NIP_FI_ENFORCE_PERCENT", value);
                 let err = NipFiRelayConfig::from_env().expect_err(value);
                 assert!(
-                    err.to_string().contains("BUZZ_NIP_FI_ENFORCE_PERCENT"),
+                    err.to_string().contains("COLMENIS_NIP_FI_ENFORCE_PERCENT"),
                     "{mode} {value}: {err}"
                 );
             }
@@ -1083,20 +1084,20 @@ mod tests {
         #[cfg(unix)]
         for mode in ["off", "deny_protected", "shadow", "enforce"] {
             use std::os::unix::ffi::OsStrExt;
-            std::env::set_var("BUZZ_NIP_FI_MODE", mode);
+            std::env::set_var("COLMENIS_NIP_FI_MODE", mode);
             std::env::set_var(
-                "BUZZ_NIP_FI_ENFORCE_PERCENT",
+                "COLMENIS_NIP_FI_ENFORCE_PERCENT",
                 std::ffi::OsStr::from_bytes(b"5\xff"),
             );
             let err = NipFiRelayConfig::from_env().expect_err(mode);
             assert!(
-                err.to_string().contains("BUZZ_NIP_FI_ENFORCE_PERCENT"),
+                err.to_string().contains("COLMENIS_NIP_FI_ENFORCE_PERCENT"),
                 "{mode}: {err}"
             );
         }
-        std::env::set_var("BUZZ_NIP_FI_MODE", "off");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "off");
         for (value, percent) in [("", 0), (" 100 ", 100), ("0", 0)] {
-            std::env::set_var("BUZZ_NIP_FI_ENFORCE_PERCENT", value);
+            std::env::set_var("COLMENIS_NIP_FI_ENFORCE_PERCENT", value);
             assert_eq!(
                 NipFiRelayConfig::from_env().unwrap().enforce_percent,
                 percent
@@ -1111,18 +1112,18 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
 
-        std::env::set_var("BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS", "true");
+        std::env::set_var("COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS", "true");
         for mode in ["off", "shadow", "deny_protected"] {
-            std::env::set_var("BUZZ_NIP_FI_MODE", mode);
+            std::env::set_var("COLMENIS_NIP_FI_MODE", mode);
             let err = NipFiRelayConfig::from_env().expect_err(mode);
             assert!(
                 err.to_string()
-                    .contains("BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS"),
+                    .contains("COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS"),
                 "{mode}: {err}"
             );
         }
-        std::env::set_var("BUZZ_NIP_FI_ACCEPT_SHADOW_DISCONNECTS", "false");
-        std::env::set_var("BUZZ_NIP_FI_MODE", "off");
+        std::env::set_var("COLMENIS_NIP_FI_ACCEPT_SHADOW_DISCONNECTS", "false");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "off");
         assert!(
             !NipFiRelayConfig::from_env()
                 .unwrap()
@@ -1138,7 +1139,7 @@ mod tests {
         let _env = EnvGuard::new(NIP_FI_VARS);
 
         // NipFiMode::Off is the default: no issuers, no age limit.
-        std::env::remove_var("BUZZ_NIP_FI_MODE");
+        std::env::remove_var("COLMENIS_NIP_FI_MODE");
         let cfg = NipFiRelayConfig::from_env().expect("Off mode must not fail");
         assert!(matches!(cfg.mode, NipFiMode::Off));
         assert!(cfg.registry.is_empty());
@@ -1151,7 +1152,7 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "deny_protected");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "deny_protected");
         let cfg = NipFiRelayConfig::from_env().expect("DenyProtected mode must not fail");
         assert!(matches!(cfg.mode, NipFiMode::DenyProtected));
     }
@@ -1163,14 +1164,14 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::remove_var("BUZZ_NIP_FI_ISSUERS");
-        std::env::remove_var("BUZZ_NIP_FI_MAXIMUM_ASSERTION_AGE_SECS");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::remove_var("COLMENIS_NIP_FI_ISSUERS");
+        std::env::remove_var("COLMENIS_NIP_FI_MAXIMUM_ASSERTION_AGE_SECS");
         let err = NipFiRelayConfig::from_env()
             .expect_err("enforce without issuers must be a config error");
         let msg = err.to_string();
         assert!(
-            msg.contains("BUZZ_NIP_FI_ISSUERS"),
+            msg.contains("COLMENIS_NIP_FI_ISSUERS"),
             "error names the missing var: {msg}"
         );
     }
@@ -1206,8 +1207,8 @@ mod tests {
         mesh["jwks_uri"] = "http://mesh.example.test/.well-known/jwks.json".into();
         mesh["jwks_transport"] = "mesh".into();
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
         set_issuers(serde_json::json!([public, mesh]).to_string());
         let cfg = NipFiRelayConfig::from_env().expect("mixed transport config is valid");
 
@@ -1252,8 +1253,8 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
 
         let mut unknown = valid_enforce_issuer();
         unknown["jwks_uri"] = "https://sentinel-uri.example.test/jwks".into();
@@ -1261,7 +1262,7 @@ mod tests {
         set_issuers(serde_json::json!([unknown]).to_string());
         let error = NipFiRelayConfig::from_env().expect_err("unknown transport must fail");
         let message = error.to_string();
-        assert!(message.contains("BUZZ_NIP_FI_ISSUERS"));
+        assert!(message.contains("COLMENIS_NIP_FI_ISSUERS"));
         assert!(!message.contains("sentinel-uri.example.test"));
         assert!(!message.contains("sentinel-unknown-transport"));
 
@@ -1291,8 +1292,8 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
 
         // Success control: the complete fixture is accepted.
         let valid = valid_enforce_issuer();
@@ -1315,7 +1316,7 @@ mod tests {
         // failure (which a defaulted age would hit instead).
         let msg = err.to_string();
         assert!(
-            msg.contains("BUZZ_NIP_FI_ISSUERS is not valid JSON: Data"),
+            msg.contains("COLMENIS_NIP_FI_ISSUERS is not valid JSON: Data"),
             "missing maximum_assertion_age_seconds must be rejected at deserialization: {msg}"
         );
     }
@@ -1327,14 +1328,14 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "permissive");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "permissive");
         let err = NipFiRelayConfig::from_env().expect_err("unknown mode must error");
-        assert!(err.to_string().contains("BUZZ_NIP_FI_MODE"));
+        assert!(err.to_string().contains("COLMENIS_NIP_FI_MODE"));
     }
 
     // ── R5 privacy sentinel tests ─────────────────────────────────────────────
     //
-    // These tests prove that parse errors on BUZZ_NIP_FI_ISSUERS do NOT echo
+    // These tests prove that parse errors on COLMENIS_NIP_FI_ISSUERS do NOT echo
     // raw issuer config values (URLs, audience strings, issuer identifiers) in
     // the error messages.  [NIP-FI.md:777-779]
     //
@@ -1382,9 +1383,9 @@ mod tests {
             "jwks_hard_deadline_seconds": 3600
         }])
         .to_string();
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
         set_issuers(&issuers_json);
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
 
         let err = NipFiRelayConfig::from_env().expect_err("wrong-typed field must fail");
         let msg = err.to_string();
@@ -1395,7 +1396,7 @@ mod tests {
         );
         // The error must still be non-empty and identify the config variable.
         assert!(
-            msg.contains("BUZZ_NIP_FI_ISSUERS"),
+            msg.contains("COLMENIS_NIP_FI_ISSUERS"),
             "error must name the config variable: {msg}"
         );
     }
@@ -1424,9 +1425,9 @@ mod tests {
         }])
         .to_string();
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
         set_issuers(&issuers_json);
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
 
         let err = NipFiRelayConfig::from_env().expect_err("unknown algorithm must fail");
         let msg = err.to_string();
@@ -1462,9 +1463,9 @@ mod tests {
         }])
         .to_string();
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
         set_issuers(&issuers_json);
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
 
         let err = NipFiRelayConfig::from_env()
             .expect_err("empty audiences must cause a policy build failure");
@@ -1507,8 +1508,10 @@ mod tests {
             let iat_plus_max_age = now + Duration::seconds(200);
             let key_hard = now + Duration::seconds(300);
             let max_lifetime = std::time::Duration::from_secs(400);
-            let assertion =
-                buzz_auth::VerifiedAssertion::for_test(None, vec![exp, iat_plus_max_age, key_hard]);
+            let assertion = colmenis_auth::VerifiedAssertion::for_test(
+                None,
+                vec![exp, iat_plus_max_age, key_hard],
+            );
             let deadline = compute_session_deadline(&assertion, now, Some(max_lifetime));
             assert_eq!(deadline, exp, "exp is earliest → deadline = exp");
         }
@@ -1519,8 +1522,10 @@ mod tests {
             let iat_plus_max_age = now + Duration::seconds(100);
             let key_hard = now + Duration::seconds(200);
             let max_lifetime = std::time::Duration::from_secs(400);
-            let assertion =
-                buzz_auth::VerifiedAssertion::for_test(None, vec![exp, iat_plus_max_age, key_hard]);
+            let assertion = colmenis_auth::VerifiedAssertion::for_test(
+                None,
+                vec![exp, iat_plus_max_age, key_hard],
+            );
             let deadline = compute_session_deadline(&assertion, now, Some(max_lifetime));
             assert_eq!(
                 deadline, iat_plus_max_age,
@@ -1534,8 +1539,10 @@ mod tests {
             let iat_plus_max_age = now + Duration::seconds(300);
             let key_hard = now + Duration::seconds(100);
             let max_lifetime = std::time::Duration::from_secs(200);
-            let assertion =
-                buzz_auth::VerifiedAssertion::for_test(None, vec![exp, iat_plus_max_age, key_hard]);
+            let assertion = colmenis_auth::VerifiedAssertion::for_test(
+                None,
+                vec![exp, iat_plus_max_age, key_hard],
+            );
             let deadline = compute_session_deadline(&assertion, now, Some(max_lifetime));
             assert_eq!(
                 deadline, key_hard,
@@ -1549,8 +1556,10 @@ mod tests {
             let iat_plus_max_age = now + Duration::seconds(300);
             let key_hard = now + Duration::seconds(200);
             let max_lifetime = std::time::Duration::from_secs(100);
-            let assertion =
-                buzz_auth::VerifiedAssertion::for_test(None, vec![exp, iat_plus_max_age, key_hard]);
+            let assertion = colmenis_auth::VerifiedAssertion::for_test(
+                None,
+                vec![exp, iat_plus_max_age, key_hard],
+            );
             let deadline = compute_session_deadline(&assertion, now, Some(max_lifetime));
             let expected_partition = now + Duration::seconds(100);
             assert_eq!(
@@ -1572,7 +1581,7 @@ mod tests {
         let iat_plus_max_age = now + Duration::seconds(3600);
         let key_hard = now + Duration::seconds(86400);
         let assertion =
-            buzz_auth::VerifiedAssertion::for_test(None, vec![exp, iat_plus_max_age, key_hard]);
+            colmenis_auth::VerifiedAssertion::for_test(None, vec![exp, iat_plus_max_age, key_hard]);
 
         // No lifetime partition configured → deadline = upstream = min(authority_deadlines).
         let deadline = compute_session_deadline(&assertion, now, None);
@@ -1620,8 +1629,8 @@ mod tests {
         // string, potentially exposing the surrounding value.
         const SENTINEL: &str = "admin+private-sentinel@example.invalid";
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
         // The authorized_principals field is a string instead of an array,
         // which causes serde to emit a type-error that typically includes the
         // supplied value when formatted with `{e}` (the bug we are guarding).
@@ -1646,7 +1655,7 @@ mod tests {
 
         // Safe category must be present.
         assert!(
-            display_msg.contains("BUZZ_NIP_FI_ISSUERS is not valid JSON"),
+            display_msg.contains("COLMENIS_NIP_FI_ISSUERS is not valid JSON"),
             "Display message must contain the safe category string: {display_msg}"
         );
         // Sentinel must NOT appear in any user-facing output path.
@@ -1667,8 +1676,8 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
         // issuer has command age but no principals
         set_issuers(
             r#"[{
@@ -1704,8 +1713,8 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
         // All three S4 command fields absent — pure assertion/JWKS issuer.
         set_issuers(
             r#"[{
@@ -1735,8 +1744,8 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
         // authorized_principals without maximum_command_age_seconds — orphan field.
         set_issuers(
             r#"[{
@@ -1771,8 +1780,8 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
 
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
         // deny_set_capacity without maximum_command_age_seconds — orphan field.
         set_issuers(
             r#"[{
@@ -1801,20 +1810,20 @@ mod tests {
     }
 
     /// `from_env` in enforce mode over the valid issuer fixture plus a second
-    /// issuer, with `communities` as `BUZZ_NIP_FI_COMMUNITIES`.
+    /// issuer, with `communities` as `COLMENIS_NIP_FI_COMMUNITIES`.
     fn enforce_with_communities(
         communities: serde_json::Value,
     ) -> Result<NipFiRelayConfig, String> {
         let mut second = valid_enforce_issuer();
         second["issuer"] = "https://issuer-b.test".into();
         second["jwks_uri"] = "https://issuer-b.test/.well-known/jwks.json".into();
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
         std::env::set_var(
-            "BUZZ_NIP_FI_ISSUERS",
+            "COLMENIS_NIP_FI_ISSUERS",
             serde_json::json!([valid_enforce_issuer(), second]).to_string(),
         );
-        std::env::set_var("BUZZ_NIP_FI_COMMUNITIES", communities.to_string());
+        std::env::set_var("COLMENIS_NIP_FI_COMMUNITIES", communities.to_string());
         NipFiRelayConfig::from_env().map_err(|e| e.to_string())
     }
 
@@ -1822,7 +1831,7 @@ mod tests {
         serde_json::json!({ "canonical_uri": uri, "authorized_issuers": issuers })
     }
 
-    /// Startup (`Config::from_env`) with `BUZZ_NIP_FI_COMMUNITIES` declaring
+    /// Startup (`Config::from_env`) with `COLMENIS_NIP_FI_COMMUNITIES` declaring
     /// `a.relay.test` and a provisioning binding under `suffix`.
     fn startup_with_provision_suffix(mode: &str, suffix: &str) -> Result<(), String> {
         enforce_with_communities(serde_json::json!([community_entry(
@@ -1830,9 +1839,9 @@ mod tests {
             &["https://issuer.test", "https://issuer-b.test"]
         )]))
         .expect("valid enforce config");
-        std::env::set_var("BUZZ_NIP_FI_MODE", mode);
+        std::env::set_var("COLMENIS_NIP_FI_MODE", mode);
         std::env::set_var(
-            buzz_auth::nip_fi::provision::PROVISION_BINDING_ENV,
+            colmenis_auth::nip_fi::provision::PROVISION_BINDING_ENV,
             serde_json::json!({
                 "host_suffix": suffix,
                 "authorized_issuers": ["https://issuer.test"],
@@ -1850,15 +1859,15 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
-        let _binding = EnvGuard::new(&[buzz_auth::nip_fi::provision::PROVISION_BINDING_ENV]);
+        let _binding = EnvGuard::new(&[colmenis_auth::nip_fi::provision::PROVISION_BINDING_ENV]);
         for mode in ["off", "enforce"] {
             let err = startup_with_provision_suffix(mode, "relay.test")
                 .expect_err("suffix covering an enterprise host");
             assert!(
-                err.contains("covers a BUZZ_NIP_FI_COMMUNITIES host"),
+                err.contains("covers a COLMENIS_NIP_FI_COMMUNITIES host"),
                 "{mode}: {err}"
             );
-            startup_with_provision_suffix(mode, "communities.buzz.xyz")
+            startup_with_provision_suffix(mode, "communities.colmenis.example")
                 .unwrap_or_else(|e| panic!("{mode}: disjoint suffix must start: {e}"));
         }
     }
@@ -1869,8 +1878,8 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
-        let _binding = EnvGuard::new(&[buzz_auth::nip_fi::provision::PROVISION_BINDING_ENV]);
-        startup_with_provision_suffix("off", "communities.buzz.xyz").expect("valid start");
+        let _binding = EnvGuard::new(&[colmenis_auth::nip_fi::provision::PROVISION_BINDING_ENV]);
+        startup_with_provision_suffix("off", "communities.colmenis.example").expect("valid start");
         for communities in [
             "not json".to_string(),
             serde_json::json!([community_entry(
@@ -1879,13 +1888,13 @@ mod tests {
             )])
             .to_string(),
         ] {
-            std::env::set_var("BUZZ_NIP_FI_COMMUNITIES", &communities);
+            std::env::set_var("COLMENIS_NIP_FI_COMMUNITIES", &communities);
             let err = crate::config::Config::from_env()
                 .map(|_| ())
                 .expect_err("unreadable enterprise hosts");
             assert!(
                 err.to_string()
-                    .contains("BUZZ_NIP_FI_COMMUNITIES hosts are unreadable"),
+                    .contains("COLMENIS_NIP_FI_COMMUNITIES hosts are unreadable"),
                 "{communities}: {err}"
             );
         }
@@ -1924,11 +1933,11 @@ mod tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
         enforce_with_communities(serde_json::json!([])).expect_err("empty array");
-        std::env::remove_var("BUZZ_NIP_FI_COMMUNITIES");
+        std::env::remove_var("COLMENIS_NIP_FI_COMMUNITIES");
         let err = NipFiRelayConfig::from_env().expect_err("unset communities must fail");
         assert!(
             err.to_string()
-                .contains("BUZZ_NIP_FI_COMMUNITIES is not set"),
+                .contains("COLMENIS_NIP_FI_COMMUNITIES is not set"),
             "{err}"
         );
     }
@@ -2050,8 +2059,8 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
-        std::env::set_var("BUZZ_NIP_FI_MODE", "enforce");
-        std::env::set_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "enforce");
+        std::env::set_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS", "3600");
         for value in [
             serde_json::json!(["https://relay.test"]),
             serde_json::Value::Null,
@@ -2123,8 +2132,8 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
-        std::env::set_var("BUZZ_NIP_FI_MODE", "deny_protected");
-        std::env::set_var("BUZZ_NIP_FI_COMMUNITIES", "not json");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "deny_protected");
+        std::env::set_var("COLMENIS_NIP_FI_COMMUNITIES", "not json");
         let cfg = NipFiRelayConfig::from_env().expect("repair mode must still boot");
         assert!(cfg.communities.resolve("a.relay.test").is_none());
     }
@@ -2137,8 +2146,8 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _env = EnvGuard::new(NIP_FI_VARS);
-        std::env::set_var("BUZZ_NIP_FI_MODE", mode);
-        std::env::remove_var("BUZZ_NIP_FI_ISSUERS");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", mode);
+        std::env::remove_var("COLMENIS_NIP_FI_ISSUERS");
         match NipFiRelayConfig::from_env() {
             Err(ConfigError::InvalidValue(msg)) => msg,
             other => panic!("expected InvalidValue, got {other:?}"),
@@ -2149,7 +2158,7 @@ mod tests {
     fn enforce_missing_issuers_error_is_exact() {
         assert_eq!(
             missing_issuers_error("enforce"),
-            "BUZZ_NIP_FI_MODE=enforce but BUZZ_NIP_FI_ISSUERS is not set; \
+            "COLMENIS_NIP_FI_MODE=enforce but COLMENIS_NIP_FI_ISSUERS is not set; \
              set it to a JSON array of issuer configs"
         );
     }
@@ -2158,7 +2167,7 @@ mod tests {
     fn shadow_missing_issuers_error_names_shadow() {
         assert_eq!(
             missing_issuers_error("shadow"),
-            "BUZZ_NIP_FI_MODE=shadow but BUZZ_NIP_FI_ISSUERS is not set; \
+            "COLMENIS_NIP_FI_MODE=shadow but COLMENIS_NIP_FI_ISSUERS is not set; \
              set it to a JSON array of issuer configs"
         );
     }
@@ -2176,15 +2185,15 @@ mod tests {
             &["https://issuer.test", "https://issuer-b.test"]
         )]);
         enforce_with_communities(communities.clone()).expect("enforce fixture is valid");
-        std::env::set_var("BUZZ_NIP_FI_MODE", "shadow");
+        std::env::set_var("COLMENIS_NIP_FI_MODE", "shadow");
         let cfg = NipFiRelayConfig::from_env().expect("shadow accepts the enforce config");
         assert_eq!(cfg.mode, NipFiMode::Shadow);
         assert!(cfg.communities.resolve("a.relay.test").is_some());
-        std::env::remove_var("BUZZ_NIP_FI_COMMUNITIES");
+        std::env::remove_var("COLMENIS_NIP_FI_COMMUNITIES");
         let err = NipFiRelayConfig::from_env().expect_err("shadow without communities");
         assert!(
             err.to_string()
-                .contains("BUZZ_NIP_FI_MODE=shadow but BUZZ_NIP_FI_COMMUNITIES is not set"),
+                .contains("COLMENIS_NIP_FI_MODE=shadow but COLMENIS_NIP_FI_COMMUNITIES is not set"),
             "{err}"
         );
     }
@@ -2201,15 +2210,15 @@ mod tests {
             &["https://issuer.test", "https://issuer-b.test"]
         )]);
         enforce_with_communities(communities).expect("enforce fixture is valid");
-        std::env::remove_var("BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS");
+        std::env::remove_var("COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS");
         for mode in ["enforce", "shadow"] {
-            std::env::set_var("BUZZ_NIP_FI_MODE", mode);
+            std::env::set_var("COLMENIS_NIP_FI_MODE", mode);
             let err = NipFiRelayConfig::from_env().expect_err("lifetime is required");
             assert_eq!(
                 err.to_string(),
                 format!(
-                    "invalid config: BUZZ_NIP_FI_MODE={mode} but \
-                     BUZZ_NIP_FI_MAX_CONNECTION_LIFETIME_SECS is not set; \
+                    "invalid config: COLMENIS_NIP_FI_MODE={mode} but \
+                     COLMENIS_NIP_FI_MAX_CONNECTION_LIFETIME_SECS is not set; \
                      every enforce deployment must configure a positive finite value"
                 )
             );

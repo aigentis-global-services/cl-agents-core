@@ -11,7 +11,10 @@ use axum::{
 use std::sync::Arc;
 
 /// Public accessory prefix, shared by routing and capability discovery.
-pub const BASE_PATH: &str = "/buzz/v1";
+pub const BASE_PATH: &str = "/colmenis/v1";
+/// Prefix clients used before the rename; served as an alias of [`BASE_PATH`].
+// TODO(rename-cleanup): drop once no client calls the legacy prefix.
+pub const LEGACY_BASE_PATH: &str = "/buzz/v1";
 
 /// Narrow versioned router; unknown accessory paths never return SPA HTML.
 pub fn router(state: Arc<AppState>) -> Router {

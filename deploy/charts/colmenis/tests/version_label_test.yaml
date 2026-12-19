@@ -12,19 +12,19 @@ templates:
 tests:
   - it: derives the relay version label from image.tag over a stale pin
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       image.tag: sha-abcdef1
       image.digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
       relay.podLabels:
         tags.datadoghq.com/env: staging
-        tags.datadoghq.com/service: buzz-example
+        tags.datadoghq.com/service: colmenis-example
         tags.datadoghq.com/version: sha-stale00
     asserts:
       - equal:
@@ -38,16 +38,16 @@ tests:
         template: templates/deployment.yaml
       - equal:
           path: spec.template.metadata.labels["tags.datadoghq.com/service"]
-          value: buzz-example
+          value: colmenis-example
         template: templates/deployment.yaml
   - it: stamps the relay version label with no podLabels configured
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       image.tag: sha-abcdef1
@@ -58,12 +58,12 @@ tests:
         template: templates/deployment.yaml
   - it: renders a label-safe relay version from a digest-only image
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       image.digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
@@ -74,21 +74,21 @@ tests:
         template: templates/deployment.yaml
   - it: derives the pairing relay version label from image.tag over a stale pin
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       pairingRelay.enabled: true
-      pairingRelay.url: wss://pairing.buzz.xyz
+      pairingRelay.url: wss://pairing.colmenis.example
       image.tag: sha-abcdef1
       image.digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
       pairingRelay.podLabels:
         tags.datadoghq.com/env: staging
-        tags.datadoghq.com/service: buzz-example
+        tags.datadoghq.com/service: colmenis-example
         tags.datadoghq.com/version: sha-stale00
     asserts:
       - equal:
@@ -104,21 +104,21 @@ tests:
         documentIndex: 0
       - equal:
           path: spec.template.metadata.labels["tags.datadoghq.com/service"]
-          value: buzz-example
+          value: colmenis-example
         template: templates/pairing-relay.yaml
         documentIndex: 0
   - it: stamps the pairing relay version label with no podLabels configured
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       pairingRelay.enabled: true
-      pairingRelay.url: wss://pairing.buzz.xyz
+      pairingRelay.url: wss://pairing.colmenis.example
       image.tag: sha-abcdef1
     asserts:
       - equal:
@@ -128,16 +128,16 @@ tests:
         documentIndex: 0
   - it: renders a label-safe pairing relay version from a digest-only image
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       pairingRelay.enabled: true
-      pairingRelay.url: wss://pairing.buzz.xyz
+      pairingRelay.url: wss://pairing.colmenis.example
       image.digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
     asserts:
       - equal:
@@ -147,12 +147,12 @@ tests:
         documentIndex: 0
   - it: derives the deletion drain version label from image.tag over a stale pin
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       operatorJobs.deletionDrain.enabled: true
@@ -160,7 +160,7 @@ tests:
       image.digest: sha256:2222222222222222222222222222222222222222222222222222222222222222
       operatorJobs.deletionDrain.podLabels:
         tags.datadoghq.com/env: staging
-        tags.datadoghq.com/service: buzz-example
+        tags.datadoghq.com/service: colmenis-example
         tags.datadoghq.com/version: sha-stale00
     asserts:
       - equal:
@@ -174,16 +174,16 @@ tests:
         template: templates/deletion-drain-cronjob.yaml
       - equal:
           path: spec.jobTemplate.spec.template.metadata.labels["tags.datadoghq.com/service"]
-          value: buzz-example
+          value: colmenis-example
         template: templates/deletion-drain-cronjob.yaml
   - it: stamps the deletion drain version label with no podLabels configured
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       operatorJobs.deletionDrain.enabled: true
@@ -195,12 +195,12 @@ tests:
         template: templates/deletion-drain-cronjob.yaml
   - it: renders a label-safe deletion drain version from a digest-only image
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       operatorJobs.deletionDrain.enabled: true
@@ -216,12 +216,12 @@ tests:
   # pair below must render two labels that stay distinct after normalization.
   - it: hashes a tag with uppercase so it cannot merge with its lowercase twin
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       image.tag: "ReleaseA"
@@ -237,12 +237,12 @@ tests:
         template: templates/deployment.yaml
   - it: passes through the lowercase twin of a hashed uppercase tag
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       image.tag: "releasea"
@@ -254,12 +254,12 @@ tests:
         template: templates/deployment.yaml
   - it: hashes a tag containing a double underscore
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       image.tag: "release__a"
@@ -275,12 +275,12 @@ tests:
         template: templates/deployment.yaml
   - it: passes through the single-underscore twin of a hashed double-underscore tag
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       image.tag: "release_a"
@@ -292,12 +292,12 @@ tests:
         template: templates/deployment.yaml
   - it: hashes an uppercased 63-hex tag instead of letting it alias the reserved shape
     set:
-      relayUrl: wss://buzz.example.com
+      relayUrl: wss://colmenis.example.com
       ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
       externalPostgresql.url: postgres://u:p@h:5432/d
       externalRedis.url: redis://h:6379
       s3.endpoint: https://s3.example.com
-      s3.bucket: buzz-media-example
+      s3.bucket: colmenis-media-example
       s3.accessKey: test
       s3.secretKey: test
       image.tag: "ABCDEF000000000000000000000000000000000000000000000000000000000"

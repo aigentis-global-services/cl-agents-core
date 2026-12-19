@@ -52,16 +52,16 @@ async fn the_harness_signs_in_with_an_assertion_for_its_grant() {
     let dir = tempfile::tempdir().unwrap();
     let grant = dir.path().join("grant");
     std::fs::write(&grant, GRANT).unwrap();
-    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_buzz-acp"));
-    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("BUZZ_")) {
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_colmenis-acp"));
+    for (name, _) in std::env::vars().filter(|(name, _)| name.starts_with("COLMENIS_")) {
         command.env_remove(name);
     }
     let mut harness = command
         .args(["--private-key", KEY, "--agent-command", "true"])
         .args(["--lazy-pool", "--relay-url"])
         .arg(format!("ws://{}", relay.local_addr().unwrap()))
-        .env("BUZZ_AGENT_GRANT_FILE", &grant)
-        .env("BUZZ_FEDERATED_IDENTITY_ADAPTER", adapter_url)
+        .env("COLMENIS_AGENT_GRANT_FILE", &grant)
+        .env("COLMENIS_FEDERATED_IDENTITY_ADAPTER", adapter_url)
         .env("RUST_LOG", "trace")
         .current_dir(dir.path())
         .stderr(std::process::Stdio::piped())

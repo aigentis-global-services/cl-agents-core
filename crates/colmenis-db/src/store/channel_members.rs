@@ -10,13 +10,13 @@ use uuid::Uuid;
 use crate::channel::{row_to_channel_record, ChannelRecord};
 use crate::error::{DbError, Result};
 use crate::{AdmittedTx, Db, ReadAt};
-use buzz_core::{
+use colmenis_core::{
     kind::{KIND_NIP29_GROUP_ADMINS, KIND_NIP29_GROUP_MEMBERS},
     CommunityId, StoredEvent,
 };
-use buzz_datastore_tracing::datastore_span;
+use colmenis_datastore_tracing::datastore_span;
 
-pub use buzz_core::channel::MemberRole;
+pub use colmenis_core::channel::MemberRole;
 
 /// `(pubkey, channel_id)` membership rows.
 pub type PubkeyChannels = Vec<(Vec<u8>, Uuid)>;
@@ -463,7 +463,7 @@ impl LockedMemberSnapshot {
     pub async fn replace_member_event(
         &mut self,
         event: &nostr::Event,
-    ) -> Result<(buzz_core::StoredEvent, bool)> {
+    ) -> Result<(colmenis_core::StoredEvent, bool)> {
         let community_id = self.tx.community();
         let channel_id = self.channel_id;
         if event.pubkey.to_bytes().as_slice() != self.relay_pubkey.as_slice()
@@ -473,7 +473,7 @@ impl LockedMemberSnapshot {
                 "member snapshot replacement does not match its locked coordinate".into(),
             ));
         }
-        let kind = buzz_core::kind::event_kind_i32(event);
+        let kind = colmenis_core::kind::event_kind_i32(event);
         if kind != 39002 {
             return Err(DbError::InvalidData(
                 "member snapshot replacement requires kind 39002".into(),
@@ -500,7 +500,7 @@ impl LockedMemberSnapshot {
                 || (created_at == existing_ts && incoming_id >= existing_id.as_slice())
             {
                 return Ok((
-                    buzz_core::StoredEvent::with_received_at(
+                    colmenis_core::StoredEvent::with_received_at(
                         event.clone(),
                         Utc::now(),
                         Some(channel_id),
@@ -548,7 +548,7 @@ impl LockedMemberSnapshot {
         .await?;
         crate::insert_mentions_in_transaction(&mut self.tx, event, Some(channel_id)).await?;
         Ok((
-            buzz_core::StoredEvent::with_received_at(
+            colmenis_core::StoredEvent::with_received_at(
                 event.clone(),
                 received_at,
                 Some(channel_id),
@@ -586,7 +586,7 @@ pub async fn lock_member_snapshot(
     // Match the canonical replacement writer's lock order: the replacement
     // key, then the membership key (`guard_channel_roster_event` takes it
     // again before the insert; advisory locks are reentrant).
-    let members_kind = buzz_core::kind::KIND_NIP29_GROUP_MEMBERS as i32;
+    let members_kind = colmenis_core::kind::KIND_NIP29_GROUP_MEMBERS as i32;
     let replacement_lock = crate::replaceable::event_replacement_lock_key(
         community_id,
         members_kind,
@@ -654,7 +654,7 @@ pub async fn add_member(
 /// then keeps their role, and a new member gets the channel's `join_role`.
 ///
 /// This is the authority for every admission rule
-/// ([`buzz_core::channel::decide_member_put`]), and for the last-owner rule.
+/// ([`colmenis_core::channel::decide_member_put`]), and for the last-owner rule.
 /// The relay validator applies the same rules earlier only to give the client
 /// a real error. Everything the decision reads — the channel's visibility and
 /// `join_role`, and the actor's and target's active roles — is read in one
@@ -845,13 +845,13 @@ pub enum MemberPutEventWrite {
     /// per target, in order, as from [`put_members`].
     Applied {
         /// The stored kind:9000 event.
-        stored: buzz_core::StoredEvent,
+        stored: colmenis_core::StoredEvent,
         /// One result per target.
         results: Vec<Result<PutMemberResult>>,
     },
     /// The event was already stored. Nothing changed: its membership changes
     /// committed with it the first time.
-    Duplicate(buzz_core::StoredEvent),
+    Duplicate(colmenis_core::StoredEvent),
     /// Every person was refused, so nothing was stored. One error per target.
     Refused(Vec<DbError>),
 }
@@ -951,7 +951,7 @@ async fn put_members_on(
     let channel = get_channel_tx(tx.conn(), community_id, channel_id).await?;
     let archived = channel.archived_at.is_some();
     let private = channel.visibility == "private";
-    let join_role = buzz_core::channel::ChannelJoinRole::parse_fail_closed(&channel.join_role);
+    let join_role = colmenis_core::channel::ChannelJoinRole::parse_fail_closed(&channel.join_role);
 
     // Active roles of everyone the decisions read: the targets and the actor.
     let mut involved: Vec<Vec<u8>> = targets.iter().map(|t| t.pubkey.to_vec()).collect();
@@ -1002,7 +1002,7 @@ async fn put_members_on(
             .transpose()?;
 
         let effective_role =
-            match buzz_core::channel::decide_member_put(buzz_core::channel::MemberPut {
+            match colmenis_core::channel::decide_member_put(colmenis_core::channel::MemberPut {
                 private,
                 join_role,
                 actor_role,
@@ -1105,9 +1105,9 @@ async fn put_members_on(
         .collect())
 }
 
-/// The client-visible reason for a [`buzz_core::channel::MemberPutDenial`].
-fn member_put_denial_message(denial: buzz_core::channel::MemberPutDenial) -> &'static str {
-    use buzz_core::channel::MemberPutDenial as D;
+/// The client-visible reason for a [`colmenis_core::channel::MemberPutDenial`].
+fn member_put_denial_message(denial: colmenis_core::channel::MemberPutDenial) -> &'static str {
+    use colmenis_core::channel::MemberPutDenial as D;
     match denial {
         D::NotAMember => "private channel requires an invite from an active member",
         D::ElevatedRoleGrant => "only owners/admins may grant elevated roles",
@@ -1679,7 +1679,7 @@ pub async fn get_members_bulk(
 /// channels. Open channels must be included in REQ filter resolution.
 ///
 /// Only legacy channel types are in either half
-/// ([`buzz_core::channel::LEGACY_CHANNEL_TYPES`]): this is the implicit scope
+/// ([`colmenis_core::channel::LEGACY_CHANNEL_TYPES`]): this is the implicit scope
 /// of queries that do not name a channel, so system channels and any type
 /// added later stay out. Unlisted open channels stay out of the open half for
 /// the same reason; a member still has them through the member half. A query
@@ -1701,7 +1701,7 @@ pub async fn get_accessible_channel_ids(
 /// [`get_readable_named_only_channels`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ChannelSet {
-    /// Channels of legacy types ([`buzz_core::channel::LEGACY_CHANNEL_TYPES`]).
+    /// Channels of legacy types ([`colmenis_core::channel::LEGACY_CHANNEL_TYPES`]).
     pub implicit: Vec<Uuid>,
     /// Channels of every other type, with the type as text.
     pub named_only: Vec<(Uuid, String)>,
@@ -1711,7 +1711,7 @@ impl FromIterator<(Uuid, String)> for ChannelSet {
     fn from_iter<I: IntoIterator<Item = (Uuid, String)>>(rows: I) -> Self {
         let mut set = Self::default();
         for (id, channel_type) in rows {
-            if buzz_core::channel::LEGACY_CHANNEL_TYPES.contains(&channel_type.as_str()) {
+            if colmenis_core::channel::LEGACY_CHANNEL_TYPES.contains(&channel_type.as_str()) {
                 set.implicit.push(id);
             } else {
                 set.named_only.push((id, channel_type));
@@ -1920,7 +1920,7 @@ pub async fn channel_type_of(
 }
 
 /// The channels in `channel_ids` whose type is not a legacy type
-/// ([`buzz_core::channel::LEGACY_CHANNEL_TYPES`]), deleted or not, each with
+/// ([`colmenis_core::channel::LEGACY_CHANNEL_TYPES`]), deleted or not, each with
 /// its type: system channels and any type added later. A filter reads them
 /// only by naming them.
 pub async fn named_only_channels_among(
@@ -2608,7 +2608,10 @@ impl Db {
         let channel = get_channel_tx(tx.conn(), community, channel_id).await?;
         if channel.channel_type != "stream"
             || channel.visibility != "private"
-            || !channel.labels.iter().any(|label| label == "buzz.solo")
+            || !channel
+                .labels
+                .iter()
+                .any(|label| label == colmenis_core::wire::SOLO_LABEL)
         {
             return Err(denied("channel is not a Solo chat"));
         }
@@ -2726,7 +2729,7 @@ impl Db {
         pubkey: &[u8],
         event: &nostr::Event,
         thread_meta: Option<crate::event::ThreadMetadataParams<'_>>,
-    ) -> Result<(buzz_core::StoredEvent, bool)> {
+    ) -> Result<(colmenis_core::StoredEvent, bool)> {
         let actor = event.pubkey.to_bytes();
         // Immutable ownership lookup, before taking a pooled transaction.
         let actor_is_agent_owner = pubkey != actor.as_slice()

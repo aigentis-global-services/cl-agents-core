@@ -1,4 +1,4 @@
-//! Integration tests for the buzz-persona crate.
+//! Integration tests for the colmenis-persona crate.
 //!
 //! These exercise the full pipeline: build a pack on disk → load it →
 //! parse personas → resolve defaults → merge config → validate.
@@ -7,10 +7,10 @@
 use std::fs;
 use std::path::Path;
 
-use buzz_persona::pack;
-use buzz_persona::persona;
-use buzz_persona::resolve;
-use buzz_persona::validate;
+use colmenis_persona::pack;
+use colmenis_persona::persona;
+use colmenis_persona::resolve;
+use colmenis_persona::validate;
 
 /// Create a minimal valid pack in a temp directory.
 /// Returns the temp dir (holds the lifetime) and the pack root path.

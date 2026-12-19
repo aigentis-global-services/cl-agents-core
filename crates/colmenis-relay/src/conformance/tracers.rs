@@ -6,7 +6,7 @@ use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::Mutex;
 
-use buzz_conformance::{TraceStep, Tracer};
+use colmenis_conformance::{TraceStep, Tracer};
 
 /// Zero-cost tracer used in production builds. Records nothing — the
 /// emitter call still constructs the action arguments, but the build can

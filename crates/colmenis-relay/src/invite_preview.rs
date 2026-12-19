@@ -34,7 +34,7 @@ pub(crate) async fn response<R: crate::tenant::HostResolver>(
 fn with_metadata(
     html: String,
     relay_url: &str,
-    tenant: Option<&buzz_core::tenant::TenantContext>,
+    tenant: Option<&colmenis_core::tenant::TenantContext>,
 ) -> String {
     let Some(tenant) = tenant else {
         return html;
@@ -55,23 +55,23 @@ fn with_metadata(
         .replace('"', "&quot;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
-    let poster = format!("{origin}/assets/invite-preview/buzz-invite-poster-v1.png");
-    let video = format!("{origin}/assets/invite-preview/buzz-invite-loop-v1.mp4");
+    let poster = format!("{origin}/assets/invite-preview/colmenis-invite-poster-v1.png");
+    let video = format!("{origin}/assets/invite-preview/colmenis-invite-loop-v1.mp4");
     let secure = if scheme == "https" {
         format!("<meta property=\"og:video:secure_url\" content=\"{video}\">\n")
     } else {
         String::new()
     };
     let tags = format!(
-        r#"<meta property="og:title" content="Join me on Buzz">
+        r#"<meta property="og:title" content="Join me on Colmenis">
 <meta property="og:description" content="A place for people and agents to work together.">
-<meta property="og:site_name" content="Buzz">
+<meta property="og:site_name" content="Colmenis">
 <meta property="og:type" content="website">
 <meta property="og:image" content="{poster}">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="960">
 <meta property="og:image:height" content="540">
-<meta property="og:image:alt" content="Buzz wordmark on a chartreuse background">
+<meta property="og:image:alt" content="Colmenis wordmark on a chartreuse background">
 <meta property="og:video" content="{video}">
 {secure}<meta property="og:video:type" content="video/mp4">
 <meta property="og:video:width" content="960">
@@ -91,10 +91,10 @@ mod tests {
         async fn resolve_host(
             &self,
             host: &str,
-        ) -> Result<Option<buzz_core::tenant::CommunityId>, ()> {
+        ) -> Result<Option<colmenis_core::tenant::CommunityId>, ()> {
             match host {
                 "alpha.example" | "beta.example:8443" => {
-                    Ok(Some(buzz_core::tenant::CommunityId::from_uuid(
+                    Ok(Some(colmenis_core::tenant::CommunityId::from_uuid(
                         uuid::Uuid::from_u128(if host.starts_with("alpha") { 1 } else { 2 }),
                     )))
                 }
@@ -107,7 +107,7 @@ mod tests {
 
     #[tokio::test]
     async fn media_uses_only_resolved_request_host_and_fails_closed() {
-        let document = "<html><head><title>Buzz</title></head><body>app</body></html>";
+        let document = "<html><head><title>Colmenis</title></head><body>app</body></html>";
         let dir = tempfile::tempdir().unwrap();
         let index = dir.path().join("index.html");
         std::fs::write(&index, document).unwrap();
@@ -136,7 +136,10 @@ mod tests {
                         "https"
                     };
                     let origin = format!("{scheme}://{}", host.to_lowercase());
-                    for file in ["buzz-invite-loop-v1.mp4", "buzz-invite-poster-v1.png"] {
+                    for file in [
+                        "colmenis-invite-loop-v1.mp4",
+                        "colmenis-invite-poster-v1.png",
+                    ] {
                         assert!(html.contains(&format!(
                             "content=\"{origin}/assets/invite-preview/{file}\""
                         )));

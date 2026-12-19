@@ -1,8 +1,8 @@
-//! April 2026 Pocket TTS engine for Buzz Desktop.
+//! April 2026 Pocket TTS engine for Colmenis Desktop.
 //!
 //! The `english_2026-04` bundle uses SentencePiece tokenization, a learned
 //! voice BOS embedding, recurrent FlowLM state, and stateful Mimi decoding.
-//! Buzz selects the upstream three-graph INT8 variant while retaining the
+//! Colmenis selects the upstream three-graph INT8 variant while retaining the
 //! full-precision Mimi encoder and text conditioner specified by that variant.
 //!
 //! ## Attribution
@@ -41,9 +41,9 @@ pub const VOICE_FILE_EXT: &str = "wav";
 const TTS_NUM_THREADS: usize = 1;
 
 /// EXPERIMENTAL (latency): override ONNX intra-op threads for the Pocket
-/// sessions via `BUZZ_TTS_THREADS`. Default preserves production's 1.
+/// sessions via `COLMENIS_TTS_THREADS`. Default preserves production's 1.
 fn tts_num_threads() -> usize {
-    std::env::var("BUZZ_TTS_THREADS")
+    std::env::var("COLMENIS_TTS_THREADS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|&n| n >= 1)
@@ -79,7 +79,7 @@ pub struct PocketTts {
     inner: Mutex<AprilPocketTts>,
 }
 
-/// Load Buzz Desktop's pinned April INT8 model.
+/// Load Colmenis Desktop's pinned April INT8 model.
 pub fn load_text_to_speech(model_dir: &str) -> Result<PocketTts, String> {
     let dir = PathBuf::from(model_dir);
     for artifact in april_model_info().artifacts {
@@ -292,10 +292,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires BUZZ_POCKET_TEST_MODEL_DIR"]
+    #[ignore = "requires COLMENIS_POCKET_TEST_MODEL_DIR"]
     fn production_api_emits_non_silent_april_int8_pcm() {
-        let dir = std::env::var("BUZZ_POCKET_TEST_MODEL_DIR")
-            .expect("set BUZZ_POCKET_TEST_MODEL_DIR to an April INT8 model directory");
+        let dir = std::env::var("COLMENIS_POCKET_TEST_MODEL_DIR")
+            .expect("set COLMENIS_POCKET_TEST_MODEL_DIR to an April INT8 model directory");
         let engine = load_text_to_speech(&dir).expect("load April INT8 engine");
         let style = load_voice_style(&Path::new(&dir).join("reference_sample.wav"))
             .expect("load reference voice");

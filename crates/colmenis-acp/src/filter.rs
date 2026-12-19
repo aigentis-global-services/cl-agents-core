@@ -193,7 +193,7 @@ static FILTER_EVAL_SEMAPHORE: std::sync::LazyLock<Arc<tokio::sync::Semaphore>> =
 ///   `node.eval_boolean_with_context()` instead of re-parsing the expression
 ///   string on every call.
 /// - Registers custom string helpers: `str_contains`, `str_starts_with`,
-///   `str_ends_with`, `str_len` (duplicated intentionally from buzz-workflow).
+///   `str_ends_with`, `str_len` (duplicated intentionally from colmenis-workflow).
 pub async fn evaluate_filter(
     expr: &str,
     ctx: &FilterContext,
@@ -259,8 +259,8 @@ pub async fn evaluate_filter(
 /// | `timestamp`  | int    | `event.created_at`        |
 ///
 /// Also registers `str_contains`, `str_starts_with`, `str_ends_with`,
-/// `str_len` — duplicated from buzz-workflow intentionally so this crate
-/// has no runtime dependency on buzz-workflow.
+/// `str_len` — duplicated from colmenis-workflow intentionally so this crate
+/// has no runtime dependency on colmenis-workflow.
 fn build_eval_context(ctx: &FilterContext) -> Result<evalexpr::HashMapContext, String> {
     use evalexpr::*;
 

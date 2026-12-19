@@ -3,8 +3,8 @@
 //! Every operation requires a server-resolved [`CommunityId`]. Client-provided
 //! origins never select rows in this module.
 
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use sqlx::{PgPool, Row as _};
@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::error::Result;
 use crate::Db;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_datastore_tracing::datastore_span;
 
 mod delivery;
 pub use delivery::due_wake_communities;
@@ -821,7 +821,7 @@ pub struct ClaimedMatchBatch {
 #[derive(Debug, Clone)]
 pub struct BatchedMatch {
     /// Non-deleted source event loaded after the claim commits.
-    pub event: buzz_core::StoredEvent,
+    pub event: colmenis_core::StoredEvent,
     /// Attempt number, starting at one for the first claim.
     pub attempt: i32,
 }
@@ -866,7 +866,7 @@ async fn claim_due_match_batch_with_loader<F, Fut>(
 ) -> Result<Option<ClaimedMatchBatch>>
 where
     F: FnOnce(PgPool, CommunityId, Vec<Vec<u8>>) -> Fut,
-    Fut: std::future::Future<Output = Result<Vec<buzz_core::StoredEvent>>>,
+    Fut: std::future::Future<Output = Result<Vec<colmenis_core::StoredEvent>>>,
 {
     let claim_id = Uuid::new_v4();
     let mut refused = Vec::<Uuid>::new();
@@ -1664,13 +1664,13 @@ mod postgres_tests {
     use tokio::sync::Barrier;
 
     async fn setup_pool() -> PgPool {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".into()); // sadscan:disable np.postgres.1 -- local test-only credentials
+            .unwrap_or_else(|_| "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".into()); // sadscan:disable np.postgres.1 -- local test-only credentials
         let pool = PgPool::connect(&database_url)
             .await
             .expect("connect to test DB");
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             migration::run_migrations(&pool)
                 .await
                 .expect("run migrations");
@@ -1682,9 +1682,10 @@ mod postgres_tests {
         community: CommunityId,
         event: &nostr::Event,
         channel: Option<Uuid>,
-    ) -> crate::Result<(buzz_core::StoredEvent, bool)> {
+    ) -> crate::Result<(colmenis_core::StoredEvent, bool)> {
         let db = crate::Db::new(&crate::DbConfig {
-            database_url: std::env::var("BUZZ_TEST_DATABASE_URL").expect("isolated test database"),
+            database_url: std::env::var("COLMENIS_TEST_DATABASE_URL")
+                .expect("isolated test database"),
             push_enabled: true,
             ..crate::DbConfig::default()
         })

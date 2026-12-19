@@ -1,7 +1,7 @@
 //! Headless NIP-FI evidence for an agent: relay assertions exchanged for an
 //! agent grant its launcher keeps in a file.
 //!
-//! The grant (`BUZZ_AGENT_GRANT_FILE`) names the owner who vouches for the
+//! The grant (`COLMENIS_AGENT_GRANT_FILE`) names the owner who vouches for the
 //! agent; the agent's NIP-98 proof shows this process holds its key. The
 //! adapter answers with a short-lived assertion for one relay. The launcher
 //! may replace the file at any time, so it is read again for every exchange.
@@ -9,7 +9,7 @@
 //! This is the same evidence link as [`crate::federated_identity`] with
 //! another credential. A long-lived harness drives [`AgentGrant::mint`]
 //! itself and can leave its current assertion in a file
-//! (`BUZZ_FEDERATED_IDENTITY_ASSERTION_FILE`) for the commands it starts, so
+//! (`COLMENIS_FEDERATED_IDENTITY_ASSERTION_FILE`) for the commands it starts, so
 //! each of them need not exchange the grant again.
 
 use std::path::{Path, PathBuf};
@@ -24,10 +24,10 @@ pub use crate::federated_identity::FEDERATED_IDENTITY_ADAPTER_ENV;
 use crate::federated_identity::{AdapterSession, Credential, FEDERATED_IDENTITY_TOKEN_ENV};
 
 /// Environment variable naming the file that holds the agent's grant.
-pub const AGENT_GRANT_FILE_ENV: &str = "BUZZ_AGENT_GRANT_FILE";
+pub const AGENT_GRANT_FILE_ENV: &str = "COLMENIS_AGENT_GRANT_FILE";
 /// Environment variable naming the file where a harness keeps its current
 /// assertion for the commands it starts.
-pub const ASSERTION_FILE_ENV: &str = "BUZZ_FEDERATED_IDENTITY_ASSERTION_FILE";
+pub const ASSERTION_FILE_ENV: &str = "COLMENIS_FEDERATED_IDENTITY_ASSERTION_FILE";
 /// The NIP-FI request header an assertion travels in, as `Bearer <assertion>`.
 pub const HEADER: &str = "Nostr-Federated-Identity";
 

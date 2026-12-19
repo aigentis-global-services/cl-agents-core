@@ -13,11 +13,11 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use buzz_core::TenantContext;
-use buzz_db::search_outbox::SearchDocument;
-use buzz_feature_flags::{BooleanFlag, EvaluationContext, FlagEvaluator, IntegerFlag};
-use buzz_search::opensearch::{OpenSearchConfig, SearchIndex};
-use buzz_search::SearchService;
+use colmenis_core::TenantContext;
+use colmenis_db::search_outbox::SearchDocument;
+use colmenis_feature_flags::{BooleanFlag, EvaluationContext, FlagEvaluator, IntegerFlag};
+use colmenis_search::opensearch::{OpenSearchConfig, SearchIndex};
+use colmenis_search::SearchService;
 use metrics_util::debugging::{DebugValue, DebuggingRecorder, Snapshotter};
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use serde_json::{json, Value};
@@ -28,7 +28,7 @@ use crate::handlers::ingest::ingest_event;
 use crate::state::AppState;
 
 fn opensearch_url() -> String {
-    std::env::var("BUZZ_TEST_OPENSEARCH_URL").unwrap_or_else(|_| "http://localhost:9200".into())
+    std::env::var("COLMENIS_TEST_OPENSEARCH_URL").unwrap_or_else(|_| "http://localhost:9200".into())
 }
 
 /// The relay's `search.backend` value, changeable while the relay runs, like
@@ -49,7 +49,7 @@ impl FlagEvaluator for BackendFlags {
     }
 
     fn evaluate_int(&self, flag: IntegerFlag, context: &EvaluationContext) -> i64 {
-        assert_eq!(flag, buzz_search::SEARCH_BACKEND_FLAG);
+        assert_eq!(flag, colmenis_search::SEARCH_BACKEND_FLAG);
         assert_eq!(
             *context,
             EvaluationContext::for_process(),
@@ -107,7 +107,7 @@ impl Fixture {
         })
         .expect("OpenSearch client");
         index.ensure().await.expect("create index");
-        Self::new(index, buzz_search::backend::SHADOW_DEADLINE).await
+        Self::new(index, colmenis_search::backend::SHADOW_DEADLINE).await
     }
 
     async fn community(&self) -> Community {
@@ -306,7 +306,7 @@ impl Recorded {
 
     fn requests(&self, backend: &str, role: &str, outcome: &str) -> u64 {
         self.counter(
-            "buzz_search_requests_total",
+            "colmenis_search_requests_total",
             &[("backend", backend), ("role", role), ("outcome", outcome)],
         )
     }
@@ -460,7 +460,7 @@ async fn the_flag_picks_the_backend_for_the_whole_relay_while_it_runs() {
     assert_eq!(
         recorded
             .samples(
-                "buzz_search_duration_seconds",
+                "colmenis_search_duration_seconds",
                 &[("backend", "opensearch"), ("role", "primary")]
             )
             .len(),
@@ -549,7 +549,7 @@ async fn shadow_serves_postgres_and_records_both_backends() {
         assert_eq!(
             recorded
                 .samples(
-                    "buzz_search_duration_seconds",
+                    "colmenis_search_duration_seconds",
                     &[("backend", backend), ("role", role)]
                 )
                 .len(),
@@ -561,7 +561,7 @@ async fn shadow_serves_postgres_and_records_both_backends() {
     assert_eq!(recorded.requests("postgres", "primary", "zero_results"), 2);
     assert_eq!(recorded.requests("opensearch", "shadow", "hits"), 2);
     assert_eq!(recorded.requests("opensearch", "shadow", "zero_results"), 1);
-    let mut overlaps = recorded.samples("buzz_search_shadow_overlap_ratio", &[]);
+    let mut overlaps = recorded.samples("colmenis_search_shadow_overlap_ratio", &[]);
     overlaps.sort_by(f64::total_cmp);
     assert_eq!(
         overlaps,
@@ -813,24 +813,24 @@ async fn outbox_gauges_follow_a_paused_and_resumed_indexer() {
     let pool = sqlx::PgPool::connect(&scratch_url)
         .await
         .expect("connect scratch db");
-    buzz_db::migration::run_migrations(&pool)
+    colmenis_db::migration::run_migrations(&pool)
         .await
         .expect("migrate scratch db");
 
     let read = |recorded: &mut Recorded| {
         recorded.collect();
         (
-            recorded.gauge("buzz_search_outbox_depth"),
-            recorded.gauge("buzz_search_index_lag_seconds"),
+            recorded.gauge("colmenis_search_outbox_depth"),
+            recorded.gauge("colmenis_search_index_lag_seconds"),
         )
     };
-    buzz_search::outbox_metrics::record(&pool)
+    colmenis_search::outbox_metrics::record(&pool)
         .await
         .expect("sample");
     assert_eq!(read(&mut recorded), (Some(0.0), Some(0.0)));
 
     // Paused indexer: two queued changes, the older from 90 s ago.
-    let db = buzz_db::Db::from_pool(pool.clone());
+    let db = colmenis_db::Db::from_pool(pool.clone());
     let community = *db
         .ensure_configured_community("outbox-gauges.local")
         .await
@@ -849,7 +849,7 @@ async fn outbox_gauges_follow_a_paused_and_resumed_indexer() {
         .await
         .expect("queue a change");
     }
-    buzz_search::outbox_metrics::record(&pool)
+    colmenis_search::outbox_metrics::record(&pool)
         .await
         .expect("sample");
     let (depth, lag) = read(&mut recorded);
@@ -867,11 +867,11 @@ async fn outbox_gauges_follow_a_paused_and_resumed_indexer() {
     })
     .expect("OpenSearch client");
     index.ensure().await.expect("create index");
-    buzz_search::indexer::Indexer::new(db, index.clone())
+    colmenis_search::indexer::Indexer::new(db, index.clone())
         .drain()
         .await
         .expect("drain");
-    buzz_search::outbox_metrics::record(&pool)
+    colmenis_search::outbox_metrics::record(&pool)
         .await
         .expect("sample");
     assert_eq!(read(&mut recorded), (Some(0.0), Some(0.0)));
@@ -904,20 +904,20 @@ async fn prefix_searches_follow_the_flag() {
     let os_word = word("prefixos")[..16].to_owned();
     let message = f.post(&c, c.private, &pg_word).await;
     f.index_as(&c, &message, &os_word, c.private).await;
-    let query = |word: &str| buzz_search::SearchQuery {
+    let query = |word: &str| colmenis_search::SearchQuery {
         community: c.tenant.community(),
         q: word[..12].to_owned(),
-        channel_scope: buzz_search::ChannelScope::Channels(vec![c.private]),
+        channel_scope: colmenis_search::ChannelScope::Channels(vec![c.private]),
         kinds: Some(vec![9]),
         authors: None,
         since: None,
         until: None,
         page: 1,
         per_page: 10,
-        mode: buzz_search::SearchMode::Prefix,
-        sort: buzz_search::SearchSort::Relevance,
+        mode: colmenis_search::SearchMode::Prefix,
+        sort: colmenis_search::SearchSort::Relevance,
     };
-    let found = |hits: buzz_search::SearchResult| {
+    let found = |hits: colmenis_search::SearchResult| {
         hits.hits.iter().map(|hit| hit.event_id).collect::<Vec<_>>()
     };
 
@@ -976,20 +976,21 @@ async fn searches_of_unindexed_kinds_stay_on_postgres() {
         .insert_event(c.tenant.community(), &profile, None)
         .await
         .expect("store the profile");
-    let query = |kinds: Option<Vec<i32>>, mode: buzz_search::SearchMode| buzz_search::SearchQuery {
-        community: c.tenant.community(),
-        q: needle[..12].to_owned(),
-        channel_scope: buzz_search::ChannelScope::ChannelsOrChannelLess(vec![c.private]),
-        kinds,
-        authors: None,
-        since: None,
-        until: None,
-        page: 1,
-        per_page: 10,
-        mode,
-        sort: buzz_search::SearchSort::Relevance,
-    };
-    let found = |query: buzz_search::SearchQuery| {
+    let query =
+        |kinds: Option<Vec<i32>>, mode: colmenis_search::SearchMode| colmenis_search::SearchQuery {
+            community: c.tenant.community(),
+            q: needle[..12].to_owned(),
+            channel_scope: colmenis_search::ChannelScope::ChannelsOrChannelLess(vec![c.private]),
+            kinds,
+            authors: None,
+            since: None,
+            until: None,
+            page: 1,
+            per_page: 10,
+            mode,
+            sort: colmenis_search::SearchSort::Relevance,
+        };
+    let found = |query: colmenis_search::SearchQuery| {
         let search = Arc::clone(&f.state.search);
         async move {
             let mut ids: Vec<[u8; 32]> = search
@@ -1006,7 +1007,7 @@ async fn searches_of_unindexed_kinds_stay_on_postgres() {
     };
     let mut both = vec![message.id.to_bytes(), profile.id.to_bytes()];
     both.sort();
-    let prefix = buzz_search::SearchMode::Prefix;
+    let prefix = colmenis_search::SearchMode::Prefix;
 
     f.set_backend(2);
     assert_eq!(
@@ -1023,9 +1024,9 @@ async fn searches_of_unindexed_kinds_stay_on_postgres() {
         format!("{needle} -absent"),
         format!("{needle} or absent"),
     ] {
-        let syntax = buzz_search::SearchQuery {
+        let syntax = colmenis_search::SearchQuery {
             q,
-            ..query(Some(vec![9]), buzz_search::SearchMode::FullText)
+            ..query(Some(vec![9]), colmenis_search::SearchMode::FullText)
         };
         assert_eq!(found(syntax).await, vec![message.id.to_bytes()]);
     }
@@ -1035,14 +1036,14 @@ async fn searches_of_unindexed_kinds_stay_on_postgres() {
     recorded.collect();
     let skipped = |setting: &str| {
         recorded.counter(
-            "buzz_search_opensearch_skipped_total",
+            "colmenis_search_opensearch_skipped_total",
             &[("setting", setting), ("reason", "unindexed_kinds")],
         )
     };
     assert_eq!((skipped("opensearch"), skipped("shadow")), (3, 1));
     assert_eq!(
         recorded.counter(
-            "buzz_search_opensearch_skipped_total",
+            "colmenis_search_opensearch_skipped_total",
             &[("setting", "opensearch"), ("reason", "unsupported_syntax")],
         ),
         3

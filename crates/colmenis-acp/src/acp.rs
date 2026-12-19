@@ -26,8 +26,8 @@ mod frame_writer;
 /// Lines exceeding this limit are rejected to prevent OOM from rogue agents.
 const MAX_LINE_SIZE: usize = 10_000_000; // 10 MB
 
-/// Package and binary name used by Buzz's Pi ACP fork.
-pub(crate) const BUZZ_PI_ACP_NAME: &str = "buzz-pi-acp";
+/// Package and binary name of the third-party Pi ACP adapter (github.com/salman1993/buzz-pi-acp).
+pub(crate) const PI_ACP_NAME: &str = "buzz-pi-acp";
 
 /// An MCP server configuration passed to `session/new`.
 ///
@@ -135,7 +135,7 @@ fn build_initialize_params() -> serde_json::Value {
         "protocolVersion": 2,
         "clientCapabilities": build_client_capabilities(),
         "clientInfo": {
-            "name": "buzz-acp",
+            "name": "colmenis-acp",
             "version": env!("CARGO_PKG_VERSION")
         },
     })
@@ -184,7 +184,7 @@ pub struct AcpClient {
     /// Most recently observed `_meta.goose.activeRunId` from a
     /// `session/update` notification of kind `session_info_update`.
     ///
-    /// Both goose and buzz-agent emit `session_info_update` with this field;
+    /// Both goose and colmenis-agent emit `session_info_update` with this field;
     /// goose emits it whenever it starts or clears an active prompt run
     /// (`crates/goose/src/acp/server.rs:2277` `send_active_run_update`).
     /// Required as `expectedRunId` when calling the non-standard
@@ -192,7 +192,7 @@ pub struct AcpClient {
     /// in-flight turn without cancelling it.
     ///
     /// `None` until the first `session_info_update` arrives, or after the
-    /// run clears (goose/buzz-agent emit `activeRunId: null` at end of turn).
+    /// run clears (goose/colmenis-agent emit `activeRunId: null` at end of turn).
     /// Other agents may leave this unset — readers must treat `None` as
     /// "no active run to steer into" and fall back to cancel+merge.
     active_run_id: Option<String>,
@@ -215,7 +215,7 @@ pub struct AcpClient {
     /// outside of a goose-native turn — the read loop's steer arm is
     /// disabled in that case.
     steer_rx: Option<tokio::sync::mpsc::Receiver<crate::pool::SteerRequest>>,
-    /// Usage tracker for goose/buzz-agent's cumulative notification format.
+    /// Usage tracker for goose/colmenis-agent's cumulative notification format.
     goose_usage: UsageTracker,
     /// Per-turn prompt-response usage and Claude's optional cumulative cost.
     standard_usage: StandardUsageTracker,
@@ -254,7 +254,7 @@ fn deep_merge(
 
 /// Build the merged `CODEX_CONFIG` environment-variable value for a Codex agent spawn.
 ///
-/// Returns `Some(json_string)` when `has_generated_codex_config` is true (Buzz injected a
+/// Returns `Some(json_string)` when `has_generated_codex_config` is true (Colmenis injected a
 /// `CODEX_CONFIG` entry via `codex_network_env()`), `None` otherwise.
 ///
 /// # Merge contract (when `has_generated_codex_config` is true)
@@ -284,7 +284,7 @@ pub(crate) fn build_codex_config_env(
     parent_codex_config: Option<&str>,
     has_generated_codex_config: bool,
 ) -> Result<Option<String>, AcpError> {
-    // Without an explicit Buzz-generated overlay signal, skip the merge entirely.
+    // Without an explicit Colmenis-generated overlay signal, skip the merge entirely.
     // Any persona CODEX_CONFIG is handled by the caller with operator-wins semantics.
     if !has_generated_codex_config {
         return Ok(None);
@@ -371,7 +371,7 @@ pub(crate) fn build_codex_config_env(
 
 /// goose's non-standard mid-turn steer method. Requires `expectedRunId`, so it
 /// is only usable once a `session_info_update` has supplied
-/// `_meta.goose.activeRunId`. Emitted by goose and buzz-agent only.
+/// `_meta.goose.activeRunId`. Emitted by goose and colmenis-agent only.
 const GOOSE_STEER_METHOD: &str = "_goose/unstable/session/steer";
 
 /// The cross-adapter mid-turn steer method, shipped by claude-agent-acp
@@ -380,11 +380,11 @@ const GOOSE_STEER_METHOD: &str = "_goose/unstable/session/steer";
 /// `{outcome}`. Gated on [`AcpClient::steering_supported`].
 const ACP_STEER_METHOD: &str = "_session/steering";
 
-/// `outcome` value meaning the steer was applied to the turn Buzz is waiting
+/// `outcome` value meaning the steer was applied to the turn Colmenis is waiting
 /// on, which therefore keeps running.
 const STEER_OUTCOME_INJECTED: &str = "injected";
 
-/// `outcome` value meaning the turn Buzz was steering had already finished, so
+/// `outcome` value meaning the turn Colmenis was steering had already finished, so
 /// the adapter began a fresh turn carrying the message. Still a delivery
 /// success, but the awaited turn is over — see the steer-response arm for why
 /// this must not renew the hard deadline.
@@ -403,8 +403,8 @@ enum SteerTransport {
 
 fn build_client_capabilities() -> serde_json::Value {
     serde_json::json!({
-        // Signal to ACP adapters that Buzz can hand users to terminal-native
-        // auth flows. Adapters decide which auth methods to expose; Buzz does
+        // Signal to ACP adapters that Colmenis can hand users to terminal-native
+        // auth flows. Adapters decide which auth methods to expose; Colmenis does
         // not hardcode vendor login commands from this capability.
         "auth": {
             "terminal": true
@@ -486,11 +486,11 @@ impl AcpClient {
         // so the version check below could inspect the wrong binary.
         let launch_prefixed = std::env::var_os(launch::PREFIX_ENV).is_some();
         let mut cmd = launch::command(command, args)?;
-        if crate::config::normalize_agent_command_identity(command) == BUZZ_PI_ACP_NAME {
+        if crate::config::normalize_agent_command_identity(command) == PI_ACP_NAME {
             if !args.iter().any(|arg| arg == "--") {
                 cmd.arg("--");
             }
-            // Desktop launches buzz-acp in the Buzz nest; adapters inherit that
+            // Desktop launches colmenis-acp in the Colmenis nest; adapters inherit that
             // workspace. Keep managed skills tied to launch CWD across sessions.
             cmd.arg("--skill")
                 .arg(std::env::current_dir()?.join(".agents/skills"));
@@ -503,7 +503,7 @@ impl AcpClient {
             // Callers MUST still call shutdown().await for guaranteed cleanup.
             .kill_on_drop(true);
 
-        // Per-persona env vars (e.g., GOOSE_PROVIDER, BUZZ_AGENT_PROVIDER).
+        // Per-persona env vars (e.g., GOOSE_PROVIDER, COLMENIS_AGENT_PROVIDER).
         // For most keys, operator precedence wins: skip injection if already set
         // in the parent environment.
         //
@@ -564,7 +564,7 @@ impl AcpClient {
         cmd.env_remove("GIT_CONFIG_PARAMETERS");
         cmd.env_remove("NOSTR_PRIVATE_KEY");
         if extra_env.iter().any(|(name, _)| name == "GIT_CONFIG_COUNT") {
-            // Native shells inherit these overrides, while buzz-agent clears
+            // Native shells inherit these overrides, while colmenis-agent clears
             // them for MCP. Let both paths use the harness's agent identity.
             for name in [
                 "GIT_AUTHOR_NAME",
@@ -712,9 +712,9 @@ impl AcpClient {
     ///
     /// - `None` — no system-prompt field in the request (legacy framing).
     /// - `Some(SystemPromptTransport::Field(text))` — bare `systemPrompt` field
-    ///   (ACP protocol v2, buzz-agent; goose unused).
+    ///   (ACP protocol v2, colmenis-agent; goose unused).
     /// - `Some(SystemPromptTransport::PiMeta(text))` — `_meta.systemPrompt`
-    ///   as a replacement string for the Buzz pi-acp fork.
+    ///   as a replacement string for the Colmenis pi-acp fork.
     /// - `Some(SystemPromptTransport::ClaudeMeta(text))` — `_meta.systemPrompt`
     ///   as `{"append": text}`, keeping claude-agent-acp's native preset intact.
     ///
@@ -799,7 +799,7 @@ impl AcpClient {
             serde_json::json!({
                 "sessionId": session_id,
                 "mode": "set",
-                "key": "buzz",
+                "key": "colmenis",
                 "text": text,
             }),
         )
@@ -859,7 +859,7 @@ impl AcpClient {
     ///
     /// Used for slash-command pass-through: ACP connectors detect commands via
     /// the **first** block's text starting with `/`, so the harness sends
-    /// `["/cmd args", "<buzz context>"]` instead of one wrapped block.
+    /// `["/cmd args", "<colmenis context>"]` instead of one wrapped block.
     pub async fn session_prompt_blocks_with_idle_timeout(
         &mut self,
         session_id: &str,
@@ -947,7 +947,7 @@ impl AcpClient {
     /// Most recently observed goose `_meta.goose.activeRunId` from a
     /// `session_info_update`, if any.
     ///
-    /// Both goose and buzz-agent emit `session_info_update`; other agents
+    /// Both goose and colmenis-agent emit `session_info_update`; other agents
     /// leave this `None` for the lifetime of the client. Read directly by
     /// `read_until_response_with_idle_timeout`'s
     /// steer arm at write time (see [`crate::pool::SteerRequest`] for
@@ -967,7 +967,7 @@ impl AcpClient {
         self.steering_supported
     }
 
-    /// Consume per-turn usage for NIP-AM publishing. Goose/buzz-agent is an
+    /// Consume per-turn usage for NIP-AM publishing. Goose/colmenis-agent is an
     /// exclusive cumulative path; standard ACP prompt usage is used only when
     /// goose emitted nothing for this turn.
     pub fn take_turn_usage(&mut self) -> Option<TurnUsage> {
@@ -976,11 +976,11 @@ impl AcpClient {
         goose_usage.or(standard_usage)
     }
 
-    /// Notify the usage tracker that buzz-acp just spawned a new session.
+    /// Notify the usage tracker that colmenis-acp just spawned a new session.
     ///
     /// Seeds a zero baseline so the first usage notification for `session_id`
     /// produces `delta_reliable: true` (turn delta == cumulative from zero).
-    /// Must be called only when buzz-acp created the session via `session/new`;
+    /// Must be called only when colmenis-acp created the session via `session/new`;
     /// never when attaching to a pre-existing session.
     pub(crate) fn notify_session_spawned(&mut self, session_id: &str) {
         self.goose_usage.seed_zero_baseline(session_id);
@@ -1674,7 +1674,7 @@ impl AcpClient {
                                     } else {
                                         // Success result. Whether it counts as
                                         // a delivered steer — and whether the
-                                        // turn Buzz awaits is still running —
+                                        // turn Colmenis awaits is still running —
                                         // depends on the transport.
                                         let outcome = match transport {
                                             // goose returns no outcome field;
@@ -1890,7 +1890,7 @@ impl AcpClient {
                 false
             }
             "session_info_update" => {
-                // Both goose and buzz-agent emit `session_info_update` with
+                // Both goose and colmenis-agent emit `session_info_update` with
                 // `_meta.goose.activeRunId`: the id of the currently-active
                 // prompt run, or `null` when the run has cleared. Other agents
                 // don't emit this field; for them `active_run_id` stays `None`
@@ -1898,7 +1898,7 @@ impl AcpClient {
                 //
                 // Per the ACP `SessionInfoUpdate` schema, `_meta` is a field
                 // on the update object itself — nested inside `update`, not
-                // alongside it at the params level. Goose and buzz-agent both
+                // alongside it at the params level. Goose and colmenis-agent both
                 // emit it at `params.update._meta.goose.activeRunId`.
                 let meta = msg["params"]["update"]
                     .get("_meta")
@@ -2215,8 +2215,8 @@ pub struct SessionNewResponse {
 
 /// How to deliver a system prompt on `session/new`.
 ///
-/// - **`Field`** — bare `systemPrompt` field (ACP protocol v2, buzz-agent).
-/// - **`PiMeta`** — `_meta.systemPrompt: text`, used by the Buzz pi-acp fork
+/// - **`Field`** — bare `systemPrompt` field (ACP protocol v2, colmenis-agent).
+/// - **`PiMeta`** — `_meta.systemPrompt: text`, used by the Colmenis pi-acp fork
 ///   to replace Pi's native system prompt.
 /// - **`ClaudeMeta`** — `_meta.systemPrompt: {"append": text}`, used by
 ///   `claude-agent-acp` to append to the adapter's own native system prompt
@@ -2677,7 +2677,7 @@ mod tests {
                 "protocolVersion": 2,
                 "clientCapabilities": build_client_capabilities(),
                 "clientInfo": {
-                    "name": "buzz-acp",
+                    "name": "colmenis-acp",
                     "version": "0.1.0"
                 }
             }
@@ -2685,7 +2685,7 @@ mod tests {
         assert_eq!(msg["params"]["protocolVersion"].as_u64(), Some(2));
         assert_eq!(
             msg["params"]["clientInfo"]["name"].as_str(),
-            Some("buzz-acp")
+            Some("colmenis-acp")
         );
         assert!(msg["params"]["clientCapabilities"].is_object());
         assert_eq!(
@@ -2709,11 +2709,11 @@ mod tests {
             args: vec![],
             env: vec![
                 EnvVar {
-                    name: "BUZZ_RELAY_URL".into(),
+                    name: "COLMENIS_RELAY_URL".into(),
                     value: "ws://localhost:3000".into(),
                 },
                 EnvVar {
-                    name: "BUZZ_PRIVATE_KEY".into(),
+                    name: "COLMENIS_PRIVATE_KEY".into(),
                     value: "nsec1abc".into(),
                 },
             ],
@@ -2730,13 +2730,13 @@ mod tests {
         assert_eq!(serialized["env"].as_array().unwrap().len(), 2);
         assert_eq!(
             serialized["env"][0]["name"].as_str(),
-            Some("BUZZ_RELAY_URL")
+            Some("COLMENIS_RELAY_URL")
         );
     }
 
     #[test]
     fn session_prompt_request_format() {
-        let prompt_text = "[Buzz @mention]\nChannel: test\nFrom: npub1...\nMessage: hello";
+        let prompt_text = "[Colmenis @mention]\nChannel: test\nFrom: npub1...\nMessage: hello";
         let msg = serde_json::json!({
             "jsonrpc": "2.0",
             "id": 2u64,
@@ -2762,7 +2762,7 @@ mod tests {
             "sess_abc123",
             &[
                 "/goal ship it",
-                "[Buzz event: @mention]\nContent: @Eva /goal ship it",
+                "[Colmenis event: @mention]\nContent: @Eva /goal ship it",
             ],
         );
         let prompt = params["prompt"].as_array().unwrap();
@@ -3209,7 +3209,7 @@ mod tests {
     /// measure. The script prints a ready line first, consumed here, so each
     /// test's clock starts only after the child is actually executing.
     async fn spawn_script(script: &str) -> AcpClient {
-        const READY: &str = "buzz-acp-test-script-ready";
+        const READY: &str = "colmenis-acp-test-script-ready";
         let mut client = AcpClient::spawn(
             "bash",
             &["-c".into(), format!("echo {READY}; {script}")],
@@ -3233,7 +3233,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let dir = std::env::temp_dir().join(format!(
-            "buzz-acp-{name}-{}-{}",
+            "colmenis-acp-{name}-{}-{}",
             std::process::id(),
             uuid::Uuid::new_v4()
         ));
@@ -3263,7 +3263,8 @@ mod tests {
     ) -> String {
         use std::os::unix::fs::PermissionsExt;
 
-        let dir = std::env::temp_dir().join(format!("buzz-acp-env-probe-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("colmenis-acp-env-probe-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create env probe dir");
         let path = dir.join(file_name);
         std::fs::write(
@@ -3294,7 +3295,7 @@ mod tests {
         observed
     }
 
-    /// Buzz-owned Hermes processes get the configured-MCP isolation default,
+    /// Colmenis-owned Hermes processes get the configured-MCP isolation default,
     /// and an explicit persona entry still overrides it (defaults are applied
     /// before `extra_env`, so the later `Command::env` write wins).
     #[cfg(unix)]
@@ -3744,7 +3745,7 @@ mod tests {
         );
         assert_eq!(received["params"]["sessionId"], "ses_goose");
         assert_eq!(received["params"]["mode"], "set");
-        assert_eq!(received["params"]["key"], "buzz");
+        assert_eq!(received["params"]["key"], "colmenis");
         assert_eq!(received["params"]["text"], "Be terse");
     }
 
@@ -3825,14 +3826,14 @@ mod tests {
             .expect("initialize should succeed");
 
         let resp = client
-            .session_new_full("/tmp", vec![], None, Some("Fizz · #buzz-dev"))
+            .session_new_full("/tmp", vec![], None, Some("Fizz · #colmenis-dev"))
             .await
             .expect("session_new_full should succeed");
 
         let received = &resp.raw["_receivedRequest"];
         assert_eq!(
             received["params"]["_meta"]["sessionTitle"].as_str(),
-            Some("Fizz · #buzz-dev"),
+            Some("Fizz · #colmenis-dev"),
             "title should ride in _meta.sessionTitle, out of band from the prompt"
         );
     }
@@ -3892,7 +3893,7 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn claude_version_timeout_kills_launcher_children() {
-        let dir = std::env::temp_dir().join(format!("buzz-acp-hang-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("colmenis-acp-hang-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create dir");
         let pidfile = dir.join("child.pid");
         // A launcher that starts a child holding stdout open, then hangs.
@@ -3925,7 +3926,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let dir =
-            std::env::temp_dir().join(format!("buzz-acp-claude-cli-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("colmenis-acp-claude-cli-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).expect("create fake dir");
         let write = |name: &str, body: &str| {
             let path = dir.join(name);
@@ -4340,7 +4341,7 @@ sleep 1"#,
 
     /// Unique temp path for one test's captured request bytes.
     fn capture_path(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join("buzz-acp-steer-capture");
+        let dir = std::env::temp_dir().join("colmenis-acp-steer-capture");
         std::fs::create_dir_all(&dir).expect("create capture dir");
         let path = dir.join(format!("{name}.json"));
         let _ = std::fs::remove_file(&path);
@@ -4385,7 +4386,7 @@ sleep 1"#,
         );
     }
 
-    /// Test 1b: no `_meta` at all (goose, buzz-agent, any older adapter) must
+    /// Test 1b: no `_meta` at all (goose, colmenis-agent, any older adapter) must
     /// leave the capability off — this is what keeps a steer off the wire for
     /// agents that never implemented it.
     #[tokio::test]
@@ -4518,7 +4519,7 @@ sleep 1"#,
     /// Test 8: **codex `extMethod` silent-loss regression guard.** codex-acp's
     /// ext dispatcher answers unrecognized methods with a bare `{}` — a
     /// JSON-RPC *success*, not `-32601` (`src/CodexAcpServer.ts:255-258`).
-    /// Buzz maps `SteerAck::Success` to `queue.remove_event`, so decoding
+    /// Colmenis maps `SteerAck::Success` to `queue.remove_event`, so decoding
     /// `{}` as success would delete the user's message with no error, no
     /// fallback, and no log. An absent `outcome` must therefore be a
     /// rejection, which releases the event and fires cancel+merge.
@@ -4595,7 +4596,7 @@ sleep 1"#,
     }
 
     /// Test 6: **red/green for the no-renewal rule.** `startedNewTurn` means
-    /// the turn Buzz was steering had already ended and the adapter began a
+    /// the turn Colmenis was steering had already ended and the adapter began a
     /// fresh, detached one. It acks `Success` (the message WAS delivered, so
     /// the event must not be redelivered) but must NOT renew the hard
     /// deadline — that clock belongs to a turn which is already settled.
@@ -5070,7 +5071,7 @@ sleep 1"#,
 
     #[test]
     fn build_codex_config_env_generated_only_single_entry_with_signal_true_merges_with_parent() {
-        // No persona: Buzz injects one CODEX_CONFIG; signal=true.
+        // No persona: Colmenis injects one CODEX_CONFIG; signal=true.
         // Parent may have its own CODEX_CONFIG — deep_merge applies, network_access forced.
         let extra = env(&[("CODEX_CONFIG", GENERATED)]);
         let parent =
@@ -5097,7 +5098,7 @@ sleep 1"#,
 
     #[test]
     fn build_codex_config_env_persona_only_signal_false_returns_none() {
-        // Persona set CODEX_CONFIG; Buzz did not inject a generated overlay (signal=false).
+        // Persona set CODEX_CONFIG; Colmenis did not inject a generated overlay (signal=false).
         // Must return None — no merging, no sandbox widening.
         let persona = r#"{"some_feature":"on"}"#;
         let extra = env(&[("CODEX_CONFIG", persona)]);

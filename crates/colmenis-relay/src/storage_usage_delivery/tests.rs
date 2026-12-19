@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use buzz_media::CommunityStorage;
+use colmenis_media::CommunityStorage;
 use nostr::Keys;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -417,7 +417,7 @@ fn check_publishing(
         .find_map(|(key, _, _, value)| match value {
             DebugValue::Gauge(value)
                 if key.key().name()
-                    == "buzz_storage_usage_delivered_snapshot_timestamp_seconds" =>
+                    == "colmenis_storage_usage_delivered_snapshot_timestamp_seconds" =>
             {
                 Some(value.into_inner())
             }

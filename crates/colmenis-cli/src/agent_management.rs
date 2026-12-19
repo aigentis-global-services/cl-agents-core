@@ -1,6 +1,6 @@
-//! Owner-reviewed agent draft requests published through Buzz observer frames.
+//! Owner-reviewed agent draft requests published through Colmenis observer frames.
 
-use buzz_core::observer::{OBSERVER_FRAME_TELEMETRY, OBSERVER_MAX_PLAINTEXT_LEN};
+use colmenis_core::observer::{OBSERVER_FRAME_TELEMETRY, OBSERVER_MAX_PLAINTEXT_LEN};
 use nostr::{Event, PublicKey};
 use serde::Serialize;
 
@@ -133,7 +133,7 @@ async fn build<T: Serialize>(
         )));
     }
     let encrypted = credentials.nip44_encrypt(owner, &plaintext).await?;
-    let builder = buzz_sdk::build_agent_observer_frame(
+    let builder = colmenis_sdk::build_agent_observer_frame(
         &owner.to_hex(),
         &credentials.public_key().to_hex(),
         OBSERVER_FRAME_TELEMETRY,
@@ -264,7 +264,9 @@ pub(crate) async fn build_project_channel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::observer::{decrypt_observer_payload, OBSERVER_AGENT_TAG, OBSERVER_FRAME_TAG};
+    use colmenis_core::observer::{
+        decrypt_observer_payload, OBSERVER_AGENT_TAG, OBSERVER_FRAME_TAG,
+    };
     use nostr::Keys;
 
     const CHANNEL: &str = "7c07e659-3610-42f4-9a5e-1e9973c09da9";

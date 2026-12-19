@@ -10,8 +10,8 @@
 //!
 //! Lane ownership: relay admin API (Duncan).
 
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 
@@ -791,7 +791,7 @@ pub async fn execute_delete_with_marker(
     parent_event_id: Option<&[u8]>,
     root_event_id: Option<&[u8]>,
     relay_signer: &nostr::Keys,
-) -> Result<(bool, Option<buzz_core::StoredEvent>)> {
+) -> Result<(bool, Option<colmenis_core::StoredEvent>)> {
     let mut tx = crate::begin_community_event_write_transaction(
         pool,
         community_id,
@@ -2235,7 +2235,7 @@ impl crate::Db {
         parent_event_id: Option<&[u8]>,
         root_event_id: Option<&[u8]>,
         relay_signer: &nostr::Keys,
-    ) -> Result<(bool, Option<buzz_core::StoredEvent>)> {
+    ) -> Result<(bool, Option<colmenis_core::StoredEvent>)> {
         execute_delete_with_marker(
             &self.pool,
             action_id,
@@ -2425,11 +2425,11 @@ mod postgres_tests {
     use sqlx::PgPool;
     use uuid::Uuid;
 
-    const TEST_DB_URL: &str = "postgres://buzz:buzz_dev@localhost:5432/buzz"; // sadscan:disable np.postgres.1
+    const TEST_DB_URL: &str = "postgres://colmenis:colmenis_dev@localhost:5432/colmenis"; // sadscan:disable np.postgres.1
 
     async fn setup_pool() -> PgPool {
         let url =
-            std::env::var("BUZZ_TEST_DATABASE_URL").unwrap_or_else(|_| TEST_DB_URL.to_string());
+            std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap_or_else(|_| TEST_DB_URL.to_string());
         PgPool::connect(&url).await.expect("connect to test DB")
     }
 

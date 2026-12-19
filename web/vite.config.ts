@@ -22,8 +22,8 @@ export default defineConfig({
       name: "invite-preview-media",
       generateBundle() {
         for (const [source, output] of [
-          ["buzz-invite-loop.mp4", "buzz-invite-loop-v1.mp4"],
-          ["buzz-invite-poster.png", "buzz-invite-poster-v1.png"],
+          ["colmenis-invite-loop.mp4", "colmenis-invite-loop-v1.mp4"],
+          ["colmenis-invite-poster.png", "colmenis-invite-poster-v1.png"],
         ]) {
           this.emitFile({
             type: "asset",

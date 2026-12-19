@@ -2,7 +2,7 @@ suite: acceptance probe
 templates:
   - templates/acceptance-cronjob.yaml
 set:
-  relayUrl: wss://buzz.example.com
+  relayUrl: wss://colmenis.example.com
   ownerPubkey: "0000000000000000000000000000000000000000000000000000000000000000"
   externalPostgresql.url: postgres://u:p@h:5432/d
   externalRedis.url: redis://h:6379
@@ -19,7 +19,7 @@ tests:
     set:
       image.tag: "1.2.3"
       acceptance.enabled: true
-      acceptance.privateKeySecret.name: buzz-acceptance-key
+      acceptance.privateKeySecret.name: colmenis-acceptance-key
     asserts:
       - hasDocuments:
           count: 1
@@ -28,7 +28,7 @@ tests:
           value: CronJob
       - equal:
           path: metadata.name
-          value: RELEASE-NAME-buzz-acceptance
+          value: RELEASE-NAME-colmenis-acceptance
       - equal:
           path: spec.schedule
           value: "*/5 * * * *"
@@ -46,17 +46,17 @@ tests:
           value: Never
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].image
-          value: ghcr.io/block/buzz:1.2.3
+          value: ghcr.io/aigentis-global-services/cl-agents-core:1.2.3
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].command
-          value: ["/usr/local/bin/buzz-acceptance"]
+          value: ["/usr/local/bin/colmenis-acceptance"]
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].args
           value:
             - --stage-timeout-secs
             - "10"
             - --metric-prefix
-            - buzz.acceptance
+            - colmenis.acceptance
             - --tag
             - probe_revision:1.2.3
       - equal:
@@ -65,35 +65,35 @@ tests:
       - contains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_RELAY_URL
-            value: wss://buzz.example.com
+            name: COLMENIS_RELAY_URL
+            value: wss://colmenis.example.com
       - notContains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_ACCEPTANCE_STATSD_ADDR
+            name: COLMENIS_ACCEPTANCE_STATSD_ADDR
           any: true
       - notContains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_ACCEPTANCE_CONNECT_ADDR
+            name: COLMENIS_ACCEPTANCE_CONNECT_ADDR
           any: true
       - contains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_PRIVATE_KEY
+            name: COLMENIS_PRIVATE_KEY
             valueFrom:
               secretKeyRef:
-                name: buzz-acceptance-key
-                key: BUZZ_PRIVATE_KEY
+                name: colmenis-acceptance-key
+                key: COLMENIS_PRIVATE_KEY
       - notContains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_ACCEPTANCE_ASSERTION_FILE
+            name: COLMENIS_ACCEPTANCE_ASSERTION_FILE
           any: true
       - notContains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_PRIVATE_KEY_FILE
+            name: COLMENIS_PRIVATE_KEY_FILE
           any: true
       # The probe needs no Kubernetes or cloud access: no relay service
       # account, no token.
@@ -121,13 +121,13 @@ tests:
         activeDeadlineSeconds: 120
         stageTimeoutSeconds: 5
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
           key: nsec
         assertionFile: /var/run/assertion/token
         statsdAddr: "$(HOST_IP):8125"
         metricPrefix: example.acceptance
         tags: ["env:staging", "target:stable"]
-        serviceAccountName: buzz-acceptance
+        serviceAccountName: colmenis-acceptance
         podAnnotations:
           example.com/probe: "true"
         extraInitContainers:
@@ -152,7 +152,7 @@ tests:
           value: 120
       - equal:
           path: spec.jobTemplate.spec.template.spec.serviceAccountName
-          value: buzz-acceptance
+          value: colmenis-acceptance
       - equal:
           path: spec.jobTemplate.spec.template.spec.automountServiceAccountToken
           value: false
@@ -162,7 +162,7 @@ tests:
             example.com/probe: "true"
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].image
-          value: ghcr.io/block/buzz@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          value: ghcr.io/aigentis-global-services/cl-agents-core@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
       - equal:
           path: spec.jobTemplate.spec.template.spec.containers[0].args
           value:
@@ -189,30 +189,30 @@ tests:
       - contains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_RELAY_URL
+            name: COLMENIS_RELAY_URL
             value: wss://probe.example.com
       - notContains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_ACCEPTANCE_CONNECT_ADDR
+            name: COLMENIS_ACCEPTANCE_CONNECT_ADDR
           any: true
       - contains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_ACCEPTANCE_STATSD_ADDR
+            name: COLMENIS_ACCEPTANCE_STATSD_ADDR
             value: "$(HOST_IP):8125"
       - contains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_ACCEPTANCE_ASSERTION_FILE
+            name: COLMENIS_ACCEPTANCE_ASSERTION_FILE
             value: /var/run/assertion/token
       - contains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_PRIVATE_KEY
+            name: COLMENIS_PRIVATE_KEY
             valueFrom:
               secretKeyRef:
-                name: buzz-acceptance-key
+                name: colmenis-acceptance-key
                 key: nsec
       - equal:
           path: spec.jobTemplate.spec.template.spec.initContainers
@@ -240,9 +240,9 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         podLabels:
-          tags.datadoghq.com/service: buzz-acceptance
+          tags.datadoghq.com/service: colmenis-acceptance
           tags.datadoghq.com/version: sha-stale00
     asserts:
       - equal:
@@ -250,7 +250,7 @@ tests:
           value: sha-abcdef1
       - equal:
           path: spec.jobTemplate.spec.template.metadata.labels["tags.datadoghq.com/service"]
-          value: buzz-acceptance
+          value: colmenis-acceptance
       - equal:
           path: spec.jobTemplate.spec.template.metadata.labels["app.kubernetes.io/component"]
           value: acceptance
@@ -263,7 +263,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         relayUrl: wss://other.example.com
     asserts:
       - contains:
@@ -297,7 +297,7 @@ tests:
             - --stage-timeout-secs
             - "10"
             - --metric-prefix
-            - buzz.acceptance
+            - colmenis.acceptance
             - --tag
             - probe_revision:1.2.3
             - --private-key-file
@@ -305,12 +305,12 @@ tests:
       - notContains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_PRIVATE_KEY_FILE
+            name: COLMENIS_PRIVATE_KEY_FILE
           any: true
       - notContains:
           path: spec.jobTemplate.spec.template.spec.containers[0].env
           content:
-            name: BUZZ_PRIVATE_KEY
+            name: COLMENIS_PRIVATE_KEY
           any: true
 
   - it: rejects both a key Secret and a key file
@@ -319,7 +319,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         privateKeyFile: /var/run/assertion/key
     asserts:
       - failedTemplate:
@@ -331,7 +331,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         tags: ["staging"]
     asserts:
       - failedTemplate: {}
@@ -342,7 +342,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         tags: ["env:staging", "relay_version:9.9.9"]
     asserts:
       - failedTemplate:
@@ -354,7 +354,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         tags: ["target:stable", "env:staging", "target:canary"]
     asserts:
       - failedTemplate:
@@ -366,7 +366,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         podLabels:
           app.kubernetes.io/component: other
     asserts:
@@ -401,7 +401,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         tags: ["Env:staging"]
     asserts:
       - failedTemplate: {}
@@ -412,7 +412,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         tags: ["relay version:9.9.9"]
     asserts:
       - failedTemplate: {}
@@ -423,7 +423,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         tags: ["env_:staging"]
     asserts:
       - failedTemplate: {}
@@ -435,7 +435,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         tags: ["relay__version:x"]
     asserts:
       - failedTemplate: {}
@@ -446,7 +446,7 @@ tests:
       acceptance:
         enabled: true
         privateKeySecret:
-          name: buzz-acceptance-key
+          name: colmenis-acceptance-key
         tags: ["target_name:a", "target__name:b"]
     asserts:
       - failedTemplate: {}

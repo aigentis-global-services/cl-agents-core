@@ -1,35 +1,35 @@
 [package]
-name = "buzz-relay"
-default-run = "buzz-relay"
-# Independent version: buzz-relay ships as a pinnable artifact
-# (ghcr.io/block/buzz), released on its own cadence via `just release-relay`.
+name = "colmenis-relay"
+default-run = "colmenis-relay"
+# Independent version: colmenis-relay ships as its own image (dev-ecr-relay, see RELEASING.md).
 # It does NOT inherit the workspace version.
 version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "WebSocket relay server for the Buzz communications platform"
+description = "WebSocket relay server for the Colmenis communications platform"
 
 [[bin]]
-name = "buzz-relay"
+name = "colmenis-relay"
 path = "src/main.rs"
 
 [dependencies]
-buzz-core = { workspace = true }
-buzz-conformance = { workspace = true }
-buzz-db = { workspace = true }
-# The relay chooses its flag provider at startup (BUZZ_FEATURE_FLAGS_PROVIDER),
+colmenis-env-compat = { workspace = true }
+colmenis-core = { workspace = true }
+colmenis-conformance = { workspace = true }
+colmenis-db = { workspace = true }
+# The relay chooses its flag provider at startup (COLMENIS_FEATURE_FLAGS_PROVIDER),
 # so every build carries the LaunchDarkly adapter; it is inert unless selected.
-buzz-feature-flags = { workspace = true, features = ["launchdarkly"] }
-buzz-datastore-tracing = { workspace = true }
-buzz-deletion = { workspace = true }
-buzz-auth = { workspace = true }
+colmenis-feature-flags = { workspace = true, features = ["launchdarkly"] }
+colmenis-datastore-tracing = { workspace = true }
+colmenis-deletion = { workspace = true }
+colmenis-auth = { workspace = true }
 jsonwebtoken = { workspace = true }
-buzz-pubsub = { workspace = true }
-buzz-audit = { workspace = true }
-buzz-search = { workspace = true }
-buzz-relay-mesh = { workspace = true }
+colmenis-pubsub = { workspace = true }
+colmenis-audit = { workspace = true }
+colmenis-search = { workspace = true }
+colmenis-relay-mesh = { workspace = true }
 async-trait = "0.1"
 postcard = { workspace = true }
 axum = { workspace = true }
@@ -63,14 +63,14 @@ redis = { workspace = true }
 # Redis TLS (rediss://, e.g. ElastiCache) uses rustls, which needs a process
 # CryptoProvider installed at startup. Both aws-lc-rs and ring are compiled in
 # transitively, so rustls can't auto-select one — we install ring explicitly in
-# main(). Mirrors buzz-acp's rustls setup for wss://.
+# main(). Mirrors colmenis-acp's rustls setup for wss://.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 sqlx = { workspace = true }
 reqwest = { workspace = true }
 base64 = "0.22"
-buzz-sdk = { workspace = true }
-buzz-workflow = { workspace = true, features = ["reqwest"] }
-buzz-media = { workspace = true }
+colmenis-sdk = { workspace = true }
+colmenis-workflow = { workspace = true, features = ["reqwest"] }
+colmenis-media = { workspace = true }
 s3 = { version = "0.37", package = "rust-s3", default-features = false, features = ["tokio-rustls-tls", "fail-on-err", "tags"] }
 tempfile = "3"
 bytes = "1"
@@ -92,13 +92,13 @@ pulldown-cmark = { version = "0.13.4", default-features = false, features = ["ht
 async-compression = { version = "0.4.42", features = ["tokio", "gzip"] }
 
 [features]
-dev = ["buzz-auth/dev"]
+dev = ["colmenis-auth/dev"]
 
 [dev-dependencies]
-buzz-cli = { path = "../buzz-cli" }
+colmenis-cli = { path = "../colmenis-cli" }
 # Generate ephemeral P-256 signing fixtures; already in the runtime dependency graph.
 ring = "0.17"
-# The mesh-llm smoke harnesses moved to `crates/buzz-mesh-smoke`. A
+# The mesh-llm smoke harnesses moved to `crates/colmenis-mesh-smoke`. A
 # dev-dependency feeds every target of its package, so keeping the mesh-llm
 # SDK here forced the entire mesh-llm/skippy/rmcp tree to compile before any
 # relay unit test could build — the Desktop E2E Relay 30m timeout.
@@ -107,8 +107,8 @@ ring = "0.17"
 jsonwebtoken = { version = "10.4.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 http-body = "1"
 http-body-util = "0.1"
-buzz-core = { workspace = true, features = ["test-utils"] }
-buzz-auth = { workspace = true, features = ["dev", "test-utils"] }
+colmenis-core = { workspace = true, features = ["test-utils"] }
+colmenis-auth = { workspace = true, features = ["dev", "test-utils"] }
 reqwest = { workspace = true }
 tokio-tungstenite = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

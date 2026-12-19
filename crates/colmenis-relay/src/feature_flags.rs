@@ -1,15 +1,15 @@
 //! The relay's feature-flag provider, chosen once at startup.
 //!
-//! `BUZZ_FEATURE_FLAGS_PROVIDER` selects exactly one evaluator for the life of
-//! the process (see `crates/buzz-feature-flags/README.md`):
+//! `COLMENIS_FEATURE_FLAGS_PROVIDER` selects exactly one evaluator for the life of
+//! the process (see `crates/colmenis-feature-flags/README.md`):
 //!
 //! | Value | Evaluator |
 //! |-------|-----------|
 //! | unset, `static` | every flag returns its declared default |
-//! | `environment` | `BUZZ_FEATURE_FLAG_*` values, read once at startup |
-//! | `launchdarkly` | LaunchDarkly, keyed by `BUZZ_LAUNCHDARKLY_SDK_KEY`, optionally through the Relay Proxy at `BUZZ_LAUNCHDARKLY_RELAY_PROXY_URL` |
+//! | `environment` | `COLMENIS_FEATURE_FLAG_*` values, read once at startup |
+//! | `launchdarkly` | LaunchDarkly, keyed by `COLMENIS_LAUNCHDARKLY_SDK_KEY`, optionally through the Relay Proxy at `COLMENIS_LAUNCHDARKLY_RELAY_PROXY_URL` |
 //!
-//! The variable is deliberately outside the `BUZZ_FEATURE_FLAG_` namespace the
+//! The variable is deliberately outside the `COLMENIS_FEATURE_FLAG_` namespace the
 //! environment evaluator reads, so it can never be mistaken for a flag.
 //!
 //! Local configuration errors (an unknown provider, a missing SDK key, a
@@ -22,14 +22,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use buzz_feature_flags::launchdarkly::{LaunchDarklyEvaluator, LaunchDarklyRuntimeConfig};
-use buzz_feature_flags::{EnvironmentEvaluator, FlagEvaluator, StaticEvaluator};
+use colmenis_feature_flags::launchdarkly::{LaunchDarklyEvaluator, LaunchDarklyRuntimeConfig};
+use colmenis_feature_flags::{EnvironmentEvaluator, FlagEvaluator, StaticEvaluator};
 use tracing::{info, warn};
 
 /// Environment variable naming the provider.
-pub const PROVIDER_ENV: &str = "BUZZ_FEATURE_FLAGS_PROVIDER";
-const SDK_KEY_ENV: &str = "BUZZ_LAUNCHDARKLY_SDK_KEY";
-const RELAY_PROXY_ENV: &str = "BUZZ_LAUNCHDARKLY_RELAY_PROXY_URL";
+pub const PROVIDER_ENV: &str = "COLMENIS_FEATURE_FLAGS_PROVIDER";
+const SDK_KEY_ENV: &str = "COLMENIS_LAUNCHDARKLY_SDK_KEY";
+const RELAY_PROXY_ENV: &str = "COLMENIS_LAUNCHDARKLY_RELAY_PROXY_URL";
 
 /// How long startup waits for LaunchDarkly's first flag data before serving
 /// on declared defaults.
@@ -148,7 +148,7 @@ impl FeatureFlags {
 
     /// Report provider health after a round of evaluations: log malformed
     /// environment values once each, and publish whether the provider has
-    /// initialized (`buzz_feature_flags_ready`). It does not track the
+    /// initialized (`colmenis_feature_flags_ready`). It does not track the
     /// connection afterwards: an initialized LaunchDarkly client keeps serving
     /// its last-known values through an outage.
     pub fn report(&self) {
@@ -164,11 +164,8 @@ impl FeatureFlags {
             .launchdarkly
             .as_ref()
             .is_none_or(|launchdarkly| launchdarkly.initialized());
-        metrics::gauge!("buzz_feature_flags_ready", "provider" => self.provider).set(if ready {
-            1.0
-        } else {
-            0.0
-        });
+        metrics::gauge!("colmenis_feature_flags_ready", "provider" => self.provider)
+            .set(if ready { 1.0 } else { 0.0 });
     }
 
     /// Stop the provider's background work, waiting at most
@@ -298,11 +295,12 @@ mod tests {
         let flags = FeatureFlags::build(provider, Duration::from_millis(50))
             .await
             .expect("an unreachable provider must not fail startup");
-        let flag = buzz_feature_flags::IntegerFlag::new("buzz.relay.concurrency.auth", 0);
+        let flag = colmenis_feature_flags::IntegerFlag::new("colmenis.relay.concurrency.auth", 0);
         assert_eq!(
-            flags
-                .evaluator()
-                .evaluate_int(flag, &buzz_feature_flags::EvaluationContext::for_process()),
+            flags.evaluator().evaluate_int(
+                flag,
+                &colmenis_feature_flags::EvaluationContext::for_process()
+            ),
             0,
             "an uninitialized provider serves the declared default"
         );
@@ -332,10 +330,11 @@ mod tests {
             .await
             .expect("a hanging provider must not fail startup");
         // An evaluation queues an analytics event for the final flush.
-        let flag = buzz_feature_flags::IntegerFlag::new("buzz.relay.concurrency.auth", 0);
-        flags
-            .evaluator()
-            .evaluate_int(flag, &buzz_feature_flags::EvaluationContext::for_process());
+        let flag = colmenis_feature_flags::IntegerFlag::new("colmenis.relay.concurrency.auth", 0);
+        flags.evaluator().evaluate_int(
+            flag,
+            &colmenis_feature_flags::EvaluationContext::for_process(),
+        );
 
         let started = std::time::Instant::now();
         flags.close_within(Duration::from_millis(200)).await;

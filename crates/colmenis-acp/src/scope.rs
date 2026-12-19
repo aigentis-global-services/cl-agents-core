@@ -27,7 +27,7 @@ use crate::queue::{reply_thread, ResolvedEdit};
 
 /// Operator policy controlling how ACP provider sessions are scoped.
 ///
-/// Selected via `--session-policy` / `BUZZ_ACP_SESSION_POLICY`. Defaults to
+/// Selected via `--session-policy` / `COLMENIS_ACP_SESSION_POLICY`. Defaults to
 /// [`Channel`](SessionPolicy::Channel) so the feature ships dark and can be
 /// canaried, then flipped, then rolled back without code changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
@@ -115,8 +115,8 @@ impl SessionScope {
     ///    tag scopes to that canonical root; a top-level mention (no thread
     ///    tags) opens a new thread rooted at the triggering event id.
     ///
-    /// Thread roots are resolved with [`crate::queue::parse_thread_tags`], i.e. Buzz's shared
-    /// [`buzz_core::nip10`] canonical-root rules — a malformed marker id is
+    /// Thread roots are resolved with [`crate::queue::parse_thread_tags`], i.e. Colmenis's shared
+    /// [`colmenis_core::nip10`] canonical-root rules — a malformed marker id is
     /// ignored (treated as top-level), and a lone `root` marker with no `reply`
     /// is top-level, matching relay ingest.
     ///

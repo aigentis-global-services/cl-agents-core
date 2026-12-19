@@ -15,19 +15,19 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use buzz_audit::AuditService;
-use buzz_auth::{AuthService, CommandReplayGuard, Nip98ReplayGuard};
-use buzz_core::tenant::TenantContext;
-use buzz_core::CommunityId;
-use buzz_db::Db;
-use buzz_media::MediaStorage;
-use buzz_pubsub::cache_invalidation::CacheInvalidation;
-use buzz_pubsub::conn_control::{ConnControl, ScopedConnControl};
-use buzz_pubsub::rate_limiter::RedisRateLimiter;
-use buzz_pubsub::{PubSubManager, RedisNip98ReplayGuard};
-use buzz_search::SearchService;
-use buzz_workflow::WorkflowEngine;
 use chrono::{DateTime, Utc};
+use colmenis_audit::AuditService;
+use colmenis_auth::{AuthService, CommandReplayGuard, Nip98ReplayGuard};
+use colmenis_core::tenant::TenantContext;
+use colmenis_core::CommunityId;
+use colmenis_db::Db;
+use colmenis_media::MediaStorage;
+use colmenis_pubsub::cache_invalidation::CacheInvalidation;
+use colmenis_pubsub::conn_control::{ConnControl, ScopedConnControl};
+use colmenis_pubsub::rate_limiter::RedisRateLimiter;
+use colmenis_pubsub::{PubSubManager, RedisNip98ReplayGuard};
+use colmenis_search::SearchService;
+use colmenis_workflow::WorkflowEngine;
 
 use crate::audio::AudioRoomManager;
 use crate::config::Config;
@@ -103,7 +103,7 @@ struct ProvenIdentity {
 }
 
 impl ProvenIdentity {
-    fn matches(&self, issuer: &str, pubkey: &[u8], scope: buzz_auth::DenyScope) -> bool {
+    fn matches(&self, issuer: &str, pubkey: &[u8], scope: colmenis_auth::DenyScope) -> bool {
         self.nip_fi
             .as_ref()
             .is_some_and(|session| session.matches(issuer, &self.pubkey, pubkey, scope))
@@ -311,7 +311,7 @@ impl CommunityConnectionControl {
         if let Some(tx) = frame_tx.or(slot.as_ref()) {
             let _ = tx.try_send(crate::nip_fi_session::denial_frame(
                 route,
-                buzz_auth::DenialClass::AuthorizationDenied,
+                colmenis_auth::DenialClass::AuthorizationDenied,
             ));
         }
     }
@@ -559,7 +559,7 @@ impl CommunityConnectionRegistry {
         &self,
         issuer: &str,
         pubkey: &[u8],
-        scope: buzz_auth::DenyScope,
+        scope: colmenis_auth::DenyScope,
     ) -> usize {
         let mut closed = 0;
         for entry in self.connections.iter() {
@@ -701,7 +701,7 @@ impl AdmissionOutcome {
 
 fn record_admission_check(outcome: AdmissionOutcome) {
     metrics::counter!(
-        "buzz_community_admission_checks_total",
+        "colmenis_community_admission_checks_total",
         "outcome" => outcome.label(),
     )
     .increment(1);
@@ -717,7 +717,7 @@ fn record_admission_check(outcome: AdmissionOutcome) {
 /// currently admitted, and `docs/multi-tenant-relay.md` I5
 /// (`Inv_AdmissionFence`) grants capability only to an actor *currently*
 /// admitted to that community. The two are still told apart in telemetry
-/// (`buzz_community_admission_checks_total{outcome}`) so an operator can
+/// (`colmenis_community_admission_checks_total{outcome}`) so an operator can
 /// separate archival from database pressure.
 ///
 /// # Cancellation safety
@@ -746,7 +746,7 @@ pub(crate) async fn run_registered_community_connection<
     on_not_run: OnNotRun,
 ) where
     Check: FnOnce() -> CheckFuture,
-    CheckFuture: Future<Output = Result<bool, buzz_db::DbError>>,
+    CheckFuture: Future<Output = Result<bool, colmenis_db::DbError>>,
     Run: FnOnce(CommunityConnectionControl) -> RunFuture,
     RunFuture: Future<Output = ()>,
     OnNotRun: FnOnce() -> OnNotRunFuture,
@@ -760,7 +760,7 @@ pub(crate) async fn run_registered_community_connection<
     // Race the DB check against the cancellation token so a stalled DB cannot
     // hold an already-expired or already-deleted socket alive indefinitely.
     // Cancellation winning is not an admission outcome, so it records no
-    // `buzz_community_admission_checks_total` sample.
+    // `colmenis_community_admission_checks_total` sample.
     let check_result = tokio::select! {
         biased;
         _ = cancel.cancelled() => {
@@ -810,10 +810,10 @@ pub(crate) async fn run_registered_community_connection<
 async fn revalidate_registered_communities<Revalidate, RevalidateFuture>(
     registry: &CommunityConnectionRegistry,
     mut revalidate: Revalidate,
-) -> (usize, Vec<(CommunityId, buzz_db::DbError)>)
+) -> (usize, Vec<(CommunityId, colmenis_db::DbError)>)
 where
     Revalidate: FnMut(CommunityId) -> RevalidateFuture,
-    RevalidateFuture: Future<Output = Result<usize, buzz_db::DbError>>,
+    RevalidateFuture: Future<Output = Result<usize, colmenis_db::DbError>>,
 {
     let communities = registry.bound_communities();
     let mut closed = 0;
@@ -1119,7 +1119,7 @@ impl ConnectionManager {
         &self,
         issuer: &str,
         pubkey: &[u8],
-        scope: buzz_auth::DenyScope,
+        scope: colmenis_auth::DenyScope,
     ) -> usize {
         let mut closed = 0usize;
         for entry in self.connections.iter() {
@@ -1151,7 +1151,7 @@ impl ConnectionManager {
     /// Closes every live connection with a `1012 Service Restart` close frame.
     ///
     /// This is the original, all-at-once drain, retained as the default path
-    /// (`BUZZ_DRAIN_JITTER_MS` unset or `0`). It is synchronous and returns as
+    /// (`COLMENIS_DRAIN_JITTER_MS` unset or `0`). It is synchronous and returns as
     /// soon as every close is queued and every connection cancelled, so the
     /// caller's hard-drain timeout backstops delivery unchanged.
     ///
@@ -1187,7 +1187,7 @@ impl ConnectionManager {
     /// Closes every live connection with a `1012 Service Restart` frame,
     /// spreading closes across `[1, jitter_ms]`.
     ///
-    /// This is the jittered drain, used only when `BUZZ_DRAIN_JITTER_MS > 0`.
+    /// This is the jittered drain, used only when `COLMENIS_DRAIN_JITTER_MS > 0`.
     /// It is kept deliberately separate from [`Self::drain_all`] so that the
     /// default (jitter-off) shutdown path is byte-for-byte the previously
     /// shipped behavior; the new close-acknowledgement machinery only runs when
@@ -1358,7 +1358,8 @@ impl ConnectionManager {
                     let count = conn.backpressure_count.fetch_add(1, Ordering::Relaxed) + 1;
                     if count >= conn.grace_limit {
                         tracing::warn!(conn_id = %conn_id, count, "fan-out: sustained backpressure — cancelling slow client");
-                        metrics::counter!("buzz_ws_backpressure_disconnects_total").increment(1);
+                        metrics::counter!("colmenis_ws_backpressure_disconnects_total")
+                            .increment(1);
                         conn.cancel.cancel();
                     } else {
                         tracing::warn!(conn_id = %conn_id, count, grace = conn.grace_limit, "fan-out: send buffer full — grace {count}/{}", conn.grace_limit);
@@ -1383,7 +1384,7 @@ impl Default for ConnectionManager {
 }
 
 /// How long a pod uses a community's cached open set after the database read
-/// that produced it began (its connection checkout, see [`buzz_db::ReadAt`]).
+/// that produced it began (its connection checkout, see [`colmenis_db::ReadAt`]).
 /// Cross-pod invalidation is best-effort, so this bounds how long a channel
 /// that left the open set elsewhere stays granted here.
 pub const OPEN_CHANNELS_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(1);
@@ -1405,7 +1406,7 @@ pub const RESTRICTION_CACHE_MAX_AGE: std::time::Duration = std::time::Duration::
 /// database read that produced it began, at its connection checkout (see
 /// [`AppState::tenant_host_cache`]).
 pub const TENANT_HOST_CACHE_MAX_AGE: std::time::Duration =
-    buzz_db::community_auth::POLICY_LEASE_MAX_AGE;
+    colmenis_db::community_auth::POLICY_LEASE_MAX_AGE;
 
 /// How long a cache miss waits for a shared read's statement, beyond the
 /// writer pool's acquire timeout that its holder may spend waiting for a
@@ -1432,7 +1433,7 @@ pub struct OpenChannels {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemberChannels {
     /// The channels, split into legacy and named-only types.
-    pub set: Arc<buzz_db::channel_members::ChannelSet>,
+    pub set: Arc<colmenis_db::channel_members::ChannelSet>,
     /// When the database read that listed them checked out its connection.
     pub read_at: Instant,
 }
@@ -1444,7 +1445,7 @@ pub struct ChannelAccess {
     /// The implicit channel set, as from
     /// [`AppState::get_accessible_channel_ids_cached`].
     pub implicit: Vec<Uuid>,
-    member: Arc<buzz_db::channel_members::ChannelSet>,
+    member: Arc<colmenis_db::channel_members::ChannelSet>,
     open: Option<Arc<OpenChannels>>,
 }
 
@@ -1452,7 +1453,7 @@ impl ChannelAccess {
     /// The reader's channels of non-legacy types that it is a member of or
     /// that are open and listed, with their type. A channel in both halves
     /// appears twice. This is the part of
-    /// [`buzz_db::channel_members::get_readable_named_only_channels`] that
+    /// [`colmenis_db::channel_members::get_readable_named_only_channels`] that
     /// does not depend on which channels a request names, so a request that
     /// names only these needs no other access read.
     pub fn named_only(&self) -> impl Iterator<Item = &(Uuid, String)> + '_ {
@@ -1479,7 +1480,7 @@ pub struct AppState {
     /// Database connection pool.
     pub db: Db,
     /// Redis pool for readiness health checks.
-    pub redis_pool: buzz_pubsub::RedisConnection,
+    pub redis_pool: colmenis_pubsub::RedisConnection,
     /// Audit event service, absent when audit logging is disabled.
     pub audit: Option<Arc<AuditService>>,
     /// Pub/sub manager for broadcasting events to subscribers.
@@ -1510,9 +1511,9 @@ pub struct AppState {
     pub handler_semaphore: Arc<Semaphore>,
     /// Cap on NIP-42 AUTH frames past signature verification and into their
     /// database checks at once. Unbounded until an operator sets a limit
-    /// through the `buzz.relay.concurrency.auth` flag (see
+    /// through the `colmenis.relay.concurrency.auth` flag (see
     /// [`crate::concurrency_limits`]).
-    pub auth_gate: buzz_db::ConcurrencyGate,
+    pub auth_gate: colmenis_db::ConcurrencyGate,
     /// Semaphore limiting concurrent git subprocess operations across
     /// the whole relay. Bounds resource use; **not** writer
     /// serialization — that's the CAS at the manifest pointer (spec
@@ -1569,7 +1570,7 @@ pub struct AppState {
     pub channel_visibility_cache: Arc<moka::sync::Cache<(CommunityId, Uuid), String>>,
 
     /// Bounded channel for audit logging, absent when audit logging is disabled.
-    pub audit_tx: Option<mpsc::Sender<buzz_audit::NewAuditEntry>>,
+    pub audit_tx: Option<mpsc::Sender<colmenis_audit::NewAuditEntry>>,
     /// Media storage client (S3/MinIO).
     pub media_storage: Arc<MediaStorage>,
     /// Cached worker snapshot and storage metric emission bookkeeping. See
@@ -1597,7 +1598,7 @@ pub struct AppState {
     /// Stops only the completion-epoch publisher during graceful shutdown.
     pub dependency_completion_publisher_cancel: CancellationToken,
     /// Last completed read-only partition audit, for diagnostics only, never probes.
-    pub partition_audit: Arc<std::sync::RwLock<Option<buzz_db::partition::PartitionAudit>>>,
+    pub partition_audit: Arc<std::sync::RwLock<Option<colmenis_db::partition::PartitionAudit>>>,
     /// Process start time — used by `/_status` endpoint.
     pub started_at: Instant,
     /// Shared, community-scoped NIP-98 replay prevention.
@@ -1669,7 +1670,7 @@ pub struct AppState {
     pub(crate) restriction_cache: Arc<
         crate::fenced_cache::FencedCache<
             (CommunityId, Vec<u8>),
-            buzz_db::moderation::RestrictionState,
+            colmenis_db::moderation::RestrictionState,
         >,
     >,
     /// Normalized request host → community, from the row-zero host binding
@@ -1684,9 +1685,9 @@ pub struct AppState {
     /// Runtime conformance tracer. Production binds [`crate::conformance::NoopTracer`]
     /// (zero cost). Conformance tests bind [`crate::conformance::JsonlTracer`] to
     /// record traces for replay against `docs/spec/MultiTenantRelay.tla`.
-    /// See `crates/buzz-conformance/` and `crate::conformance` for the
+    /// See `crates/colmenis-conformance/` and `crate::conformance` for the
     /// schema, emitter helpers, and the independent checker.
-    pub tracer: Arc<dyn buzz_conformance::Tracer>,
+    pub tracer: Arc<dyn colmenis_conformance::Tracer>,
 
     /// Inter-relay mesh handle, set once by `main.rs` after `mesh_boot` (never
     /// a constructor parameter, so `AppState::new` call sites are untouched).
@@ -1710,7 +1711,7 @@ pub struct AppState {
     /// `FederatedAssertionVerifier<Arc<ProductionJwksSource>>` here; the type
     /// erased form costs one vtable dispatch per request, which is negligible
     /// relative to the JWT crypto.
-    pub nip_fi_verifier: Option<Arc<dyn buzz_auth::VerifyAssertion>>,
+    pub nip_fi_verifier: Option<Arc<dyn colmenis_auth::VerifyAssertion>>,
 
     /// Primary-database policy lookup; tests can substitute the same source seam.
     pub(crate) nip_fi_policy: Arc<dyn crate::nip_fi_policy::PolicySource>,
@@ -1718,16 +1719,16 @@ pub struct AppState {
     /// The shared JWKS source backing `nip_fi_verifier`, exposed so `main.rs`
     /// can warm it at startup and drive the background refresh loop.
     /// `None` iff `nip_fi_verifier` is `None`.
-    pub nip_fi_jwks_source: Option<Arc<buzz_auth::ProductionJwksSource>>,
+    pub nip_fi_jwks_source: Option<Arc<colmenis_auth::ProductionJwksSource>>,
 
     // ── NIP-FI command API (S4) ────────────────────────────────────────────
     /// Shared in-memory deny set for NIP-FI.  Absent when mode is `Off`.
     ///
     /// Written by the admin disconnect endpoint; read at WS admission (S4 item
     /// 4) and HTTP admission (`nip_fi_http`): one `Arc`, never a second map.
-    pub nip_fi_deny_map: Option<Arc<buzz_auth::NipFiDenyMap>>,
+    pub nip_fi_deny_map: Option<Arc<colmenis_auth::NipFiDenyMap>>,
 
-    /// The database community resolver (`BUZZ_NIP_FI_COMMUNITY_SOURCE=database`),
+    /// The database community resolver (`COLMENIS_NIP_FI_COMMUNITY_SOURCE=database`),
     /// installed by `main.rs`; `None` resolves from `config.nip_fi.communities`.
     pub nip_fi_resolver: Option<Arc<crate::nip_fi_resolver::DatabaseResolver>>,
 
@@ -1737,7 +1738,7 @@ pub struct AppState {
     /// `Some`, the verifier owns a reference to `nip_fi_deny_map` so the
     /// atomic jti-reservation + deny-entry insertion happens inside `verify()`.
     pub nip_fi_command_verifier:
-        Option<Arc<buzz_auth::CommandVerifier<Arc<buzz_auth::ProductionJwksSource>>>>,
+        Option<Arc<colmenis_auth::CommandVerifier<Arc<colmenis_auth::ProductionJwksSource>>>>,
     /// Shared NIP-FI command `(iss, jti)` replay claim — the cross-pod fence
     /// on top of the verifier's per-pod reservation.  Redis `SET NX EX`, like
     /// `nip98_replay`; callers fail closed on error.
@@ -1777,7 +1778,7 @@ impl AppState {
     pub fn new(
         config: Config,
         db: Db,
-        redis_pool: buzz_pubsub::RedisConnection,
+        redis_pool: colmenis_pubsub::RedisConnection,
         audit: impl Into<Option<AuditService>>,
         pubsub: Arc<PubSubManager>,
         auth: AuthService,
@@ -1792,7 +1793,7 @@ impl AppState {
         let search_arc = Arc::new(search);
 
         let audit_arc = audit.into().map(Arc::new);
-        let (audit_tx, mut audit_rx) = mpsc::channel::<buzz_audit::NewAuditEntry>(1000);
+        let (audit_tx, mut audit_rx) = mpsc::channel::<colmenis_audit::NewAuditEntry>(1000);
         let audit_for_worker = audit_arc.clone();
         let audit_cancel = CancellationToken::new();
         let audit_cancel_worker = audit_cancel.clone();
@@ -1878,7 +1879,7 @@ impl AppState {
             community_disconnect_publish_attempts: Arc::new(AtomicU64::new(0)),
             conn_semaphore: Arc::new(Semaphore::new(max_connections)),
             handler_semaphore: Arc::new(Semaphore::new(max_concurrent_handlers)),
-            auth_gate: buzz_db::ConcurrencyGate::unbounded(),
+            auth_gate: colmenis_db::ConcurrencyGate::unbounded(),
             git_semaphore: Arc::new(Semaphore::new(git_max_concurrent_ops)),
             media_upload_semaphore: Arc::new(Semaphore::new(media_max_concurrent_uploads)),
             workflow_engine,
@@ -1975,8 +1976,8 @@ impl AppState {
                 RESTRICTION_CACHE_MAX_AGE,
                 shared_read_wait,
                 (
-                    "buzz_restriction_cache_hits_total",
-                    "buzz_restriction_cache_misses_total",
+                    "colmenis_restriction_cache_hits_total",
+                    "colmenis_restriction_cache_misses_total",
                 ),
             )),
             tenant_host_cache: Arc::new(crate::host_cache::HostCache::new()),
@@ -1987,7 +1988,7 @@ impl AppState {
             // Default to NoopTracer: production builds pay zero cost.
             // Conformance tests overwrite this with a JsonlTracer after
             // construction (see test helpers in
-            // `crates/buzz-test-client` once those land).
+            // `crates/colmenis-test-client` once those land).
             tracer: Arc::new(crate::conformance::NoopTracer),
             mesh: Arc::new(std::sync::OnceLock::new()),
             nip_fi_verifier,
@@ -2039,7 +2040,7 @@ impl AppState {
     }
 
     /// Publish a completed partition audit for cached diagnostics.
-    pub fn record_partition_audit(&self, audit: buzz_db::partition::PartitionAudit) {
+    pub fn record_partition_audit(&self, audit: colmenis_db::partition::PartitionAudit) {
         match self.partition_audit.write() {
             Ok(mut cached) => *cached = Some(audit),
             Err(poisoned) => *poisoned.into_inner() = Some(audit),
@@ -2050,10 +2051,10 @@ impl AppState {
     ///
     /// Periodic refresh failures retain the last-known-good audit by design.
     /// Alert on the age of
-    /// `buzz_partition_audit_last_success_timestamp_seconds`, which failed
+    /// `colmenis_partition_audit_last_success_timestamp_seconds`, which failed
     /// audits keep exported, and on audit runs stopping. See
     /// `docs/partition-catalog-monitoring.md`.
-    pub fn partition_audit_snapshot(&self) -> Option<buzz_db::partition::PartitionAudit> {
+    pub fn partition_audit_snapshot(&self) -> Option<colmenis_db::partition::PartitionAudit> {
         let cached = match self.partition_audit.read() {
             Ok(cached) => cached,
             Err(poisoned) => poisoned.into_inner(),
@@ -2080,7 +2081,7 @@ impl AppState {
         community_id: CommunityId,
         channel_id: Uuid,
         pubkey: &[u8],
-    ) -> Result<bool, buzz_db::DbError> {
+    ) -> Result<bool, colmenis_db::DbError> {
         self.membership_cache
             .contains(
                 (community_id, pubkey.to_vec()),
@@ -2144,7 +2145,7 @@ impl AppState {
     pub async fn is_community_active_cached(
         &self,
         community_id: CommunityId,
-    ) -> Result<bool, buzz_db::DbError> {
+    ) -> Result<bool, colmenis_db::DbError> {
         self.community_active
             .get(community_id, || {
                 self.db.is_community_active_read_at(community_id)
@@ -2161,7 +2162,7 @@ impl AppState {
         &self,
         community_id: CommunityId,
         pubkey: &[u8],
-    ) -> Result<buzz_db::moderation::RestrictionState, buzz_db::DbError> {
+    ) -> Result<colmenis_db::moderation::RestrictionState, colmenis_db::DbError> {
         self.restriction_cache
             .get((community_id, pubkey.to_vec()), || {
                 self.db
@@ -2602,7 +2603,7 @@ impl AppState {
                     }
                 },
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
-                    metrics::counter!("buzz_conn_control_lag_total").increment(n);
+                    metrics::counter!("colmenis_conn_control_lag_total").increment(n);
                     tracing::warn!("Connection-control consumer lagged by {n} messages");
                 }
                 Err(tokio::sync::broadcast::error::RecvError::Closed) => {
@@ -2633,7 +2634,7 @@ impl AppState {
         &self,
         community_id: CommunityId,
         archived_at: Option<DateTime<Utc>>,
-    ) -> Result<Option<usize>, buzz_db::DbError> {
+    ) -> Result<Option<usize>, colmenis_db::DbError> {
         self.tenant_host_cache.invalidate_community(community_id);
         // Before the sweep, so a socket registered after it reads afresh.
         self.community_active.invalidate(&community_id);
@@ -2666,7 +2667,7 @@ impl AppState {
     async fn disconnect_if_inactive(
         &self,
         community_id: CommunityId,
-    ) -> Result<Option<usize>, buzz_db::DbError> {
+    ) -> Result<Option<usize>, colmenis_db::DbError> {
         self.db
             .with_inactive_community_fence(community_id, |archived_at| {
                 if archived_at.is_some() {
@@ -2700,14 +2701,14 @@ impl AppState {
                         Ok(Ok(policy)) => policy,
                         Ok(Err(error)) => {
                             metrics::counter!(
-                                "buzz_community_auth_policy_checks_total",
+                                "colmenis_community_auth_policy_checks_total",
                                 "outcome" => "error",
                             ).increment(1);
                             return Err(error);
                         }
                         Err(_) => {
                             metrics::counter!(
-                                "buzz_community_auth_policy_checks_total",
+                                "colmenis_community_auth_policy_checks_total",
                                 "outcome" => "timeout",
                             ).increment(1);
                             tracing::warn!(%community_id, "community policy read timed out; retaining sockets until next tick");
@@ -2727,7 +2728,7 @@ impl AppState {
                     } else {
                         "inactive"
                     };
-                    metrics::counter!("buzz_community_auth_policy_checks_total", "outcome" => outcome).increment(1);
+                    metrics::counter!("colmenis_community_auth_policy_checks_total", "outcome" => outcome).increment(1);
                     if policy.is_some() {
                         let closed = if required {
                             self.community_connections.disconnect_auth_policy(community_id)
@@ -2735,7 +2736,7 @@ impl AppState {
                             0
                         };
                         // Counts cancellation requests, not transport retirement or fleet completion.
-                        metrics::counter!("buzz_community_auth_policy_disconnects_total").increment(closed as u64);
+                        metrics::counter!("colmenis_community_auth_policy_disconnects_total").increment(closed as u64);
                         return Ok(closed);
                     }
                 } else if self.db.is_community_active(community_id).await? {
@@ -2767,7 +2768,7 @@ impl AppState {
         &self,
         community_id: CommunityId,
         pubkey: &[u8],
-    ) -> Result<Vec<Uuid>, buzz_db::DbError> {
+    ) -> Result<Vec<Uuid>, colmenis_db::DbError> {
         Ok(self
             .get_channel_access_cached(community_id, pubkey)
             .await?
@@ -2781,7 +2782,7 @@ impl AppState {
         &self,
         community_id: CommunityId,
         pubkey: &[u8],
-    ) -> Result<ChannelAccess, buzz_db::DbError> {
+    ) -> Result<ChannelAccess, colmenis_db::DbError> {
         let member = self
             .member_channels(
                 (community_id, pubkey.to_vec()),
@@ -2795,7 +2796,7 @@ impl AppState {
             )
             .await?;
         let mut implicit = member.implicit.clone();
-        buzz_db::channel_members::merge_channel_ids(&mut implicit, &open.ids);
+        colmenis_db::channel_members::merge_channel_ids(&mut implicit, &open.ids);
         Ok(ChannelAccess {
             implicit,
             member,
@@ -2815,20 +2816,20 @@ impl AppState {
         key: (CommunityId, Vec<u8>),
         read: impl std::future::Future<
             Output = Result<
-                buzz_db::ReadAt<buzz_db::channel_members::ChannelSet>,
-                buzz_db::DbError,
+                colmenis_db::ReadAt<colmenis_db::channel_members::ChannelSet>,
+                colmenis_db::DbError,
             >,
         >,
-    ) -> Result<Arc<buzz_db::channel_members::ChannelSet>, buzz_db::DbError> {
+    ) -> Result<Arc<colmenis_db::channel_members::ChannelSet>, colmenis_db::DbError> {
         if let Some(cached) = self
             .member_channels_cache
             .get(&key)
             .filter(|member| member.read_at.elapsed() < MEMBER_CHANNELS_MAX_AGE)
         {
-            metrics::counter!("buzz_accessible_channels_cache_hits_total").increment(1);
+            metrics::counter!("colmenis_accessible_channels_cache_hits_total").increment(1);
             return Ok(cached.set);
         }
-        metrics::counter!("buzz_accessible_channels_cache_misses_total").increment(1);
+        metrics::counter!("colmenis_accessible_channels_cache_misses_total").increment(1);
         let load = self.member_channels_loads.begin(&key);
         let read = read.await?;
         let member = MemberChannels {
@@ -2860,23 +2861,23 @@ impl AppState {
         community_id: CommunityId,
         read: impl std::future::Future<
             Output = Result<
-                buzz_db::ReadAt<buzz_db::channel_members::ChannelSet>,
-                buzz_db::DbError,
+                colmenis_db::ReadAt<colmenis_db::channel_members::ChannelSet>,
+                colmenis_db::DbError,
             >,
         >,
-    ) -> Result<Arc<OpenChannels>, buzz_db::DbError> {
+    ) -> Result<Arc<OpenChannels>, colmenis_db::DbError> {
         let fresh = || {
             self.open_channels_cache
                 .get(&community_id)
                 .filter(|open| open.read_at.elapsed() < OPEN_CHANNELS_MAX_AGE)
         };
         if let Some(open) = fresh() {
-            metrics::counter!("buzz_open_channels_cache_hits_total").increment(1);
+            metrics::counter!("colmenis_open_channels_cache_hits_total").increment(1);
             return Ok(open);
         }
         let _turn = self.open_channels_reads.turn(community_id).await;
         if let Some(open) = fresh() {
-            metrics::counter!("buzz_open_channels_cache_hits_total").increment(1);
+            metrics::counter!("colmenis_open_channels_cache_hits_total").increment(1);
             return Ok(open);
         }
         let reason = if self.open_channels_cache.contains_key(&community_id) {
@@ -2884,7 +2885,8 @@ impl AppState {
         } else {
             "absent"
         };
-        metrics::counter!("buzz_open_channels_cache_misses_total", "reason" => reason).increment(1);
+        metrics::counter!("colmenis_open_channels_cache_misses_total", "reason" => reason)
+            .increment(1);
         let load = self.open_channels_loads.begin(&community_id);
         let read = read.await?;
         let open = Arc::new(OpenChannels {
@@ -2904,7 +2906,7 @@ impl AppState {
     pub(crate) fn seed_restriction(
         &self,
         key: (CommunityId, Vec<u8>),
-        state: buzz_db::moderation::RestrictionState,
+        state: colmenis_db::moderation::RestrictionState,
     ) {
         self.restriction_cache.seed(key, state);
     }
@@ -2915,7 +2917,7 @@ impl AppState {
     pub(crate) fn seed_member_channels(
         &self,
         key: (CommunityId, Vec<u8>),
-        set: buzz_db::channel_members::ChannelSet,
+        set: colmenis_db::channel_members::ChannelSet,
     ) {
         self.member_channels_cache.insert(
             key,
@@ -2937,7 +2939,7 @@ impl AppState {
     ) {
         self.seed_member_channels(
             (community_id, pubkey),
-            buzz_db::channel_members::ChannelSet {
+            colmenis_db::channel_members::ChannelSet {
                 implicit: channels,
                 named_only: Vec::new(),
             },
@@ -2972,8 +2974,8 @@ impl AppState {
         &self,
         community_id: CommunityId,
         channel_id: Uuid,
-        prefetched: Option<&buzz_db::channel::ChannelRecord>,
-    ) -> Result<String, buzz_db::DbError> {
+        prefetched: Option<&colmenis_db::channel::ChannelRecord>,
+    ) -> Result<String, colmenis_db::DbError> {
         if let Some(cached) = self
             .channel_visibility_cache
             .get(&(community_id, channel_id))
@@ -3048,12 +3050,12 @@ impl AuditShutdownHandle {
 /// The source starts empty; HTTP admission returns `authorization_unavailable`
 /// (503) until the startup warm in `main.rs` succeeds. [FI-TRACE-DEPENDENCY-FAIL-CLOSED]
 type NipFiComponents = (
-    Option<Arc<dyn buzz_auth::VerifyAssertion>>,
-    Option<Arc<buzz_auth::ProductionJwksSource>>,
+    Option<Arc<dyn colmenis_auth::VerifyAssertion>>,
+    Option<Arc<colmenis_auth::ProductionJwksSource>>,
 );
 
 fn build_nip_fi_components(config: &crate::config::Config) -> NipFiComponents {
-    use buzz_auth::{FederatedAssertionVerifier, HttpJwksFetcher, ProductionJwksSource};
+    use colmenis_auth::{FederatedAssertionVerifier, HttpJwksFetcher, ProductionJwksSource};
 
     if !config.nip_fi.mode.evaluates() {
         // Off: no enforcement. DenyProtected: verifier never consulted (always 503).
@@ -3073,29 +3075,31 @@ fn build_nip_fi_components(config: &crate::config::Config) -> NipFiComponents {
             }
         };
 
-    let verifier: Arc<dyn buzz_auth::VerifyAssertion> = Arc::new(FederatedAssertionVerifier::new(
-        config.nip_fi.registry.clone(),
-        Arc::clone(&source),
-    ));
+    let verifier: Arc<dyn colmenis_auth::VerifyAssertion> = Arc::new(
+        FederatedAssertionVerifier::new(config.nip_fi.registry.clone(), Arc::clone(&source)),
+    );
 
     (Some(verifier), Some(source))
 }
 
 /// Log a single audit entry with metrics. Extracted so the normal loop
 /// and the post-cancel drain share the same logic.
-async fn log_audit_entry(audit: &buzz_audit::AuditService, entry: buzz_audit::NewAuditEntry) {
+async fn log_audit_entry(
+    audit: &colmenis_audit::AuditService,
+    entry: colmenis_audit::NewAuditEntry,
+) {
     let t = std::time::Instant::now();
     let mut retry_delay_ms = 50u64;
     let mut retries = 0u64;
     loop {
         match audit.log(entry.clone()).await {
             Ok(_) => {
-                metrics::histogram!("buzz_audit_log_seconds").record(t.elapsed().as_secs_f64());
+                metrics::histogram!("colmenis_audit_log_seconds").record(t.elapsed().as_secs_f64());
                 return;
             }
             Err(error) if is_retryable_append_failure(&error) => {
                 retries += 1;
-                metrics::counter!("buzz_audit_log_lock_retries_total").increment(1);
+                metrics::counter!("colmenis_audit_log_lock_retries_total").increment(1);
                 tracing::warn!(
                     retries,
                     retry_delay_ms,
@@ -3105,7 +3109,7 @@ async fn log_audit_entry(audit: &buzz_audit::AuditService, entry: buzz_audit::Ne
                 retry_delay_ms = (retry_delay_ms * 2).min(1_000);
             }
             Err(error) => {
-                metrics::counter!("buzz_audit_log_errors_total").increment(1);
+                metrics::counter!("colmenis_audit_log_errors_total").increment(1);
                 tracing::error!("Audit log failed: {error}");
                 return;
             }
@@ -3119,14 +3123,16 @@ async fn log_audit_entry(audit: &buzz_audit::AuditService, entry: buzz_audit::Ne
 /// the append transaction — a lock wait when the lock timeout is disabled or
 /// longer than the writer cap, or a slow head read or insert. The whole
 /// append is one transaction, so either code means nothing was written; the
-/// entry is kept and retried. `buzz_audit_log_lock_retries_total` keeps its
+/// entry is kept and retried. `colmenis_audit_log_lock_retries_total` keeps its
 /// name for dashboard continuity and counts both codes.
 /// Admission refusal (`AccessDenied`) is terminal: a quiescing or fenced
 /// community refuses for good.
-fn is_retryable_append_failure(error: &buzz_audit::AuditError) -> bool {
+fn is_retryable_append_failure(error: &colmenis_audit::AuditError) -> bool {
     let database_error = match error {
-        buzz_audit::AuditError::Database(sqlx::Error::Database(e))
-        | buzz_audit::AuditError::Admission(buzz_db::DbError::Sqlx(sqlx::Error::Database(e))) => e,
+        colmenis_audit::AuditError::Database(sqlx::Error::Database(e))
+        | colmenis_audit::AuditError::Admission(colmenis_db::DbError::Sqlx(
+            sqlx::Error::Database(e),
+        )) => e,
         _ => return false,
     };
     matches!(database_error.code().as_deref(), Some("55P03" | "57014"))
@@ -3151,9 +3157,9 @@ pub(crate) mod tests {
     #[test]
     fn fi_components_exist_only_in_evaluating_modes() {
         let mut config = crate::config::Config::for_test();
-        config.nip_fi.jwks_configs = vec![buzz_auth::IssuerJwksConfig {
+        config.nip_fi.jwks_configs = vec![colmenis_auth::IssuerJwksConfig {
             issuer: "https://issuer.example".to_owned(),
-            contract: buzz_auth::JwksSourceContract::new(
+            contract: colmenis_auth::JwksSourceContract::new(
                 "https://issuer.example/.well-known/jwks.json".to_owned(),
                 300,
                 3600,
@@ -3166,10 +3172,10 @@ pub(crate) mod tests {
         ] {
             config.nip_fi.source = source;
             for mode in [
-                buzz_auth::NipFiMode::Off,
-                buzz_auth::NipFiMode::Shadow,
-                buzz_auth::NipFiMode::Enforce,
-                buzz_auth::NipFiMode::DenyProtected,
+                colmenis_auth::NipFiMode::Off,
+                colmenis_auth::NipFiMode::Shadow,
+                colmenis_auth::NipFiMode::Enforce,
+                colmenis_auth::NipFiMode::DenyProtected,
             ] {
                 config.nip_fi.mode = mode;
                 let (verifier, jwks) = build_nip_fi_components(&config);
@@ -3205,7 +3211,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             None,
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::clone(&bp),
             Arc::new(Mutex::new(HashMap::new())),
             3,
@@ -3234,7 +3240,7 @@ pub(crate) mod tests {
             mpsc::channel(1).0,
             None,
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::new(AtomicU8::new(0)),
             Arc::new(Mutex::new(HashMap::new())),
             3,
@@ -3242,7 +3248,8 @@ pub(crate) mod tests {
         );
         // No set_authenticated_pubkey — simulates pre-NIP-42 state.
 
-        let closed = mgr.disconnect_nip_fi("test-issuer", &pubkey, buzz_auth::DenyScope::WholeKey);
+        let closed =
+            mgr.disconnect_nip_fi("test-issuer", &pubkey, colmenis_auth::DenyScope::WholeKey);
 
         assert_eq!(closed, 0, "unproven connection must not be closed");
         assert!(!cancel.is_cancelled(), "unproven connection must stay live");
@@ -3273,7 +3280,7 @@ pub(crate) mod tests {
                 terminal_ctrl_tx,
                 None,
                 cancel.clone(),
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 Arc::new(AtomicU8::new(0)),
                 Arc::new(Mutex::new(HashMap::new())),
                 3,
@@ -3294,7 +3301,7 @@ pub(crate) mod tests {
             mgr.disconnect_nip_fi(
                 "https://issuer-a.example",
                 &key,
-                buzz_auth::DenyScope::WholeKey
+                colmenis_auth::DenyScope::WholeKey
             ),
             1
         );
@@ -3347,7 +3354,7 @@ pub(crate) mod tests {
             terminal_ctrl_tx,
             None,
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::new(AtomicU8::new(0)),
             Arc::new(Mutex::new(HashMap::new())),
             3,
@@ -3359,7 +3366,8 @@ pub(crate) mod tests {
             Some(NipFiSession::new("test-issuer", None)),
         );
 
-        let closed = mgr.disconnect_nip_fi("test-issuer", &pubkey, buzz_auth::DenyScope::WholeKey);
+        let closed =
+            mgr.disconnect_nip_fi("test-issuer", &pubkey, colmenis_auth::DenyScope::WholeKey);
 
         assert_eq!(closed, 1, "one matching connection must be closed");
         assert!(cancel.is_cancelled(), "connection token must be cancelled");
@@ -3406,7 +3414,7 @@ pub(crate) mod tests {
             registry.disconnect_nip_fi(
                 "https://issuer-a.example",
                 &key,
-                buzz_auth::DenyScope::WholeKey
+                colmenis_auth::DenyScope::WholeKey
             ),
             1
         );
@@ -3453,7 +3461,7 @@ pub(crate) mod tests {
             registry.disconnect_nip_fi(
                 "test-issuer",
                 &target_pubkey,
-                buzz_auth::DenyScope::WholeKey
+                colmenis_auth::DenyScope::WholeKey
             ),
             1
         );
@@ -3505,11 +3513,11 @@ pub(crate) mod tests {
         let _guard = registry.register(Uuid::new_v4(), community, audio);
 
         assert_eq!(
-            mgr.disconnect_nip_fi("test-issuer", &owner, buzz_auth::DenyScope::WholeKey),
+            mgr.disconnect_nip_fi("test-issuer", &owner, colmenis_auth::DenyScope::WholeKey),
             1
         );
         assert_eq!(
-            registry.disconnect_nip_fi("test-issuer", &owner, buzz_auth::DenyScope::WholeKey),
+            registry.disconnect_nip_fi("test-issuer", &owner, colmenis_auth::DenyScope::WholeKey),
             1
         );
         assert!(root_owned.is_cancelled() && audio_cancel.is_cancelled());
@@ -3542,7 +3550,7 @@ pub(crate) mod tests {
             registry.disconnect_nip_fi(
                 "test-issuer",
                 &target_pubkey,
-                buzz_auth::DenyScope::WholeKey
+                colmenis_auth::DenyScope::WholeKey
             ),
             1
         );
@@ -3574,7 +3582,7 @@ pub(crate) mod tests {
             registry.disconnect_nip_fi(
                 "test-issuer",
                 &target_pubkey,
-                buzz_auth::DenyScope::WholeKey
+                colmenis_auth::DenyScope::WholeKey
             ),
             0
         );
@@ -3601,7 +3609,7 @@ pub(crate) mod tests {
             registry.disconnect_nip_fi(
                 "test-issuer",
                 &target_pubkey,
-                buzz_auth::DenyScope::WholeKey
+                colmenis_auth::DenyScope::WholeKey
             ),
             0
         );
@@ -3764,7 +3772,7 @@ pub(crate) mod tests {
             .expect("manager_disconnect_nip_fi must enqueue a denial frame when it wins");
         let expected = crate::nip_fi_session::denial_frame(
             crate::nip_fi_session::NipFiWsRoute::Root,
-            buzz_auth::DenialClass::AuthorizationDenied,
+            colmenis_auth::DenialClass::AuthorizationDenied,
         );
         assert_eq!(
             frame, expected,
@@ -3841,21 +3849,22 @@ pub(crate) mod tests {
     }
 
     async fn build_test_state(config: crate::config::Config, pool: sqlx::PgPool) -> Arc<AppState> {
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = AppState::new(
             config,
             db,
@@ -3887,7 +3896,7 @@ pub(crate) mod tests {
         /// `lock_timeout` (55P03).
         Lock,
         /// `statement_timeout` with `lock_timeout` disabled (57014), as under
-        /// `BUZZ_DB_LOCK_TIMEOUT_MS=0` with the writer statement cap.
+        /// `COLMENIS_DB_LOCK_TIMEOUT_MS=0` with the writer statement cap.
         Statement,
     }
 
@@ -3956,15 +3965,15 @@ pub(crate) mod tests {
             .await
             .expect("insert test community");
         let object_id = format!("audit-retry-object-{}", Uuid::new_v4());
-        let entry = buzz_audit::NewAuditEntry {
+        let entry = colmenis_audit::NewAuditEntry {
             community_id: CommunityId::from_uuid(community_id),
-            action: buzz_audit::AuditAction::EventCreated,
+            action: colmenis_audit::AuditAction::EventCreated,
             actor_pubkey: Some(vec![0xab; 32]),
             object_id: Some(object_id.clone()),
             detail: serde_json::json!({"test": "lock-timeout-retry"}),
         };
 
-        // Mirrors buzz_audit::service::AUDIT_LOCK_NAMESPACE.
+        // Mirrors colmenis_audit::service::AUDIT_LOCK_NAMESPACE.
         let lock_key = format!("buzz_audit:{community_id}");
         let mut holder = observer.acquire().await.expect("acquire lock holder");
         match held {
@@ -3976,8 +3985,8 @@ pub(crate) mod tests {
             }
             HeldAuditLock::CommunityDeletion => {
                 sqlx::query("SELECT pg_advisory_lock(hashtextextended($1, 0))")
-                    .bind(buzz_db::deletion::community_deletion_lock_key(
-                        buzz_core::CommunityId::from_uuid(community_id),
+                    .bind(colmenis_db::deletion::community_deletion_lock_key(
+                        colmenis_core::CommunityId::from_uuid(community_id),
                     ))
                     .execute(&mut *holder)
                     .await
@@ -4033,8 +4042,8 @@ pub(crate) mod tests {
             }
             HeldAuditLock::CommunityDeletion => {
                 sqlx::query("SELECT pg_advisory_unlock(hashtextextended($1, 0))")
-                    .bind(buzz_db::deletion::community_deletion_lock_key(
-                        buzz_core::CommunityId::from_uuid(community_id),
+                    .bind(colmenis_db::deletion::community_deletion_lock_key(
+                        colmenis_core::CommunityId::from_uuid(community_id),
                     ))
                     .execute(&mut *holder)
                     .await
@@ -4071,7 +4080,7 @@ pub(crate) mod tests {
 
     mod postgres_tests {
         use super::*;
-        use buzz_core::channel::{ChannelType, ChannelVisibility};
+        use colmenis_core::channel::{ChannelType, ChannelVisibility};
 
         /// Starts `misses` concurrent runs of `read` while the pool's only
         /// connection is held for `wait`, checks that every one is still
@@ -4168,7 +4177,7 @@ pub(crate) mod tests {
                 read.expect("restriction read");
             });
             assert_eq!(
-                counted(&snapshotter, "buzz_restriction_cache_misses_total"),
+                counted(&snapshotter, "colmenis_restriction_cache_misses_total"),
                 1
             );
             let (_, read_at) = state
@@ -4186,7 +4195,7 @@ pub(crate) mod tests {
                 .into_iter()
                 .all(|mapped| mapped.expect("host read") == Some(community)));
             assert_eq!(
-                counted(&snapshotter, "buzz_tenant_host_cache_misses_total"),
+                counted(&snapshotter, "colmenis_tenant_host_cache_misses_total"),
                 1
             );
             let (_, read_at) = state.tenant_host_cache.get(&host).expect("host entry");
@@ -4209,7 +4218,7 @@ pub(crate) mod tests {
                 read.expect("open-set read");
             });
             assert_eq!(
-                counted(&snapshotter, "buzz_open_channels_cache_misses_total"),
+                counted(&snapshotter, "colmenis_open_channels_cache_misses_total"),
                 1
             );
             let open = state
@@ -4227,7 +4236,7 @@ pub(crate) mod tests {
                 .into_iter()
                 .all(|active| active.expect("community active read")));
             assert_eq!(
-                counted(&snapshotter, "buzz_community_active_cache_misses_total"),
+                counted(&snapshotter, "colmenis_community_active_cache_misses_total"),
                 1
             );
             let (_, read_at) = state
@@ -4626,8 +4635,8 @@ pub(crate) mod tests {
         let conn = ConnectionState {
             refusal_budget: Default::default(),
             conn_id,
-            tenant: buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 "test.local".to_string(),
             ),
             remote_addr: "127.0.0.1:1234".parse().unwrap(),
@@ -4653,7 +4662,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             None,
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::clone(&bp),
             Arc::clone(&conn.subscriptions),
             3,
@@ -4687,8 +4696,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn tracks_connections_by_authenticated_pubkey_within_community() {
         let mgr = ConnectionManager::new();
-        let community_a = buzz_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
-        let community_b = buzz_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
+        let community_a = colmenis_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
+        let community_b = colmenis_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
         let conn_a = Uuid::new_v4();
         let conn_b = Uuid::new_v4();
         let (tx_a, _rx_a) = mpsc::channel(1);
@@ -4758,7 +4767,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             None,
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             bp,
             subscriptions,
             3,
@@ -4805,8 +4814,8 @@ pub(crate) mod tests {
     }
 
     /// A read result whose connection was checked out now.
-    fn read_now<T>(value: T) -> buzz_db::ReadAt<T> {
-        buzz_db::ReadAt {
+    fn read_now<T>(value: T) -> colmenis_db::ReadAt<T> {
+        colmenis_db::ReadAt {
             value,
             read_at: Instant::now(),
         }
@@ -4835,7 +4844,7 @@ pub(crate) mod tests {
     /// Mutation: give each refill its own token in `LoadFence::begin` → RED.
     #[tokio::test]
     async fn overlapping_member_reads_cache_the_first_to_finish() {
-        use buzz_db::channel_members::ChannelSet;
+        use colmenis_db::channel_members::ChannelSet;
         let state = test_state().await;
         let key = (
             CommunityId::from_uuid(Uuid::from_u128(0xAAAC)),
@@ -4901,7 +4910,7 @@ pub(crate) mod tests {
     /// Mutation: drop the `read_at` age check on hits → RED.
     #[tokio::test]
     async fn a_member_snapshot_ages_from_its_read_not_its_insert() {
-        use buzz_db::channel_members::ChannelSet;
+        use colmenis_db::channel_members::ChannelSet;
         let state = test_state().await;
         let key = (
             CommunityId::from_uuid(Uuid::from_u128(0xAAAB)),
@@ -4911,7 +4920,7 @@ pub(crate) mod tests {
             implicit: vec![Uuid::from_u128(1)],
             named_only: Vec::new(),
         };
-        let aged = buzz_db::ReadAt {
+        let aged = colmenis_db::ReadAt {
             value: old.clone(),
             read_at: Instant::now()
                 .checked_sub(MEMBER_CHANNELS_MAX_AGE)
@@ -4949,7 +4958,7 @@ pub(crate) mod tests {
     /// drop the token invalidation → RED.
     #[tokio::test]
     async fn an_open_read_that_straddles_an_invalidation_is_not_cached() {
-        use buzz_db::channel_members::ChannelSet;
+        use colmenis_db::channel_members::ChannelSet;
         let state = test_state().await;
         let community = CommunityId::from_uuid(Uuid::from_u128(0xBBBB));
         let revoked = Uuid::from_u128(1);
@@ -5038,7 +5047,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn concurrent_open_channel_misses_share_the_in_flight_read() {
         let state =
-            test_state_with_unreachable_database_url("postgres://buzz@127.0.0.1:1/buzz").await;
+            test_state_with_unreachable_database_url("postgres://colmenis@127.0.0.1:1/colmenis")
+                .await;
         let community = CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
         let open = Uuid::from_u128(9);
         let waiters = |state: &Arc<AppState>| {
@@ -5088,11 +5098,12 @@ pub(crate) mod tests {
         use crate::tenant::HostResolver as _;
 
         let state =
-            test_state_with_unreachable_database_url("postgres://buzz@127.0.0.1:1/buzz").await;
+            test_state_with_unreachable_database_url("postgres://colmenis@127.0.0.1:1/colmenis")
+                .await;
         let community = CommunityId::from_uuid(Uuid::from_u128(0xAAAA));
         let pubkey = vec![5u8; 32];
         let host = "shared-read.local".to_owned();
-        let muted = buzz_db::moderation::RestrictionState {
+        let muted = colmenis_db::moderation::RestrictionState {
             banned: false,
             own_banned: false,
             muted_until: Some(chrono::Utc::now() + chrono::Duration::hours(1)),
@@ -5438,7 +5449,7 @@ pub(crate) mod tests {
         // would expire (the function waits for the stalled check to return).
     }
 
-    /// Reads one `buzz_community_admission_checks_total` series by exact label set.
+    /// Reads one `colmenis_community_admission_checks_total` series by exact label set.
     fn admission_counter(
         snapshot: &[(
             metrics_util::CompositeKey,
@@ -5454,7 +5465,7 @@ pub(crate) mod tests {
                 .labels()
                 .map(|label| (label.key(), label.value()))
                 .collect::<Vec<_>>();
-            if key.key().name() != "buzz_community_admission_checks_total"
+            if key.key().name() != "colmenis_community_admission_checks_total"
                 || labels != [("outcome", outcome)]
             {
                 return None;
@@ -5474,7 +5485,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn on_not_run_runs_once_on_each_deny_arm_and_never_on_admit() {
         use std::sync::atomic::AtomicUsize;
-        async fn not_run_count(check: Result<bool, buzz_db::DbError>) -> usize {
+        async fn not_run_count(check: Result<bool, colmenis_db::DbError>) -> usize {
             let count = Arc::new(AtomicUsize::new(0));
             let counter = Arc::clone(&count);
             run_registered_community_connection(
@@ -5493,7 +5504,7 @@ pub(crate) mod tests {
         }
         assert_eq!(not_run_count(Ok(false)).await, 1, "inactive arm");
         assert_eq!(
-            not_run_count(Err(buzz_db::DbError::Sqlx(sqlx::Error::PoolTimedOut))).await,
+            not_run_count(Err(colmenis_db::DbError::Sqlx(sqlx::Error::PoolTimedOut))).await,
             1,
             "check-error arm"
         );
@@ -5544,7 +5555,7 @@ pub(crate) mod tests {
                         Uuid::new_v4(),
                         community,
                         CommunityConnectionControl::new(error_cancel.clone()),
-                        || async { Err(buzz_db::DbError::Sqlx(sqlx::Error::PoolTimedOut)) },
+                        || async { Err(colmenis_db::DbError::Sqlx(sqlx::Error::PoolTimedOut)) },
                         move |_| async move { started.store(true, Ordering::SeqCst) },
                         || async {},
                     )
@@ -5598,7 +5609,9 @@ pub(crate) mod tests {
 
         let label_sets = snapshot
             .iter()
-            .filter(|(key, _, _, _)| key.key().name() == "buzz_community_admission_checks_total")
+            .filter(|(key, _, _, _)| {
+                key.key().name() == "colmenis_community_admission_checks_total"
+            })
             .map(|(key, _, _, _)| {
                 key.key()
                     .labels()
@@ -5643,7 +5656,7 @@ pub(crate) mod tests {
             let registry = registry_for_revalidation;
             async move {
                 if community == failed {
-                    Err(buzz_db::DbError::InvalidData(
+                    Err(colmenis_db::DbError::InvalidData(
                         "injected lookup failure".into(),
                     ))
                 } else {
@@ -5836,7 +5849,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn restriction_invalidation_drops_the_community_rows() {
         let state =
-            test_state_with_unreachable_database_url("postgres://buzz@127.0.0.1:1/buzz").await;
+            test_state_with_unreachable_database_url("postgres://colmenis@127.0.0.1:1/colmenis")
+                .await;
         let (community, elsewhere) = (
             CommunityId::from_uuid(Uuid::from_u128(0xb1)),
             CommunityId::from_uuid(Uuid::from_u128(0xb2)),
@@ -5849,7 +5863,7 @@ pub(crate) mod tests {
                 (community, agent.clone()),
                 (elsewhere, owner.clone()),
             ] {
-                state.seed_restriction(key, buzz_db::moderation::RestrictionState::default());
+                state.seed_restriction(key, colmenis_db::moderation::RestrictionState::default());
             }
         };
         let cached = |key| state.restriction_cache.entry(&key).is_some();
@@ -5924,7 +5938,7 @@ pub(crate) mod tests {
         mgr.set_authenticated_pubkey(id, pubkey.clone());
 
         // setup_conn registers the connection under the nil community.
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
         let closed = mgr.disconnect_pubkey(
             community,
             &pubkey,
@@ -5954,7 +5968,7 @@ pub(crate) mod tests {
         let (mgr, id, _rx, _ctrl_rx, cancel, _bp) = setup_conn(8);
         mgr.set_authenticated_pubkey(id, vec![1u8; 32]);
 
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
         let closed = mgr.disconnect_pubkey(
             community,
             &[2u8; 32],
@@ -5975,8 +5989,8 @@ pub(crate) mod tests {
         let mgr = ConnectionManager::new();
         let pubkey = vec![7u8; 32];
 
-        let community_a = buzz_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xa));
-        let community_b = buzz_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xb));
+        let community_a = colmenis_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xa));
+        let community_b = colmenis_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0xb));
 
         let register = |community| {
             let conn_id = Uuid::new_v4();
@@ -6034,7 +6048,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             Some(restart_tx),
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::new(AtomicU8::new(0)),
             Arc::new(Mutex::new(HashMap::new())),
             3,
@@ -6080,7 +6094,7 @@ pub(crate) mod tests {
                 tokio::sync::mpsc::channel(1).0,
                 Some(restart_tx),
                 cancel.clone(),
-                buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                 Arc::new(AtomicU8::new(0)),
                 Arc::new(Mutex::new(HashMap::new())),
                 3,
@@ -6113,7 +6127,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             Some(restart_tx),
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::new(AtomicU8::new(0)),
             Arc::new(Mutex::new(HashMap::new())),
             3,
@@ -6164,10 +6178,10 @@ pub(crate) mod tests {
             (ctrl_rx, cancel)
         };
 
-        let (mut ctrl_a, cancel_a) = register(buzz_core::tenant::CommunityId::from_uuid(
+        let (mut ctrl_a, cancel_a) = register(colmenis_core::tenant::CommunityId::from_uuid(
             Uuid::from_u128(0xa),
         ));
-        let (mut ctrl_b, cancel_b) = register(buzz_core::tenant::CommunityId::from_uuid(
+        let (mut ctrl_b, cancel_b) = register(colmenis_core::tenant::CommunityId::from_uuid(
             Uuid::from_u128(0xb),
         ));
 
@@ -6209,7 +6223,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             None,
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::new(AtomicU8::new(0)),
             Arc::new(Mutex::new(HashMap::new())),
             3,
@@ -6259,7 +6273,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             None,
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::new(AtomicU8::new(0)),
             Arc::new(Mutex::new(HashMap::new())),
             3,
@@ -6299,7 +6313,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             None,
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::new(AtomicU8::new(0)),
             Arc::new(Mutex::new(HashMap::new())),
             3,
@@ -6338,7 +6352,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             None,
             cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::new(AtomicU8::new(0)),
             Arc::new(Mutex::new(HashMap::new())),
             3,
@@ -6378,7 +6392,7 @@ pub(crate) mod tests {
             tokio::sync::mpsc::channel(1).0,
             None,
             late_cancel.clone(),
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             Arc::new(AtomicU8::new(0)),
             Arc::new(Mutex::new(HashMap::new())),
             3,

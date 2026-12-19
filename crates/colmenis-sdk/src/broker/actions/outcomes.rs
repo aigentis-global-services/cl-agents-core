@@ -102,8 +102,8 @@ impl BrokerMessage {
 
     /// NIP-10 `root`/`reply` ancestry, parsed from the signed tags.
     #[must_use]
-    pub fn thread(&self) -> buzz_core::nip10::ThreadMarkers {
-        buzz_core::nip10::parse_thread_markers(&self.0.tags)
+    pub fn thread(&self) -> colmenis_core::nip10::ThreadMarkers {
+        colmenis_core::nip10::parse_thread_markers(&self.0.tags)
     }
 
     /// Pubkeys this message mentions, from the signed `p` tags.

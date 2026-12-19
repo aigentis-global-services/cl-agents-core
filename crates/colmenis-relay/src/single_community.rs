@@ -8,7 +8,7 @@ use axum::{
     middleware::Next,
     response::{IntoResponse, Response},
 };
-use buzz_core::tenant::{normalize_host, relay_url_authority};
+use colmenis_core::tenant::{normalize_host, relay_url_authority};
 
 use crate::{config::Config, state::AppState};
 

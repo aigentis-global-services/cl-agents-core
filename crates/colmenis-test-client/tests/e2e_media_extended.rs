@@ -1,7 +1,7 @@
 //! Extended media upload integration tests — auth edge cases, content validation,
 //! multi-format uploads, WebSocket imeta validation.
 //!
-//! Run: cargo test -p buzz-test-client --test e2e_media_extended -- --ignored --nocapture
+//! Run: cargo test -p colmenis-test-client --test e2e_media_extended -- --ignored --nocapture
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use nostr::{EventBuilder, JsonUtil, Keys, Kind, Tag, Timestamp};
@@ -643,7 +643,7 @@ async fn test_concurrent_upload_same_file() {
 #[tokio::test]
 #[ignore]
 async fn test_ws_valid_imeta() {
-    use buzz_test_client::BuzzTestClient;
+    use colmenis_test_client::ColmenisTestClient;
 
     let keys = Keys::generate();
     let pubkey_hex = keys.public_key().to_hex();
@@ -680,7 +680,7 @@ async fn test_ws_valid_imeta() {
     assert_eq!(resp.status(), 200);
 
     // Connect via WebSocket
-    let mut client = BuzzTestClient::connect(&relay_ws_url(), &keys)
+    let mut client = ColmenisTestClient::connect(&relay_ws_url(), &keys)
         .await
         .unwrap();
 
@@ -715,7 +715,7 @@ async fn test_ws_valid_imeta() {
 #[tokio::test]
 #[ignore]
 async fn test_ws_imeta_webp_thumb() {
-    use buzz_test_client::BuzzTestClient;
+    use colmenis_test_client::ColmenisTestClient;
 
     let keys = Keys::generate();
     let http = http_client();
@@ -749,7 +749,7 @@ async fn test_ws_imeta_webp_thumb() {
     let resp = upload(&http, &keys, &png).await;
     assert_eq!(resp.status(), 200);
 
-    let mut client = BuzzTestClient::connect(&relay_ws_url(), &keys)
+    let mut client = ColmenisTestClient::connect(&relay_ws_url(), &keys)
         .await
         .unwrap();
     let event = EventBuilder::new(Kind::from(9), "transparent image via ws")
@@ -779,7 +779,7 @@ async fn test_ws_imeta_webp_thumb() {
 #[tokio::test]
 #[ignore]
 async fn test_ws_invalid_imeta_external_url() {
-    use buzz_test_client::BuzzTestClient;
+    use colmenis_test_client::ColmenisTestClient;
 
     let keys = Keys::generate();
     let pubkey_hex = keys.public_key().to_hex();
@@ -808,7 +808,7 @@ async fn test_ws_invalid_imeta_external_url() {
     let channel_id = channel_uuid.to_string();
 
     let sha = "a".repeat(64);
-    let mut client = BuzzTestClient::connect(&relay_ws_url(), &keys)
+    let mut client = ColmenisTestClient::connect(&relay_ws_url(), &keys)
         .await
         .unwrap();
 
@@ -845,7 +845,7 @@ async fn test_ws_invalid_imeta_external_url() {
 #[tokio::test]
 #[ignore]
 async fn test_ws_invalid_imeta_missing_fields() {
-    use buzz_test_client::BuzzTestClient;
+    use colmenis_test_client::ColmenisTestClient;
 
     let keys = Keys::generate();
     let pubkey_hex = keys.public_key().to_hex();
@@ -874,7 +874,7 @@ async fn test_ws_invalid_imeta_missing_fields() {
     let channel_id = channel_uuid.to_string();
 
     let sha = "b".repeat(64);
-    let mut client = BuzzTestClient::connect(&relay_ws_url(), &keys)
+    let mut client = ColmenisTestClient::connect(&relay_ws_url(), &keys)
         .await
         .unwrap();
 
@@ -898,21 +898,21 @@ async fn test_ws_invalid_imeta_missing_fields() {
     client.disconnect().await.unwrap();
 }
 
-/// Run against an isolated relay with BUZZ_MEDIA_READ_MODE=enforce.
+/// Run against an isolated relay with COLMENIS_MEDIA_READ_MODE=enforce.
 #[tokio::test]
 #[ignore = "requires a relay with channel media enforcement"]
 async fn test_private_channel_media_revocation() {
-    use buzz_test_client::BuzzTestClient;
+    use colmenis_test_client::ColmenisTestClient;
     let owner = Keys::generate();
     let member = Keys::generate();
     let survivor = Keys::generate();
-    let mut owner_ws = BuzzTestClient::connect(&relay_ws_url(), &owner)
+    let mut owner_ws = ColmenisTestClient::connect(&relay_ws_url(), &owner)
         .await
         .unwrap();
-    let mut member_ws = BuzzTestClient::connect(&relay_ws_url(), &member)
+    let mut member_ws = ColmenisTestClient::connect(&relay_ws_url(), &member)
         .await
         .unwrap();
-    let survivor_ws = BuzzTestClient::connect(&relay_ws_url(), &survivor)
+    let survivor_ws = ColmenisTestClient::connect(&relay_ws_url(), &survivor)
         .await
         .unwrap();
     let channel = uuid::Uuid::new_v4().to_string();

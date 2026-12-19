@@ -1,6 +1,6 @@
 use std::cmp::Reverse;
 
-use crate::client::{normalize_events, BuzzClient};
+use crate::client::{normalize_events, ColmenisClient};
 use crate::commands::event_output::format_events;
 use crate::error::CliError;
 
@@ -8,7 +8,7 @@ const VALID_FEED_TYPES: &[&str] = &["mentions", "needs_action", "activity", "age
 
 /// Get activity feed — query events mentioning our pubkey (via p-tag).
 pub async fn cmd_get_feed(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     since: Option<i64>,
     limit: Option<u32>,
     types: Option<&str>,
@@ -49,7 +49,7 @@ pub async fn cmd_get_feed(
 
 pub async fn dispatch(
     cmd: crate::FeedCmd,
-    client: &BuzzClient,
+    client: &ColmenisClient,
     format: &crate::OutputFormat,
 ) -> Result<(), CliError> {
     use crate::FeedCmd;

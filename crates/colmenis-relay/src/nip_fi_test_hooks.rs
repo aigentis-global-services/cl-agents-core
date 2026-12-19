@@ -95,7 +95,7 @@
 //! - `cleanup_if_empty` (`audio/rooms.rs`) — removes room when peer count drops to zero
 //! - `room.remove_peer` (`audio/room.rs`) — removes peer from in-memory room roster
 
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::sync::{oneshot, Notify};
@@ -221,7 +221,7 @@ make_hook!(group_state_lock_hook, before_group_state_lock);
 // the channel and its members behind the lock, before it signs and stores.
 // A publisher held here makes a racing edit wait for it.
 make_hook!(group_state_read_hook, after_group_state_read);
-// `before_http_ban_recheck`: fires in `buzz_v1` and Git settings after the
+// `before_http_ban_recheck`: fires in `colmenis_v1` and Git settings after the
 // shared membership check passes, immediately before the fresh ban reread.
 // A ban or closed pool here makes only the reread refuse.
 make_hook!(http_ban_recheck_hook, before_http_ban_recheck);

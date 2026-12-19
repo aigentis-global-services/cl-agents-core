@@ -1,10 +1,10 @@
-//! Shared subprocess test harness for the buzz-agent ACP integration suites.
+//! Shared subprocess test harness for the colmenis-agent ACP integration suites.
 //!
 //! Every integration test file is its own crate, so this module is included
 //! with `mod common;` in each and compiles once per binary — each binary uses
 //! only the subset it needs, hence the module-wide `dead_code` allow.
 //!
-//! It drives a real `buzz-agent` child over the ACP wire against a fake LLM
+//! It drives a real `colmenis-agent` child over the ACP wire against a fake LLM
 //! (`CapturingLlm`, which records each request body) and answers the
 //! `session/request_permission` surface (`approve_permission`, selecting the
 //! offered `allow_once` option by `kind`, never a hardcoded `optionId`).
@@ -123,16 +123,16 @@ impl Harness {
         extra: &[(&str, &str)],
         stderr_gate: Option<oneshot::Receiver<()>>,
     ) -> Self {
-        let bin = env!("CARGO_BIN_EXE_buzz-agent");
+        let bin = env!("CARGO_BIN_EXE_colmenis-agent");
         let mut cmd = tokio::process::Command::new(bin);
-        cmd.env("BUZZ_AGENT_PROVIDER", "openai")
+        cmd.env("COLMENIS_AGENT_PROVIDER", "openai")
             .env("OPENAI_COMPAT_API_KEY", "test")
             .env("OPENAI_COMPAT_MODEL", "fake-model")
             .env("OPENAI_COMPAT_BASE_URL", base_url)
-            .env("BUZZ_AGENT_LLM_TIMEOUT_SECS", "5")
-            .env("BUZZ_AGENT_TOOL_TIMEOUT_SECS", "5")
-            .env("BUZZ_AGENT_MAX_ROUNDS", "8")
-            .env("BUZZ_AGENT_MCP_INIT_TIMEOUT_SECS", "2");
+            .env("COLMENIS_AGENT_LLM_TIMEOUT_SECS", "5")
+            .env("COLMENIS_AGENT_TOOL_TIMEOUT_SECS", "5")
+            .env("COLMENIS_AGENT_MAX_ROUNDS", "8")
+            .env("COLMENIS_AGENT_MCP_INIT_TIMEOUT_SECS", "2");
         for (k, v) in extra {
             cmd.env(k, v);
         }
@@ -140,7 +140,7 @@ impl Harness {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let mut child = cmd.spawn().expect("spawn buzz-agent");
+        let mut child = cmd.spawn().expect("spawn colmenis-agent");
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let stderr = child.stderr.take().unwrap();
@@ -309,7 +309,7 @@ pub fn openai_tool_call(id: &str, name: &str, args: Value) -> Value {
 }
 
 /// Select the offered option whose `kind == "allow_once"` and return the
-/// `session/request_permission` response. Mirrors buzz-acp's answering side,
+/// `session/request_permission` response. Mirrors colmenis-acp's answering side,
 /// which selects by `kind`, never by a hardcoded `optionId`. Centralizing this
 /// means a future option-id rename can't silently turn allow into a denial.
 pub fn approve_permission(request: &Value) -> Value {

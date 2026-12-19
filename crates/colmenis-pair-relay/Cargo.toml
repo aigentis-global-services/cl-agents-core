@@ -1,5 +1,5 @@
 [package]
-name        = "buzz-pair-relay"
+name        = "colmenis-pair-relay"
 description = "Ephemeral sidecar relay for NIP-AB device pairing handshakes"
 version.workspace     = true
 edition.workspace     = true
@@ -8,14 +8,15 @@ license.workspace     = true
 repository.workspace  = true
 
 [lib]
-name = "buzz_pair_relay"
+name = "colmenis_pair_relay"
 path = "src/lib.rs"
 
 [[bin]]
-name = "buzz-pair-relay"
+name = "colmenis-pair-relay"
 path = "src/main.rs"
 
 [dependencies]
+colmenis-env-compat = { workspace = true }
 tokio            = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
 tokio-tungstenite = { workspace = true }
 serde_json       = { workspace = true }
@@ -29,7 +30,7 @@ secp256k1        = { version = "0.31", features = ["global-context"] }
 sha2             = "0.11"
 
 [dev-dependencies]
-buzz-core = { path = "../buzz-core" }
+colmenis-core = { path = "../colmenis-core" }
 nostr = { workspace = true }
 zeroize = { workspace = true }
 tokio            = { workspace = true, features = ["test-util"] }

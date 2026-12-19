@@ -2,8 +2,8 @@
 //! unread: an unexamined tail goes uncounted, so counts may undercount.
 
 use super::{model::*, participation, writes};
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use serde_json::Value;
 use sqlx::{Acquire, PgConnection, Row};
 use std::cmp::Reverse;

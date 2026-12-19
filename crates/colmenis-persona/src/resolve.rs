@@ -370,10 +370,10 @@ fn runtime_env_vars(persona: &LoadedPersona) -> Vec<(String, String)> {
         let (provider, model_id) = split_model(model_str);
 
         match runtime {
-            Some("buzz-agent") => {
-                vars.push(("BUZZ_AGENT_MODEL".to_owned(), model_id.to_owned()));
+            Some("colmenis-agent") => {
+                vars.push(("COLMENIS_AGENT_MODEL".to_owned(), model_id.to_owned()));
                 if let Some(p) = provider {
-                    vars.push(("BUZZ_AGENT_PROVIDER".to_owned(), p.to_owned()));
+                    vars.push(("COLMENIS_AGENT_PROVIDER".to_owned(), p.to_owned()));
                 }
             }
             _ => {
@@ -576,13 +576,13 @@ mod tests {
     }
 
     #[test]
-    fn runtime_env_vars_buzz_agent_emits_buzz_agent_vars() {
+    fn runtime_env_vars_colmenis_agent_emits_colmenis_agent_vars() {
         let mut lp = stub_persona(Some("databricks:goose-claude-4-6-opus"), None, None);
-        lp.runtime = Some("buzz-agent".to_owned());
+        lp.runtime = Some("colmenis-agent".to_owned());
         let vars = runtime_env_vars(&lp);
         let map: HashMap<&str, &str> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        assert_eq!(map["BUZZ_AGENT_MODEL"], "goose-claude-4-6-opus");
-        assert_eq!(map["BUZZ_AGENT_PROVIDER"], "databricks");
+        assert_eq!(map["COLMENIS_AGENT_MODEL"], "goose-claude-4-6-opus");
+        assert_eq!(map["COLMENIS_AGENT_PROVIDER"], "databricks");
         assert!(!map.contains_key("GOOSE_MODEL"));
         assert!(!map.contains_key("GOOSE_PROVIDER"));
     }
@@ -595,7 +595,7 @@ mod tests {
         let map: HashMap<&str, &str> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         assert_eq!(map["GOOSE_MODEL"], "goose-claude-4-6-opus");
         assert_eq!(map["GOOSE_PROVIDER"], "databricks");
-        assert!(!map.contains_key("BUZZ_AGENT_MODEL"));
+        assert!(!map.contains_key("COLMENIS_AGENT_MODEL"));
     }
 
     #[test]
@@ -608,13 +608,13 @@ mod tests {
     }
 
     #[test]
-    fn runtime_env_vars_buzz_agent_model_without_provider() {
+    fn runtime_env_vars_colmenis_agent_model_without_provider() {
         let mut lp = stub_persona(Some("gpt-4o"), None, None);
-        lp.runtime = Some("buzz-agent".to_owned());
+        lp.runtime = Some("colmenis-agent".to_owned());
         let vars = runtime_env_vars(&lp);
         let map: HashMap<&str, &str> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        assert_eq!(map["BUZZ_AGENT_MODEL"], "gpt-4o");
-        assert!(!map.contains_key("BUZZ_AGENT_PROVIDER"));
+        assert_eq!(map["COLMENIS_AGENT_MODEL"], "gpt-4o");
+        assert!(!map.contains_key("COLMENIS_AGENT_PROVIDER"));
     }
 
     #[test]

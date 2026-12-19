@@ -1,16 +1,17 @@
 [package]
-name = "buzz-test-client"
+name = "colmenis-test-client"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Integration test client and E2E test suite for Buzz"
+description = "Integration test client and E2E test suite for Colmenis"
 
 [dependencies]
+colmenis-env-compat = { workspace = true }
 anyhow = { workspace = true }
-buzz-core = { workspace = true }
-buzz-ws-client = { workspace = true }
+colmenis-core = { workspace = true }
+colmenis-ws-client = { workspace = true }
 nostr = { workspace = true }
 tokio = { workspace = true }
 tokio-tungstenite = { workspace = true }
@@ -42,18 +43,18 @@ sha2 = { workspace = true }
 sqlx = { workspace = true }
 chrono = { workspace = true }
 s3 = { version = "0.37", package = "rust-s3", default-features = false, features = ["tokio-rustls-tls", "fail-on-err", "tags"] }
-buzz-media = { workspace = true }
+colmenis-media = { workspace = true }
 image = { version = "0.25", default-features = false, features = ["png", "webp"] }
-buzz-sdk = { workspace = true }
+colmenis-sdk = { workspace = true }
 
 [[bin]]
-name = "buzz-test-cli"
+name = "colmenis-test-cli"
 path = "src/main.rs"
 
 [[bin]]
-name = "buzz-loadgen"
+name = "colmenis-loadgen"
 path = "src/bin/loadgen.rs"
 
 [[bin]]
-name = "buzz-acceptance"
+name = "colmenis-acceptance"
 path = "src/bin/acceptance.rs"

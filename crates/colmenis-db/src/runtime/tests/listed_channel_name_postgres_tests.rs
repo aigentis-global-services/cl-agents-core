@@ -149,7 +149,7 @@ async fn plan_keeps_each_listed_name_on_its_oldest_unarchived_channel() {
     inactive.open(&pool, Uuid::new_v4(), "payments", 10).await;
     crate::test_support::quiesce_community_for_tests(
         &pool,
-        buzz_core::CommunityId::from_uuid(inactive.community),
+        colmenis_core::CommunityId::from_uuid(inactive.community),
     )
     .await;
 
@@ -343,7 +343,7 @@ async fn run_rename_script(
 ) -> (std::process::Output, Vec<Vec<Vec<u8>>>) {
     let dir = std::env::temp_dir().join(format!("listed-name-script-{}", Uuid::new_v4().simple()));
     std::fs::create_dir(&dir).unwrap();
-    let (cli, log) = (dir.join("buzz"), dir.join("calls"));
+    let (cli, log) = (dir.join("colmenis"), dir.join("calls"));
     std::fs::write(
         &cli,
         format!(
@@ -367,8 +367,8 @@ async fn run_rename_script(
     .arg(host)
     .env("PATH", path)
     .env("DATABASE_URL", &database_url)
-    .env("BUZZ_PRIVATE_KEY", "unused")
-    .env("BUZZ_CLI", &cli)
+    .env("COLMENIS_PRIVATE_KEY", "unused")
+    .env("COLMENIS_CLI", &cli)
     .env("STUB_LOG", &log)
     .output()
     .expect("run the rename script");
@@ -481,7 +481,7 @@ async fn script_stops_for_a_community_the_relay_does_not_serve() {
         .unwrap();
     crate::test_support::quiesce_community_for_tests(
         &pool,
-        buzz_core::CommunityId::from_uuid(deleting.community),
+        colmenis_core::CommunityId::from_uuid(deleting.community),
     )
     .await;
 

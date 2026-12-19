@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use buzz_core::{
+use colmenis_core::{
     kind::{event_kind_u32, KIND_CHANNEL_PINS, KIND_PIN_MESSAGE},
     StoredEvent, TenantContext,
 };
-use buzz_db::{pins::PinChange, DbError};
+use colmenis_db::{pins::PinChange, DbError};
 use nostr::{Event, Tag};
 use uuid::Uuid;
 

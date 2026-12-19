@@ -9,8 +9,8 @@ async fn policy_state(operator: &Keys) -> Arc<AppState> {
     let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
         .await
         .expect("creation policy tests require Postgres");
-    if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
-        buzz_db::Db::from_pool(pool)
+    if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        colmenis_db::Db::from_pool(pool)
             .migrate()
             .await
             .expect("test schema");
@@ -433,7 +433,7 @@ mod postgres_tests {
             tx.commit().await.expect("commit fixture");
             assert!(matches!(
                 state.db.existing_configured_community(&host).await,
-                Err(buzz_db::DbError::AccessDenied(_))
+                Err(colmenis_db::DbError::AccessDenied(_))
             ));
             let denied = legacy_request(state.clone(), &operator, &host, None).await;
             // Preserve the old ensure persistence refusal rather than report missing.

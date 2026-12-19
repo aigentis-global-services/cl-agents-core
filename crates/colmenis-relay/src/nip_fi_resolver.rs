@@ -1,4 +1,4 @@
-//! Database-sourced NIP-FI community resolution (`BUZZ_NIP_FI_COMMUNITY_SOURCE=database`).
+//! Database-sourced NIP-FI community resolution (`COLMENIS_NIP_FI_COMMUNITY_SOURCE=database`).
 //!
 //! Each pod holds a snapshot of every registry-filtered binding of an active
 //! community, loaded at startup and refreshed every 30s, start to start. A
@@ -19,10 +19,10 @@
 //! live. Open WebSocket sessions are not rechecked when a binding is removed;
 //! they end at their own session deadline.
 //!
-//! `buzz_nip_fi_binding_snapshot_loaded_timestamp_seconds` is written on
+//! `colmenis_nip_fi_binding_snapshot_loaded_timestamp_seconds` is written on
 //! every refresh attempt with the start of the last good load (zero before
-//! the first). Alert on `time() - buzz_nip_fi_binding_snapshot_loaded_timestamp_seconds > 120`
-//! together with `absent(buzz_nip_fi_binding_snapshot_loaded_timestamp_seconds)`
+//! the first). Alert on `time() - colmenis_nip_fi_binding_snapshot_loaded_timestamp_seconds > 120`
+//! together with `absent(colmenis_nip_fi_binding_snapshot_loaded_timestamp_seconds)`
 //! for a database-source pod, since a pod that never exports it cannot age.
 //!
 //! The snapshot pointer and the negative cache change under one publication
@@ -37,9 +37,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use arc_swap::ArcSwapOption;
-use buzz_auth::{CommunityBinding, DenialClass, ProvisionBindingPolicy};
-use buzz_core::tenant::normalize_host;
-use buzz_db::RowCapExceeded;
+use colmenis_auth::{CommunityBinding, DenialClass, ProvisionBindingPolicy};
+use colmenis_core::tenant::normalize_host;
+use colmenis_db::RowCapExceeded;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use tokio::sync::Semaphore;
 
@@ -62,15 +62,15 @@ pub const NEGATIVE_TTL: Duration = Duration::from_secs(5);
 /// from the environment; the lookup queue limits are fixed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolverBounds {
-    /// `BUZZ_NIP_FI_RESOLVER_NEGATIVE_CACHE_MAX`, at most 1,000,000.
+    /// `COLMENIS_NIP_FI_RESOLVER_NEGATIVE_CACHE_MAX`, at most 1,000,000.
     pub negative_cache_max: usize,
-    /// `BUZZ_NIP_FI_RESOLVER_MAX_INFLIGHT`, kept below the writer pool size
+    /// `COLMENIS_NIP_FI_RESOLVER_MAX_INFLIGHT`, kept below the writer pool size
     /// so lookups never take every database connection.
     pub max_inflight: usize,
-    /// `BUZZ_NIP_FI_SNAPSHOT_MAX_ROWS`, at most 10,000,000:
+    /// `COLMENIS_NIP_FI_SNAPSHOT_MAX_ROWS`, at most 10,000,000:
     /// community-issuer pairs, not communities.
     pub snapshot_max_rows: usize,
-    /// `BUZZ_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS`, shorter than
+    /// `COLMENIS_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS`, shorter than
     /// [`REFRESH_INTERVAL`].
     pub refresh_timeout: Duration,
     /// Hosts with a lookup in flight.
@@ -109,26 +109,26 @@ impl ResolverBounds {
         };
         let below_interval = REFRESH_INTERVAL.as_millis() as u64 - 1;
         let refresh_timeout = crate::nip_fi_config::parse_u64_bounded(
-            "BUZZ_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS",
+            "COLMENIS_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS",
             1,
             below_interval,
         )?
         .map_or(d.refresh_timeout, Duration::from_millis);
         let max_inflight = bounded(
-            "BUZZ_NIP_FI_RESOLVER_MAX_INFLIGHT",
+            "COLMENIS_NIP_FI_RESOLVER_MAX_INFLIGHT",
             u32::MAX.into(),
             d.max_inflight,
         )?
         .min(db_pool_size.saturating_sub(1).max(1) as usize);
         Ok(Self {
             negative_cache_max: bounded(
-                "BUZZ_NIP_FI_RESOLVER_NEGATIVE_CACHE_MAX",
+                "COLMENIS_NIP_FI_RESOLVER_NEGATIVE_CACHE_MAX",
                 1_000_000,
                 d.negative_cache_max,
             )?,
             max_inflight,
             snapshot_max_rows: bounded(
-                "BUZZ_NIP_FI_SNAPSHOT_MAX_ROWS",
+                "COLMENIS_NIP_FI_SNAPSHOT_MAX_ROWS",
                 10_000_000,
                 d.snapshot_max_rows,
             )?,
@@ -142,7 +142,7 @@ impl ResolverBounds {
 /// outer error is a failed read.
 pub type SnapshotRows = Result<Result<Vec<(String, String)>, RowCapExceeded>, String>;
 
-/// Where bindings are read from. Implemented by [`buzz_db::Db`]; tests
+/// Where bindings are read from. Implemented by [`colmenis_db::Db`]; tests
 /// substitute counting and failing sources.
 pub trait BindingSource: Send + Sync + 'static {
     /// One consistent registry-filtered read of every active binding, as
@@ -157,7 +157,7 @@ pub trait BindingSource: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Vec<String>, String>>;
 }
 
-impl BindingSource for buzz_db::Db {
+impl BindingSource for colmenis_db::Db {
     fn load<'a>(&'a self, registry: &'a [String], max_rows: usize) -> BoxFuture<'a, SnapshotRows> {
         async move {
             self.load_nip_fi_binding_snapshot(registry, max_rows)
@@ -235,9 +235,9 @@ type PendingLookup = Shared<BoxFuture<'static, MissOutcome>>;
 pub enum LoadFailure {
     /// The store failed.
     Store(String),
-    /// More rows than `BUZZ_NIP_FI_SNAPSHOT_MAX_ROWS`.
+    /// More rows than `COLMENIS_NIP_FI_SNAPSHOT_MAX_ROWS`.
     OverCap,
-    /// The whole attempt exceeded `BUZZ_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS`.
+    /// The whole attempt exceeded `COLMENIS_NIP_FI_SNAPSHOT_REFRESH_TIMEOUT_MS`.
     Timeout,
     /// Its read started before the published one's (defensive).
     Superseded,
@@ -388,7 +388,7 @@ impl DatabaseResolver {
         // Held by the attempt, then by its builder thread: dropping the
         // attempt on timeout cannot release it while the build still runs.
         let Some(slot) = BuildSlot::claim(&self.building) else {
-            metrics::counter!("buzz_nip_fi_binding_snapshot_load_failures_total", "reason" => LoadFailure::BuildOutstanding.label())
+            metrics::counter!("colmenis_nip_fi_binding_snapshot_load_failures_total", "reason" => LoadFailure::BuildOutstanding.label())
                 .increment(1);
             return Err(LoadFailure::BuildOutstanding);
         };
@@ -435,7 +435,7 @@ impl DatabaseResolver {
             Ok(result) => result,
             Err(_) => Err(LoadFailure::Timeout),
         };
-        metrics::histogram!("buzz_nip_fi_binding_snapshot_load_duration_seconds")
+        metrics::histogram!("colmenis_nip_fi_binding_snapshot_load_duration_seconds")
             .record(timer.elapsed().as_secs_f64());
         if result.is_ok() {
             if let Ok(since_epoch) = started_wall.duration_since(std::time::UNIX_EPOCH) {
@@ -449,12 +449,12 @@ impl DatabaseResolver {
         // time even if the refresh task stops; `absent()` catches a pod that
         // never exports it.
         let loaded = f64::from_bits(self.loaded_wall_secs.load(Ordering::Relaxed));
-        metrics::gauge!("buzz_nip_fi_binding_snapshot_loaded_timestamp_seconds").set(loaded);
-        metrics::gauge!("buzz_nip_fi_binding_snapshot_max_rows")
+        metrics::gauge!("colmenis_nip_fi_binding_snapshot_loaded_timestamp_seconds").set(loaded);
+        metrics::gauge!("colmenis_nip_fi_binding_snapshot_max_rows")
             .set(self.bounds.snapshot_max_rows as f64);
         match result {
             Ok(rows) => {
-                metrics::gauge!("buzz_nip_fi_binding_snapshot_rows").set(rows as f64);
+                metrics::gauge!("colmenis_nip_fi_binding_snapshot_rows").set(rows as f64);
                 Ok(())
             }
             Err(failure) => {
@@ -462,7 +462,7 @@ impl DatabaseResolver {
                     reason = failure.label(),
                     "NIP-FI binding snapshot load failed"
                 );
-                metrics::counter!("buzz_nip_fi_binding_snapshot_load_failures_total", "reason" => failure.label())
+                metrics::counter!("colmenis_nip_fi_binding_snapshot_load_failures_total", "reason" => failure.label())
                     .increment(1);
                 Err(failure)
             }
@@ -563,7 +563,7 @@ impl DatabaseResolver {
             loaded_at: started,
         })));
         writable.negative.clear();
-        metrics::gauge!("buzz_nip_fi_resolver_negative_cache_size").set(0.0);
+        metrics::gauge!("colmenis_nip_fi_resolver_negative_cache_size").set(0.0);
         self.bump(&writable);
         Ok(replaced)
     }
@@ -646,13 +646,13 @@ impl DatabaseResolver {
         )
         .await;
         drop(permit);
-        metrics::histogram!("buzz_nip_fi_resolver_lookup_duration_seconds")
+        metrics::histogram!("colmenis_nip_fi_resolver_lookup_duration_seconds")
             .record(timer.elapsed().as_secs_f64());
         #[cfg(test)]
         self.hooks.hit(hooks::MISS_AFTER_READ).await;
         match read {
             Err(_) => {
-                metrics::counter!("buzz_nip_fi_resolver_lookup_timeouts_total").increment(1);
+                metrics::counter!("colmenis_nip_fi_resolver_lookup_timeouts_total").increment(1);
                 Err(())
             }
             Ok(Err(_)) => Err(()),
@@ -669,10 +669,10 @@ impl DatabaseResolver {
         let expiry = self.clock.now() + NEGATIVE_TTL;
         if let Some((evicted, _)) = writable.negative.push(host.to_owned(), expiry) {
             if evicted != host {
-                metrics::counter!("buzz_nip_fi_resolver_negative_evictions_total").increment(1);
+                metrics::counter!("colmenis_nip_fi_resolver_negative_evictions_total").increment(1);
             }
         }
-        metrics::gauge!("buzz_nip_fi_resolver_negative_cache_size")
+        metrics::gauge!("colmenis_nip_fi_resolver_negative_cache_size")
             .set(writable.negative.len() as f64);
     }
 
@@ -701,7 +701,7 @@ impl DatabaseResolver {
 }
 
 fn reject(reason: &'static str) {
-    metrics::counter!("buzz_nip_fi_resolver_miss_rejections_total", "reason" => reason)
+    metrics::counter!("colmenis_nip_fi_resolver_miss_rejections_total", "reason" => reason)
         .increment(1);
 }
 

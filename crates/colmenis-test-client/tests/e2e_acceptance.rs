@@ -1,10 +1,10 @@
-//! The `buzz-acceptance` probe against a running relay: every check passes,
+//! The `colmenis-acceptance` probe against a running relay: every check passes,
 //! through the shared runner and through the binary.
 //!
 //! Requires a running relay, so it is `#[ignore]`d. Start the relay, then run:
 //!
 //! ```text
-//! RELAY_URL=ws://localhost:3000 cargo test -p buzz-test-client --test e2e_acceptance -- --ignored
+//! RELAY_URL=ws://localhost:3000 cargo test -p colmenis-test-client --test e2e_acceptance -- --ignored
 //! ```
 
 use std::io::Read;
@@ -12,7 +12,7 @@ use std::net::UdpSocket;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use buzz_test_client::acceptance::{self, Config, Outcome, CHECKS};
+use colmenis_test_client::acceptance::{self, Config, Outcome, CHECKS};
 use nostr::Keys;
 
 fn relay_url() -> String {
@@ -55,15 +55,15 @@ fn probe_with_env(args: &[&str], envs: &[(&str, &str)]) -> (Output, Vec<String>)
         .set_read_timeout(Some(Duration::from_millis(500)))
         .unwrap();
     let addr = agent.local_addr().unwrap().to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_buzz-acceptance"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_colmenis-acceptance"))
         .args(args)
         .args(["--statsd-addr", &addr, "--tag", "env:test"])
-        .env_remove("BUZZ_PRIVATE_KEY")
-        .env_remove("BUZZ_PRIVATE_KEY_FILE")
-        .env_remove("BUZZ_ACCEPTANCE_ASSERTION_FILE")
-        .env_remove("BUZZ_ACCEPTANCE_STATSD_ADDR")
-        .env_remove("BUZZ_ACCEPTANCE_CONNECT_ADDR")
-        .env_remove("BUZZ_RELAY_URL")
+        .env_remove("COLMENIS_PRIVATE_KEY")
+        .env_remove("COLMENIS_PRIVATE_KEY_FILE")
+        .env_remove("COLMENIS_ACCEPTANCE_ASSERTION_FILE")
+        .env_remove("COLMENIS_ACCEPTANCE_STATSD_ADDR")
+        .env_remove("COLMENIS_ACCEPTANCE_CONNECT_ADDR")
+        .env_remove("COLMENIS_RELAY_URL")
         .envs(envs.iter().copied())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -81,7 +81,7 @@ fn probe_with_env(args: &[&str], envs: &[(&str, &str)]) -> (Output, Vec<String>)
         if Instant::now() > deadline {
             let _ = child.kill();
             let _ = child.wait();
-            panic!("buzz-acceptance did not exit within 120 s");
+            panic!("colmenis-acceptance did not exit within 120 s");
         }
         std::thread::sleep(Duration::from_millis(50));
     };
@@ -127,14 +127,14 @@ fn the_binary_passes_against_a_live_relay_and_sends_metrics() {
     assert_eq!(report["passed"], true);
     assert!(
         lines.iter().any(
-            |l| l.starts_with("buzz.acceptance.runs:1|c|#result:success,")
+            |l| l.starts_with("colmenis.acceptance.runs:1|c|#result:success,")
                 && l.ends_with(",env:test")
         ),
         "{lines:?}"
     );
     assert!(
         lines.iter().any(|l| l.starts_with(
-            "buzz.acceptance.check.runs:1|c|#check:fanout,result:success,stage:none,"
+            "colmenis.acceptance.check.runs:1|c|#check:fanout,result:success,stage:none,"
         )),
         "{lines:?}"
     );
@@ -156,7 +156,7 @@ fn the_binary_exits_1_and_reports_when_a_check_fails() {
     assert!(
         lines
             .iter()
-            .any(|l| l == "buzz.acceptance.runs:1|c|#result:failure,env:test"),
+            .any(|l| l == "colmenis.acceptance.runs:1|c|#result:failure,env:test"),
         "{lines:?}"
     );
 }
@@ -221,7 +221,7 @@ fn the_binary_authenticates_with_the_key_from_its_key_file() {
     // The chart passes the path through the environment, so this does too.
     let (output, _) = probe_with_env(
         &["--relay-url", &relay_url()],
-        &[("BUZZ_PRIVATE_KEY_FILE", key_file.to_str().unwrap())],
+        &[("COLMENIS_PRIVATE_KEY_FILE", key_file.to_str().unwrap())],
     );
     let report = report(&output);
     assert_eq!(output.status.code(), Some(0), "{report}");

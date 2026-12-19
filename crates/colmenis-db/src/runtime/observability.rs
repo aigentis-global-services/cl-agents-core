@@ -4,7 +4,7 @@
 //! never derive labels from tenant data, events, SQL text, or query identifiers.
 //! The one exception is the advisory-lock `kind` label: the event kind of the
 //! locked coordinate, bounded by the kind registry
-//! (`buzz_core::kind::registered_kind_label`).
+//! (`colmenis_core::kind::registered_kind_label`).
 
 use std::future::Future;
 use std::sync::Mutex;
@@ -260,7 +260,7 @@ impl TransactionOperation {
     }
 
     /// Whether this transaction's writer checkout also feeds the legacy
-    /// `buzz_db_pool_acquire_wait_seconds` / `buzz_db_pool_acquisitions_total`
+    /// `colmenis_db_pool_acquire_wait_seconds` / `colmenis_db_pool_acquisitions_total`
     /// families. Only seams that predate operation-labelled pool metrics do;
     /// later seams must not change those families' observed population.
     const fn emits_legacy_pool_metrics(self) -> bool {
@@ -300,14 +300,14 @@ fn record_pool_acquire(
     // as unlabelled; summing over `operation` gives the original series.
     if emit_legacy && outcome != Outcome::Cancelled {
         metrics::histogram!(
-            "buzz_db_pool_acquire_wait_seconds",
+            "colmenis_db_pool_acquire_wait_seconds",
             "pool_role" => pair.pool_role(),
             "operation" => pair.operation(),
             "outcome" => outcome.as_str(),
         )
         .record(elapsed.as_secs_f64());
         metrics::counter!(
-            "buzz_db_pool_acquisitions_total",
+            "colmenis_db_pool_acquisitions_total",
             "pool_role" => pair.pool_role(),
             "operation" => pair.operation(),
             "outcome" => outcome.as_str(),
@@ -316,13 +316,13 @@ fn record_pool_acquire(
     }
 
     metrics::histogram!(
-        "buzz_db_pool_acquire_duration_seconds",
+        "colmenis_db_pool_acquire_duration_seconds",
         "pool_role" => pair.pool_role(),
         "operation" => pair.operation(),
     )
     .record(elapsed.as_secs_f64());
     metrics::counter!(
-        "buzz_db_pool_acquire_attempts_total",
+        "colmenis_db_pool_acquire_attempts_total",
         "pool_role" => pair.pool_role(),
         "operation" => pair.operation(),
         "outcome" => outcome.as_str(),
@@ -374,7 +374,7 @@ fn publish_waiters(pair: PoolOperation, value: u64) {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = value;
     }
     metrics::gauge!(
-        "buzz_db_pool_waiters",
+        "colmenis_db_pool_waiters",
         "pool_role" => pair.pool_role(),
         "operation" => pair.operation(),
     )
@@ -411,7 +411,7 @@ struct PoolAcquireAttempt {
 impl PoolAcquireAttempt {
     fn start(pair: PoolOperation, emit_legacy: bool) -> Self {
         metrics::counter!(
-            "buzz_db_pool_acquire_started_total",
+            "colmenis_db_pool_acquire_started_total",
             "pool_role" => pair.pool_role(),
             "operation" => pair.operation(),
         )
@@ -572,7 +572,7 @@ where
 {
     observe_lock(
         lock_type,
-        buzz_core::kind::registered_kind_label(kind).into(),
+        colmenis_core::kind::registered_kind_label(kind).into(),
         future,
     )
     .await
@@ -593,14 +593,14 @@ where
         .map(|_| Outcome::Success)
         .unwrap_or_else(Outcome::from_sqlx_error);
     metrics::histogram!(
-        "buzz_db_advisory_lock_wait_seconds",
+        "colmenis_db_advisory_lock_wait_seconds",
         "lock_type" => lock_type.as_str(),
         "kind" => kind.clone(),
         "outcome" => outcome.as_str(),
     )
     .record(started.elapsed().as_secs_f64());
     metrics::counter!(
-        "buzz_db_advisory_lock_acquisitions_total",
+        "colmenis_db_advisory_lock_acquisitions_total",
         "lock_type" => lock_type.as_str(),
         "kind" => kind,
         "outcome" => outcome.as_str(),
@@ -639,7 +639,7 @@ impl TransactionTimer {
 impl Drop for TransactionTimer {
     fn drop(&mut self) {
         metrics::histogram!(
-            "buzz_db_transaction_duration_seconds",
+            "colmenis_db_transaction_duration_seconds",
             "operation" => self.operation.as_str(),
             "outcome" => self.outcome.as_str(),
         )
@@ -752,7 +752,7 @@ mod tests {
             ("accept_push_lease_event", "error"),
         ] {
             assert!(keys.contains(&(
-                "buzz_db_transaction_duration_seconds".to_owned(),
+                "colmenis_db_transaction_duration_seconds".to_owned(),
                 [
                     ("operation".to_owned(), operation.to_owned()),
                     ("outcome".to_owned(), outcome.to_owned()),
@@ -783,7 +783,7 @@ mod tests {
         );
         let lock_ok: sqlx::Result<()> = observe_event_lock(
             LockType::Replacement,
-            buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
+            colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST as i32,
             async { Ok(()) },
         )
         .await;
@@ -791,8 +791,8 @@ mod tests {
         let unregistered_ok: sqlx::Result<()> =
             observe_event_lock(LockType::Replacement, 30999, async { Ok(()) }).await;
         assert!(unregistered_ok.is_ok());
-        // The fallback label lives in buzz-core; this file never names it.
-        let unregistered_kind = buzz_core::kind::registered_kind_label(30999);
+        // The fallback label lives in colmenis-core; this file never names it.
+        let unregistered_kind = colmenis_core::kind::registered_kind_label(30999);
         let lock_error: sqlx::Result<()> =
             observe_advisory_lock(LockType::Membership, async { Err(sqlx::Error::PoolClosed) })
                 .await;
@@ -823,8 +823,8 @@ mod tests {
             .collect::<BTreeSet<_>>();
 
         for name in [
-            "buzz_db_pool_acquire_wait_seconds",
-            "buzz_db_pool_acquisitions_total",
+            "colmenis_db_pool_acquire_wait_seconds",
+            "colmenis_db_pool_acquisitions_total",
         ] {
             let labels = [
                 ("operation", "subscription_history"),
@@ -841,7 +841,7 @@ mod tests {
         }
         for expected in [
             (
-                "buzz_db_advisory_lock_wait_seconds",
+                "colmenis_db_advisory_lock_wait_seconds",
                 &[
                     ("lock_type", "replacement"),
                     ("kind", "13534"),
@@ -849,7 +849,7 @@ mod tests {
                 ][..],
             ),
             (
-                "buzz_db_advisory_lock_wait_seconds",
+                "colmenis_db_advisory_lock_wait_seconds",
                 &[
                     ("lock_type", "replacement"),
                     ("kind", unregistered_kind.as_str()),
@@ -857,7 +857,7 @@ mod tests {
                 ],
             ),
             (
-                "buzz_db_advisory_lock_wait_seconds",
+                "colmenis_db_advisory_lock_wait_seconds",
                 &[
                     ("lock_type", "membership"),
                     ("kind", "none"),
@@ -865,7 +865,7 @@ mod tests {
                 ],
             ),
             (
-                "buzz_db_advisory_lock_acquisitions_total",
+                "colmenis_db_advisory_lock_acquisitions_total",
                 &[
                     ("lock_type", "replacement"),
                     ("kind", "13534"),
@@ -873,7 +873,7 @@ mod tests {
                 ],
             ),
             (
-                "buzz_db_advisory_lock_acquisitions_total",
+                "colmenis_db_advisory_lock_acquisitions_total",
                 &[
                     ("lock_type", "replacement"),
                     ("kind", unregistered_kind.as_str()),
@@ -881,7 +881,7 @@ mod tests {
                 ],
             ),
             (
-                "buzz_db_advisory_lock_acquisitions_total",
+                "colmenis_db_advisory_lock_acquisitions_total",
                 &[
                     ("lock_type", "membership"),
                     ("kind", "none"),
@@ -889,14 +889,14 @@ mod tests {
                 ],
             ),
             (
-                "buzz_db_transaction_duration_seconds",
+                "colmenis_db_transaction_duration_seconds",
                 &[
                     ("operation", "replace_parameterized_event"),
                     ("outcome", "success"),
                 ],
             ),
             (
-                "buzz_db_transaction_duration_seconds",
+                "colmenis_db_transaction_duration_seconds",
                 &[
                     ("operation", "accept_push_lease_event"),
                     ("outcome", "error"),
@@ -914,8 +914,8 @@ mod tests {
             );
         }
         for name in [
-            "buzz_db_pool_acquire_wait_seconds",
-            "buzz_db_pool_acquisitions_total",
+            "colmenis_db_pool_acquire_wait_seconds",
+            "colmenis_db_pool_acquisitions_total",
         ] {
             assert!(
                 !keys.iter().any(|(key, labels)| key == name
@@ -926,11 +926,11 @@ mod tests {
 
         for (name, labels) in [
             (
-                "buzz_db_pool_acquire_duration_seconds",
+                "colmenis_db_pool_acquire_duration_seconds",
                 [("operation", "readiness"), ("pool_role", "writer")],
             ),
             (
-                "buzz_db_pool_acquire_duration_seconds",
+                "colmenis_db_pool_acquire_duration_seconds",
                 [
                     ("operation", "subscription_history"),
                     ("pool_role", "reader"),
@@ -951,7 +951,7 @@ mod tests {
             ("reader", "subscription_history", "timeout"),
         ] {
             assert!(keys.contains(&(
-                "buzz_db_pool_acquire_attempts_total".to_owned(),
+                "colmenis_db_pool_acquire_attempts_total".to_owned(),
                 [
                     ("operation".to_owned(), operation.to_owned()),
                     ("outcome".to_owned(), outcome.to_owned()),
@@ -962,7 +962,7 @@ mod tests {
             )));
         }
         assert!(keys.iter().all(|(name, labels)| {
-            name != "buzz_db_pool_acquire_duration_seconds"
+            name != "colmenis_db_pool_acquire_duration_seconds"
                 || (!labels.contains_key("outcome") && !labels.contains_key("result"))
         }));
 
@@ -997,13 +997,13 @@ mod tests {
                 .map(|label| (label.key(), label.value()))
                 .collect::<BTreeMap<_, _>>();
             matches!(value, DebugValue::Counter(1))
-                && key.key().name() == "buzz_db_pool_acquire_started_total"
+                && key.key().name() == "colmenis_db_pool_acquire_started_total"
                 && labels.get("pool_role") == Some(&"writer")
                 && labels.get("operation") == Some(&"tenant_resolution")
         }));
         assert!(
             in_flight.iter().all(|(key, _, _, _)| {
-                key.key().name() != "buzz_db_pool_acquire_attempts_total"
+                key.key().name() != "colmenis_db_pool_acquire_attempts_total"
             }),
             "the request-start signal must be observable before its terminal"
         );
@@ -1022,13 +1022,13 @@ mod tests {
                 continue;
             }
             match key.key().name() {
-                "buzz_db_pool_acquire_attempts_total" => {
+                "colmenis_db_pool_acquire_attempts_total" => {
                     let DebugValue::Counter(value) = value else {
                         panic!("attempt terminals must be a counter");
                     };
                     saw_cancelled = labels.get("outcome") == Some(&"cancelled") && value == 1;
                 }
-                "buzz_db_pool_waiters" => {
+                "colmenis_db_pool_waiters" => {
                     let DebugValue::Gauge(value) = value else {
                         panic!("pool waiters must be a gauge");
                     };
@@ -1058,7 +1058,7 @@ mod tests {
             .into_vec()
             .into_iter()
             .filter_map(|(key, _, _, value)| {
-                if key.key().name() != "buzz_db_pool_waiters" {
+                if key.key().name() != "colmenis_db_pool_waiters" {
                     return None;
                 }
                 let DebugValue::Gauge(value) = value else {
@@ -1155,7 +1155,7 @@ mod tests {
         snapshot
             .iter()
             .filter_map(|(key, _, _, value)| {
-                (key.key().name() == "buzz_db_pool_acquisitions_total")
+                (key.key().name() == "colmenis_db_pool_acquisitions_total")
                     .then_some(value)
                     .map(|value| match value {
                         DebugValue::Counter(value) => *value,
@@ -1265,7 +1265,7 @@ mod tests {
     ) -> Option<f64> {
         snapshot.iter().find_map(|(key, _, _, value)| {
             let labels = key.key().labels().collect::<Vec<_>>();
-            if key.key().name() != "buzz_db_pool_waiters"
+            if key.key().name() != "colmenis_db_pool_waiters"
                 || !labels
                     .iter()
                     .any(|label| label.key() == "pool_role" && label.value() == pool_role)
@@ -1318,7 +1318,7 @@ mod tests {
         let before_cancel = snapshotter.snapshot().into_vec();
         let live_waiter = before_cancel.iter().find_map(|(key, _, _, value)| {
             let labels = key.key().labels().collect::<Vec<_>>();
-            if key.key().name() != "buzz_db_pool_waiters"
+            if key.key().name() != "colmenis_db_pool_waiters"
                 || !labels
                     .iter()
                     .any(|label| label.key() == "pool_role" && label.value() == "writer")
@@ -1340,7 +1340,7 @@ mod tests {
             "the completed legacy acquisition must be counted exactly once"
         );
         let writer_success = before_cancel.iter().any(|(key, _, _, value)| {
-            if key.key().name() != "buzz_db_pool_acquire_wait_seconds" {
+            if key.key().name() != "colmenis_db_pool_acquire_wait_seconds" {
                 return false;
             }
             let labels = key.key().labels().collect::<Vec<_>>();
@@ -1373,13 +1373,15 @@ mod tests {
                 continue;
             }
             match key.key().name() {
-                "buzz_db_pool_waiters" => {
+                "colmenis_db_pool_waiters" => {
                     let DebugValue::Gauge(value) = value else {
                         panic!("pool waiters must be a gauge");
                     };
                     balanced_waiter = Some(value.into_inner());
                 }
-                "buzz_db_pool_acquire_attempts_total" if label("outcome") == Some("cancelled") => {
+                "colmenis_db_pool_acquire_attempts_total"
+                    if label("outcome") == Some("cancelled") =>
+                {
                     let DebugValue::Counter(value) = value else {
                         panic!("cancelled acquisition terminal must be a counter");
                     };
@@ -1421,7 +1423,7 @@ mod tests {
                     .map(|label| label.value().to_owned())
                     .unwrap_or_default()
             };
-            if key.key().name() == "buzz_db_pool_acquire_wait_seconds" {
+            if key.key().name() == "colmenis_db_pool_acquire_wait_seconds" {
                 let DebugValue::Histogram(samples) = value else {
                     panic!("pool wait must be a histogram");
                 };
@@ -1492,7 +1494,7 @@ mod tests {
         for outcome in ["timeout", "success"] {
             assert!(
                 snapshot.iter().any(|(key, _, _, value)| {
-                    if key.key().name() != "buzz_db_pool_acquire_attempts_total" {
+                    if key.key().name() != "colmenis_db_pool_acquire_attempts_total" {
                         return false;
                     }
                     let labels = key.key().labels().collect::<Vec<_>>();
@@ -1512,8 +1514,8 @@ mod tests {
     }
 
     async fn production_db_methods_emit_exact_pool_operation_labels() {
-        use buzz_core::CommunityId;
         use chrono::Utc;
+        use colmenis_core::CommunityId;
         use uuid::Uuid;
 
         let database_url = crate::test_support::database_url();
@@ -1656,7 +1658,7 @@ mod tests {
         let attempt_labels = snapshot
             .iter()
             .filter_map(|(key, _, _, value)| {
-                if key.key().name() != "buzz_db_pool_acquire_attempts_total" {
+                if key.key().name() != "colmenis_db_pool_acquire_attempts_total" {
                     return None;
                 }
                 let DebugValue::Counter(value) = value else {
@@ -1686,7 +1688,7 @@ mod tests {
         let duration_labels = snapshot
             .iter()
             .filter_map(|(key, _, _, value)| {
-                if key.key().name() != "buzz_db_pool_acquire_duration_seconds" {
+                if key.key().name() != "colmenis_db_pool_acquire_duration_seconds" {
                     return None;
                 }
                 let DebugValue::Histogram(samples) = value else {
@@ -1710,7 +1712,7 @@ mod tests {
         let waiter_labels = snapshot
             .iter()
             .filter_map(|(key, _, _, value)| {
-                if key.key().name() != "buzz_db_pool_waiters" {
+                if key.key().name() != "colmenis_db_pool_waiters" {
                     return None;
                 }
                 let DebugValue::Gauge(value) = value else {
@@ -1745,7 +1747,7 @@ mod tests {
             .await
             .expect("connect size-one serving-write test pool");
         let db = crate::Db::from_pool(pool.clone());
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             db.migrate().await.expect("migrate serving-write test DB");
         }
         let test_scope = db
@@ -1826,7 +1828,7 @@ mod tests {
             .iter()
             .find_map(|(key, _, _, value)| {
                 let labels = key.key().labels().collect::<Vec<_>>();
-                (key.key().name() == "buzz_db_pool_acquire_attempts_total"
+                (key.key().name() == "colmenis_db_pool_acquire_attempts_total"
                     && labels
                         .iter()
                         .any(|label| label.key() == "operation" && label.value() == operation)
@@ -1855,7 +1857,7 @@ mod tests {
         let mut success_tx = pool.begin().await.expect("begin success transaction");
         observe_event_lock(
             LockType::Replacement,
-            buzz_core::kind::KIND_NIP29_GROUP_MEMBERS as i32,
+            colmenis_core::kind::KIND_NIP29_GROUP_MEMBERS as i32,
             sqlx::query("SELECT pg_advisory_xact_lock($1)")
                 .bind(0x62757a7a6f627331_i64)
                 .execute(&mut *success_tx),
@@ -1947,7 +1949,7 @@ mod tests {
 
         let mut outcomes = BTreeMap::<(String, String), Vec<f64>>::new();
         for (key, _, _, value) in snapshotter.snapshot().into_vec() {
-            if key.key().name() != "buzz_db_advisory_lock_wait_seconds" {
+            if key.key().name() != "colmenis_db_advisory_lock_wait_seconds" {
                 continue;
             }
             let DebugValue::Histogram(samples) = value else {

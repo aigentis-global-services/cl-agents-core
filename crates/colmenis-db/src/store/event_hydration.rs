@@ -1,8 +1,8 @@
 //! Exact, bounded search-hit hydration without probing every events partition.
 
-use buzz_core::{CommunityId, StoredEvent};
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_core::{CommunityId, StoredEvent};
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::{PgConnection, QueryBuilder};
 
 use crate::{Db, DbError, Result, RouteDecision, RoutePredicate};

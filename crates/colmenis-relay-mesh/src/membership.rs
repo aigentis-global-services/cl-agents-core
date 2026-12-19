@@ -38,7 +38,7 @@ pub const DEFAULT_PHI_SUSPECT_THRESHOLD: f64 = 8.0;
 /// skew *under the TTL* never expire a live runtime. A pod whose clock is
 /// behind by more than the TTL has all of its gossip rejected fleet-wide; it
 /// stays reachable through its Redis ready record and any live connection.
-/// `buzz_mesh_peer_records_expired_total{reason="rejected"}` that keeps
+/// `colmenis_mesh_peer_records_expired_total{reason="rejected"}` that keeps
 /// climbing outside a rollout is the signal for that skew.
 pub const DEFAULT_PEER_RECORD_TTL: Duration = Duration::from_secs(5 * 60);
 

@@ -1,12 +1,12 @@
 //! Channel access enforcement.
 //!
-//! Defines [`ChannelAccessChecker`] so `buzz-auth` can enforce access
-//! without depending on `buzz-db` directly.
+//! Defines [`ChannelAccessChecker`] so `colmenis-auth` can enforce access
+//! without depending on `colmenis-db` directly.
 
 use std::collections::HashSet;
 use std::future::Future;
 
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::PublicKey;
 use uuid::Uuid;
 
@@ -15,9 +15,9 @@ use crate::scope::Scope;
 
 /// Async trait for checking channel membership.
 ///
-/// Implemented by the database layer (`buzz-db`) in production. The `buzz-auth`
+/// Implemented by the database layer (`colmenis-db`) in production. The `colmenis-auth`
 /// crate defines the trait so it can enforce access rules without a direct dependency
-/// on `buzz-db`.
+/// on `colmenis-db`.
 ///
 /// ## Tenant scoping
 ///
@@ -153,7 +153,7 @@ impl ChannelAccessChecker for MockAccessChecker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::CommunityId;
+    use colmenis_core::CommunityId;
     use nostr::Keys;
 
     fn fixture_ctx() -> TenantContext {

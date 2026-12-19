@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -33,8 +33,8 @@ use crate::Result;
 /// admitted transaction:
 ///
 /// ```no_run
-/// async fn write(tx: &mut buzz_db::AdmittedTx, event: &nostr::Event) {
-///     let _ = buzz_db::event::insert_event_in_transaction(tx, event, None).await;
+/// async fn write(tx: &mut colmenis_db::AdmittedTx, event: &nostr::Event) {
+///     let _ = colmenis_db::event::insert_event_in_transaction(tx, event, None).await;
 /// }
 /// ```
 ///
@@ -42,14 +42,14 @@ use crate::Result;
 ///
 /// ```compile_fail
 /// async fn write(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>, event: &nostr::Event) {
-///     let _ = buzz_db::event::insert_event_in_transaction(tx, event, None).await;
+///     let _ = colmenis_db::event::insert_event_in_transaction(tx, event, None).await;
 /// }
 /// ```
 ///
 /// Code outside the crate cannot construct one through a conversion:
 ///
 /// ```compile_fail
-/// fn forge(tx: sqlx::Transaction<'static, sqlx::Postgres>) -> buzz_db::AdmittedTx {
+/// fn forge(tx: sqlx::Transaction<'static, sqlx::Postgres>) -> colmenis_db::AdmittedTx {
 ///     tx.into()
 /// }
 /// ```
@@ -57,7 +57,7 @@ use crate::Result;
 /// and cannot reach the connection to swap it out, through a dereference:
 ///
 /// ```compile_fail
-/// fn swap(tx: &mut buzz_db::AdmittedTx, other: &mut sqlx::PgConnection) {
+/// fn swap(tx: &mut colmenis_db::AdmittedTx, other: &mut sqlx::PgConnection) {
 ///     std::mem::swap(&mut **tx, other);
 /// }
 /// ```
@@ -65,7 +65,7 @@ use crate::Result;
 /// or through `AsMut`:
 ///
 /// ```compile_fail
-/// fn swap(tx: &mut buzz_db::AdmittedTx, other: &mut sqlx::PgConnection) {
+/// fn swap(tx: &mut colmenis_db::AdmittedTx, other: &mut sqlx::PgConnection) {
 ///     std::mem::swap(AsMut::<sqlx::PgConnection>::as_mut(tx), other);
 /// }
 /// ```

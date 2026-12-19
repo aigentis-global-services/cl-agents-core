@@ -10,17 +10,17 @@
 //!
 //! This module owns the *seam* (the [`HostResolver`] trait and the fail-closed
 //! [`bind_community`] helper) and the relay-side call site. The DB-backed
-//! implementation that queries the `communities` table lives in `buzz-db`
+//! implementation that queries the `communities` table lives in `colmenis-db`
 //! (`Db::resolve_host`); the relay depends on the trait, not the query, so the
 //! binding is testable without a database.
 
-use buzz_core::tenant::{normalize_host, CommunityId, TenantContext, MAX_HOST_LEN};
+use colmenis_core::tenant::{normalize_host, CommunityId, TenantContext, MAX_HOST_LEN};
 
 /// Resolves a normalized connection host to its community, or `None` when the
 /// host maps to no community on this deployment.
 ///
 /// Implementors MUST treat the input as already normalized by
-/// [`buzz_core::tenant::normalize_host`] — [`bind_community`] guarantees that,
+/// [`colmenis_core::tenant::normalize_host`] — [`bind_community`] guarantees that,
 /// so the stored `communities.host` key and the lookup key agree by
 /// construction (the column is `UNIQUE(lower(host))`, frozen in migration
 /// `0001`).
@@ -108,7 +108,11 @@ pub async fn bind_deployment_community<R: HostResolver>(
     resolver: &R,
     relay_url: &str,
 ) -> Result<TenantContext, BindError<R::Error>> {
-    bind_community(resolver, &buzz_core::tenant::relay_url_authority(relay_url)).await
+    bind_community(
+        resolver,
+        &colmenis_core::tenant::relay_url_authority(relay_url),
+    )
+    .await
 }
 
 /// Extract the relay URL authority in the same normalized shape as request
@@ -120,22 +124,22 @@ pub async fn bind_deployment_community<R: HostResolver>(
 /// resolution ([`bind_community`]) will derive — the two must agree or the
 /// bootstrapped owner lands in a community no request ever resolves to.
 ///
-/// This is a thin re-export of [`buzz_core::tenant::relay_url_authority`]: the
-/// canonical implementation lives in `buzz-core` so the relay seam *and* the
-/// `buzz-admin` CLI derive a byte-identical authority (same port/IPv6 handling).
-pub use buzz_core::tenant::relay_url_authority;
+/// This is a thin re-export of [`colmenis_core::tenant::relay_url_authority`]: the
+/// canonical implementation lives in `colmenis-core` so the relay seam *and* the
+/// `colmenis-admin` CLI derive a byte-identical authority (same port/IPv6 handling).
+pub use colmenis_core::tenant::relay_url_authority;
 
 /// Production [`HostResolver`]: the relay resolves hosts against the durable
 /// `communities` host map in Postgres.
 ///
-/// This is the *only* place the relay couples the row-zero seam to buzz-db. The
+/// This is the *only* place the relay couples the row-zero seam to colmenis-db. The
 /// trait keeps `bind_community` and every call site database-free and testable;
-/// this impl is the thin adapter from buzz-db's `lookup_community_by_host`
+/// this impl is the thin adapter from colmenis-db's `lookup_community_by_host`
 /// (which returns a `CommunityRecord`) to the seam's `CommunityId`. A lookup
 /// that succeeds but finds no row is `Ok(None)` — fail-closed, never a default
 /// tenant; a lookup that *fails* (DB unreachable) is `Err`, also fail-closed.
-impl HostResolver for buzz_db::Db {
-    type Error = buzz_db::DbError;
+impl HostResolver for colmenis_db::Db {
+    type Error = colmenis_db::DbError;
 
     async fn resolve_host(
         &self,
@@ -148,7 +152,7 @@ impl HostResolver for buzz_db::Db {
     }
 }
 
-/// Request-path [`HostResolver`]: [`buzz_db::Db`] behind
+/// Request-path [`HostResolver`]: [`colmenis_db::Db`] behind
 /// [`crate::state::AppState::tenant_host_cache`]. A connection's handshake and
 /// its follow-up HTTP requests resolve the same host many times a second, so
 /// a mapped host is reread at most once per
@@ -156,7 +160,7 @@ impl HostResolver for buzz_db::Db {
 /// one read through [`crate::state::AppState::tenant_host_reads`]. Unmapped
 /// hosts and lookup errors are never cached.
 impl HostResolver for crate::state::AppState {
-    type Error = buzz_db::DbError;
+    type Error = colmenis_db::DbError;
 
     async fn resolve_host(
         &self,
@@ -169,7 +173,7 @@ impl HostResolver for crate::state::AppState {
                 .map(|(community, _)| community)
         };
         if let Some(community) = fresh() {
-            metrics::counter!("buzz_tenant_host_cache_hits_total").increment(1);
+            metrics::counter!("colmenis_tenant_host_cache_hits_total").increment(1);
             return Ok(Some(community));
         }
         let _turn = self
@@ -177,10 +181,10 @@ impl HostResolver for crate::state::AppState {
             .turn(normalized_host.to_owned())
             .await;
         if let Some(community) = fresh() {
-            metrics::counter!("buzz_tenant_host_cache_hits_total").increment(1);
+            metrics::counter!("colmenis_tenant_host_cache_hits_total").increment(1);
             return Ok(Some(community));
         }
-        metrics::counter!("buzz_tenant_host_cache_misses_total").increment(1);
+        metrics::counter!("colmenis_tenant_host_cache_misses_total").increment(1);
         let read = self
             .db
             .lookup_community_by_host_read_at(normalized_host)
@@ -324,7 +328,7 @@ mod tests {
         /// whether the deployment has an empty-host row.
         ///
         /// Delete this `#[ignore]` when the fix lands; verified RED with
-        /// `cargo test -p buzz-relay --include-ignored
+        /// `cargo test -p colmenis-relay --include-ignored
         ///   tenant::tests::redteam_attack2::empty_raw_host_fails_closed_even_if_db_has_empty_host_row`
 
         #[tokio::test]
@@ -348,7 +352,7 @@ mod tests {
         }
 
         /// RED gate. Same property, whitespace-only host: `normalize_host`
-        /// trims to empty (`buzz-core::tenant::normalize_host_empty_stays_empty`),
+        /// trims to empty (`colmenis-core::tenant::normalize_host_empty_stays_empty`),
         /// so this is the same fence collapse via a different raw input.
         ///
         /// Delete `#[ignore]` when the fix lands.
@@ -359,7 +363,7 @@ mod tests {
 
             let err = bind_community(&r, "   ").await.expect_err(
                 "Inv_RowZero: whitespace-only raw_host normalizes to empty \
-                 (see buzz-core::tenant::normalize_host) and carries no \
+                 (see colmenis-core::tenant::normalize_host) and carries no \
                  community evidence",
             );
             assert!(
@@ -389,7 +393,7 @@ mod tests {
     #[tokio::test]
     async fn an_overlong_host_fails_closed_before_the_resolver() {
         let state = crate::state::tests::test_state_with_unreachable_database_url(
-            "postgres://buzz@127.0.0.1:1/buzz",
+            "postgres://colmenis@127.0.0.1:1/colmenis",
         )
         .await;
         let overlong = "a".repeat(MAX_HOST_LEN + 1);
@@ -416,7 +420,7 @@ mod tests {
     #[tokio::test]
     async fn app_state_resolver_serves_fresh_cached_hosts_only() {
         let state = crate::state::tests::test_state_with_unreachable_database_url(
-            "postgres://buzz@127.0.0.1:1/buzz",
+            "postgres://colmenis@127.0.0.1:1/colmenis",
         )
         .await;
         let community = CommunityId::from_uuid(Uuid::from_u128(3));

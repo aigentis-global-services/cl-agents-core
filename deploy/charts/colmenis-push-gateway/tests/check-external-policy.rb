@@ -43,7 +43,7 @@ def label_key?(key)
   prefix = parts.first
   prefix.length <= 253 && /\A[a-z0-9](?:[-a-z0-9]*[a-z0-9])?(?:\.[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)*\z/.match?(prefix)
 end
-annotation = 'buzz.block.xyz/external-network-policy'
+annotation = 'colmenis.ai/external-network-policy'
 expectations.each do |deployment_name, policy_name, namespace|
   candidates = resources.select do |r|
     r['kind'] == 'Deployment' && r.dig('metadata', 'name') == deployment_name &&
@@ -51,12 +51,12 @@ expectations.each do |deployment_name, policy_name, namespace|
   end
   abort "external policy #{policy_name}: expected exactly one deployment #{deployment_name}" unless candidates.length == 1
   annotations = candidates.first.dig('metadata', 'annotations') || {}
-  abort "external policy #{policy_name}: missing or overwritten ownership marker" unless annotations[annotation] == policy_name && annotations['buzz.block.xyz/release-namespace'] == namespace
+  abort "external policy #{policy_name}: missing or overwritten ownership marker" unless annotations[annotation] == policy_name && annotations['colmenis.ai/release-namespace'] == namespace
 end
 resources.select { |r| r['kind'] == 'Deployment' }.each do |deployment|
   name = deployment.dig('metadata', 'annotations', annotation)
   next unless name
-  release_namespace = deployment.dig('metadata', 'annotations', 'buzz.block.xyz/release-namespace')
+  release_namespace = deployment.dig('metadata', 'annotations', 'colmenis.ai/release-namespace')
   abort "external policy #{name}: missing release namespace" if !release_namespace.is_a?(String) || release_namespace.empty?
   namespace = deployment.dig('metadata', 'namespace')
   namespace = release_namespace if namespace.nil? || namespace.empty?

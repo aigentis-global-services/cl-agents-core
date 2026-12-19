@@ -35,7 +35,7 @@
 //!
 //! ## Deny map
 //!
-//! HTTP admission reads the relay's single shared [`buzz_auth::NipFiDenyMap`]
+//! HTTP admission reads the relay's single shared [`colmenis_auth::NipFiDenyMap`]
 //! (`AppState::nip_fi_deny_map`) — the same `Arc` the admin disconnect endpoint
 //! writes and WebSocket admission reads — so one deny is enforced on every
 //! ingress.
@@ -56,8 +56,8 @@ use axum::{
     body::Body,
     http::{HeaderMap, Response},
 };
-use buzz_auth::{DenialClass, NipFiMode, VerifiedAssertion, VerifyAssertion};
 use chrono::{DateTime, Utc};
+use colmenis_auth::{DenialClass, NipFiMode, VerifiedAssertion, VerifyAssertion};
 use nostr::PublicKey;
 use std::fmt;
 
@@ -66,7 +66,7 @@ use crate::nip_fi_core::ResolvedCommunity;
 use crate::nip_fi_core::{
     asserted_key_matches, assertion_denied, evaluate_attached_assertion, http_denial, Communities,
 };
-use buzz_auth::CommunityBinding;
+use colmenis_auth::CommunityBinding;
 
 /// One resolution of the request `Host`, shared by every step of a request.
 pub(crate) type Resolution = Result<ResolvedCommunity, DenialClass>;
@@ -174,7 +174,7 @@ use crate::nip_fi_shadow::{Stage, WouldDeny};
 // ── Deny-map seam ─────────────────────────────────────────────────────────────
 
 /// Narrow interface consumed by HTTP enforcement.  Production implements it
-/// for the shared [`buzz_auth::NipFiDenyMap`]; tests may substitute fixtures.
+/// for the shared [`colmenis_auth::NipFiDenyMap`]; tests may substitute fixtures.
 ///
 /// `(issuer, pubkey, now)` are required because the deny set is issuer-
 /// scoped per `NIP-FI.md:624-627`.  Passing only pubkey would collide
@@ -203,11 +203,11 @@ pub(crate) trait HttpDenyMap: sealed::Sealed {
         pubkey: &PublicKey,
         issued_at: DateTime<Utc>,
         now: DateTime<Utc>,
-    ) -> buzz_auth::DenyStatus {
+    ) -> colmenis_auth::DenyStatus {
         if self.is_denied(issuer, pubkey, issued_at, now) {
-            buzz_auth::DenyStatus::Denied
+            colmenis_auth::DenyStatus::Denied
         } else {
-            buzz_auth::DenyStatus::Allowed
+            colmenis_auth::DenyStatus::Allowed
         }
     }
 }
@@ -216,9 +216,9 @@ pub(crate) mod sealed {
     pub(crate) trait Sealed {}
 }
 
-impl sealed::Sealed for buzz_auth::NipFiDenyMap {}
-impl HttpDenyMap for buzz_auth::NipFiDenyMap {
-    /// Delegates to [`buzz_auth::NipFiDenyMap::denies`], which is issuer-
+impl sealed::Sealed for colmenis_auth::NipFiDenyMap {}
+impl HttpDenyMap for colmenis_auth::NipFiDenyMap {
+    /// Delegates to [`colmenis_auth::NipFiDenyMap::denies`], which is issuer-
     /// scoped and returns `true` on a poisoned shard.
     fn is_denied(
         &self,
@@ -236,8 +236,8 @@ impl HttpDenyMap for buzz_auth::NipFiDenyMap {
         pubkey: &PublicKey,
         issued_at: DateTime<Utc>,
         now: DateTime<Utc>,
-    ) -> buzz_auth::DenyStatus {
-        buzz_auth::NipFiDenyMap::deny_status(self, issuer, pubkey, issued_at, now)
+    ) -> colmenis_auth::DenyStatus {
+        colmenis_auth::NipFiDenyMap::deny_status(self, issuer, pubkey, issued_at, now)
     }
 }
 
@@ -546,7 +546,7 @@ where
                 _ => None,
             };
             if let Some(reason) = reason {
-                metrics::counter!("buzz_auth_failures_total", "reason" => reason).increment(1);
+                metrics::counter!("colmenis_auth_failures_total", "reason" => reason).increment(1);
             }
             if deny.stage == Stage::Community {
                 crate::nip_fi_core::community_denial(communities, headers, deny.class)
@@ -907,7 +907,7 @@ mod tests {
     use crate::nip_fi_core::test_support::{communities, host_headers};
     use crate::nip_fi_core::tests::ScriptedVerifier;
     use axum::http::StatusCode;
-    use buzz_auth::CLIENT_ATTACHED_HEADER;
+    use colmenis_auth::CLIENT_ATTACHED_HEADER;
     use futures_util::FutureExt as _;
 
     /// Test fixture: a deny map with no entries.
@@ -919,8 +919,8 @@ mod tests {
         }
     }
     use axum::http::HeaderValue;
-    use buzz_auth::{NipFiMode, VerifyAssertion};
     use chrono::Utc;
+    use colmenis_auth::{NipFiMode, VerifyAssertion};
 
     // Helper: read the body bytes synchronously (tests only).
     fn body_bytes(resp: Response<Body>) -> Vec<u8> {
@@ -1119,15 +1119,15 @@ mod tests {
     // class makes the status/body equality assertion fail.
     #[test]
     fn authorization_denied_rows_are_byte_identical() {
-        use buzz_auth::VerifiedAssertion;
+        use colmenis_auth::VerifiedAssertion;
 
         struct FixedKeyVerifier(PublicKey);
         impl VerifyAssertion for FixedKeyVerifier {
             fn verify_assertion(
                 &self,
                 _token: &str,
-                _community: &buzz_auth::CommunityBinding,
-            ) -> Result<VerifiedAssertion, buzz_auth::VerifierError> {
+                _community: &colmenis_auth::CommunityBinding,
+            ) -> Result<VerifiedAssertion, colmenis_auth::VerifierError> {
                 Ok(VerifiedAssertion::new_for_test(self.0))
             }
         }
@@ -1405,8 +1405,8 @@ mod tests {
             fn verify_assertion(
                 &self,
                 _token: &str,
-                _community: &buzz_auth::CommunityBinding,
-            ) -> Result<VerifiedAssertion, buzz_auth::VerifierError> {
+                _community: &colmenis_auth::CommunityBinding,
+            ) -> Result<VerifiedAssertion, colmenis_auth::VerifierError> {
                 self.0.fetch_add(1, Ordering::SeqCst);
                 Ok(VerifiedAssertion::new_for_test(any_pubkey()))
             }
@@ -1565,7 +1565,7 @@ mod tests {
     // [FI-INV-05] [FI-TRACE-ASSERTION-KEY-MISMATCH]
     #[test]
     fn enforce_key_mismatch_is_denied() {
-        use buzz_auth::{VerifiedAssertion, VerifyAssertion};
+        use colmenis_auth::{VerifiedAssertion, VerifyAssertion};
 
         let key_a = nostr::Keys::generate();
         let key_b = nostr::Keys::generate();
@@ -1578,8 +1578,8 @@ mod tests {
             fn verify_assertion(
                 &self,
                 _token: &str,
-                _community: &buzz_auth::CommunityBinding,
-            ) -> Result<VerifiedAssertion, buzz_auth::VerifierError> {
+                _community: &colmenis_auth::CommunityBinding,
+            ) -> Result<VerifiedAssertion, colmenis_auth::VerifierError> {
                 Ok(VerifiedAssertion::new_for_test(self.0))
             }
         }
@@ -1732,7 +1732,7 @@ mod tests {
                     .into_vec()
                     .into_iter()
                     .filter(|(key, ..)| {
-                        key.key().name() == "buzz_nip_fi_enforce_strict_proof_total"
+                        key.key().name() == "colmenis_nip_fi_enforce_strict_proof_total"
                     })
                     .map(|(key, _, _, value)| {
                         let outcome = key
@@ -1910,7 +1910,7 @@ mod tests {
     // 503 row.
     #[test]
     fn characterize_http_verifier_error_classes() {
-        use buzz_auth::VerifierError;
+        use colmenis_auth::VerifierError;
         let headers = bearer_headers("Bearer a.b.c");
         let rows = [
             (
@@ -1992,14 +1992,14 @@ mod tests {
     }
 
     /// Verifier answering every call with one fixed assertion.
-    struct AgentVerifier(buzz_auth::VerifiedAssertion);
+    struct AgentVerifier(colmenis_auth::VerifiedAssertion);
 
     impl VerifyAssertion for AgentVerifier {
         fn verify_assertion(
             &self,
             _token: &str,
-            _community: &buzz_auth::CommunityBinding,
-        ) -> Result<buzz_auth::VerifiedAssertion, buzz_auth::VerifierError> {
+            _community: &colmenis_auth::CommunityBinding,
+        ) -> Result<colmenis_auth::VerifiedAssertion, colmenis_auth::VerifierError> {
             Ok(self.0.clone())
         }
     }
@@ -2110,7 +2110,7 @@ mod tests {
     /// `authorization unavailable`, never 403 `authorization denied`.
     #[test]
     fn restoring_deny_map_refuses_http_as_unavailable() {
-        use buzz_auth::{IssuerCapacity, NipFiDenyMap};
+        use colmenis_auth::{IssuerCapacity, NipFiDenyMap};
         let (agent, owner) = (any_pubkey(), any_pubkey());
         let verifier = AgentVerifier(crate::nip_fi_shadow_session::tests::owned_assertion(
             agent, owner,
@@ -2153,7 +2153,7 @@ mod tests {
     // `assertion_denied` admits the agent and records an admit.
     #[test]
     fn owner_deny_entry_denies_agent_assertion() {
-        use buzz_auth::{IssuerCapacity, NipFiDenyMap};
+        use colmenis_auth::{IssuerCapacity, NipFiDenyMap};
         let (agent, owner) = (any_pubkey(), any_pubkey());
         let verifier = AgentVerifier(crate::nip_fi_shadow_session::tests::owned_assertion(
             agent, owner,

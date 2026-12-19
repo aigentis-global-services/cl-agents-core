@@ -4,7 +4,7 @@ use crate::{
     state::AppState,
 };
 use axum::{http::StatusCode, Json};
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::{EventId, PublicKey};
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -25,7 +25,7 @@ fn request(filters: &[Value]) -> Result<(Uuid, EventId), &'static str> {
         .ok_or("invalid target")?;
     if filters
         != [
-            json!({"kinds":buzz_core::media::EDIT_GOVERNED_KINDS, "ids":[target.to_hex()], "#h":[channel.to_string()], "effective_edit":1, "consistency":"strong"}),
+            json!({"kinds":colmenis_core::media::EDIT_GOVERNED_KINDS, "ids":[target.to_hex()], "#h":[channel.to_string()], "effective_edit":1, "consistency":"strong"}),
         ]
     {
         return Err("effective_edit requires one exact version-1 original-message filter with strong consistency");

@@ -1,14 +1,14 @@
 //! Rate limiting types and interface.
 //!
 //! Defines the [`RateLimiter`] trait. The Redis-backed implementation lives in
-//! `buzz-relay` / `buzz-pubsub`. Fixed-window counter algorithm.
+//! `colmenis-relay` / `colmenis-pubsub`. Fixed-window counter algorithm.
 //!
 //! ⚠️ Fixed windows allow up to 2× burst at boundaries. Upgrade to sliding
 //! window or token bucket for strict limiting.
 
 use std::net::IpAddr;
 
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::PublicKey;
 use serde::{Deserialize, Serialize};
 
@@ -156,7 +156,7 @@ impl Default for RateLimitConfig {
 
 /// Async rate-limiting interface.
 ///
-/// The Redis-backed production implementation lives in `buzz-relay` / `buzz-pubsub`.
+/// The Redis-backed production implementation lives in `colmenis-relay` / `colmenis-pubsub`.
 /// A no-op `AlwaysAllowRateLimiter` is provided for unit tests.
 ///
 /// ## Tenant scoping
@@ -255,7 +255,7 @@ impl RateLimiter for AlwaysAllowRateLimiter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::CommunityId;
+    use colmenis_core::CommunityId;
     use nostr::Keys;
     use sha2::Digest;
     use std::net::Ipv4Addr;

@@ -9,10 +9,14 @@ pub struct Shim {
 
 impl Shim {
     pub fn install() -> std::io::Result<Self> {
-        let dir = tempfile::Builder::new().prefix("buzz-dev-mcp-").tempdir()?;
+        let dir = tempfile::Builder::new()
+            .prefix("colmenis-dev-mcp-")
+            .tempdir()?;
         set_owner_only(dir.path())?;
         let self_exe = std::env::current_exe()?;
-        for name in ["rg", "tree", "buzz"] {
+        // `buzz` keeps instructions written before the rename working.
+        // TODO(rename-cleanup): drop the `buzz` alias.
+        for name in ["rg", "tree", "colmenis", "buzz"] {
             symlink(&self_exe, &dir.path().join(name))?;
         }
         let original = std::env::var_os("PATH").unwrap_or_default();

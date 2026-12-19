@@ -2,12 +2,12 @@
 use crate::state::AppState;
 use axum::{http::StatusCode, Json};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use buzz_core::{
+use chrono::{DateTime, Duration, Utc};
+use colmenis_core::{
     artifact::{ArtifactQuery, ArtifactView},
     TenantContext,
 };
-use buzz_db::artifact_sync::{Candidate, Position, PAGE_ROWS};
-use chrono::{DateTime, Duration, Utc};
+use colmenis_db::artifact_sync::{Candidate, Position, PAGE_ROWS};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -67,9 +67,9 @@ fn reset(reason: &str) -> (StatusCode, Json<Value>) {
         Json(json!({"error":"incremental_reset","code":"incremental_reset","reason":reason})),
     )
 }
-fn db_error(e: buzz_db::DbError) -> (StatusCode, Json<Value>) {
+fn db_error(e: colmenis_db::DbError) -> (StatusCode, Json<Value>) {
     match e {
-        buzz_db::DbError::ArtifactSyncLimit => limit(),
+        colmenis_db::DbError::ArtifactSyncLimit => limit(),
         error => {
             tracing::warn!(%error,"incremental artifact read failed");
             unavailable()
@@ -86,7 +86,7 @@ pub(crate) fn capability() -> Value {
 
 fn mac(state: &AppState) -> Result<Hmac<Sha256>, (StatusCode, Json<Value>)> {
     let mut digest = Sha256::new();
-    digest.update(b"buzz-artifact-incremental-v1\0");
+    digest.update(b"colmenis-artifact-incremental-v1\0");
     digest.update(state.relay_keypair.secret_key().as_secret_bytes());
     Hmac::<Sha256>::new_from_slice(&digest.finalize()).map_err(|_| unavailable())
 }
@@ -147,7 +147,7 @@ async fn execute(
     {
         return Err(invalid());
     }
-    let parsed = buzz_core::artifact::parse_query(&request.query).map_err(|_| invalid())?;
+    let parsed = colmenis_core::artifact::parse_query(&request.query).map_err(|_| invalid())?;
     let query_binding = URL_SAFE_NO_PAD.encode(Sha256::digest(
         serde_json::to_vec(&request.query).map_err(|_| invalid())?,
     ));
@@ -173,7 +173,7 @@ async fn execute(
         }
         let valid = ids
             .iter()
-            .filter_map(|id| buzz_core::artifact::canonical_uuid(id).ok())
+            .filter_map(|id| colmenis_core::artifact::canonical_uuid(id).ok())
             .collect::<Vec<_>>();
         let resolved = current(state, tenant, reader, &parsed, &valid).await?;
         let resolved = resolved
@@ -352,7 +352,7 @@ async fn current(
         .map_err(db_error)?;
     let mut by_id = HashMap::new();
     for stored in events {
-        let env = buzz_core::artifact::validate(&stored.event).map_err(|_| unavailable())?;
+        let env = colmenis_core::artifact::validate(&stored.event).map_err(|_| unavailable())?;
         by_id.insert(env.id, stored.event);
     }
     Ok(ids

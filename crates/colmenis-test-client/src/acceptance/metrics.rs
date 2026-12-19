@@ -163,23 +163,23 @@ mod tests {
     #[test]
     fn lines_tag_every_series_and_skip_durations_for_skipped_checks() {
         let tags = vec!["env:staging".to_string(), "target:a,b|c".to_string()];
-        let got = lines("buzz.acceptance", &report(), &tags);
+        let got = lines("colmenis.acceptance", &report(), &tags);
         let common = "relay_version:1.2.3,env:staging,target:a_b_c";
         let want = vec![
-            format!("buzz.acceptance.runs:1|c|#result:failure,{common}"),
-            format!("buzz.acceptance.run.seconds:1.500|d|#result:failure,{common}"),
+            format!("colmenis.acceptance.runs:1|c|#result:failure,{common}"),
+            format!("colmenis.acceptance.run.seconds:1.500|d|#result:failure,{common}"),
             format!(
-                "buzz.acceptance.check.runs:1|c|#check:publish,result:success,stage:none,{common}"
+                "colmenis.acceptance.check.runs:1|c|#check:publish,result:success,stage:none,{common}"
             ),
-            format!("buzz.acceptance.check.seconds:0.250|d|#check:publish,result:success,{common}"),
-            format!("buzz.acceptance.stage.seconds:0.250|d|#check:publish,stage:ok,{common}"),
+            format!("colmenis.acceptance.check.seconds:0.250|d|#check:publish,result:success,{common}"),
+            format!("colmenis.acceptance.stage.seconds:0.250|d|#check:publish,stage:ok,{common}"),
             format!(
-                "buzz.acceptance.check.runs:1|c|#check:fanout,result:failure,stage:receive,{common}"
+                "colmenis.acceptance.check.runs:1|c|#check:fanout,result:failure,stage:receive,{common}"
             ),
-            format!("buzz.acceptance.check.seconds:10.000|d|#check:fanout,result:failure,{common}"),
-            format!("buzz.acceptance.stage.seconds:0.004|d|#check:fanout,stage:subscribe,{common}"),
+            format!("colmenis.acceptance.check.seconds:10.000|d|#check:fanout,result:failure,{common}"),
+            format!("colmenis.acceptance.stage.seconds:0.004|d|#check:fanout,stage:subscribe,{common}"),
             format!(
-                "buzz.acceptance.check.runs:1|c|#check:history,result:skipped,stage:none,{common}"
+                "colmenis.acceptance.check.runs:1|c|#check:history,result:skipped,stage:none,{common}"
             ),
         ];
         assert_eq!(got, want);

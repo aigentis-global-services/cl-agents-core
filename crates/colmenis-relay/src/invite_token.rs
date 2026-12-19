@@ -44,15 +44,15 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use buzz_core::tenant::CommunityId;
+use colmenis_core::tenant::CommunityId;
 
 type HmacSha256 = Hmac<Sha256>;
 
 /// Default invite lifetime: 72 hours.
-pub use buzz_core::invite::DEFAULT_INVITE_TTL_SECS;
+pub use colmenis_core::invite::DEFAULT_INVITE_TTL_SECS;
 
 /// Maximum invite lifetime a mint request may ask for: 30 days.
-pub use buzz_core::invite::MAX_INVITE_TTL_SECS;
+pub use colmenis_core::invite::MAX_INVITE_TTL_SECS;
 
 /// Maximum accepted code length (defense against absurd inputs before any
 /// parsing work happens). A real code is ~200 bytes.

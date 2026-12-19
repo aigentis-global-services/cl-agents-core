@@ -6,7 +6,7 @@
 //! reference is rejected, not just `:latest`.
 //!
 //! There is no parse-time fallback: `image` is required, and its absence
-//! fails closed with a named field. The published `ghcr.io/block/buzz-sprig`
+//! fails closed with a named field. The published `registry.example/colmenis-sprig`
 //! digest is offered only as a schema `default` (a UI prefill the desktop
 //! submits explicitly — see `config::DEFAULT_IMAGE`), so the create-intent
 //! fingerprint never depends on compiled-in provider state.
@@ -100,8 +100,11 @@ mod tests {
     #[test]
     fn accepts_digest_pinned_reference() {
         let d = "a".repeat(64);
-        let r = parse(&format!("ghcr.io/block/buzz-sprig@sha256:{d}")).unwrap();
-        assert_eq!(r.as_str(), format!("ghcr.io/block/buzz-sprig@sha256:{d}"));
+        let r = parse(&format!("registry.example/colmenis-sprig@sha256:{d}")).unwrap();
+        assert_eq!(
+            r.as_str(),
+            format!("registry.example/colmenis-sprig@sha256:{d}")
+        );
     }
 
     /// The normalization that keeps the fingerprint stable: two spellings of
@@ -109,8 +112,8 @@ mod tests {
     #[test]
     fn strips_tag_from_tag_plus_digest_form() {
         let d = "b".repeat(64);
-        let tagged = parse(&format!("ghcr.io/block/buzz-sprig:v1.2@sha256:{d}")).unwrap();
-        let plain = parse(&format!("ghcr.io/block/buzz-sprig@sha256:{d}")).unwrap();
+        let tagged = parse(&format!("registry.example/colmenis-sprig:v1.2@sha256:{d}")).unwrap();
+        let plain = parse(&format!("registry.example/colmenis-sprig@sha256:{d}")).unwrap();
         assert_eq!(tagged, plain);
     }
 
@@ -118,15 +121,21 @@ mod tests {
     #[test]
     fn registry_port_is_not_mistaken_for_a_tag() {
         let d = "c".repeat(64);
-        let r = parse(&format!("localhost:5000/buzz-sprig@sha256:{d}")).unwrap();
-        assert_eq!(r.as_str(), format!("localhost:5000/buzz-sprig@sha256:{d}"));
+        let r = parse(&format!("localhost:5000/colmenis-sprig@sha256:{d}")).unwrap();
+        assert_eq!(
+            r.as_str(),
+            format!("localhost:5000/colmenis-sprig@sha256:{d}")
+        );
     }
 
     #[test]
     fn port_and_tag_together_drops_only_the_tag() {
         let d = "d".repeat(64);
-        let r = parse(&format!("localhost:5000/buzz-sprig:dev@sha256:{d}")).unwrap();
-        assert_eq!(r.as_str(), format!("localhost:5000/buzz-sprig@sha256:{d}"));
+        let r = parse(&format!("localhost:5000/colmenis-sprig:dev@sha256:{d}")).unwrap();
+        assert_eq!(
+            r.as_str(),
+            format!("localhost:5000/colmenis-sprig@sha256:{d}")
+        );
     }
 
     /// Wren's amendment: *every* tag-only reference is rejected, not just
@@ -134,11 +143,11 @@ mod tests {
     #[test]
     fn rejects_every_tag_only_reference() {
         for bad in [
-            "ghcr.io/block/buzz-sprig:latest",
-            "ghcr.io/block/buzz-sprig:v1.2.3",
-            "ghcr.io/block/buzz-sprig:sha-abc1234",
-            "ghcr.io/block/buzz-sprig",
-            "localhost:5000/buzz-sprig",
+            "registry.example/colmenis-sprig:latest",
+            "registry.example/colmenis-sprig:v1.2.3",
+            "registry.example/colmenis-sprig:sha-abc1234",
+            "registry.example/colmenis-sprig",
+            "localhost:5000/colmenis-sprig",
         ] {
             let err = parse(bad).unwrap_err();
             assert!(err.contains("digest-pinned"), "for {bad:?} got: {err}");

@@ -23,16 +23,16 @@ async fn incremental_resets_for_first_artifact_during_channel_transition() {
         let transition = tokio::spawn(async move {
             if delete_channel {
                 assert!(
-                    buzz_db::channel::soft_delete_channel(&pool, community, home)
+                    colmenis_db::channel::soft_delete_channel(&pool, community, home)
                         .await
                         .unwrap()
                 );
             } else {
-                buzz_db::channel::update_channel(
+                colmenis_db::channel::update_channel(
                     &pool,
                     community,
                     home,
-                    buzz_db::channel::ChannelUpdate {
+                    colmenis_db::channel::ChannelUpdate {
                         visibility: Some("private".into()),
                         ..Default::default()
                     },

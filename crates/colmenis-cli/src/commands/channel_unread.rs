@@ -1,4 +1,4 @@
-//! `buzz channels unread` — per-channel unread counts from the synced NIP-RS
+//! `colmenis channels unread` — per-channel unread counts from the synced NIP-RS
 //! read state. Read-only: it never publishes.
 //!
 //! Counting follows desktop's `communityUnreadObserver.ts`
@@ -10,14 +10,14 @@
 
 use std::collections::HashMap;
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     KIND_FORUM_COMMENT, KIND_FORUM_POST, KIND_HUDDLE_STARTED, KIND_STREAM_MESSAGE,
     KIND_STREAM_MESSAGE_V2,
 };
 use serde_json::{json, Value};
 
 use super::read_state::{self, ReadState};
-use crate::client::{extract_d_tag, extract_tag_value, BuzzClient};
+use crate::client::{extract_d_tag, extract_tag_value, ColmenisClient};
 use crate::error::CliError;
 use crate::validate::validate_uuid;
 
@@ -144,7 +144,7 @@ fn newest_by_d(events: Vec<Value>) -> HashMap<String, Value> {
     newest
 }
 
-async fn member_channel_ids(client: &BuzzClient) -> Result<Vec<String>, CliError> {
+async fn member_channel_ids(client: &ColmenisClient) -> Result<Vec<String>, CliError> {
     let filter = json!({
         "kinds": [KIND_GROUP_MEMBERS],
         "#p": [client.public_key().to_hex()],
@@ -169,7 +169,7 @@ async fn member_channel_ids(client: &BuzzClient) -> Result<Vec<String>, CliError
 }
 
 async fn channel_metadata(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     ids: &[String],
 ) -> Result<HashMap<String, Value>, CliError> {
     if ids.is_empty() {
@@ -187,7 +187,7 @@ fn is_archived(metadata: &Value) -> bool {
 }
 
 async fn resolve_channels(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     requested: &[String],
     limit: usize,
 ) -> Result<(Vec<Channel>, usize), CliError> {
@@ -224,7 +224,7 @@ async fn resolve_channels(
 }
 
 async fn count_channel(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &Channel,
     state: &ReadState,
     bounds: &Bounds,
@@ -257,7 +257,7 @@ async fn count_channel(
 
 /// Compute unread counts for the user's channels, or for `requested` ones.
 pub(crate) async fn unread(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     requested: &[String],
     limit: Option<u32>,
     bounds: &Bounds,
@@ -306,7 +306,7 @@ pub(crate) async fn unread(
 }
 
 pub async fn cmd_unread(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     requested: &[String],
     limit: Option<u32>,
 ) -> Result<(), CliError> {
@@ -440,7 +440,7 @@ mod tests {
     }
 
     struct World {
-        client: BuzzClient,
+        client: ColmenisClient,
         relay: Shared,
         other: Keys,
         counter: u64,
@@ -454,7 +454,7 @@ mod tests {
     async fn world() -> World {
         let relay = Shared::default();
         let url = fake_relay(relay.clone()).await;
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             url,
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )

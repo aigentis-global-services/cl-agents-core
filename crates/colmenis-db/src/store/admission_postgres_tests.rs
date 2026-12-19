@@ -2,7 +2,7 @@
 //! PostgreSQL triggers disabled, so a missing application check is observable.
 
 use crate::{Db, DbError};
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use uuid::Uuid;
 
 use crate::test_support::admission_fixture as fixture;

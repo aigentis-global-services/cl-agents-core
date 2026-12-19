@@ -18,9 +18,10 @@ name = "git-sign-nostr"
 path = "src/main.rs"
 
 [dependencies]
+colmenis-env-compat = { workspace = true }
 # Base64 armor encoding/decoding for NIP-GS signature envelopes.
 # Not in workspace deps — each crate pins independently (same pattern as
-# buzz-relay, buzz-cli, git-credential-nostr).
+# colmenis-relay, colmenis-cli, git-credential-nostr).
 base64 = "0.22"
 
 # Hex encoding for BIP-340 signatures and public keys.

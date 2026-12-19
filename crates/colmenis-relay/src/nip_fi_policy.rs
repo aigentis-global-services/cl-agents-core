@@ -1,14 +1,14 @@
 //! Host policy uses short primary-read leases, shared with tenant routing.
 //! Acceptance excludes new leases and drains old ones before commit. Request
-//! scopes retain one snapshot; existing work is drained separately by BUZZ-512.
+//! scopes retain one snapshot; existing work is drained separately by COLMENIS-512.
 
 use axum::{
     body::Body,
     http::{HeaderMap, Response, StatusCode},
     response::IntoResponse,
 };
-use buzz_auth::{DenialClass, NipFiMode};
-use buzz_db::community_auth::CommunityAuthPolicy;
+use colmenis_auth::{DenialClass, NipFiMode};
+use colmenis_db::community_auth::CommunityAuthPolicy;
 use futures_util::future::{BoxFuture, FutureExt};
 
 pub(crate) const POLICY_READ_BUDGET: std::time::Duration = std::time::Duration::from_millis(500);
@@ -20,7 +20,7 @@ pub(crate) trait PolicySource: Send + Sync {
         host: &'a str,
     ) -> BoxFuture<'a, Result<Option<CommunityAuthPolicy>, ()>>;
 }
-impl PolicySource for buzz_db::Db {
+impl PolicySource for colmenis_db::Db {
     fn lookup<'a>(
         &'a self,
         host: &'a str,
@@ -49,11 +49,11 @@ pub(crate) struct Policy {
 
 impl Policy {
     /// Bind tenant-scoped data to the row that supplied admission policy.
-    pub(crate) fn tenant(self, raw_host: &str) -> Option<buzz_core::TenantContext> {
-        let host = buzz_core::tenant::normalize_host(raw_host);
+    pub(crate) fn tenant(self, raw_host: &str) -> Option<colmenis_core::TenantContext> {
+        let host = colmenis_core::tenant::normalize_host(raw_host);
         (self.mapped && !host.is_empty()).then(|| {
-            buzz_core::TenantContext::resolved(
-                buzz_core::CommunityId::from_uuid(self.community_id),
+            colmenis_core::TenantContext::resolved(
+                colmenis_core::CommunityId::from_uuid(self.community_id),
                 host,
             )
         })
@@ -64,7 +64,7 @@ tokio::task_local! { static REQUEST_POLICY: Policy; }
 
 /// None outside a guarded request; Some(None) is an authoritative host miss.
 /// A guarded request must never fall back to another host-cache snapshot.
-pub(crate) fn request_tenant(raw_host: &str) -> Option<Option<buzz_core::TenantContext>> {
+pub(crate) fn request_tenant(raw_host: &str) -> Option<Option<colmenis_core::TenantContext>> {
     REQUEST_POLICY
         .try_with(|policy| policy.tenant(raw_host))
         .ok()
@@ -89,23 +89,23 @@ pub(crate) async fn cached_lookup(
 ) -> Result<Option<CommunityAuthPolicy>, ()> {
     tokio::time::timeout(POLICY_READ_BUDGET, async {
         if let Some(policy) = state.tenant_host_cache.policy(host) {
-            metrics::counter!("buzz_nip_fi_policy_cache_hits_total").increment(1);
+            metrics::counter!("colmenis_nip_fi_policy_cache_hits_total").increment(1);
             return Ok(Some(policy));
         }
         let _turn = state.tenant_host_reads.turn(host.to_owned()).await;
         if let Some(policy) = state.tenant_host_cache.policy(host) {
-            metrics::counter!("buzz_nip_fi_policy_cache_hits_total").increment(1);
+            metrics::counter!("colmenis_nip_fi_policy_cache_hits_total").increment(1);
             return Ok(Some(policy));
         }
         // Misses and errors are not cached. A waiter with no shared result
         // retries rather than inventing a 503 for an unmapped host.
-        metrics::counter!("buzz_nip_fi_policy_cache_misses_total").increment(1);
+        metrics::counter!("colmenis_nip_fi_policy_cache_misses_total").increment(1);
         let epoch = state.tenant_host_cache.epoch();
         // Anchor before checkout, not at query completion or cache insertion.
         let read_at = std::time::Instant::now();
-        metrics::counter!("buzz_nip_fi_policy_reads_total").increment(1);
+        metrics::counter!("colmenis_nip_fi_policy_reads_total").increment(1);
         let result = state.nip_fi_policy.lookup(host).await;
-        metrics::histogram!("buzz_nip_fi_policy_read_seconds")
+        metrics::histogram!("colmenis_nip_fi_policy_read_seconds")
             .record(read_at.elapsed().as_secs_f64());
         match result? {
             // Invalidation prevents publication, not the use of a snapshot
@@ -137,8 +137,8 @@ pub(crate) async fn resolve(
         .get(axum::http::header::HOST)
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    let host = buzz_core::tenant::normalize_host(host);
-    if host.is_empty() || host.chars().count() > buzz_core::tenant::MAX_HOST_LEN {
+    let host = colmenis_core::tenant::normalize_host(host);
+    if host.is_empty() || host.chars().count() > colmenis_core::tenant::MAX_HOST_LEN {
         return Err(not_found());
     }
     let policy = match cached_lookup(state, &host).await {
@@ -192,15 +192,15 @@ pub(crate) async fn mode(state: &crate::state::AppState, headers: &HeaderMap) ->
 pub(crate) async fn bind_for_upgrade(
     state: &crate::state::AppState,
     raw_host: &str,
-) -> Result<(buzz_core::tenant::TenantContext, NipFiMode), Response<Body>> {
+) -> Result<(colmenis_core::tenant::TenantContext, NipFiMode), Response<Body>> {
     if state.config.nip_fi.mode.is_off() {
         return crate::tenant::bind_community(state, raw_host)
             .await
             .map(|tenant| (tenant, state.config.nip_fi.mode))
             .map_err(|_| not_found());
     }
-    let host = buzz_core::tenant::normalize_host(raw_host);
-    if host.is_empty() || host.chars().count() > buzz_core::tenant::MAX_HOST_LEN {
+    let host = colmenis_core::tenant::normalize_host(raw_host);
+    if host.is_empty() || host.chars().count() > colmenis_core::tenant::MAX_HOST_LEN {
         return Err(not_found());
     }
     let binding = tokio::time::timeout(
@@ -230,7 +230,7 @@ pub(crate) async fn bind_for_upgrade(
         mapped: true,
     };
     Ok((
-        buzz_core::tenant::TenantContext::resolved(row.id, host),
+        colmenis_core::tenant::TenantContext::resolved(row.id, host),
         configured_mode(state, policy),
     ))
 }

@@ -5,10 +5,10 @@
 //! (or creates) a `kind:30617` bound to the same `buzz-channel` rather than
 //! asking the caller to invent a second project.
 
-use buzz_core::kind::KIND_GIT_REPO_ANNOUNCEMENT;
+use colmenis_core::kind::KIND_GIT_REPO_ANNOUNCEMENT;
 use nostr::Event;
 
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::commands::projects::{
     fetch_projects_for_channel, try_add_own_repo_to_channel_project, verify_default_repo_write,
     PROJECT_QUERY_EVENT_BOUND,
@@ -23,7 +23,7 @@ pub struct ChannelProjectRepo {
 
 /// Find this channel's project repository, creating one when the project has none.
 pub async fn resolve_or_ensure_repo_for_channel(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &str,
 ) -> Result<ChannelProjectRepo, CliError> {
     validate_uuid(channel)?;
@@ -59,7 +59,7 @@ pub async fn resolve_or_ensure_repo_for_channel(
 
 fn project_is_unlisted(event: &Event) -> bool {
     event.tags.iter().any(|tag| {
-        matches!(tag.as_slice(), [name, value, ..] if name == "buzz-visibility" && value == "unlisted")
+        matches!(tag.as_slice(), [name, value, ..] if name == colmenis_core::wire::VISIBILITY_TAG && value == "unlisted")
     })
 }
 
@@ -99,7 +99,7 @@ fn repo_authorizes_project(repo: &Event, project: &Event) -> bool {
 fn repo_from_announcement(event: &Event, channel: &str) -> Option<ChannelProjectRepo> {
     if event.kind.as_u16() != KIND_GIT_REPO_ANNOUNCEMENT as u16
         || repo_is_unlisted(event)
-        || first_tag_value(event, "buzz-channel") != Some(channel)
+        || first_tag_value(event, colmenis_core::wire::CHANNEL_TAG) != Some(channel)
     {
         return None;
     }
@@ -155,12 +155,15 @@ fn repo_is_unlisted(event: &Event) -> bool {
     event.tags.iter().any(|tag| {
         matches!(
             tag.as_slice(),
-            [name, value, ..] if name == "buzz-visibility" && value == "unlisted"
+            [name, value, ..] if name == colmenis_core::wire::VISIBILITY_TAG && value == "unlisted"
         )
     })
 }
 
-async fn fetch_channel_repos(client: &BuzzClient, channel: &str) -> Result<Vec<Event>, CliError> {
+async fn fetch_channel_repos(
+    client: &ColmenisClient,
+    channel: &str,
+) -> Result<Vec<Event>, CliError> {
     let filter = serde_json::json!({
         "kinds": [KIND_GIT_REPO_ANNOUNCEMENT],
         "#buzz-channel": [channel],
@@ -178,7 +181,7 @@ async fn fetch_channel_repos(client: &BuzzClient, channel: &str) -> Result<Vec<E
 }
 
 pub(crate) fn require_repo_channel_binding(event: &Event, channel: &str) -> Result<(), CliError> {
-    match first_tag_value(event, "buzz-channel") {
+    match first_tag_value(event, colmenis_core::wire::CHANNEL_TAG) {
         Some(bound) if bound == channel => Ok(()),
         Some(bound) => Err(CliError::Conflict(format!(
             "repository {:?} is already bound to channel {bound}; pass --repo-owner and --repo-id",
@@ -192,7 +195,7 @@ pub(crate) fn require_repo_channel_binding(event: &Event, channel: &str) -> Resu
 }
 
 async fn ensure_default_repo(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: &str,
     project: &Event,
 ) -> Result<ChannelProjectRepo, CliError> {
@@ -322,14 +325,17 @@ mod tests {
         let repo = signed_event(
             &owner,
             30617,
-            vec![tag(&["d", "game"]), tag(&["buzz-channel", channel])],
+            vec![
+                tag(&["d", "game"]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, channel]),
+            ],
         );
         let hostile = signed_event(
             &attacker,
             30621,
             vec![
                 tag(&["d", "spoof"]),
-                tag(&["buzz-channel", channel]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, channel]),
                 tag(&["a", &repo_coord]),
             ],
         );
@@ -347,14 +353,17 @@ mod tests {
         let repo = signed_event(
             &owner,
             30617,
-            vec![tag(&["d", "game"]), tag(&["buzz-channel", channel])],
+            vec![
+                tag(&["d", "game"]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, channel]),
+            ],
         );
         let project = signed_event(
             &owner,
             30621,
             vec![
                 tag(&["d", "game"]),
-                tag(&["buzz-channel", channel]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, channel]),
                 tag(&["a", &repo_coord]),
             ],
         );
@@ -374,7 +383,10 @@ mod tests {
         let repo = signed_event(
             &owner,
             30617,
-            vec![tag(&["d", "game"]), tag(&["buzz-channel", channel])],
+            vec![
+                tag(&["d", "game"]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, channel]),
+            ],
         );
         let projects = ["one", "two"].map(|slug| {
             signed_event(
@@ -382,7 +394,7 @@ mod tests {
                 30621,
                 vec![
                     tag(&["d", slug]),
-                    tag(&["buzz-channel", channel]),
+                    tag(&[colmenis_core::wire::CHANNEL_TAG, channel]),
                     tag(&["a", &repo_coord]),
                 ],
             )
@@ -401,14 +413,20 @@ mod tests {
         let matching = signed_event(
             &owner,
             30617,
-            vec![tag(&["d", "game"]), tag(&["buzz-channel", requested])],
+            vec![
+                tag(&["d", "game"]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, requested]),
+            ],
         );
         assert!(require_repo_channel_binding(&matching, requested).is_ok());
 
         let foreign = signed_event(
             &owner,
             30617,
-            vec![tag(&["d", "game"]), tag(&["buzz-channel", other])],
+            vec![
+                tag(&["d", "game"]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, other]),
+            ],
         );
         assert!(matches!(
             require_repo_channel_binding(&foreign, requested),
@@ -433,8 +451,11 @@ mod tests {
         let keys = nostr::Keys::generate();
         let project = signed_event(
             &keys,
-            buzz_core::kind::KIND_PROJECT as u16,
-            vec![tag(&["d", "game"]), tag(&["buzz-channel", requested])],
+            colmenis_core::kind::KIND_PROJECT as u16,
+            vec![
+                tag(&["d", "game"]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, requested]),
+            ],
         );
         let winner = crate::commands::repos::build_create_announcement(
             "game",
@@ -474,7 +495,7 @@ mod tests {
                 socket.write_all(response.as_bytes()).await.unwrap();
             }
         });
-        let client = crate::client::BuzzClient::new(
+        let client = crate::client::ColmenisClient::new(
             base_url,
             crate::credentials::Credentials::from_keys(keys),
         )
@@ -505,7 +526,7 @@ mod tests {
             30617,
             vec![
                 tag(&["d", "game"]),
-                tag(&["buzz-channel", channel]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, channel]),
                 tag(&["maintainers", &unrelated, &maintainer_hex]),
             ],
         );
@@ -514,7 +535,7 @@ mod tests {
             30621,
             vec![
                 tag(&["d", "suite"]),
-                tag(&["buzz-channel", channel]),
+                tag(&[colmenis_core::wire::CHANNEL_TAG, channel]),
                 tag(&["a", &repo_coord]),
             ],
         );

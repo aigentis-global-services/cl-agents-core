@@ -102,14 +102,14 @@ async fn control(socket: &mut AudioSocket) -> Result<Value, String> {
 }
 
 /// `User-Agent` sent on the upgrade unless the request already carries one.
-const DEFAULT_USER_AGENT: &str = concat!("buzz-audio-client/", env!("CARGO_PKG_VERSION"));
+const DEFAULT_USER_AGENT: &str = concat!("colmenis-audio-client/", env!("CARGO_PKG_VERSION"));
 
 /// Connect and authenticate using a host-provided asynchronous signer.
 ///
 /// The host validates the destination before calling, and constructs the NIP-42
 /// event (including its exact relay tag) from the challenge. `request` is the
 /// audio URL, or a request carrying host-supplied upgrade headers; without a
-/// `User-Agent` it sends `buzz-audio-client/<version>`. No private key is
+/// `User-Agent` it sends `colmenis-audio-client/<version>`. No private key is
 /// accepted. Dropping this future cancels connection/admission; the entire
 /// operation is bounded to 15 seconds, including signing.
 pub async fn connect<F, Fut>(

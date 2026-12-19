@@ -4,8 +4,8 @@
 //! operator lookup route write and read these rows. The assertion audience of
 //! a bound community is `https://<communities.host>`.
 
-use buzz_core::CommunityId;
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::CommunityId;
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::{Postgres, Row, Transaction};
 
 use crate::{CommunityRecord, Db, Result};

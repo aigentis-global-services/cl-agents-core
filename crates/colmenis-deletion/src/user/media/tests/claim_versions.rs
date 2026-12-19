@@ -95,13 +95,13 @@ async fn historical_claim_protects_shared_file_and_bad_claim_aborts_before_delet
             }
             (reads, deletions, prefixes)
         });
-        let media = MediaStorage::new(&buzz_media::MediaConfig {
+        let media = MediaStorage::new(&colmenis_media::MediaConfig {
             s3_endpoint: endpoint,
             s3_bucket: "test".into(),
             s3_access_key: "test".into(),
             s3_secret_key: "test".into(),
             s3_region: "us-east-1".into(),
-            s3_addressing_style: buzz_media::S3AddressingStyle::Path,
+            s3_addressing_style: colmenis_media::S3AddressingStyle::Path,
             max_image_bytes: 1,
             max_gif_bytes: 1,
             max_video_bytes: 1,

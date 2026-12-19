@@ -144,7 +144,7 @@ impl UserDeletionStore {
         let signer = if delete && plan.ops.iter().any(|o| o.snapshot.is_some()) {
             Some(
                 nostr::Keys::parse(relay_secret.ok_or_else(|| {
-                    invalid("archive snapshot replacement requires BUZZ_RELAY_PRIVATE_KEY")
+                    invalid("archive snapshot replacement requires COLMENIS_RELAY_PRIVATE_KEY")
                 })?)
                 .map_err(|_| invalid("invalid relay signing key"))?,
             )
@@ -215,7 +215,7 @@ impl UserDeletionStore {
                 let mut tx = crate::AdmittedTx::admit(
                     raw,
                     &crate::deletion::DeletionStore::new(self.pool.clone()),
-                    buzz_core::CommunityId::from_uuid(plan.scope.community),
+                    colmenis_core::CommunityId::from_uuid(plan.scope.community),
                 )
                 .await?;
                 ownership::recheck(tx.conn(), &plan.scope, &remaining_targets).await?;
@@ -291,7 +291,7 @@ async fn lock(conn: &mut PgConnection, scope: &Scope) -> Result<()> {
         .await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(crate::deletion::community_deletion_lock_key(
-            buzz_core::CommunityId::from_uuid(scope.community),
+            colmenis_core::CommunityId::from_uuid(scope.community),
         ))
         .execute(&mut *conn)
         .await?;

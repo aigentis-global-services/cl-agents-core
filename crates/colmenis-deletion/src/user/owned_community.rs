@@ -3,10 +3,10 @@
 use crate::community::submit_and_prepare;
 use crate::RETRY_DELAY;
 use anyhow::{bail, Context, Result};
-use buzz_core::CommunityId;
-use buzz_db::deletion::{DeletionRequest, DeletionRequestOrigin, DeletionStage, DeletionStore};
-use buzz_db::entity_deletion::{EntityDeletionStore, EntityLease, EntityRequest, EntityStage};
-use buzz_media::MediaStorage;
+use colmenis_core::CommunityId;
+use colmenis_db::deletion::{DeletionRequest, DeletionRequestOrigin, DeletionStage, DeletionStore};
+use colmenis_db::entity_deletion::{EntityDeletionStore, EntityLease, EntityRequest, EntityStage};
+use colmenis_media::MediaStorage;
 use serde_json::{json, Value};
 
 /// Durable outcome of one observation; waiting is not successful completion.
@@ -197,12 +197,12 @@ pub(super) async fn refresh(
 
 fn observation(child: &DeletionRequest) -> Value {
     let id = child.id.to_string();
-    let inspect = json!(["buzz-admin", "deletions", "inspect", id]);
+    let inspect = json!(["colmenis-admin", "deletions", "inspect", id]);
     let (reason, action, commands) = if child.stage == DeletionStage::Aborted {
         (
             "operator_intervention",
             "Inspect the aborted child. To continue deletion, submit a replacement for this community; the user stage will follow it on the next invocation.",
-            vec![inspect, json!(["buzz-admin", "deletions", "submit", "--host", child.community_host, "--requested-by", "<operator>"])],
+            vec![inspect, json!(["colmenis-admin", "deletions", "submit", "--host", child.community_host, "--requested-by", "<operator>"])],
         )
     } else if child.blocked_reason.is_some() {
         (
@@ -211,7 +211,7 @@ fn observation(child: &DeletionRequest) -> Value {
             vec![
                 inspect,
                 json!([
-                    "buzz-admin",
+                    "colmenis-admin",
                     "deletions",
                     "unblock",
                     id,
@@ -232,17 +232,17 @@ fn observation(child: &DeletionRequest) -> Value {
             DeletionStage::Submitted => (
                 "preparation_required",
                 "Finish community inventory preparation using the original submitter, then obtain separate community approval.",
-                vec![inspect, json!(["buzz-admin", "deletions", "submit", "--host", child.community_host, "--requested-by", child.requested_by])],
+                vec![inspect, json!(["colmenis-admin", "deletions", "submit", "--host", child.community_host, "--requested-by", child.requested_by])],
             ),
             DeletionStage::Inventoried => (
                 "approval_required",
                 "Review the child's frozen inventory, then have an operator approve the community deletion separately.",
-                vec![inspect, json!(["buzz-admin", "deletions", "approve", id, "--approved-by", "<operator>"])],
+                vec![inspect, json!(["colmenis-admin", "deletions", "approve", id, "--approved-by", "<operator>"])],
             ),
             _ => (
                 "community_execution_pending",
                 "Community deletion runs independently through its worker/drain or an operator run. Invoke this user-stage handler again after it progresses.",
-                vec![inspect, json!(["buzz-admin", "deletions", "run", id])],
+                vec![inspect, json!(["colmenis-admin", "deletions", "run", id])],
             ),
         }
     };

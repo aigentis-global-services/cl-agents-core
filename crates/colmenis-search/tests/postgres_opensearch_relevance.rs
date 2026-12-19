@@ -2,15 +2,15 @@
 //! markdown, stems, prefixes and recency, each checked through
 //! [`SearchService::search`] against a real cluster.
 //!
-//! Needs Postgres (run through `scripts/postgres-test-run.sh -p buzz-search
-//! --tests`) and an OpenSearch cluster at `BUZZ_TEST_OPENSEARCH_URL`
+//! Needs Postgres (run through `scripts/postgres-test-run.sh -p colmenis-search
+//! --tests`) and an OpenSearch cluster at `COLMENIS_TEST_OPENSEARCH_URL`
 //! (default `http://localhost:9200`).
 
 #[allow(unused_macros, unused_imports)]
 mod search_suite;
 
-use buzz_core::CommunityId;
-use buzz_search::{ChannelScope, SearchMode, SearchQuery, SearchSort};
+use colmenis_core::CommunityId;
+use colmenis_search::{ChannelScope, SearchMode, SearchQuery, SearchSort};
 use search_suite::{insert_event, mk_community, rand_bytes32, Backend, Fixture};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -330,7 +330,7 @@ async fn urls_names_and_markdown_match_whole_and_by_part() {
     .await;
     let file = post(&pool, c, "edit config.prod.yaml then restart", DAY).await;
     let package = post(&pool, c, "install @example-scope/search-widget now", DAY).await;
-    let identifier = post(&pool, c, "call getUserName or buzz_search::run", DAY).await;
+    let identifier = post(&pool, c, "call getUserName or colmenis_search::run", DAY).await;
     let quoted = post(&pool, c, "ask \"Ingrid\" about it", DAY).await;
     let code = post(&pool, c, "run `frobnicate` twice", DAY).await;
     let bold = post(&pool, c, "this is **crucial** stuff", DAY).await;
@@ -352,7 +352,7 @@ async fn urls_names_and_markdown_match_whole_and_by_part() {
         ("getUserName", identifier),
         ("user", identifier),
         ("UserName", identifier),
-        ("buzz_search", identifier),
+        ("colmenis_search", identifier),
         ("search", identifier),
         ("\"Ingrid\"", quoted),
         ("Ingrid", quoted),
@@ -444,12 +444,12 @@ async fn prefix_mode_completes_the_last_word_but_not_long_tokens() {
     let variable = post(
         &pool,
         c,
-        "set BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE to aoss",
+        "set COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE to aoss",
         DAY,
     )
     .await;
     assert_eq!(
-        prefix("set BUZZ_OPENSEARCH_AW").await,
+        prefix("set COLMENIS_OPENSEARCH_AW").await,
         vec![variable],
         "part of an identifier too long for its own prefixes"
     );

@@ -6,7 +6,7 @@
 //!
 //! ## The 412 sharp edge
 //!
-//! `rust-s3 = "0.37"` is shared across the workspace with `buzz-media`. The
+//! `rust-s3 = "0.37"` is shared across the workspace with `colmenis-media`. The
 //! `fail-on-err` Cargo feature is unified ON across the build graph, which
 //! means non-2xx responses arrive here as `S3Error::HttpFailWithBody(code,
 //! body)` *before* the caller sees `ResponseData`. The pointer-CAS path treats
@@ -196,7 +196,7 @@ impl GitStore {
     /// route requests consistently. Path style supports the bundled MinIO DNS;
     /// virtual-hosted style supports standard S3 and providers such as Railway.
     ///
-    /// Credential selection mirrors [`buzz_media::MediaStorage::new`]:
+    /// Credential selection mirrors [`colmenis_media::MediaStorage::new`]:
     /// - both `access_key` and `secret_key` non-empty → static credentials
     ///   (MinIO/local/dev, or any static-key deployment);
     /// - both empty → the AWS default credential chain via
@@ -210,7 +210,7 @@ impl GitStore {
         secret_key: &str,
         bucket_name: &str,
         region: &str,
-        addressing_style: buzz_media::config::S3AddressingStyle,
+        addressing_style: colmenis_media::config::S3AddressingStyle,
     ) -> Result<Self, StoreError> {
         let region = Region::Custom {
             region: region.into(),
@@ -232,8 +232,8 @@ impl GitStore {
         .map_err(|e| StoreError::Backend(S3Error::Credentials(e)))?;
         let bucket = Bucket::new(bucket_name, region, creds).map_err(StoreError::Backend)?;
         let bucket = match addressing_style {
-            buzz_media::config::S3AddressingStyle::Path => bucket.with_path_style(),
-            buzz_media::config::S3AddressingStyle::Virtual => bucket,
+            colmenis_media::config::S3AddressingStyle::Path => bucket.with_path_style(),
+            colmenis_media::config::S3AddressingStyle::Virtual => bucket,
         };
         Ok(Self {
             bucket: Arc::from(bucket),
@@ -1034,11 +1034,11 @@ mod tests {
     fn static_keys_build_store_with_configured_region() {
         let store = GitStore::new(
             "http://localhost:9000",
-            "buzz_dev",
-            "buzz_dev_secret",
-            "buzz-git",
+            "colmenis_dev",
+            "colmenis_dev_secret",
+            "colmenis-git",
             "us-west-2",
-            buzz_media::config::S3AddressingStyle::Path,
+            colmenis_media::config::S3AddressingStyle::Path,
         )
         .expect("static creds should build a git store");
         match store.bucket.region {
@@ -1051,21 +1051,21 @@ mod tests {
     fn constructor_applies_both_addressing_styles() {
         for (style, expected_url, path_style) in [
             (
-                buzz_media::config::S3AddressingStyle::Path,
-                "https://storage.example/buzz-git",
+                colmenis_media::config::S3AddressingStyle::Path,
+                "https://storage.example/colmenis-git",
                 true,
             ),
             (
-                buzz_media::config::S3AddressingStyle::Virtual,
-                "https://buzz-git.storage.example",
+                colmenis_media::config::S3AddressingStyle::Virtual,
+                "https://colmenis-git.storage.example",
                 false,
             ),
         ] {
             let store = GitStore::new(
                 "https://storage.example",
-                "buzz_dev",
-                "buzz_dev_secret",
-                "buzz-git",
+                "colmenis_dev",
+                "colmenis_dev_secret",
+                "colmenis-git",
                 "us-east-1",
                 style,
             )
@@ -1077,14 +1077,14 @@ mod tests {
 
     #[test]
     fn partial_static_keys_are_rejected() {
-        for (access, secret) in [("buzz_dev", ""), ("", "buzz_dev_secret")] {
+        for (access, secret) in [("colmenis_dev", ""), ("", "colmenis_dev_secret")] {
             let err = match GitStore::new(
                 "http://localhost:9000",
                 access,
                 secret,
-                "buzz-git",
+                "colmenis-git",
                 "us-east-1",
-                buzz_media::config::S3AddressingStyle::Path,
+                colmenis_media::config::S3AddressingStyle::Path,
             ) {
                 Ok(_) => {
                     panic!("partial static creds must not silently use the credential chain")
@@ -1116,7 +1116,7 @@ mod fault_probe {
 
     use super::*;
 
-    const BUCKET: &str = "buzz-git";
+    const BUCKET: &str = "colmenis-git";
 
     /// Which `if_none_match_race` PUTs the fake faults.
     #[derive(Clone, Copy)]
@@ -1268,7 +1268,7 @@ mod fault_probe {
             "fake",
             BUCKET,
             "us-east-1",
-            buzz_media::config::S3AddressingStyle::Path,
+            colmenis_media::config::S3AddressingStyle::Path,
         )
         .expect("construct git store");
         let result = store
@@ -1404,32 +1404,33 @@ mod probe {
     //! Empirical probe of rust-s3 + `fail-on-err` + MinIO surfacing of 412.
     //!
     //! Run manually:
-    //!   BUZZ_GIT_S3_PROBE=1 cargo test -p buzz-relay --lib \
+    //!   COLMENIS_GIT_S3_PROBE=1 cargo test -p colmenis-relay --lib \
     //!     api::git::store::probe -- --nocapture --test-threads=1
     //!
-    //! Pre-req: `docker compose up minio` and the `buzz-git` bucket exists.
+    //! Pre-req: `docker compose up minio` and the `colmenis-git` bucket exists.
 
     use super::*;
 
     fn probe_enabled() -> bool {
-        std::env::var("BUZZ_GIT_S3_PROBE").as_deref() == Ok("1")
+        std::env::var("COLMENIS_GIT_S3_PROBE").as_deref() == Ok("1")
     }
 
     fn store() -> GitStore {
         // This is the dedicated backend conformance path, so all connection and
         // signing inputs are overridable for a real provider such as Railway.
         // The hydrate/CAS live tests use explicit local MinIO fixtures instead.
-        let endpoint =
-            std::env::var("BUZZ_S3_ENDPOINT").unwrap_or_else(|_| "http://localhost:9000".into());
-        let access_key = std::env::var("BUZZ_S3_ACCESS_KEY").unwrap_or_else(|_| "buzz_dev".into());
-        let secret_key =
-            std::env::var("BUZZ_S3_SECRET_KEY").unwrap_or_else(|_| "buzz_dev_secret".into());
-        let bucket = std::env::var("BUZZ_S3_BUCKET").unwrap_or_else(|_| "buzz-git".into());
-        let region = std::env::var("BUZZ_S3_REGION").unwrap_or_else(|_| "us-east-1".into());
-        let addressing_style = std::env::var("BUZZ_S3_ADDRESSING_STYLE")
+        let endpoint = std::env::var("COLMENIS_S3_ENDPOINT")
+            .unwrap_or_else(|_| "http://localhost:9000".into());
+        let access_key =
+            std::env::var("COLMENIS_S3_ACCESS_KEY").unwrap_or_else(|_| "colmenis_dev".into());
+        let secret_key = std::env::var("COLMENIS_S3_SECRET_KEY")
+            .unwrap_or_else(|_| "colmenis_dev_secret".into());
+        let bucket = std::env::var("COLMENIS_S3_BUCKET").unwrap_or_else(|_| "colmenis-git".into());
+        let region = std::env::var("COLMENIS_S3_REGION").unwrap_or_else(|_| "us-east-1".into());
+        let addressing_style = std::env::var("COLMENIS_S3_ADDRESSING_STYLE")
             .unwrap_or_else(|_| "path".into())
             .parse()
-            .expect("BUZZ_S3_ADDRESSING_STYLE must be path or virtual");
+            .expect("COLMENIS_S3_ADDRESSING_STYLE must be path or virtual");
         GitStore::new(
             &endpoint,
             &access_key,
@@ -1450,7 +1451,7 @@ mod probe {
     #[tokio::test]
     async fn probe_412_surfacing() {
         if !probe_enabled() {
-            eprintln!("skipping: set BUZZ_GIT_S3_PROBE=1 to run against live MinIO");
+            eprintln!("skipping: set COLMENIS_GIT_S3_PROBE=1 to run against live MinIO");
             return;
         }
         let st = store();

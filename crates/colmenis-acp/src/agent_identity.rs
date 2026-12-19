@@ -1,7 +1,7 @@
 //! The agent's federated identity (NIP-FI) on a relay that requires one.
 //!
-//! Off unless `BUZZ_AGENT_GRANT_FILE` is set. Then one task exchanges the
-//! agent's grant for short-lived assertions ([`buzz_cli::agent_grant`]) and
+//! Off unless `COLMENIS_AGENT_GRANT_FILE` is set. Then one task exchanges the
+//! agent's grant for short-lived assertions ([`colmenis_cli::agent_grant`]) and
 //! owns every retry and log line about it:
 //!
 //! * the next exchange runs at half the assertion's life;
@@ -15,13 +15,13 @@
 //! assertion cannot be attached to any other host and callers that know
 //! nothing about it need no change. Commands the agent runs get the current
 //! assertion through two files in a private directory: the bare assertion for
-//! the `buzz` CLI and MCP server, and a Git config fragment for Git.
+//! the `colmenis` CLI and MCP server, and a Git config fragment for Git.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-use buzz_cli::agent_grant::{
+use colmenis_cli::agent_grant::{
     AgentGrant, MintError, Minted, AGENT_GRANT_FILE_ENV, ASSERTION_FILE_ENV,
     FEDERATED_IDENTITY_ADAPTER_ENV, HEADER,
 };
@@ -58,7 +58,7 @@ pub(crate) fn for_relay(relay_url: &str) -> Option<Arc<AgentIdentity>> {
     if identities.is_empty() {
         return None;
     }
-    let authority = buzz_core::tenant::relay_url_authority(relay_url);
+    let authority = colmenis_core::tenant::relay_url_authority(relay_url);
     identities
         .iter()
         .find(|(relay, _)| *relay == authority)
@@ -285,7 +285,7 @@ pub(crate) fn start(config: &mut Config) -> anyhow::Result<Option<IdentityGuard>
 
 fn start_with(config: &mut Config, grant: impl Exchange) -> anyhow::Result<IdentityGuard> {
     let mut builder = tempfile::Builder::new();
-    builder.prefix("buzz-acp-identity-");
+    builder.prefix("colmenis-acp-identity-");
     let dir = match crate::boundary::dir() {
         Some(shared) => builder.tempdir_in(shared)?,
         None => builder.tempdir()?,
@@ -308,7 +308,7 @@ fn start_with(config: &mut Config, grant: impl Exchange) -> anyhow::Result<Ident
         .push((ASSERTION_FILE_ENV.into(), utf8(files.assertion())?));
 
     let identity = Arc::new(AgentIdentity::new());
-    let authority = buzz_core::tenant::relay_url_authority(&config.relay_url);
+    let authority = colmenis_core::tenant::relay_url_authority(&config.relay_url);
     info!(relay = %authority, "presenting this agent's federated identity");
     IDENTITIES
         .write()

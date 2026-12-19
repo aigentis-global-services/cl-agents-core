@@ -145,7 +145,7 @@ async fn relay(events: Vec<Event>, fail_history: bool) -> (String, Relay) {
                 }));
                 let events = state.events.lock().unwrap();
                 let original = events.iter().find(|event| serde_json::json!(event.id.to_hex()) == filter["ids"][0]).unwrap();
-                let latest = events.iter().filter(|event| event.kind.as_u16() == 40003 && buzz_core::media::first_edit_target(event).as_deref() == Some(original.id.as_bytes().as_slice()))
+                let latest = events.iter().filter(|event| event.kind.as_u16() == 40003 && colmenis_core::media::first_edit_target(event).as_deref() == Some(original.id.as_bytes().as_slice()))
                     .max_by_key(|event| (event.created_at,event.id));
                 return (axum::http::StatusCode::OK, Json(serde_json::json!({"effective_edit":1,"original":original,"edit":latest})));
             }
@@ -168,8 +168,8 @@ async fn relay(events: Vec<Event>, fail_history: bool) -> (String, Relay) {
     });
     (url, state)
 }
-fn client(url: String, keys: Keys) -> BuzzClient {
-    BuzzClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap()
+fn client(url: String, keys: Keys) -> ColmenisClient {
+    ColmenisClient::new(url, crate::credentials::Credentials::from_keys(keys)).unwrap()
 }
 
 #[tokio::test]
@@ -305,7 +305,7 @@ async fn other_channel_kinds_keep_plain_edits_on_older_relays() {
             assert_eq!(event.kind.as_u16(), 40003);
             assert_eq!(event.content, content);
             assert_eq!(
-                buzz_core::media::first_edit_target(event).as_deref(),
+                colmenis_core::media::first_edit_target(event).as_deref(),
                 Some(original.id.as_bytes().as_slice())
             );
             assert!(!event.tags.iter().any(|tag| tag.as_slice()[0] == "imeta"));
@@ -332,9 +332,9 @@ async fn command_attaches_emoji_tags_beside_retained_attachments() {
                 .sign_with_keys(&keys)
                 .unwrap();
             let palette =
-                EventBuilder::new(Kind::Custom(buzz_sdk::kind::KIND_EMOJI_SET as u16), "")
+                EventBuilder::new(Kind::Custom(colmenis_sdk::kind::KIND_EMOJI_SET as u16), "")
                     .tags([
-                        Tag::parse(["d", buzz_sdk::CUSTOM_EMOJI_SET_D_TAG]).unwrap(),
+                        Tag::parse(["d", colmenis_sdk::CUSTOM_EMOJI_SET_D_TAG]).unwrap(),
                         Tag::parse(wave.clone()).unwrap(),
                     ])
                     .sign_with_keys(&keys)

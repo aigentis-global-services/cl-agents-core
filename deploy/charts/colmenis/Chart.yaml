@@ -1,7 +1,7 @@
 apiVersion: v2
-name: buzz
+name: colmenis
 description: |
-  Buzz — a Nostr-based messaging platform for human–agent collaboration.
+  Colmenis — a Nostr-based messaging platform for human–agent collaboration.
 
   A single relay binary serving WebSocket + REST + web UI, backed by
   PostgreSQL and Redis. Configurable for single-node evaluation
@@ -9,9 +9,9 @@ description: |
 type: application
 version: 0.1.13
 appVersion: "0.3.0"
-home: https://github.com/block/buzz
+home: https://github.com/aigentis-global-services/cl-agents-core
 sources:
-  - https://github.com/block/buzz
+  - https://github.com/aigentis-global-services/cl-agents-core
 keywords:
   - nostr
   - relay
@@ -24,7 +24,7 @@ maintainers:
 annotations:
   artifacthub.io/changes: |
     - kind: added
-      description: Optional acceptance probe CronJob (acceptance.enabled) that runs buzz-acceptance from the relay image, with its key from a Secret or a file.
+      description: Optional acceptance probe CronJob (acceptance.enabled) that runs colmenis-acceptance from the relay image, with its key from a Secret or a file.
   artifacthub.io/license: Apache-2.0
 
 # Optional eval-only subcharts. Production deploys disable both and point

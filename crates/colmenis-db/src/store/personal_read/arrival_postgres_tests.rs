@@ -2,7 +2,7 @@
 //! Each case sets every arrival explicitly: back-to-back inserts share a clock.
 use super::{postgres_tests::fixture, *};
 use crate::Db;
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use sqlx::PgPool;
 use uuid::Uuid;

@@ -1,11 +1,11 @@
 //! Opt-in NIP-CL compact discovery; ordinary arrays never assert completeness.
 
 use axum::{http::StatusCode, Json};
-use buzz_core::{
+use colmenis_core::{
     kind::{KIND_MEMBERSHIP_PUBLIC, KIND_MEMBERSHIP_SNAPSHOT},
     TenantContext,
 };
-use buzz_db::membership_snapshot::{valid_public_types, valid_types, MAX_RESPONSE_BYTES};
+use colmenis_db::membership_snapshot::{valid_public_types, valid_types, MAX_RESPONSE_BYTES};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -52,7 +52,7 @@ struct Content<'a> {
     types: &'a [String],
     complete: bool,
     snapshot_id: &'a str,
-    channels: &'a [buzz_db::membership_snapshot::ViewerMembership],
+    channels: &'a [colmenis_db::membership_snapshot::ViewerMembership],
 }
 
 pub(super) async fn query(
@@ -154,7 +154,7 @@ pub(super) async fn query(
         )
     })?
     .map_err(|error| match error {
-        buzz_db::DbError::MembershipSnapshotTooLarge => api_error(
+        colmenis_db::DbError::MembershipSnapshotTooLarge => api_error(
             StatusCode::PAYLOAD_TOO_LARGE,
             &format!("{mode} exceeds limit"),
         ),
@@ -238,9 +238,9 @@ pub(super) async fn query(
             &format!("{mode} exceeds limit"),
         ));
     }
-    metrics::histogram!("buzz_membership_snapshot_encode_sign_seconds", "mode" => mode)
+    metrics::histogram!("colmenis_membership_snapshot_encode_sign_seconds", "mode" => mode)
         .record(started.elapsed().as_secs_f64());
-    metrics::histogram!("buzz_membership_snapshot_response_bytes", "mode" => mode)
+    metrics::histogram!("colmenis_membership_snapshot_response_bytes", "mode" => mode)
         .record(bytes as f64);
     Ok(Json(envelope))
 }

@@ -11,14 +11,14 @@
 //! universal delivery-enforcement point, so dropping the stale key is
 //! sufficient: the next read re-fetches authoritative state from the DB.
 
-use buzz_core::{CommunityId, TenantContext};
+use colmenis_core::{CommunityId, TenantContext};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::keepalive::Keepalive;
-use crate::topic::BUZZ_PREFIX;
+use crate::topic::KEY_PREFIX;
 
 /// Tenant-local Redis pub/sub channel suffix for cache-invalidation messages.
 pub const CACHE_INVALIDATION_SUFFIX: &str = "cache-invalidate";
@@ -30,7 +30,7 @@ pub const CACHE_INVALIDATION_PATTERN: &str = "buzz:*:cache-invalidate";
 /// Redis pub/sub channel for cache-invalidation messages under `ctx`.
 pub fn cache_invalidation_channel(ctx: &TenantContext) -> String {
     format!(
-        "{BUZZ_PREFIX}:{}:{CACHE_INVALIDATION_SUFFIX}",
+        "{KEY_PREFIX}:{}:{CACHE_INVALIDATION_SUFFIX}",
         ctx.community()
     )
 }
@@ -38,7 +38,7 @@ pub fn cache_invalidation_channel(ctx: &TenantContext) -> String {
 /// Parse a cache-invalidation Redis channel into its scoped community id.
 pub fn parse_cache_invalidation_channel(channel: &str) -> Option<CommunityId> {
     let mut parts = channel.split(':');
-    if parts.next()? != BUZZ_PREFIX {
+    if parts.next()? != KEY_PREFIX {
         return None;
     }
     let community_id = Uuid::parse_str(parts.next()?).ok()?;

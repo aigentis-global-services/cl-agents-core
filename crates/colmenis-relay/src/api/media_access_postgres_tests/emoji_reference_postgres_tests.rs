@@ -3,7 +3,7 @@ use super::*;
 // Extend the enforce-mode HTTP journey, including replacement of a shortcode.
 pub(super) async fn run(
     state: &Arc<AppState>,
-    tenant: &buzz_core::TenantContext,
+    tenant: &colmenis_core::TenantContext,
     host: &str,
     owner: &Keys,
     member: &Keys,
@@ -38,7 +38,7 @@ pub(super) async fn run(
                 check(state, host, keys, &hash, expected).await;
             }
             let builder = if kind == 30180 {
-                buzz_sdk::build_emoji_entry("media_test", url).unwrap()
+                colmenis_sdk::build_emoji_entry("media_test", url).unwrap()
             } else {
                 EventBuilder::new(Kind::Custom(kind), "").tags([
                     Tag::parse(["d", "media_test"]).unwrap(),

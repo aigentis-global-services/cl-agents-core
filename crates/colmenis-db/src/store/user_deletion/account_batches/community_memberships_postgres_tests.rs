@@ -1,5 +1,5 @@
 use super::*;
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use nostr::JsonUtil;
 
 async fn rosters(pool: &PgPool) -> Value {

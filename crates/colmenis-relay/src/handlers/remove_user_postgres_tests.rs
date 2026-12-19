@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
-use buzz_db::channel::MemberRole;
+use colmenis_db::channel::MemberRole;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 
 use super::group_state_postgres_tests::{community, create_channel, http_auth};

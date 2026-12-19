@@ -1,12 +1,12 @@
 use std::io::Read;
 
-use crate::client::{normalize_write_response, BuzzClient};
+use crate::client::{normalize_write_response, ColmenisClient};
 use crate::error::CliError;
-use buzz_sdk::CustomEmoji;
+use colmenis_sdk::CustomEmoji;
 
 /// d-tag for a member's own custom emoji set (kind:30030). Mirrors the SDK
 /// constant; the workspace palette is the union of every member's own set.
-const CUSTOM_EMOJI_SET_D_TAG: &str = buzz_sdk::CUSTOM_EMOJI_SET_D_TAG;
+const CUSTOM_EMOJI_SET_D_TAG: &str = colmenis_sdk::CUSTOM_EMOJI_SET_D_TAG;
 
 /// Custom emoji entry in CLI output.
 #[derive(Debug, serde::Serialize)]
@@ -18,7 +18,7 @@ struct EmojiEntry {
 /// Parse `["emoji", shortcode, url]` tags from one event into entries.
 ///
 /// Mirrors desktop `customEmojiFromTags` (`desktop/src/shared/api/customEmoji.ts`):
-/// - Shortcode is canonicalized via `buzz_sdk::normalize_custom_emoji_shortcode`
+/// - Shortcode is canonicalized via `colmenis_sdk::normalize_custom_emoji_shortcode`
 ///   (trim whitespace/colons, validate charset/length, lowercase). The relay
 ///   validates with the same fn at ingest but stores the original signed tag,
 ///   so a relay-valid stored key like `"  :WAVE:  "` must be normalized here or
@@ -56,7 +56,7 @@ fn emoji_tags_of(event: &serde_json::Value) -> Vec<EmojiEntry> {
         // ingest but stores the original tag — so a relay-valid key like
         // "  :WAVE:  " must map to "wave" here or it will never resolve against
         // scan_shortcodes output.  Skip on Err (malformed tag).
-        let shortcode = match buzz_sdk::normalize_custom_emoji_shortcode(raw_shortcode) {
+        let shortcode = match colmenis_sdk::normalize_custom_emoji_shortcode(raw_shortcode) {
             Ok(s) => s,
             Err(_) => continue,
         };
@@ -103,9 +103,9 @@ fn union_custom_emoji(events: &[serde_json::Value]) -> Vec<EmojiEntry> {
 
 /// List the workspace custom emoji palette: the union of every member's
 /// own kind:30030 set (d=`buzz:custom-emoji`).
-async fn cmd_list(client: &BuzzClient) -> Result<(), CliError> {
+async fn cmd_list(client: &ColmenisClient) -> Result<(), CliError> {
     let filter = serde_json::json!({
-        "kinds": [buzz_sdk::kind::KIND_EMOJI_SET],
+        "kinds": [colmenis_sdk::kind::KIND_EMOJI_SET],
         "#d": [CUSTOM_EMOJI_SET_D_TAG],
     });
     let raw = client.query(&filter).await?;
@@ -119,10 +119,10 @@ async fn cmd_list(client: &BuzzClient) -> Result<(), CliError> {
 
 /// Fetch the caller's own current custom emoji set (latest kind:30030 under
 /// the d-tag, authored by the caller). Empty when none published yet.
-async fn fetch_own_emoji(client: &BuzzClient) -> Result<Vec<CustomEmoji>, CliError> {
+async fn fetch_own_emoji(client: &ColmenisClient) -> Result<Vec<CustomEmoji>, CliError> {
     let me = client.public_key().to_hex();
     let filter = serde_json::json!({
-        "kinds": [buzz_sdk::kind::KIND_EMOJI_SET],
+        "kinds": [colmenis_sdk::kind::KIND_EMOJI_SET],
         "#d": [CUSTOM_EMOJI_SET_D_TAG],
         "authors": [me],
         "limit": 1,
@@ -144,8 +144,8 @@ async fn fetch_own_emoji(client: &BuzzClient) -> Result<Vec<CustomEmoji>, CliErr
 }
 
 /// Publish the caller's own (replaced) kind:30030 set, signed as the caller.
-async fn publish_own_set(client: &BuzzClient, emojis: &[CustomEmoji]) -> Result<(), CliError> {
-    let builder = buzz_sdk::build_custom_emoji_set(emojis)
+async fn publish_own_set(client: &ColmenisClient, emojis: &[CustomEmoji]) -> Result<(), CliError> {
+    let builder = colmenis_sdk::build_custom_emoji_set(emojis)
         .map_err(|e| CliError::Other(format!("build_custom_emoji_set failed: {e}")))?;
     let event = client.sign_event(builder).await?;
     let resp = client.submit_event(event).await?;
@@ -154,8 +154,8 @@ async fn publish_own_set(client: &BuzzClient, emojis: &[CustomEmoji]) -> Result<
 }
 
 /// Add/update a shortcode in the caller's own set (read-modify-write).
-async fn cmd_set(client: &BuzzClient, shortcode: &str, url: &str) -> Result<(), CliError> {
-    let normalized = buzz_sdk::normalize_custom_emoji_shortcode(shortcode)
+async fn cmd_set(client: &ColmenisClient, shortcode: &str, url: &str) -> Result<(), CliError> {
+    let normalized = colmenis_sdk::normalize_custom_emoji_shortcode(shortcode)
         .map_err(|e| CliError::Other(format!("invalid shortcode: {e}")))?;
     let mut emojis = fetch_own_emoji(client).await?;
     emojis.retain(|e| e.shortcode != normalized);
@@ -167,8 +167,8 @@ async fn cmd_set(client: &BuzzClient, shortcode: &str, url: &str) -> Result<(), 
 }
 
 /// Remove a shortcode from the caller's own set (read-modify-write).
-async fn cmd_rm(client: &BuzzClient, shortcode: &str) -> Result<(), CliError> {
-    let normalized = buzz_sdk::normalize_custom_emoji_shortcode(shortcode)
+async fn cmd_rm(client: &ColmenisClient, shortcode: &str) -> Result<(), CliError> {
+    let normalized = colmenis_sdk::normalize_custom_emoji_shortcode(shortcode)
         .map_err(|e| CliError::Other(format!("invalid shortcode: {e}")))?;
     let mut emojis = fetch_own_emoji(client).await?;
     let before = emojis.len();
@@ -224,7 +224,7 @@ fn write_output(output: &str, file: Option<&str>) -> Result<(), CliError> {
 
 /// Export custom emojis to stdout or a file.
 async fn cmd_export(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     file: Option<&str>,
     scope: &crate::EmojiScope,
 ) -> Result<(), CliError> {
@@ -245,7 +245,7 @@ async fn cmd_export(
         }
         crate::EmojiScope::Workspace => {
             let filter = serde_json::json!({
-                "kinds": [buzz_sdk::kind::KIND_EMOJI_SET],
+                "kinds": [colmenis_sdk::kind::KIND_EMOJI_SET],
                 "#d": [CUSTOM_EMOJI_SET_D_TAG],
             });
             let raw = client.query(&filter).await?;
@@ -261,7 +261,7 @@ async fn cmd_export(
 
 /// Import custom emojis from stdin or a file into the caller's own set.
 async fn cmd_import(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     file: Option<&str>,
     replace: bool,
     dry_run: bool,
@@ -290,7 +290,7 @@ async fn cmd_import(
             .get("url")
             .and_then(|v| v.as_str())
             .ok_or_else(|| CliError::Usage(format!("emojis[{i}]: missing \"url\" field")))?;
-        let normalized = buzz_sdk::normalize_custom_emoji_shortcode(shortcode)
+        let normalized = colmenis_sdk::normalize_custom_emoji_shortcode(shortcode)
             .map_err(|e| CliError::Usage(format!("emojis[{i}]: invalid shortcode: {e}")))?;
         import_entries.push(CustomEmoji {
             shortcode: normalized,
@@ -351,7 +351,7 @@ async fn cmd_import(
 /// Callers must pre-screen with `content.contains(':')` to skip this
 /// function entirely for the common case of plain content.
 pub async fn resolve_emoji_tags_for_content(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     content: &str,
 ) -> Result<Vec<Vec<String>>, CliError> {
     let candidates = scan_shortcodes(content);
@@ -361,7 +361,7 @@ pub async fn resolve_emoji_tags_for_content(
 
     // Fetch workspace palette (union of all members' kind:30030 sets).
     let filter = serde_json::json!({
-        "kinds": [buzz_sdk::kind::KIND_EMOJI_SET],
+        "kinds": [colmenis_sdk::kind::KIND_EMOJI_SET],
         "#d": [CUSTOM_EMOJI_SET_D_TAG],
     });
     let raw = client.query(&filter).await?;
@@ -391,7 +391,7 @@ pub async fn resolve_emoji_tags_for_content(
 /// Skips the palette fetch when `content` has no `:`. A fetch or parse failure
 /// must not block delivering valid content, so it degrades to no emoji tags
 /// and reports a warning on stderr.
-pub async fn emoji_tags_for_content(client: &BuzzClient, content: &str) -> Vec<Vec<String>> {
+pub async fn emoji_tags_for_content(client: &ColmenisClient, content: &str) -> Vec<Vec<String>> {
     if !content.contains(':') {
         return Vec::new();
     }
@@ -443,7 +443,7 @@ pub(crate) fn scan_shortcodes(content: &str) -> Vec<String> {
     out
 }
 
-pub async fn dispatch(cmd: crate::EmojiCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::EmojiCmd, client: &ColmenisClient) -> Result<(), CliError> {
     use crate::EmojiCmd;
     match cmd {
         EmojiCmd::List => cmd_list(client).await,
@@ -468,7 +468,7 @@ mod tests {
             serde_json::json!({
                 "created_at": 100,
                 "tags": [
-                    ["d", "buzz:custom-emoji"],
+                    ["d", colmenis_core::wire::CUSTOM_EMOJI_SET_D_TAG],
                     ["emoji", "zort", "https://example.com/zort.png"],
                     ["emoji", "narf", "https://example.com/narf.png"]
                 ]
@@ -476,7 +476,7 @@ mod tests {
             serde_json::json!({
                 "created_at": 200,
                 "tags": [
-                    ["d", "buzz:custom-emoji"],
+                    ["d", colmenis_core::wire::CUSTOM_EMOJI_SET_D_TAG],
                     // newer set claims zort with a different url — newer wins
                     ["emoji", "zort", "https://example.com/zort2.png"]
                 ]
@@ -639,10 +639,10 @@ mod tests {
     // ── resolve_emoji_tags_for_content — send-path palette seam ─────────────
     //
     // These tests drive the production `resolve_emoji_tags_for_content` through
-    // a real `BuzzClient` against an axum fake `/query` server.  They verify
+    // a real `ColmenisClient` against an axum fake `/query` server.  They verify
     // the full chain: scan → palette fetch → tag assembly.
 
-    use crate::client::BuzzClient;
+    use crate::client::ColmenisClient;
     use axum::body::Bytes;
     use axum::extract::State;
     use axum::http::{HeaderMap, StatusCode};
@@ -653,8 +653,8 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use tokio::net::TcpListener;
 
-    fn test_client(base_url: &str) -> BuzzClient {
-        BuzzClient::new(
+    fn test_client(base_url: &str) -> ColmenisClient {
+        ColmenisClient::new(
             base_url.to_string(),
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -691,7 +691,7 @@ mod tests {
         serde_json::json!([{
             "created_at": 100,
             "tags": [
-                ["d", "buzz:custom-emoji"],
+                ["d", colmenis_core::wire::CUSTOM_EMOJI_SET_D_TAG],
                 ["emoji", "wave", "https://cdn.example.com/wave.png"],
                 ["emoji", "sweatblob", "https://cdn.example.com/sweatblob.gif"]
             ]
@@ -807,7 +807,7 @@ mod tests {
         let non_canonical_palette = serde_json::json!([{
             "created_at": 100,
             "tags": [
-                ["d", "buzz:custom-emoji"],
+                ["d", colmenis_core::wire::CUSTOM_EMOJI_SET_D_TAG],
                 // Relay-valid but non-canonical: whitespace + surrounding colons + uppercase.
                 ["emoji", "  :WAVE:  ", "https://cdn.example.com/wave.png"],
             ]

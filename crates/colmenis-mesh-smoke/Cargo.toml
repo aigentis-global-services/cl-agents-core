@@ -1,5 +1,5 @@
 [package]
-name = "buzz-mesh-smoke"
+name = "colmenis-mesh-smoke"
 description = "Hardware/CI mesh-llm smoke harnesses (examples only; no library or binary ships)"
 version.workspace      = true
 edition.workspace      = true
@@ -10,12 +10,12 @@ publish = false
 
 # Examples-only crate. These harnesses link the mesh-llm SDK and native
 # runtime, which is by far the most expensive subtree in the repository.
-# They live here rather than in `crates/buzz-relay/examples/` because a
+# They live here rather than in `crates/colmenis-relay/examples/` because a
 # dev-dependency feeds every target of its own package: with these harnesses
-# under buzz-relay, `cargo nextest archive -p buzz-relay` had to build the
+# under colmenis-relay, `cargo nextest archive -p colmenis-relay` had to build the
 # whole mesh-llm + skippy + rmcp tree before it could compile a single relay
 # unit test. That is what pushed the Desktop E2E Relay job past its 30 minute
-# budget. None of the harnesses reference `buzz_relay::` — they drive the
+# budget. None of the harnesses reference `colmenis_relay::` — they drive the
 # relay as an external process — so nothing is lost by isolating them.
 [lib]
 path = "src/lib.rs"
@@ -28,7 +28,7 @@ mesh-llm-host-runtime = { git = "https://github.com/Mesh-LLM/mesh-llm.git", tag 
 # Relay-driven mesh lifecycle smoke (examples/mesh_relay_lifecycle_smoke.rs):
 # the relay client for discovery notes and the exact ed25519 the mesh owner
 # keys use for binding verification.
-buzz-test-client = { path = "../buzz-test-client" }
+colmenis-test-client = { path = "../colmenis-test-client" }
 ed25519-dalek = "=3.0.0"
 nostr = { workspace = true }
 sha2 = { workspace = true }

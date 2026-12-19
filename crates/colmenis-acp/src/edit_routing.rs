@@ -53,8 +53,8 @@ where
     let filter = Filter::new()
         .id(target_id)
         .kinds([
-            Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE as u16),
-            Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE_V2 as u16),
+            Kind::Custom(colmenis_core::kind::KIND_STREAM_MESSAGE as u16),
+            Kind::Custom(colmenis_core::kind::KIND_STREAM_MESSAGE_V2 as u16),
         ])
         .custom_tags(SingleLetterTag::lowercase(Alphabet::H), [channel.as_str()])
         .limit(1);
@@ -102,7 +102,7 @@ pub(crate) mod test_support {
         let mut tags = vec![Tag::parse(["e", target]).expect("edit target")];
         tags.extend(extra.iter().map(|t| Tag::parse(*t).expect("tag")));
         EventBuilder::new(
-            Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE_EDIT as u16),
+            Kind::Custom(colmenis_core::kind::KIND_STREAM_MESSAGE_EDIT as u16),
             "edited mention",
         )
         .tags(tags)
@@ -116,7 +116,7 @@ pub(crate) mod test_support {
             .map(|root| vec![Tag::parse(["e", root, "", "reply"]).expect("reply tag")])
             .unwrap_or_default();
         EventBuilder::new(
-            Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE as u16),
+            Kind::Custom(colmenis_core::kind::KIND_STREAM_MESSAGE as u16),
             "original",
         )
         .tags(tags)

@@ -14,18 +14,18 @@
 //! Start the relay, then run:
 //!
 //! ```text
-//! RELAY_URL=ws://localhost:3001 cargo test -p buzz-test-client --test e2e_author_only_deletion -- --ignored
+//! RELAY_URL=ws://localhost:3001 cargo test -p colmenis-test-client --test e2e_author_only_deletion -- --ignored
 //! ```
 //!
 //! On a database built from the desired-state schema (`schema/schema.sql`),
-//! which indexes kind:5 content, also set `BUZZ_TEST_SEARCH_INDEXES_DELETIONS=1`.
+//! which indexes kind:5 content, also set `COLMENIS_TEST_SEARCH_INDEXES_DELETIONS=1`.
 //! Without it, the search test only checks that results stay within the
 //! permitted sets, not that search actually returns them.
 
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use buzz_test_client::{BuzzTestClient, RelayMessage, TestClientError};
+use colmenis_test_client::{ColmenisTestClient, RelayMessage, TestClientError};
 use nostr::{EventBuilder, EventId, Filter, Keys, Kind, Tag};
 use reqwest::Client;
 use serde_json::Value;
@@ -186,7 +186,7 @@ async fn http_count(client: &Client, reader: &Keys, filter: &Filter) -> u64 {
     body["count"].as_u64().expect("count field")
 }
 
-async fn ws_query_ids(ws: &mut BuzzTestClient, filter: &Filter) -> Vec<EventId> {
+async fn ws_query_ids(ws: &mut ColmenisTestClient, filter: &Filter) -> Vec<EventId> {
     let sid = sub_id("req");
     ws.subscribe(&sid, vec![filter.clone()]).await.expect("REQ");
     let events = ws
@@ -197,7 +197,7 @@ async fn ws_query_ids(ws: &mut BuzzTestClient, filter: &Filter) -> Vec<EventId> 
     events.into_iter().map(|e| e.id).collect()
 }
 
-async fn ws_count(ws: &mut BuzzTestClient, filter: &Filter) -> u64 {
+async fn ws_count(ws: &mut ColmenisTestClient, filter: &Filter) -> u64 {
     let sid = sub_id("count");
     ws.send_raw(&serde_json::json!(["COUNT", sid, filter]))
         .await
@@ -231,7 +231,7 @@ async fn assert_deletion_visibility(
     visible: bool,
 ) {
     let client = http_client();
-    let mut ws = BuzzTestClient::connect(&relay_url(), reader)
+    let mut ws = ColmenisTestClient::connect(&relay_url(), reader)
         .await
         .expect("connect reader");
     let expected = u64::from(visible);
@@ -260,12 +260,12 @@ async fn assert_deletion_visibility(
 /// schema (`schema/schema.sql`, which CI applies) does; an empty database
 /// initialized through migration 0008 gets a positive allowlist that doesn't.
 fn search_indexes_deletions() -> bool {
-    std::env::var("BUZZ_TEST_SEARCH_INDEXES_DELETIONS").is_ok_and(|v| v == "1")
+    std::env::var("COLMENIS_TEST_SEARCH_INDEXES_DELETIONS").is_ok_and(|v| v == "1")
 }
 
 /// Search results for `filter` over WS REQ and HTTP `/query`, as hex ids.
 async fn search_ids(reader: &Keys, filter: &Filter) -> [(&'static str, BTreeSet<String>); 2] {
-    let mut ws = BuzzTestClient::connect(&relay_url(), reader)
+    let mut ws = ColmenisTestClient::connect(&relay_url(), reader)
         .await
         .expect("connect reader");
     let ws_ids = ws_query_ids(&mut ws, filter)
@@ -360,7 +360,7 @@ async fn author_only_deletion_live_fanout_reaches_only_author() {
         .author(author.public_key());
     let mut subscribers = Vec::new();
     for keys in [author.clone(), Keys::generate()] {
-        let mut ws = BuzzTestClient::connect(&relay_url(), &keys)
+        let mut ws = ColmenisTestClient::connect(&relay_url(), &keys)
             .await
             .expect("connect");
         let sid = sub_id("live");
@@ -506,7 +506,7 @@ async fn rejection(
     let status = resp.status().as_u16();
     let body: Value = resp.json().await.expect("parse response");
     let http_msg = body["error"].as_str().unwrap_or("").to_string();
-    let mut ws = BuzzTestClient::connect(&relay_url(), sender)
+    let mut ws = ColmenisTestClient::connect(&relay_url(), sender)
         .await
         .expect("connect");
     let ok = ws.send_event(deletion).await.expect("OK");
@@ -709,7 +709,7 @@ fn artifact_revision(
         tag(&["ar", "1"]),
         tag(&["d", artifact]),
         tag(&["h", channel]),
-        tag(&["type", "buzz.task"]),
+        tag(&["type", colmenis_core::wire::TASK_ARTIFACT_TYPE]),
         tag(&["op", op]),
         tag(&["title", "Task"]),
     ];
@@ -828,14 +828,14 @@ async fn archived_target_deletion_does_not_reveal_target() {
 }
 
 /// Whether `reader`'s open subscription `sid` receives any event within 2s.
-async fn receives_any(ws: &mut BuzzTestClient, sid: &str) -> bool {
+async fn receives_any(ws: &mut ColmenisTestClient, sid: &str) -> bool {
     !live_event_ids(ws, sid).await.is_empty()
 }
 
 /// IDs of the events subscription `sid` receives until 2s pass with no
 /// message. A dropped connection or a `CLOSED` for `sid` fails the test, so
 /// a dead subscription can never pass for one that saw nothing.
-async fn live_event_ids(ws: &mut BuzzTestClient, sid: &str) -> Vec<EventId> {
+async fn live_event_ids(ws: &mut ColmenisTestClient, sid: &str) -> Vec<EventId> {
     let mut ids = Vec::new();
     loop {
         match ws.recv_event(Duration::from_secs(2)).await {
@@ -869,7 +869,7 @@ async fn deletion_of_private_deletion_rejected() {
     let live = Filter::new()
         .kind(Kind::EventDeletion)
         .author(author.public_key());
-    let mut watcher = BuzzTestClient::connect(&relay_url(), &other)
+    let mut watcher = ColmenisTestClient::connect(&relay_url(), &other)
         .await
         .expect("connect");
     let sid = sub_id("chain");
@@ -1010,7 +1010,7 @@ async fn soft_deleted_target_keeps_its_channel() {
                 .author(author.public_key()),
         ),
     ] {
-        let mut ws = BuzzTestClient::connect(&relay_url(), reader)
+        let mut ws = ColmenisTestClient::connect(&relay_url(), reader)
             .await
             .expect("connect");
         let sid = sub_id("redeletion");

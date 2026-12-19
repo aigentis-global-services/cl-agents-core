@@ -15,8 +15,8 @@ use tracing::Instrument as _;
 use tracing::{debug, trace, warn};
 use uuid::Uuid;
 
-use buzz_auth::{generate_challenge, AuthContext};
-use buzz_core::tenant::TenantContext;
+use colmenis_auth::{generate_challenge, AuthContext};
+use colmenis_core::tenant::TenantContext;
 
 use crate::handlers;
 use crate::metrics::AuthOutcome;
@@ -126,7 +126,7 @@ pub struct ConnectionState {
     /// When `Some`, the NIP-42 key pairing check uses this to enforce that
     /// `assertion.asserted_key() == nip42_pubkey` unconditionally (S3 invariant:
     /// no flag reads — S2 deleted `require_attested_key`). [FI-INV-05]
-    pub nip_fi_assertion: Option<buzz_auth::VerifiedAssertion>,
+    pub nip_fi_assertion: Option<colmenis_auth::VerifiedAssertion>,
 
     /// The UTC deadline after which this connection's NIP-FI lease expires.
     ///
@@ -182,7 +182,7 @@ impl ConnectionState {
             // Keep the gauge update under the same state lock as the
             // Pending -> Authenticated transition. Cleanup must never observe
             // Authenticated before its increment and decrement first.
-            metrics::gauge!("buzz_ws_authenticated_connections_active").increment(1.0);
+            metrics::gauge!("colmenis_ws_authenticated_connections_active").increment(1.0);
         }
         true
     }
@@ -232,7 +232,7 @@ impl ConnectionState {
                 None
             }
             AuthState::Authenticated(auth_context) => {
-                metrics::gauge!("buzz_ws_authenticated_connections_active").decrement(1.0);
+                metrics::gauge!("colmenis_ws_authenticated_connections_active").decrement(1.0);
                 Some(auth_context)
             }
             AuthState::Failed => None,
@@ -273,7 +273,7 @@ impl ConnectionState {
                 let count = self.backpressure_count.fetch_add(1, Ordering::Relaxed) + 1;
                 if count >= self.grace_limit {
                     warn!(conn_id = %self.conn_id, count, "sustained backpressure — closing slow client");
-                    metrics::counter!("buzz_ws_backpressure_disconnects_total").increment(1);
+                    metrics::counter!("colmenis_ws_backpressure_disconnects_total").increment(1);
                     self.cancel.cancel();
                 } else {
                     warn!(conn_id = %self.conn_id, count, grace = self.grace_limit, "send buffer full — grace {count}/{}", self.grace_limit);
@@ -346,7 +346,7 @@ impl Drop for AuthLifecycleGuard {
 /// true connection establishment instant and the session cannot outlive
 /// `connection_time + max_connection_lifetime` by the authentication interval.
 pub(crate) fn compute_session_deadline(
-    assertion: &buzz_auth::VerifiedAssertion,
+    assertion: &colmenis_auth::VerifiedAssertion,
     connection_time: chrono::DateTime<chrono::Utc>,
     max_connection_lifetime: Option<std::time::Duration>,
 ) -> chrono::DateTime<chrono::Utc> {
@@ -374,13 +374,13 @@ pub(crate) async fn handle_connection(
     addr: SocketAddr,
     client_ip: Option<std::net::IpAddr>,
     tenant: TenantContext,
-    nip_fi_assertion: Option<buzz_auth::VerifiedAssertion>,
+    nip_fi_assertion: Option<colmenis_auth::VerifiedAssertion>,
     nip_fi_shadow: Option<Arc<crate::nip_fi_shadow_session::ShadowSession>>,
     shadow_line: Option<crate::nip_fi_shadow::PendingLine>,
     connection_time: chrono::DateTime<chrono::Utc>,
 ) {
     // Held through bootstrap, the active handler and any refusal drain, so a
-    // socket counts against `BUZZ_MAX_CONNECTIONS` for as long as it is open.
+    // socket counts against `COLMENIS_MAX_CONNECTIONS` for as long as it is open.
     let conn_id = Uuid::new_v4();
     // Owned from the upgrade on, so every exit (inactive community, the
     // connection limit, the active handler, or this future being dropped)
@@ -533,7 +533,7 @@ async fn handle_active_connection(
     tenant: TenantContext,
     close: Arc<crate::access::CloseLine>,
     control: CommunityConnectionControl,
-    nip_fi_assertion: Option<buzz_auth::VerifiedAssertion>,
+    nip_fi_assertion: Option<colmenis_auth::VerifiedAssertion>,
     connection_time: chrono::DateTime<chrono::Utc>,
     // Fix 3: pre-built gate/expiry/channels from `handle_connection`, armed
     // BEFORE the `is_community_active` bootstrap await. `None` is not currently
@@ -642,7 +642,7 @@ async fn handle_active_connection(
     });
 
     metrics::counter!(
-        "buzz_ws_connections_total",
+        "colmenis_ws_connections_total",
         "community" => conn.tenant.host().to_owned()
     )
     .increment(1);
@@ -660,7 +660,7 @@ async fn handle_active_connection(
 
     // Gauge incremented AFTER challenge send succeeds — early disconnects
     // don't leak. Decremented in the cleanup path below.
-    metrics::gauge!("buzz_ws_connections_active").increment(1.0);
+    metrics::gauge!("colmenis_ws_connections_active").increment(1.0);
     crate::metrics::record_auth_attempt_started();
     let mut auth_lifecycle = AuthLifecycleGuard::new(Arc::clone(&conn), Arc::clone(&close));
 
@@ -715,7 +715,7 @@ async fn handle_active_connection(
                         timeout_secs = AUTH_TIMEOUT.as_secs(),
                         "NIP-42 auth timeout — closing connection"
                     );
-                    metrics::counter!("buzz_ws_auth_timeouts_total").increment(1);
+                    metrics::counter!("colmenis_ws_auth_timeouts_total").increment(1);
                     auth_timeout_cancel.cancel();
                 }
             }
@@ -818,7 +818,7 @@ async fn handle_active_connection(
         }
     };
     tokio::join!(cleanup, await_client_close(ws_recv));
-    metrics::gauge!("buzz_ws_connections_active").decrement(1.0);
+    metrics::gauge!("colmenis_ws_connections_active").decrement(1.0);
 }
 
 /// Send WebSocket messages in priority order: control frames before data frames.
@@ -1181,7 +1181,7 @@ async fn send_loop_inner<S>(
                     }
                     WriterStep::Failed => break,
                 }
-                metrics::histogram!("buzz_ws_send_batch_size").record(batched as f64);
+                metrics::histogram!("colmenis_ws_send_batch_size").record(batched as f64);
             }
         }
     }
@@ -1236,7 +1236,7 @@ async fn heartbeat_loop(
                 let missed = missed_pongs.fetch_add(1, Ordering::Relaxed);
                 if missed >= 2 {
                     debug!("3 missed pongs — closing connection");
-                    metrics::counter!("buzz_ws_missed_pong_disconnects_total").increment(1);
+                    metrics::counter!("colmenis_ws_missed_pong_disconnects_total").increment(1);
                     close.closed("missed_pongs");
                     cancel.cancel();
                     break;
@@ -1688,7 +1688,7 @@ pub(crate) mod tests {
     use metrics_util::debugging::DebugValue;
     use std::sync::{Arc, Mutex};
 
-    use buzz_auth::AuthMethod;
+    use colmenis_auth::AuthMethod;
     use nostr::{EventBuilder, Keys, Kind, RelayUrl};
     use tokio::net::TcpListener;
     use tokio::sync::Notify;
@@ -1715,20 +1715,20 @@ pub(crate) mod tests {
     /// `crate::nip_fi_session`'s tests.
     pub(crate) fn test_conn(
         auth: AuthState,
-        nip_fi_assertion: Option<buzz_auth::VerifiedAssertion>,
+        nip_fi_assertion: Option<colmenis_auth::VerifiedAssertion>,
     ) -> TestConn {
         test_conn_in(
             auth,
             nip_fi_assertion,
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
         )
     }
 
     /// [`test_conn`] whose tenant is `community`.
     pub(crate) fn test_conn_in(
         auth: AuthState,
-        nip_fi_assertion: Option<buzz_auth::VerifiedAssertion>,
-        community: buzz_core::tenant::CommunityId,
+        nip_fi_assertion: Option<colmenis_auth::VerifiedAssertion>,
+        community: colmenis_core::tenant::CommunityId,
     ) -> TestConn {
         test_conn_gated(auth, nip_fi_assertion, community, None)
     }
@@ -1736,8 +1736,8 @@ pub(crate) mod tests {
     /// [`test_conn_in`] whose effect gate has `deadline` (`None`: off mode).
     pub(crate) fn test_conn_gated(
         auth: AuthState,
-        nip_fi_assertion: Option<buzz_auth::VerifiedAssertion>,
-        community: buzz_core::tenant::CommunityId,
+        nip_fi_assertion: Option<colmenis_auth::VerifiedAssertion>,
+        community: colmenis_core::tenant::CommunityId,
         deadline: Option<chrono::DateTime<chrono::Utc>>,
     ) -> TestConn {
         let (send_tx, send_rx) = mpsc::channel(4);
@@ -1830,7 +1830,7 @@ pub(crate) mod tests {
                     .block_on(async {
                         let close = crate::access::CloseLine::open(
                             Uuid::nil(),
-                            buzz_core::CommunityId::from_uuid(Uuid::nil()),
+                            colmenis_core::CommunityId::from_uuid(Uuid::nil()),
                             "127.0.0.1:1".parse().unwrap(),
                             None,
                         );
@@ -1844,7 +1844,7 @@ pub(crate) mod tests {
         });
         let snapshot = snapshotter.snapshot().into_vec();
         assert_eq!(
-            counter_value(&snapshot, "buzz_ws_missed_pong_disconnects_total", None),
+            counter_value(&snapshot, "colmenis_ws_missed_pong_disconnects_total", None),
             1
         );
         let lines = out.lines();
@@ -1920,7 +1920,7 @@ pub(crate) mod tests {
         snapshot
             .iter()
             .find_map(|(key, _, _, value)| {
-                if key.key().name() != "buzz_ws_authenticated_connections_active" {
+                if key.key().name() != "colmenis_ws_authenticated_connections_active" {
                     return None;
                 }
                 let DebugValue::Gauge(value) = value else {
@@ -2009,13 +2009,13 @@ pub(crate) mod tests {
         }
 
         let snapshot = snapshotter.snapshot().into_vec();
-        let attempts = counter_value(&snapshot, "buzz_auth_attempts_total", None);
+        let attempts = counter_value(&snapshot, "colmenis_auth_attempts_total", None);
         let outcomes = AuthOutcome::ALL
             .iter()
             .map(|outcome| {
                 let value = counter_value(
                     &snapshot,
-                    "buzz_auth_outcomes_total",
+                    "colmenis_auth_outcomes_total",
                     Some(outcome.as_str()),
                 );
                 assert_eq!(
@@ -2068,12 +2068,14 @@ pub(crate) mod tests {
             }
             assert!(!conn.cancel.is_cancelled());
             let snapshot = snapshotter.snapshot().into_vec();
-            authoritative_attempts += counter_value(&snapshot, "buzz_auth_attempts_total", None);
-            authoritative_outcomes += counter_value(&snapshot, "buzz_auth_outcomes_total", None);
+            authoritative_attempts +=
+                counter_value(&snapshot, "colmenis_auth_attempts_total", None);
+            authoritative_outcomes +=
+                counter_value(&snapshot, "colmenis_auth_outcomes_total", None);
             assert_eq!(
                 labeled_counter_value(
                     &snapshot,
-                    "buzz_auth_post_terminal_frames_total",
+                    "colmenis_auth_post_terminal_frames_total",
                     "state",
                     expected_state.as_str(),
                 ),
@@ -2082,8 +2084,8 @@ pub(crate) mod tests {
         }
 
         let snapshot = snapshotter.snapshot().into_vec();
-        authoritative_attempts += counter_value(&snapshot, "buzz_auth_attempts_total", None);
-        authoritative_outcomes += counter_value(&snapshot, "buzz_auth_outcomes_total", None);
+        authoritative_attempts += counter_value(&snapshot, "colmenis_auth_attempts_total", None);
+        authoritative_outcomes += counter_value(&snapshot, "colmenis_auth_outcomes_total", None);
         assert_eq!(
             authoritative_attempts, 0,
             "post-terminal protocol noise cannot create authoritative attempts"
@@ -2173,7 +2175,7 @@ pub(crate) mod tests {
         server_close: impl FnOnce(Arc<AppState>, &CommunityConnectionControl),
     ) -> serde_json::Value {
         use futures_util::{SinkExt as _, StreamExt as _};
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
         let conn_id = Uuid::new_v4();
         let control = CommunityConnectionControl::new(CancellationToken::new());
         let (_guard, out) = crate::access::tests::capture_scoped();
@@ -2314,7 +2316,7 @@ pub(crate) mod tests {
         let key = nostr::Keys::generate();
         let deadline = chrono::Utc::now() - chrono::Duration::seconds(2);
         let assertion =
-            buzz_auth::VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
+            colmenis_auth::VerifiedAssertion::for_test(Some(key.public_key()), vec![deadline]);
         let state = crate::state::tests::test_state().await;
         let (_, lines) = close_lines_of(move |socket| {
             let (state, assertion) = (Arc::clone(&state), assertion.clone());
@@ -2325,7 +2327,7 @@ pub(crate) mod tests {
                     "127.0.0.1:9999".parse().unwrap(),
                     None,
                     TenantContext::resolved(
-                        buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                        colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                         "test.local".to_owned(),
                     ),
                     Some(assertion),
@@ -2358,7 +2360,7 @@ pub(crate) mod tests {
                     "127.0.0.1:9999".parse().unwrap(),
                     None,
                     TenantContext::resolved(
-                        buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                        colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                         "test.local".to_owned(),
                     ),
                     None,
@@ -2464,13 +2466,13 @@ pub(crate) mod tests {
 
         let snapshot = snapshotter.snapshot().into_vec();
         assert_eq!(
-            counter_value(&snapshot, "buzz_auth_attempts_total", None),
+            counter_value(&snapshot, "colmenis_auth_attempts_total", None),
             2
         );
         assert_eq!(
             counter_value(
                 &snapshot,
-                "buzz_auth_outcomes_total",
+                "colmenis_auth_outcomes_total",
                 Some(AuthOutcome::Success.as_str()),
             ),
             1
@@ -2478,7 +2480,7 @@ pub(crate) mod tests {
         assert_eq!(
             counter_value(
                 &snapshot,
-                "buzz_auth_outcomes_total",
+                "colmenis_auth_outcomes_total",
                 Some(AuthOutcome::Disconnect.as_str()),
             ),
             1
@@ -2505,7 +2507,7 @@ pub(crate) mod tests {
             .await
             .expect("bind fake PostgreSQL endpoint");
         let database_url = format!(
-            "postgres://buzz@{}/buzz",
+            "postgres://colmenis@{}/colmenis",
             fake_database.local_addr().expect("fake database address")
         );
         let pool = sqlx::postgres::PgPoolOptions::new()
@@ -2521,7 +2523,7 @@ pub(crate) mod tests {
             .expect("pool reached fake PostgreSQL endpoint");
         let state = crate::state::tests::test_state_with_database_pool(pool.clone()).await;
         let tenant = TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             "test.local".to_owned(),
         );
         let expected_relay_url: RelayUrl =
@@ -2605,10 +2607,10 @@ pub(crate) mod tests {
             let mut attempts = 0;
             loop {
                 let snapshot = snapshotter.snapshot().into_vec();
-                attempts += counter_value(&snapshot, "buzz_auth_attempts_total", None);
+                attempts += counter_value(&snapshot, "colmenis_auth_attempts_total", None);
                 if labeled_gauge_value(
                     &snapshot,
-                    "buzz_db_pool_waiters",
+                    "colmenis_db_pool_waiters",
                     &[("pool_role", "writer"), ("operation", "authorization")],
                 ) >= 1.0
                 {
@@ -2641,7 +2643,7 @@ pub(crate) mod tests {
         assert_eq!(
             counter_value(
                 &snapshot,
-                "buzz_auth_outcomes_total",
+                "colmenis_auth_outcomes_total",
                 Some(AuthOutcome::Shutdown.as_str()),
             ),
             1
@@ -2649,7 +2651,7 @@ pub(crate) mod tests {
         assert_eq!(
             counter_value(
                 &snapshot,
-                "buzz_auth_outcomes_total",
+                "colmenis_auth_outcomes_total",
                 Some(AuthOutcome::Success.as_str()),
             ),
             0,
@@ -2803,7 +2805,7 @@ pub(crate) mod tests {
     /// `retire_locked` → RED.
     #[tokio::test]
     async fn pre_handler_req_refusal_retires_the_old_holder() {
-        use buzz_pubsub::EventTopic;
+        use colmenis_pubsub::EventTopic;
         let cases = [
             (
                 AuthState::Failed,
@@ -2970,9 +2972,9 @@ pub(crate) mod tests {
     /// Mutation: send any of them as a bare `CLOSED` → RED.
     #[tokio::test]
     async fn in_handler_req_refusal_retires_the_old_holder() {
-        use buzz_pubsub::EventTopic;
+        use colmenis_pubsub::EventTopic;
         let mut scoped = auth_context();
-        scoped.scopes = vec![buzz_auth::Scope::ChannelsRead];
+        scoped.scopes = vec![colmenis_auth::Scope::ChannelsRead];
         let channel = uuid::Uuid::new_v4();
         let too_many: Vec<String> = (0..=handlers::req::MAX_EXPLICIT_CHANNEL_VALUES)
             .map(|_| uuid::Uuid::new_v4().to_string())
@@ -3169,7 +3171,7 @@ pub(crate) mod tests {
         let scrape = handle.render();
         for kind in ["req", "count", "sync"] {
             assert!(
-                scrape.contains(&format!("buzz_ws_reads_total{{type=\"{kind}\"}} 1\n")),
+                scrape.contains(&format!("colmenis_ws_reads_total{{type=\"{kind}\"}} 1\n")),
                 "{scrape}"
             );
         }
@@ -3624,7 +3626,7 @@ pub(crate) mod tests {
             config.require_relay_membership = false;
             config.client_ip_header = client_ip.map(|(name, _)| name.parse().unwrap());
             let state = Arc::new(state);
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
             let tenant = TenantContext::resolved(community, "test.local".to_string());
             let relay_url =
                 crate::api::bridge::nip42_expected_relay_url(&state.config.relay_url, &tenant);
@@ -3752,13 +3754,14 @@ pub(crate) mod tests {
             let state = crate::api::bridge::postgres_tests::bridge_handler_test_state()
                 .await
                 .expect("local Postgres");
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
             let tenant = TenantContext::resolved(community, "test.local".to_string());
             let relay_url =
                 crate::api::bridge::nip42_expected_relay_url(&state.config.relay_url, &tenant);
             let keys = Keys::generate();
-            let assertion = deadline
-                .map(|d| buzz_auth::VerifiedAssertion::for_test(Some(keys.public_key()), vec![d]));
+            let assertion = deadline.map(|d| {
+                colmenis_auth::VerifiedAssertion::for_test(Some(keys.public_key()), vec![d])
+            });
             let cancel = CancellationToken::new();
             let control = crate::state::CommunityConnectionControl::new(cancel.clone());
 
@@ -3892,7 +3895,7 @@ pub(crate) mod tests {
             let state = crate::api::bridge::postgres_tests::bridge_handler_test_state()
                 .await
                 .expect("local Postgres");
-            let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+            let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
             let tenant = TenantContext::resolved(community, "test.local".to_string());
             let relay_url =
                 crate::api::bridge::nip42_expected_relay_url(&state.config.relay_url, &tenant);
@@ -3922,7 +3925,10 @@ pub(crate) mod tests {
             let assertion =
                 matches!(race, LoginRace::ExpiryFirst | LoginRace::BanThenDenial).then(|| {
                     let deadline = chrono::Utc::now() + chrono::Duration::hours(1);
-                    buzz_auth::VerifiedAssertion::for_test(Some(keys.public_key()), vec![deadline])
+                    colmenis_auth::VerifiedAssertion::for_test(
+                        Some(keys.public_key()),
+                        vec![deadline],
+                    )
                 });
             match race {
                 LoginRace::ExpiryFirst => {
@@ -4269,7 +4275,7 @@ pub(crate) mod tests {
         // task firing and queuing a denial just before cancellation.
         let denial = crate::nip_fi_session::denial_frame(
             crate::nip_fi_session::NipFiWsRoute::Root,
-            buzz_auth::DenialClass::AuthorizationDenied,
+            colmenis_auth::DenialClass::AuthorizationDenied,
         );
         terminal_ctrl_tx
             .try_send(denial)
@@ -4327,7 +4333,7 @@ pub(crate) mod tests {
 
         let denial = crate::nip_fi_session::denial_frame(
             crate::nip_fi_session::NipFiWsRoute::Root,
-            buzz_auth::DenialClass::AuthorizationDenied,
+            colmenis_auth::DenialClass::AuthorizationDenied,
         );
         terminal_ctrl_tx.try_send(denial).expect("queue FI denial");
 
@@ -4664,8 +4670,8 @@ pub(crate) mod tests {
 
     #[test]
     fn deadline_exp_is_earliest_selects_exp() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
 
         let now = Utc::now();
         let exp = now + Duration::seconds(100);
@@ -4681,8 +4687,8 @@ pub(crate) mod tests {
 
     #[test]
     fn deadline_max_connection_lifetime_is_earliest_selects_partition() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
 
         let now = Utc::now();
         let exp = now + Duration::seconds(400);
@@ -4706,8 +4712,8 @@ pub(crate) mod tests {
 
     #[test]
     fn deadline_no_lifetime_returns_upstream_only() {
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
 
         let now = Utc::now();
         let exp = now + Duration::seconds(600);
@@ -4771,7 +4777,7 @@ pub(crate) mod tests {
                 let payload = v.get(1).and_then(|c| c.as_str()).unwrap_or("");
                 assert_eq!(
                     payload,
-                    buzz_auth::DenialClass::AuthorizationDenied.nostr_text(),
+                    colmenis_auth::DenialClass::AuthorizationDenied.nostr_text(),
                     "terminal frame must carry the exact authorization_denied text"
                 );
             }
@@ -4823,8 +4829,8 @@ pub(crate) mod tests {
         let conn = Arc::new(ConnectionState {
             refusal_budget: Default::default(),
             conn_id: uuid::Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(
-                buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
                 "test.local".to_string(),
             ),
             remote_addr: "127.0.0.1:1234".parse().unwrap(),
@@ -4898,7 +4904,7 @@ pub(crate) mod tests {
         terminal_ctrl_tx
             .try_send(crate::nip_fi_session::denial_frame(
                 NipFiWsRoute::Root,
-                buzz_auth::DenialClass::AuthorizationDenied,
+                colmenis_auth::DenialClass::AuthorizationDenied,
             ))
             .expect("terminal channel is empty");
         cancel.cancel();
@@ -5032,8 +5038,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn f3_root_pre_built_expired_gate_terminates_connection() {
         use axum::{routing::get, Router};
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use std::sync::Arc;
         use tokio::net::TcpListener;
         use tokio_tungstenite::connect_async;
@@ -5046,7 +5052,7 @@ pub(crate) mod tests {
 
         let state = crate::state::tests::test_state().await;
         let tenant = TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
 
@@ -5180,8 +5186,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn f3_root_outer_wrapper_delivers_denial_on_bootstrap_cancellation() {
         use axum::{routing::get, Router};
-        use buzz_auth::VerifiedAssertion;
         use chrono::{Duration, Utc};
+        use colmenis_auth::VerifiedAssertion;
         use futures_util::StreamExt as _;
         use std::sync::Arc;
         use tokio::net::TcpListener;
@@ -5194,7 +5200,7 @@ pub(crate) mod tests {
 
         let state = crate::state::tests::test_state().await;
         let tenant = TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             "test.local".to_string(),
         );
 
@@ -5296,7 +5302,7 @@ pub(crate) mod tests {
 pub(crate) mod terminal_close_delivery_tests {
     use super::*;
     use axum::{extract::ws::WebSocketUpgrade, routing::get, Router};
-    use buzz_auth::VerifiedAssertion;
+    use colmenis_auth::VerifiedAssertion;
     use nostr::{EventBuilder, Keys, RelayUrl};
     use tokio::net::TcpListener;
     use tokio_tungstenite::tungstenite::{protocol::frame::coding::CloseCode, Message};
@@ -5359,7 +5365,7 @@ pub(crate) mod terminal_close_delivery_tests {
         let served_state = Arc::clone(&state);
         let conn_id = Uuid::new_v4();
         let tenant = TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             "test.local".to_owned(),
         );
         let relay_url =
@@ -5750,8 +5756,10 @@ pub(crate) mod terminal_close_delivery_tests {
                 .execute(state.db.pool())
                 .await
                 .expect("seed community");
-            let tenant =
-                TenantContext::resolved(buzz_core::tenant::CommunityId::from_uuid(community), host);
+            let tenant = TenantContext::resolved(
+                colmenis_core::tenant::CommunityId::from_uuid(community),
+                host,
+            );
             let relay_url: RelayUrl =
                 crate::api::bridge::nip42_expected_relay_url(&state.config.relay_url, &tenant)
                     .parse()
@@ -5972,7 +5980,7 @@ pub(crate) mod terminal_close_delivery_tests {
         assertion: Option<VerifiedAssertion>,
     ) -> impl std::future::Future<Output = std::net::SocketAddr> {
         let tenant = TenantContext::resolved(
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
             "test.local".to_owned(),
         );
         let app = Router::new().route(
@@ -6034,7 +6042,7 @@ pub(crate) mod terminal_close_delivery_tests {
 
     /// A socket refused during bootstrap keeps its connection slot until the
     /// socket ends, including the bounded wait for a Close reply that never
-    /// comes, so refusals cannot open sockets beyond `BUZZ_MAX_CONNECTIONS`.
+    /// comes, so refusals cannot open sockets beyond `COLMENIS_MAX_CONNECTIONS`.
     #[tokio::test]
     async fn refused_bootstrap_holds_connection_slot_until_socket_ends() {
         let state = crate::state::tests::test_state().await;
@@ -6068,7 +6076,7 @@ pub(crate) mod terminal_close_delivery_tests {
         let pool = sqlx::postgres::PgPoolOptions::new()
             .acquire_timeout(Duration::from_secs(60))
             .connect_lazy(&format!(
-                "postgres://buzz@{}/buzz",
+                "postgres://colmenis@{}/colmenis",
                 fake_database.local_addr().expect("database address")
             ))
             .expect("lazy pool");
@@ -6105,9 +6113,10 @@ pub(crate) mod terminal_close_delivery_tests {
             "postgres://127.0.0.1:1/none",
         )
         .await;
-        state
-            .community_active
-            .seed(buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()), true);
+        state.community_active.seed(
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+            true,
+        );
         let address = serve_outer(state, None).await;
 
         let mut client = connect(address).await;
@@ -6144,7 +6153,7 @@ pub(crate) mod terminal_close_delivery_tests {
                 let line = Arc::new(Mutex::new(Some(line)));
                 let ended = Arc::new(tokio::sync::Notify::new());
                 let tenant = TenantContext::resolved(
-                    buzz_core::tenant::CommunityId::from_uuid(Uuid::nil()),
+                    colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil()),
                     "test.local".to_owned(),
                 );
                 let notify = Arc::clone(&ended);

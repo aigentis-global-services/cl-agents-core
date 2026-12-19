@@ -74,7 +74,7 @@ pub struct VerifiedPod {
     /// *before* startup state or the dying pod reads as the no-op row.
     pub deletion_marked: bool,
     pub startup: Startup,
-    /// The `buzz.block.xyz/create-intent` annotation as recorded at create.
+    /// The `colmenis.ai/create-intent` annotation as recorded at create.
     /// `None` for a pod written before the annotation existed, which counts
     /// as divergence.
     pub recorded_intent: Option<Fingerprint>,
@@ -183,7 +183,7 @@ mod tests {
 
     fn pod(startup: Startup, intent: Option<Fingerprint>) -> VerifiedPod {
         VerifiedPod {
-            name: "buzz-agent-abc123def456".into(),
+            name: "colmenis-agent-abc123def456".into(),
             fence: Fence {
                 uid: "uid-1".into(),
                 resource_version: "rv-1".into(),

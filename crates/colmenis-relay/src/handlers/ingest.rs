@@ -9,8 +9,8 @@ use chrono::Utc;
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
-use buzz_auth::Scope;
-use buzz_core::kind::{
+use colmenis_auth::Scope;
+use colmenis_core::kind::{
     event_kind_u32, is_identity_archive_request_kind, is_parameterized_replaceable,
     is_relay_admin_kind, KIND_AGENT_ENGRAM, KIND_AGENT_PROFILE, KIND_AGENT_TURN_METRIC,
     KIND_APPROVAL_DENY, KIND_APPROVAL_GRANT, KIND_AUTH, KIND_BOOKMARK_LIST, KIND_BOOKMARK_SET,
@@ -37,9 +37,9 @@ use buzz_core::kind::{
     RELAY_ADMIN_ADD_MEMBER, RELAY_ADMIN_CHANGE_ROLE, RELAY_ADMIN_REMOVE_MEMBER,
     RELAY_ADMIN_SET_WORKSPACE_PROFILE,
 };
-use buzz_core::tenant::TenantContext;
-use buzz_core::verification::verify_event;
-use buzz_core::CommunityId;
+use colmenis_core::tenant::TenantContext;
+use colmenis_core::verification::verify_event;
+use colmenis_core::CommunityId;
 use nostr::Event;
 
 use crate::state::AppState;
@@ -66,9 +66,9 @@ fn huddle_backing_channel_id(event: &Event) -> Result<Uuid, IngestError> {
     })
 }
 
-fn map_huddle_backing_channel_error(error: buzz_db::DbError) -> IngestError {
+fn map_huddle_backing_channel_error(error: colmenis_db::DbError) -> IngestError {
     match error {
-        buzz_db::DbError::ChannelNotFound(_) => {
+        colmenis_db::DbError::ChannelNotFound(_) => {
             IngestError::Rejected("invalid: Huddle backing channel not found".into())
         }
         error => IngestError::Internal(format!("error: loading Huddle backing channel: {error}")),
@@ -152,7 +152,7 @@ fn validate_custom_emoji_tags(event: &Event) -> Result<(), IngestError> {
         let shortcode = parts.get(1).ok_or_else(|| {
             IngestError::Rejected("invalid: emoji tag must include a shortcode".into())
         })?;
-        buzz_sdk::normalize_custom_emoji_shortcode(shortcode)
+        colmenis_sdk::normalize_custom_emoji_shortcode(shortcode)
             .map_err(|err| IngestError::Rejected(format!("invalid: {err}")))?;
     }
     Ok(())
@@ -162,7 +162,7 @@ fn validate_custom_emoji_tags(event: &Event) -> Result<(), IngestError> {
 ///
 /// Requires exactly one `d` tag, exactly one `emoji` tag, no `h` tag, a `d` equal
 /// to the normalized shortcode in the `emoji` tag, an `http(s)` image URL, and
-/// `content` equal to [`buzz_sdk::emoji_entry_search_text`] of that shortcode.
+/// `content` equal to [`colmenis_sdk::emoji_entry_search_text`] of that shortcode.
 fn validate_emoji_entry(event: &Event) -> Result<(), IngestError> {
     let reject = |message: &str| IngestError::Rejected(format!("invalid: {message}"));
     let mut d_tags = Vec::new();
@@ -187,15 +187,15 @@ fn validate_emoji_entry(event: &Event) -> Result<(), IngestError> {
             "emoji entry emoji tag must be [emoji, shortcode, url]",
         ));
     };
-    let normalized = buzz_sdk::normalize_custom_emoji_shortcode(shortcode)
+    let normalized = colmenis_sdk::normalize_custom_emoji_shortcode(shortcode)
         .map_err(|err| reject(&err.to_string()))?;
     if *d != normalized || *shortcode != normalized {
         return Err(reject(
             "emoji entry d tag and emoji shortcode must equal the normalized shortcode",
         ));
     }
-    buzz_sdk::check_custom_emoji_url(url).map_err(|err| reject(&err.to_string()))?;
-    if event.content != buzz_sdk::emoji_entry_search_text(&normalized) {
+    colmenis_sdk::check_custom_emoji_url(url).map_err(|err| reject(&err.to_string()))?;
+    if event.content != colmenis_sdk::emoji_entry_search_text(&normalized) {
         return Err(reject(
             "emoji entry content must equal the shortcode with _ and - replaced by spaces",
         ));
@@ -217,7 +217,7 @@ fn validate_reaction_emoji(event: &Event, emoji: &str) -> Result<(), IngestError
             "invalid: reaction emoji exceeds 64 characters (got {emoji_char_count})"
         )));
     };
-    let normalized = buzz_sdk::normalize_custom_emoji_shortcode(shortcode)
+    let normalized = colmenis_sdk::normalize_custom_emoji_shortcode(shortcode)
         .map_err(|err| IngestError::Rejected(format!("invalid: {err}")))?;
     if shortcode != normalized {
         return Err(IngestError::Rejected(
@@ -229,7 +229,7 @@ fn validate_reaction_emoji(event: &Event, emoji: &str) -> Result<(), IngestError
         parts.first().map(String::as_str) == Some("emoji")
             && parts.get(1).is_some_and(|value| value == shortcode)
     });
-    if !has_matching_tag || emoji_char_count > buzz_sdk::MAX_CUSTOM_EMOJI_REACTION_LEN {
+    if !has_matching_tag || emoji_char_count > colmenis_sdk::MAX_CUSTOM_EMOJI_REACTION_LEN {
         return Err(IngestError::Rejected(format!(
             "invalid: reaction emoji exceeds 64 characters (got {emoji_char_count})"
         )));
@@ -373,7 +373,7 @@ impl IngestAuth {
 }
 
 fn emit_product_feedback_success(
-    tracer: &Arc<dyn buzz_conformance::Tracer>,
+    tracer: &Arc<dyn colmenis_conformance::Tracer>,
     tenant: &TenantContext,
     event: &Event,
     auth: &IngestAuth,
@@ -397,7 +397,7 @@ fn emit_product_feedback_success(
 /// "error") — bounded, no cardinality risk.
 pub fn reject_with_transport(transport: &'static str, reason: &'static str) {
     metrics::counter!(
-        "buzz_events_rejected_total",
+        "colmenis_events_rejected_total",
         "transport" => transport,
         "reason" => reason
     )
@@ -520,7 +520,7 @@ pub enum BanRefusal {
 
 impl BanRefusal {
     /// The ban refusal for a banned restriction snapshot.
-    pub(crate) fn banned(restriction: &buzz_db::moderation::RestrictionState) -> Self {
+    pub(crate) fn banned(restriction: &colmenis_db::moderation::RestrictionState) -> Self {
         Self::Banned(crate::handlers::auth::BanSource::of(restriction))
     }
 }
@@ -552,7 +552,7 @@ impl IngestError {
 /// server fault and fails closed as `error:`/500 — a Postgres blip can
 /// neither admit a write past the fence nor read as a client mistake.
 pub(crate) fn map_serving_fence_state(
-    active: Result<bool, buzz_db::DbError>,
+    active: Result<bool, colmenis_db::DbError>,
 ) -> Result<(), IngestError> {
     match active {
         Ok(true) => Ok(()),
@@ -598,7 +598,7 @@ fn map_push_accept_error(error: super::push_lease::AcceptError) -> IngestError {
 fn required_scope_for_kind(kind: u32, event: &Event) -> Result<Scope, &'static str> {
     match kind {
         KIND_PROFILE => Ok(Scope::UsersWrite),
-        KIND_TEXT_NOTE | KIND_LONG_FORM | buzz_core::kind::KIND_ARTIFACT => Ok(Scope::MessagesWrite),
+        KIND_TEXT_NOTE | KIND_LONG_FORM | colmenis_core::kind::KIND_ARTIFACT => Ok(Scope::MessagesWrite),
         KIND_CONTACT_LIST | KIND_READ_STATE | KIND_USER_STATUS | KIND_AGENT_ENGRAM
         | KIND_EVENT_REMINDER | KIND_PERSONA | KIND_TEAM | KIND_MANAGED_AGENT
         | KIND_PRIVATE_MANAGED_AGENT | KIND_TEAM_CATALOG | super::push_lease::KIND_PUSH_LEASE => {
@@ -613,7 +613,7 @@ fn required_scope_for_kind(kind: u32, event: &Event) -> Result<Scope, &'static s
         // Community moderation commands are direct, mod-authz-gated writes.
         // Scope only proves the transport can submit message writes; the
         // command handler owns role/capability authorization.
-        k if buzz_core::kind::is_moderation_command_kind(k) => Ok(Scope::MessagesWrite),
+        k if colmenis_core::kind::is_moderation_command_kind(k) => Ok(Scope::MessagesWrite),
         // NIP-51 standard lists and NIP-65 relay list — user-owned global state,
         // same ownership shape as kind:3 (contacts) and kind:0 (profile).
         KIND_MUTE_LIST
@@ -651,7 +651,7 @@ fn required_scope_for_kind(kind: u32, event: &Event) -> Result<Scope, &'static s
         | KIND_SOLO_MEMBER_ROLE => {
             Ok(Scope::AdminChannels)
         }
-        // NIP-43: relay membership admin commands (9030–9032) + Buzz
+        // NIP-43: relay membership admin commands (9030–9032) + Colmenis
         // workspace-profile command (9033).
         k if k == RELAY_ADMIN_ADD_MEMBER
             || k == RELAY_ADMIN_REMOVE_MEMBER
@@ -746,7 +746,7 @@ const REACTION_TARGET_NOT_FOUND: &str = "reaction target event not found";
 /// `reader` may not read resolves as `NotFound`.
 pub(crate) async fn derive_reaction_channel(
     community_id: CommunityId,
-    db: &buzz_db::Db,
+    db: &colmenis_db::Db,
     event: &Event,
     reader: &[u8],
 ) -> ReactionChannelResult {
@@ -923,7 +923,7 @@ pub(crate) fn requires_h_channel_scope(kind: u32) -> bool {
 pub(crate) enum ChannelWrite {
     /// Content or channel state (messages, reactions, artifacts, canvas,
     /// forum, pins, huddles, topic, edits, deletes). Members whose role may
-    /// post ([`buzz_db::channel::MemberRole::can_post`]), never guests; and
+    /// post ([`colmenis_db::channel::MemberRole::can_post`]), never guests; and
     /// non-members only in an open channel with `join_role = member`.
     Post,
     /// Membership changes (put-user, remove-user, leave, Solo member role).
@@ -962,7 +962,7 @@ pub(crate) async fn check_channel_membership(
     state: &AppState,
     ch_id: Uuid,
     pubkey_bytes: &[u8],
-    channel: Option<&buzz_db::channel::ChannelRecord>,
+    channel: Option<&colmenis_db::channel::ChannelRecord>,
     write: ChannelWrite,
 ) -> Result<(), String> {
     let is_member = state
@@ -1005,7 +1005,7 @@ pub(crate) async fn check_channel_membership(
 /// read/membership gate of `channel`.
 ///
 /// Roles mean the same thing in every channel: an active member may write
-/// when its role may post ([`buzz_db::channel::MemberRole::can_post`]), so a
+/// when its role may post ([`colmenis_db::channel::MemberRole::can_post`]), so a
 /// guest never may. A non-member may write only where joining would give a
 /// role that can write: an open channel with `join_role = member`. An unknown
 /// stored `join_role` fails closed to `guest`.
@@ -1014,9 +1014,9 @@ pub(crate) async fn may_post(
     community_id: CommunityId,
     ch_id: Uuid,
     pubkey_bytes: &[u8],
-    channel: &buzz_db::channel::ChannelRecord,
+    channel: &colmenis_db::channel::ChannelRecord,
     is_member: bool,
-) -> Result<bool, buzz_db::DbError> {
+) -> Result<bool, colmenis_db::DbError> {
     if !is_member {
         return Ok(non_member_may_post(&channel.visibility, &channel.join_role));
     }
@@ -1030,14 +1030,14 @@ pub(crate) async fn may_post(
 /// [`may_post`] for an active member whose stored role is `role`. A missing
 /// or unknown role cannot post.
 pub(crate) fn role_may_post(role: Option<&str>) -> bool {
-    role.and_then(|r| r.parse::<buzz_db::channel::MemberRole>().ok())
+    role.and_then(|r| r.parse::<colmenis_db::channel::MemberRole>().ok())
         .is_some_and(|r| r.can_post())
 }
 
 /// [`may_post`] for a non-member: only an open channel whose `join_role`
 /// (failing closed to `guest`) is `member`.
 pub(crate) fn non_member_may_post(visibility: &str, join_role: &str) -> bool {
-    use buzz_db::channel::ChannelJoinRole;
+    use colmenis_db::channel::ChannelJoinRole;
     visibility == "open" && ChannelJoinRole::parse_fail_closed(join_role) == ChannelJoinRole::Member
 }
 
@@ -1075,14 +1075,14 @@ async fn load_channel_for_write(
     tenant: &TenantContext,
     state: &AppState,
     ch_id: Uuid,
-) -> Result<Option<buzz_db::channel::ChannelRecord>, IngestError> {
+) -> Result<Option<colmenis_db::channel::ChannelRecord>, IngestError> {
     match state
         .db
         .get_channel_for_event_write(tenant.community(), ch_id)
         .await
     {
         Ok(channel) => Ok(Some(channel)),
-        Err(buzz_db::DbError::ChannelNotFound(_)) => Ok(None),
+        Err(colmenis_db::DbError::ChannelNotFound(_)) => Ok(None),
         Err(e) => Err(IngestError::Internal(format!("error: database error: {e}"))),
     }
 }
@@ -1110,8 +1110,8 @@ pub(crate) struct ThreadMetadataOwned {
 }
 
 impl ThreadMetadataOwned {
-    pub fn as_params(&self) -> buzz_db::event::ThreadMetadataParams<'_> {
-        buzz_db::event::ThreadMetadataParams {
+    pub fn as_params(&self) -> colmenis_db::event::ThreadMetadataParams<'_> {
+        colmenis_db::event::ThreadMetadataParams {
             event_id: &self.event_id,
             event_created_at: self.event_created_at,
             channel_id: self.channel_id,
@@ -1132,7 +1132,7 @@ impl ThreadMetadataOwned {
 /// A NIP-PM pin or unpin command is never such a target. Account erasure
 /// removes a command without keeping it as a thread ancestor.
 fn target_readable_in_channel(
-    target: &buzz_core::StoredEvent,
+    target: &colmenis_core::StoredEvent,
     channel_id: Uuid,
     reader: &[u8],
 ) -> bool {
@@ -1151,7 +1151,7 @@ pub(crate) async fn resolve_nip10_thread_meta(
     channel_id: Uuid,
     state: &AppState,
 ) -> Result<Option<ThreadMetadataOwned>, String> {
-    let markers = buzz_core::nip10::parse_thread_markers(&event.tags);
+    let markers = colmenis_core::nip10::parse_thread_markers(&event.tags);
 
     let (root_hex, parent_hex) = match markers.resolve() {
         Some(pair) => pair,
@@ -1267,7 +1267,7 @@ async fn derive_ancestry_from_parent_tags(
     state: &AppState,
 ) -> (Vec<u8>, chrono::DateTime<Utc>, i32) {
     let marked_ancestor = |id_hex: &str| hex::decode(id_hex).ok().filter(|b| b.len() == 32);
-    let markers = buzz_core::nip10::parse_thread_markers(&parent_event.tags);
+    let markers = colmenis_core::nip10::parse_thread_markers(&parent_event.tags);
     let parent_root = markers
         .resolve()
         .map(|(root, _)| root)
@@ -1475,7 +1475,7 @@ async fn validate_edit_ownership(
     event: &Event,
     state: &AppState,
 ) -> Result<(), String> {
-    let target_bytes = buzz_core::media::first_edit_target(event)
+    let target_bytes = colmenis_core::media::first_edit_target(event)
         .ok_or_else(|| "missing e tag for edit target".to_string())?;
     // Kind 40003 skips the generic membership gate, so this validator is the
     // only authority: a target outside the edit's `h` channel, unreadable, or
@@ -1694,7 +1694,7 @@ fn validate_engram_envelope(event: &Event) -> Result<(), String> {
 }
 
 /// Enforce the `shared`-tag shape shared by every kind in
-/// [`buzz_core::kind::SHARED_GATED_KINDS`]: at most one `shared` tag, and if
+/// [`colmenis_core::kind::SHARED_GATED_KINDS`]: at most one `shared` tag, and if
 /// present it must be exactly `["shared", "true"]`.
 ///
 /// This ensures no ambiguous heads: either an event has no `shared` tag
@@ -1846,8 +1846,12 @@ const PROJECT_METADATA_TAG_MAX_LEN: usize = 256;
 ///
 /// Duplicates would make the effective value reader-dependent — one client
 /// taking the first, another the last.
-const PROJECT_SINGLETON_METADATA_TAGS: [&str; 4] =
-    ["name", "description", "buzz-channel", "buzz-visibility"];
+const PROJECT_SINGLETON_METADATA_TAGS: [&str; 4] = [
+    "name",
+    "description",
+    colmenis_core::wire::CHANNEL_TAG,
+    colmenis_core::wire::VISIBILITY_TAG,
+];
 
 /// The kind segment every project member coordinate must carry: a project groups
 /// repository *announcements*, so a coordinate naming any other kind (notably
@@ -1912,8 +1916,8 @@ fn validate_project_envelope(event: &Event) -> Result<(), ProjectRejection> {
     let mut members: Vec<&str> = Vec::new();
     let mut name: Option<&str> = None;
     let mut description: Option<&str> = None;
-    let mut buzz_channel: Option<&str> = None;
-    let mut buzz_visibility: Option<&str> = None;
+    let mut colmenis_channel: Option<&str> = None;
+    let mut colmenis_visibility: Option<&str> = None;
     let mut singleton_counts = [0usize; PROJECT_SINGLETON_METADATA_TAGS.len()];
 
     for tag in event.tags.iter() {
@@ -1934,8 +1938,8 @@ fn validate_project_envelope(event: &Event) -> Result<(), ProjectRejection> {
                     match tag_name {
                         "name" => name = Some(value),
                         "description" => description = Some(value),
-                        "buzz-channel" => buzz_channel = Some(value),
-                        "buzz-visibility" => buzz_visibility = Some(value),
+                        colmenis_core::wire::CHANNEL_TAG => colmenis_channel = Some(value),
+                        colmenis_core::wire::VISIBILITY_TAG => colmenis_visibility = Some(value),
                         _ => {}
                     }
                 }
@@ -2035,24 +2039,24 @@ fn validate_project_envelope(event: &Event) -> Result<(), ProjectRejection> {
             ));
         }
     }
-    if let Some(buzz_channel) = buzz_channel {
-        if buzz_channel.len() > PROJECT_METADATA_TAG_MAX_LEN {
+    if let Some(colmenis_channel) = colmenis_channel {
+        if colmenis_channel.len() > PROJECT_METADATA_TAG_MAX_LEN {
             return Err(ProjectRejection::new(
                 "metadata-length",
                 format!(
                     "project event `buzz-channel` tag too long ({} bytes, max {PROJECT_METADATA_TAG_MAX_LEN})",
-                    buzz_channel.len()
+                    colmenis_channel.len()
                 ),
             ));
         }
     }
-    if let Some(buzz_visibility) = buzz_visibility {
-        if buzz_visibility.len() > PROJECT_METADATA_TAG_MAX_LEN {
+    if let Some(colmenis_visibility) = colmenis_visibility {
+        if colmenis_visibility.len() > PROJECT_METADATA_TAG_MAX_LEN {
             return Err(ProjectRejection::new(
                 "metadata-length",
                 format!(
                     "project event `buzz-visibility` tag too long ({} bytes, max {PROJECT_METADATA_TAG_MAX_LEN})",
-                    buzz_visibility.len()
+                    colmenis_visibility.len()
                 ),
             ));
         }
@@ -2114,7 +2118,7 @@ fn parse_project_member_coordinate(coordinate: &str) -> Result<(), ProjectReject
 /// decryption happen at the reader. The intent is to refuse obvious junk so a
 /// malformed event cannot win NIP-33 replacement against a valid head and then
 /// be silently skipped by `validate_and_decrypt`. Mirrors the validator in
-/// `buzz-pair-relay::validate_nip44_content`.
+/// `colmenis-pair-relay::validate_nip44_content`.
 fn validate_engram_nip44_content(content: &str) -> Result<(), String> {
     if content.is_empty() {
         return Err("agent-engram content must not be empty (NIP-44 ciphertext)".to_string());
@@ -2391,15 +2395,15 @@ fn allowed_while_timed_out(kind: u32) -> bool {
     matches!(
         kind,
         KIND_REPORT
-            | buzz_core::kind::KIND_MODERATION_UNBAN
-            | buzz_core::kind::KIND_MODERATION_UNTIMEOUT
+            | colmenis_core::kind::KIND_MODERATION_UNBAN
+            | colmenis_core::kind::KIND_MODERATION_UNTIMEOUT
     )
 }
 
 /// The write-path verdict for a restriction snapshot, or `None` to admit.
 fn write_restriction_denial(
     kind: u32,
-    restriction: &buzz_db::moderation::RestrictionState,
+    restriction: &colmenis_db::moderation::RestrictionState,
     now: chrono::DateTime<Utc>,
 ) -> Option<IngestError> {
     if restriction.banned {
@@ -2468,7 +2472,7 @@ pub(crate) async fn enforce_write_restriction(
 /// guard's Drop → `ImplBug` → CoverageBreach. The wrapper also maps
 /// `IngestError` → SanitizedError in one place, sparing every individual
 /// `return Err(...)` from having to emit explicitly. See
-/// `crates/buzz-relay/src/conformance/mod.rs` and
+/// `crates/colmenis-relay/src/conformance/mod.rs` and
 /// `docs/spec/MultiTenantRelay.tla`.
 pub async fn ingest_event(
     state: &Arc<AppState>,
@@ -2494,14 +2498,14 @@ pub async fn ingest_event(
     let result = ingest_event_inner(state, &tracer, tenant, event, auth).await;
 
     // Fleet-wide stored counter: kind + author_type only, no community tag
-    // (see the cardinality rationale on buzz_events_received_total —
+    // (see the cardinality rationale on colmenis_events_received_total —
     // author_type is a 2-value label so it merely doubles the kind series).
     // Emitted here rather than per-transport so HTTP bridge ingests count too.
     if let Ok(r) = &result {
         if r.accepted {
             let author_type = author_type_label(state, tenant, author_pubkey_bytes).await;
             metrics::counter!(
-                "buzz_events_stored_total",
+                "colmenis_events_stored_total",
                 "kind" => kind_label,
                 "author_type" => author_type
             )
@@ -2554,8 +2558,8 @@ fn validate_canvas_future_timestamp(event_ts: i64, now: i64) -> Result<(), &'sta
 struct ChannelCreateRequest {
     channel_id: Uuid,
     name: String,
-    channel_type: buzz_db::channel::ChannelType,
-    visibility: buzz_db::channel::ChannelVisibility,
+    channel_type: colmenis_db::channel::ChannelType,
+    visibility: colmenis_db::channel::ChannelVisibility,
     description: Option<String>,
     ttl_seconds: Option<i32>,
     labels: Vec<String>,
@@ -2587,7 +2591,7 @@ async fn validate_event_imeta(
 
 async fn ingest_event_inner(
     state: &Arc<AppState>,
-    tracer: &Arc<dyn buzz_conformance::Tracer>,
+    tracer: &Arc<dyn colmenis_conformance::Tracer>,
     tenant: &TenantContext,
     event: Event,
     auth: IngestAuth,
@@ -2602,7 +2606,7 @@ async fn ingest_event_inner(
     // writes once the community leaves the active lifecycle state. Row churn
     // inside the remaining race window is swept by the destructive DB stage.
     map_serving_fence_state(
-        buzz_deletion::store(&state.db)
+        colmenis_deletion::store(&state.db)
             .is_serving_active(tenant.community())
             .await,
     )?;
@@ -2623,14 +2627,14 @@ async fn ingest_event_inner(
     if auth.is_http()
         && (kind_u32 == KIND_GIFT_WRAP
             || kind_u32 == KIND_PRESENCE_UPDATE
-            || kind_u32 == buzz_core::kind::KIND_AGENT_PRESENCE)
+            || kind_u32 == colmenis_core::kind::KIND_AGENT_PRESENCE)
     {
         return Err(IngestError::Rejected(format!(
             "invalid: kind {kind_u32} is only accepted via WebSocket"
         )));
     }
 
-    if buzz_core::kind::is_relay_only_kind(kind_u32) {
+    if colmenis_core::kind::is_relay_only_kind(kind_u32) {
         return Err(IngestError::Rejected("restricted: relay-only kind".into()));
     }
 
@@ -2655,7 +2659,7 @@ async fn ingest_event_inner(
     }
     let event = std::sync::Arc::try_unwrap(event).unwrap_or_else(|arc| (*arc).clone());
 
-    if kind_u32 == buzz_core::kind::KIND_ARTIFACT
+    if kind_u32 == colmenis_core::kind::KIND_ARTIFACT
         && event.pubkey == *auth.pubkey()
         && state
             .db
@@ -2751,7 +2755,7 @@ async fn ingest_event_inner(
 
     // Command kinds are routed AFTER signature verification, timestamp check,
     // pubkey/auth match, and scope validation — never before.
-    if buzz_core::kind::is_command_kind(kind_u32) {
+    if colmenis_core::kind::is_command_kind(kind_u32) {
         return super::command_executor::handle_command(tenant, state, event, auth).await;
     }
 
@@ -2796,7 +2800,7 @@ async fn ingest_event_inner(
     // timeout/write-block gate below so a timed-out admin can lift a timeout.
     // The handler independently checks the durable ban state before executing
     // any command, which also covers NIP-98 and missed live disconnects.
-    if buzz_core::kind::is_moderation_command_kind(kind_u32) {
+    if colmenis_core::kind::is_moderation_command_kind(kind_u32) {
         super::moderation_commands::handle_moderation_command(tenant, state, &event).await?;
         return Ok(IngestResult {
             event_id: event_id_hex,
@@ -2963,7 +2967,7 @@ async fn ingest_event_inner(
             // driving a B-channel verdict — at the checker). The verdict
             // basis is `tenant.community()` server-resolved, confirmed
             // at `check_channel_membership`'s `is_member_cached(tenant
-            // .community(), …)` call (see crates/buzz-relay/src/handlers
+            // .community(), …)` call (see crates/colmenis-relay/src/handlers
             // /ingest.rs:424).
             let auth_result = check_channel_membership(
                 tenant.community(),
@@ -3055,18 +3059,18 @@ async fn ingest_event_inner(
             .map_err(|e| IngestError::Internal(format!("database error: {e}")))?;
 
         match write.outcome {
-            buzz_db::relay_members::RemoveResult::Removed => {}
-            buzz_db::relay_members::RemoveResult::NotFound => {
+            colmenis_db::relay_members::RemoveResult::Removed => {}
+            colmenis_db::relay_members::RemoveResult::NotFound => {
                 return Err(IngestError::Rejected(
                     "invalid: you are not a relay member".into(),
                 ));
             }
-            buzz_db::relay_members::RemoveResult::IsOwner => {
+            colmenis_db::relay_members::RemoveResult::IsOwner => {
                 return Err(IngestError::Rejected(
                     "invalid: relay owner cannot leave".into(),
                 ));
             }
-            buzz_db::relay_members::RemoveResult::RoleMismatch => {
+            colmenis_db::relay_members::RemoveResult::RoleMismatch => {
                 // remove_relay_member (no role filter) never returns RoleMismatch —
                 // this arm is unreachable but exhaustiveness requires it.
                 return Err(IngestError::Internal(
@@ -3198,7 +3202,7 @@ async fn ingest_event_inner(
 
     // Artifact revisions passed the same home-channel write gates as kind 9
     // above; they are stored and published without conversation side effects.
-    if kind_u32 == buzz_core::kind::KIND_ARTIFACT {
+    if kind_u32 == colmenis_core::kind::KIND_ARTIFACT {
         let base =
             crate::api::media::media_base_url_for_tenant(&state.config.relay_url, tenant.host());
         validate_event_imeta(tenant, state, &event, &base).await?;
@@ -3310,7 +3314,7 @@ async fn ingest_event_inner(
             }
         });
         let name_error = match create_name.as_deref() {
-            Some(n) => buzz_core::channel::channel_name_error(n),
+            Some(n) => colmenis_core::channel::channel_name_error(n),
             None => Some("channel name is required"),
         };
         if let Some(error) = name_error {
@@ -3330,11 +3334,11 @@ async fn ingest_event_inner(
                 }
             })
             .unwrap_or_else(|| "stream".to_string());
-        let channel_type: buzz_db::channel::ChannelType =
+        let channel_type: colmenis_db::channel::ChannelType =
             channel_type_str.parse().map_err(|_| {
                 IngestError::Rejected(format!("invalid channel_type: {channel_type_str}"))
             })?;
-        let visibility: buzz_db::channel::ChannelVisibility =
+        let visibility: colmenis_db::channel::ChannelVisibility =
             match event.tags.iter().find_map(|t| {
                 if t.kind().to_string() == "visibility" {
                     t.content().map(|s| s.to_string())
@@ -3410,29 +3414,29 @@ async fn ingest_event_inner(
             .await
             .map_err(map_push_accept_error)?;
         match outcome {
-            buzz_db::push::AcceptLeaseOutcome::Accepted => {}
-            buzz_db::push::AcceptLeaseOutcome::StaleEvent => {
+            colmenis_db::push::AcceptLeaseOutcome::Accepted => {}
+            colmenis_db::push::AcceptLeaseOutcome::StaleEvent => {
                 return Err(IngestError::Rejected("invalid: stale replacement".into()));
             }
-            buzz_db::push::AcceptLeaseOutcome::StaleGeneration => {
+            colmenis_db::push::AcceptLeaseOutcome::StaleGeneration => {
                 return Err(IngestError::Rejected("invalid: stale generation".into()));
             }
-            buzz_db::push::AcceptLeaseOutcome::EndpointAlreadyLeased => {
+            colmenis_db::push::AcceptLeaseOutcome::EndpointAlreadyLeased => {
                 return Err(IngestError::Rejected(
                     "invalid: endpoint already leased".into(),
                 ));
             }
-            buzz_db::push::AcceptLeaseOutcome::LeaseQuotaExceeded => {
+            colmenis_db::push::AcceptLeaseOutcome::LeaseQuotaExceeded => {
                 return Err(IngestError::Rejected(
                     "invalid: lease quota exceeded".into(),
                 ));
             }
-            buzz_db::push::AcceptLeaseOutcome::SourceEventCollision => {
+            colmenis_db::push::AcceptLeaseOutcome::SourceEventCollision => {
                 return Err(IngestError::Rejected(
                     "invalid: source event collision".into(),
                 ));
             }
-            buzz_db::push::AcceptLeaseOutcome::ConstraintViolation => {
+            colmenis_db::push::AcceptLeaseOutcome::ConstraintViolation => {
                 return Err(IngestError::Rejected(
                     "invalid: lease constraint violation".into(),
                 ));
@@ -3553,19 +3557,19 @@ async fn ingest_event_inner(
             .await
             .map_err(|e| IngestError::Internal(format!("error: {}", e.kind())))?
         {
-            buzz_db::ReactionEventInsertOutcome::TargetMissing => {
+            colmenis_db::ReactionEventInsertOutcome::TargetMissing => {
                 return Err(IngestError::Rejected(format!(
                     "invalid: {REACTION_TARGET_NOT_FOUND}"
                 )));
             }
-            buzz_db::ReactionEventInsertOutcome::Duplicate => {
+            colmenis_db::ReactionEventInsertOutcome::Duplicate => {
                 return Ok(IngestResult {
                     event_id: event_id_hex,
                     accepted: false,
                     message: "duplicate: reaction already exists".into(),
                 });
             }
-            buzz_db::ReactionEventInsertOutcome::Inserted {
+            colmenis_db::ReactionEventInsertOutcome::Inserted {
                 stored_event,
                 was_inserted,
             } => (stored_event, was_inserted),
@@ -3642,7 +3646,7 @@ async fn ingest_event_inner(
     let mut message = String::new();
     let (stored_event, was_inserted) = if let Some(create) = channel_create.as_ref() {
         let creator = event.pubkey.to_bytes();
-        let channel = buzz_db::channel::NewChannel {
+        let channel = colmenis_db::channel::NewChannel {
             name: &create.name,
             channel_type: create.channel_type,
             visibility: create.visibility,
@@ -3658,14 +3662,14 @@ async fn ingest_event_inner(
             .create_channel_with_event(tenant.community(), create.channel_id, channel, &event)
             .await
             .map_err(|e| match e {
-                buzz_db::DbError::ChannelNameTaken(_) => {
+                colmenis_db::DbError::ChannelNameTaken(_) => {
                     IngestError::Rejected(format!("invalid: {e}"))
                 }
                 _ => IngestError::Internal(format!("error: {}", e.kind())),
             })? {
-            buzz_db::channel::ChannelCreate::Created(stored) => {
+            colmenis_db::channel::ChannelCreate::Created(stored) => {
                 metrics::counter!(
-                    "buzz_channels_created_total",
+                    "colmenis_channels_created_total",
                     "community" => tenant.host().to_owned(),
                     "type" => create.channel_type.to_string()
                 )
@@ -3675,7 +3679,7 @@ async fn ingest_event_inner(
             // Resending a create whose OK was lost confirms it. Anything else
             // for a taken UUID is refused. Neither writes anything, so the
             // create's side effects never run again.
-            buzz_db::channel::ChannelCreate::Exists { resent } => {
+            colmenis_db::channel::ChannelCreate::Exists { resent } => {
                 return Ok(IngestResult {
                     event_id: event_id_hex,
                     accepted: resent,
@@ -3722,8 +3726,8 @@ async fn ingest_event_inner(
             thread_params,
         )
         .await
-        .map_err(|e| match e.downcast_ref::<buzz_db::DbError>() {
-            Some(buzz_db::DbError::AccessDenied(reason)) => {
+        .map_err(|e| match e.downcast_ref::<colmenis_db::DbError>() {
+            Some(colmenis_db::DbError::AccessDenied(reason)) => {
                 IngestError::Rejected(format!("invalid: {reason}"))
             }
             _ => IngestError::Internal(format!("error: membership write failed: {e}")),
@@ -3738,11 +3742,11 @@ async fn ingest_event_inner(
         let thread_params = thread_meta.as_ref().map(|m| m.as_params());
         crate::handlers::side_effects::persist_remove_user(tenant, &event, state, thread_params)
             .await
-            .map_err(|e| match e.downcast_ref::<buzz_db::DbError>() {
-                Some(buzz_db::DbError::AccessDenied(reason)) => {
+            .map_err(|e| match e.downcast_ref::<colmenis_db::DbError>() {
+                Some(colmenis_db::DbError::AccessDenied(reason)) => {
                     IngestError::Rejected(format!("invalid: {reason}"))
                 }
-                Some(missing @ buzz_db::DbError::MemberNotFound(_)) => {
+                Some(missing @ colmenis_db::DbError::MemberNotFound(_)) => {
                     IngestError::Rejected(format!("invalid: {missing}"))
                 }
                 _ => IngestError::Internal(format!("error: membership removal failed: {e}")),
@@ -3754,16 +3758,16 @@ async fn ingest_event_inner(
         // that is not archived) is the client's error; anything else is ours.
         crate::handlers::side_effects::persist_edit_metadata(tenant, &event, state)
             .await
-            .map_err(|e| match e.downcast_ref::<buzz_db::DbError>() {
-                Some(buzz_db::DbError::AccessDenied(reason)) => {
+            .map_err(|e| match e.downcast_ref::<colmenis_db::DbError>() {
+                Some(colmenis_db::DbError::AccessDenied(reason)) => {
                     IngestError::Rejected(format!("invalid: {reason}"))
                 }
-                Some(taken @ buzz_db::DbError::ChannelNameTaken(_)) => {
+                Some(taken @ colmenis_db::DbError::ChannelNameTaken(_)) => {
                     IngestError::Rejected(format!("invalid: {taken}"))
                 }
                 _ => IngestError::Internal(format!("error: channel update failed: {e}")),
             })?
-    } else if buzz_core::kind::is_replaceable(kind_u32) {
+    } else if colmenis_core::kind::is_replaceable(kind_u32) {
         // NIP-16 replaceable event — atomic replace with stale-write protection.
         // channel_id is None for global kinds (0, 1, 3) due to step 5b above.
         state
@@ -3773,12 +3777,12 @@ async fn ingest_event_inner(
             .map_err(|e| IngestError::Internal(format!("error: {}", e.kind())))?
     } else if is_parameterized_replaceable(kind_u32) {
         // NIP-33 parameterized replaceable — keyed by (kind, pubkey, d_tag).
-        let d_tag = buzz_db::event::extract_d_tag(&event).unwrap_or_default();
-        if d_tag.len() > buzz_db::event::D_TAG_MAX_LEN {
+        let d_tag = colmenis_db::event::extract_d_tag(&event).unwrap_or_default();
+        if d_tag.len() > colmenis_db::event::D_TAG_MAX_LEN {
             return Err(IngestError::Rejected(format!(
                 "invalid: d tag too long ({} bytes, max {})",
                 d_tag.len(),
-                buzz_db::event::D_TAG_MAX_LEN,
+                colmenis_db::event::D_TAG_MAX_LEN,
             )));
         }
         state
@@ -3795,8 +3799,8 @@ async fn ingest_event_inner(
         let channel = channel_id
             .ok_or_else(|| IngestError::Rejected("invalid: canvas event missing channel".into()))?;
         let precondition = match spec {
-            CanvasRevisionSpec::NoHead => buzz_db::ChannelHeadPrecondition::ExpectNoHead,
-            CanvasRevisionSpec::Head(id) => buzz_db::ChannelHeadPrecondition::ExpectedHead(id),
+            CanvasRevisionSpec::NoHead => colmenis_db::ChannelHeadPrecondition::ExpectNoHead,
+            CanvasRevisionSpec::Head(id) => colmenis_db::ChannelHeadPrecondition::ExpectedHead(id),
         };
         let (stored_event, status) = state
             .db
@@ -3804,23 +3808,23 @@ async fn ingest_event_inner(
             .await
             .map_err(|e| IngestError::Internal(format!("error: {}", e.kind())))?;
         match status {
-            buzz_db::ChannelHeadWriteStatus::RevisionMissing => {
+            colmenis_db::ChannelHeadWriteStatus::RevisionMissing => {
                 return Err(IngestError::CanvasConflict(
                     "conflict: canvas revision does not exist".into(),
                 ));
             }
-            buzz_db::ChannelHeadWriteStatus::RevisionMismatch => {
+            colmenis_db::ChannelHeadWriteStatus::RevisionMismatch => {
                 return Err(IngestError::CanvasConflict(
                     "conflict: canvas changed since it was loaded".into(),
                 ));
             }
-            buzz_db::ChannelHeadWriteStatus::SupersedeFailed => {
+            colmenis_db::ChannelHeadWriteStatus::SupersedeFailed => {
                 return Err(IngestError::CanvasConflict(
                     "conflict: canvas write does not supersede the current head".into(),
                 ));
             }
-            buzz_db::ChannelHeadWriteStatus::Inserted => (stored_event, true),
-            buzz_db::ChannelHeadWriteStatus::Duplicate => (stored_event, false),
+            colmenis_db::ChannelHeadWriteStatus::Inserted => (stored_event, true),
+            colmenis_db::ChannelHeadWriteStatus::Duplicate => (stored_event, false),
         }
     } else if let Some(dm) = dm_message {
         // One commit stores the message and resurfaces the DM, so a failure
@@ -3837,7 +3841,7 @@ async fn ingest_event_inner(
             .await
             .map_err(|e| {
                 error!(event_id = %event_id_hex, "DM message write failed: {e}");
-                match e.downcast_ref::<buzz_db::DbError>() {
+                match e.downcast_ref::<colmenis_db::DbError>() {
                     Some(db) => {
                         IngestError::Internal(format!("error: database error: {}", db.kind()))
                     }
@@ -3861,7 +3865,7 @@ async fn ingest_event_inner(
             Ok(result) => result,
             Err(e) => {
                 return Err(match e {
-                    buzz_db::DbError::AuthEventRejected => {
+                    colmenis_db::DbError::AuthEventRejected => {
                         IngestError::Rejected("invalid: AUTH events cannot be stored".into())
                     }
                     other => {
@@ -3978,8 +3982,8 @@ mod postgres_tests {
     use std::sync::Mutex;
 
     use super::*;
-    use buzz_conformance::{TraceStep, Tracer};
-    use buzz_core::kind::{
+    use colmenis_conformance::{TraceStep, Tracer};
+    use colmenis_core::kind::{
         KIND_CANVAS, KIND_FORUM_COMMENT, KIND_FORUM_POST, KIND_FORUM_VOTE, KIND_LONG_FORM,
         KIND_MANAGED_AGENT, KIND_PERSONA, KIND_PRESENCE_UPDATE, KIND_STREAM_MESSAGE,
         KIND_STREAM_MESSAGE_DIFF, KIND_TEAM, KIND_USER_STATUS,
@@ -3993,10 +3997,10 @@ mod postgres_tests {
     #[ignore = "requires Postgres"]
     async fn check_channel_write_denies_when_channel_lookup_fails() {
         let state = crate::state::tests::test_state_with_unreachable_database_url(
-            "postgres://buzz:buzz_dev@127.0.0.1:1/buzz", // sadscan:disable np.postgres.1
+            "postgres://colmenis:colmenis_dev@127.0.0.1:1/colmenis", // sadscan:disable np.postgres.1
         )
         .await;
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
         let tenant = TenantContext::resolved(community, "archive.test");
         let keys = nostr::Keys::generate();
         let channel_id = Uuid::new_v4();
@@ -4025,7 +4029,7 @@ mod postgres_tests {
     fn missing_huddle_backing_channel_is_a_client_rejection() {
         let channel_id = Uuid::new_v4();
         assert!(matches!(
-            map_huddle_backing_channel_error(buzz_db::DbError::ChannelNotFound(channel_id)),
+            map_huddle_backing_channel_error(colmenis_db::DbError::ChannelNotFound(channel_id)),
             IngestError::Rejected(message) if message.contains("backing channel not found")
         ));
     }
@@ -4034,7 +4038,7 @@ mod postgres_tests {
     fn huddle_backing_channel_lookup_outage_is_internal() {
         let error = sqlx::Error::Io(std::io::Error::other("database unavailable"));
         assert!(matches!(
-            map_huddle_backing_channel_error(buzz_db::DbError::Sqlx(error)),
+            map_huddle_backing_channel_error(colmenis_db::DbError::Sqlx(error)),
             IngestError::Internal(message) if message.contains("loading Huddle backing channel")
         ));
     }
@@ -4078,7 +4082,7 @@ mod postgres_tests {
 
     #[test]
     fn reaction_validation_accepts_wrapped_max_shortcode() {
-        let shortcode = "a".repeat(buzz_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN);
+        let shortcode = "a".repeat(colmenis_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN);
         let event = EventBuilder::new(Kind::Custom(KIND_REACTION as u16), format!(":{shortcode}:"))
             .tags([
                 nostr::Tag::parse(["emoji", &shortcode, "https://example.com/max.png"])
@@ -4092,7 +4096,7 @@ mod postgres_tests {
 
     #[test]
     fn reaction_validation_rejects_mixed_case_max_shortcode() {
-        let shortcode = "Ab".repeat(buzz_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN / 2);
+        let shortcode = "Ab".repeat(colmenis_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN / 2);
         let event = EventBuilder::new(Kind::Custom(KIND_REACTION as u16), format!(":{shortcode}:"))
             .tags([
                 nostr::Tag::parse(["emoji", &shortcode, "https://example.com/max.png"])
@@ -4109,7 +4113,7 @@ mod postgres_tests {
 
     #[test]
     fn reaction_validation_rejects_case_mismatched_tag() {
-        let shortcode = "a".repeat(buzz_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN);
+        let shortcode = "a".repeat(colmenis_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN);
         let uppercase_shortcode = shortcode.to_uppercase();
         let event = EventBuilder::new(Kind::Custom(KIND_REACTION as u16), format!(":{shortcode}:"))
             .tags([nostr::Tag::parse([
@@ -4129,7 +4133,7 @@ mod postgres_tests {
 
     #[test]
     fn emoji_set_validation_enforces_shortcode_boundary() {
-        let max_shortcode = "a".repeat(buzz_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN);
+        let max_shortcode = "a".repeat(colmenis_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN);
         let valid_event = EventBuilder::new(Kind::Custom(KIND_EMOJI_SET as u16), "")
             .tags([
                 nostr::Tag::parse(["emoji", &max_shortcode, "https://example.com/max.png"])
@@ -4139,7 +4143,7 @@ mod postgres_tests {
             .expect("sign valid emoji set");
         assert!(validate_custom_emoji_tags(&valid_event).is_ok());
 
-        let shortcode = "a".repeat(buzz_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN + 1);
+        let shortcode = "a".repeat(colmenis_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN + 1);
         let event = EventBuilder::new(Kind::Custom(KIND_EMOJI_SET as u16), "")
             .tags([
                 nostr::Tag::parse(["emoji", &shortcode, "https://example.com/long.png"])
@@ -4172,7 +4176,7 @@ mod postgres_tests {
         let dashed_tags: &[&[&str]] =
             &[&["d", "party-parrot-2"], &["emoji", "party-parrot-2", URL]];
         assert!(validate_emoji_entry(&emoji_entry_event(dashed_tags, "party parrot 2")).is_ok());
-        let max_shortcode = "a".repeat(buzz_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN);
+        let max_shortcode = "a".repeat(colmenis_sdk::MAX_CUSTOM_EMOJI_SHORTCODE_LEN);
         let max_tags: &[&[&str]] = &[&["d", &max_shortcode], &["emoji", &max_shortcode, URL]];
         assert!(validate_emoji_entry(&emoji_entry_event(max_tags, &max_shortcode)).is_ok());
 
@@ -4306,7 +4310,7 @@ mod postgres_tests {
         url: &str,
         created_at: u64,
     ) -> Result<IngestResult, IngestError> {
-        let event = buzz_sdk::build_emoji_entry(shortcode, url)
+        let event = colmenis_sdk::build_emoji_entry(shortcode, url)
             .expect("build emoji entry")
             .custom_created_at(nostr::Timestamp::from(created_at))
             .sign_with_keys(keys)
@@ -4476,19 +4480,19 @@ mod postgres_tests {
              positive FTS allowlist (migration 0008); run against the desired-state lane"
         );
         let search = |q: &str| {
-            let service = buzz_search::SearchService::new(pool.clone());
-            let query = buzz_search::SearchQuery {
+            let service = colmenis_search::SearchService::new(pool.clone());
+            let query = colmenis_search::SearchQuery {
                 community: tenant.community(),
                 q: q.to_owned(),
-                channel_scope: buzz_search::ChannelScope::Any,
+                channel_scope: colmenis_search::ChannelScope::Any,
                 kinds: Some(vec![KIND_EMOJI_ENTRY as i32]),
                 authors: None,
                 since: None,
                 until: None,
                 page: 1,
                 per_page: 50,
-                mode: buzz_search::SearchMode::Prefix,
-                sort: buzz_search::SearchSort::Relevance,
+                mode: colmenis_search::SearchMode::Prefix,
+                sort: colmenis_search::SearchSort::Relevance,
             };
             async move { service.search(&query).await.expect("search").hits.len() }
         };
@@ -4594,7 +4598,7 @@ mod postgres_tests {
     /// fence nor be reported to an innocent client as a bad request.
     #[test]
     fn serving_fence_lookup_outage_fails_closed_as_internal() {
-        let outage = buzz_db::DbError::Sqlx(sqlx::Error::PoolTimedOut);
+        let outage = colmenis_db::DbError::Sqlx(sqlx::Error::PoolTimedOut);
         match map_serving_fence_state(Err(outage)) {
             Err(IngestError::Internal(msg)) => {
                 assert!(
@@ -4612,20 +4616,22 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn ingest_write_fence_follows_community_deletion_lifecycle() {
-        use buzz_db::deletion::{
+        use colmenis_db::deletion::{
             FrozenInventory, KeyStreamDigest, PrefixManifest, StorageManifest,
             DEFAULT_LEASE_DURATION,
         };
 
-        let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            }); // sadscan:disable np.postgres.1
         let pool = sqlx::PgPool::connect(&url).await.expect("connect test DB");
-        let db = buzz_db::Db::from_pool(pool);
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        let db = colmenis_db::Db::from_pool(pool);
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             db.migrate().await.expect("migrate test DB");
         }
-        let store = buzz_deletion::store(&db);
+        let store = colmenis_deletion::store(&db);
 
         let host = format!("lane3-fence-{}.example", Uuid::new_v4().simple());
         let community = db
@@ -4655,7 +4661,7 @@ mod postgres_tests {
                 .expect("schema inventory"),
             storage: StorageManifest {
                 version: 4,
-                prefixes: buzz_media::tenant_prefixes(*community.as_uuid())
+                prefixes: colmenis_media::tenant_prefixes(*community.as_uuid())
                     .into_iter()
                     .map(|prefix| PrefixManifest {
                         prefix,
@@ -4703,7 +4709,7 @@ mod postgres_tests {
 
     #[test]
     fn feedback_success_action_satisfies_ingest_emit_guard() {
-        let community = buzz_core::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::CommunityId::from_uuid(Uuid::new_v4());
         let tenant = TenantContext::resolved(community, "feedback.test");
         let keys = nostr::Keys::generate();
         let event = EventBuilder::new(
@@ -6092,16 +6098,19 @@ mod postgres_tests {
     #[test]
     fn project_envelope_accepts_full_cross_owner_membership() {
         // The motivating case: one project spanning two owners' repositories.
-        let a = member_coord(OWNER_A, "buzz");
-        let b = member_coord(OWNER_B, "buzz-infra");
+        let a = member_coord(OWNER_A, "colmenis");
+        let b = member_coord(OWNER_B, "colmenis-infra");
         let ev = make_project(&[
             &["d", "platform"],
             &["name", "Platform"],
             &["description", "Relay, desktop, and mobile."],
             &["a", &a],
             &["a", &b],
-            &["buzz-channel", "3580ca9b-47b4-4af9-b22a-1068778f26c6"],
-            &["buzz-visibility", "listed"],
+            &[
+                colmenis_core::wire::CHANNEL_TAG,
+                "3580ca9b-47b4-4af9-b22a-1068778f26c6",
+            ],
+            &[colmenis_core::wire::VISIBILITY_TAG, "listed"],
         ]);
         assert!(validate_project_envelope(&ev).is_ok());
     }
@@ -6118,8 +6127,8 @@ mod postgres_tests {
     fn project_envelope_accepts_same_repo_d_under_two_owners() {
         // The NIP-34 fork case. Identity is the whole coordinate, so these are
         // two distinct members, not a duplicate.
-        let a = member_coord(OWNER_A, "buzz");
-        let b = member_coord(OWNER_B, "buzz");
+        let a = member_coord(OWNER_A, "colmenis");
+        let b = member_coord(OWNER_B, "colmenis");
         let ev = make_project(&[&["d", "forks"], &["a", &a], &["a", &b]]);
         assert!(validate_project_envelope(&ev).is_ok());
     }
@@ -6195,7 +6204,7 @@ mod postgres_tests {
 
     #[test]
     fn project_envelope_rejects_duplicate_member_coordinate() {
-        let coord = member_coord(OWNER_A, "buzz");
+        let coord = member_coord(OWNER_A, "colmenis");
         let ev = make_project(&[&["d", "platform"], &["a", &coord], &["a", &coord]]);
         let err = validate_project_envelope(&ev).unwrap_err();
         assert!(
@@ -6221,7 +6230,7 @@ mod postgres_tests {
     fn project_envelope_rejects_duplicate_heavy_list_on_cap_not_duplicate() {
         // The cap counts raw `a` tags, so a duplicate-heavy list is refused on
         // count — parse volume is never bounded only by the frame limit.
-        let coord = member_coord(OWNER_A, "buzz");
+        let coord = member_coord(OWNER_A, "colmenis");
         let mut tags: Vec<Vec<&str>> = vec![vec!["d", "wide"]];
         for _ in 0..=PROJECT_MEMBER_CAP {
             tags.push(vec!["a", coord.as_str()]);
@@ -6238,7 +6247,7 @@ mod postgres_tests {
     #[test]
     fn project_envelope_rejects_member_wrong_kind_prefix() {
         // kind:30618 is repository *state*; a project groups announcements.
-        let coord = format!("30618:{OWNER_A}:buzz");
+        let coord = format!("30618:{OWNER_A}:colmenis");
         let ev = make_project(&[&["d", "platform"], &["a", &coord]]);
         let err = validate_project_envelope(&ev).unwrap_err();
         assert!(
@@ -6249,7 +6258,7 @@ mod postgres_tests {
 
     #[test]
     fn project_envelope_rejects_member_owner_not_hex() {
-        let coord = member_coord(&"z".repeat(64), "buzz");
+        let coord = member_coord(&"z".repeat(64), "colmenis");
         let ev = make_project(&[&["d", "platform"], &["a", &coord]]);
         let err = validate_project_envelope(&ev).unwrap_err();
         assert!(
@@ -6262,7 +6271,7 @@ mod postgres_tests {
     fn project_envelope_rejects_member_owner_uppercase_hex() {
         // `#a` filter matching is byte-exact: an uppercase-owner head would be
         // invisible to the lowercase-coordinate queries every reader issues.
-        let coord = member_coord(&"A".repeat(64), "buzz");
+        let coord = member_coord(&"A".repeat(64), "colmenis");
         let ev = make_project(&[&["d", "platform"], &["a", &coord]]);
         let err = validate_project_envelope(&ev).unwrap_err();
         assert!(
@@ -6273,7 +6282,7 @@ mod postgres_tests {
 
     #[test]
     fn project_envelope_rejects_member_owner_wrong_length() {
-        let coord = member_coord(&"a".repeat(63), "buzz");
+        let coord = member_coord(&"a".repeat(63), "colmenis");
         let ev = make_project(&[&["d", "platform"], &["a", &coord]]);
         let err = validate_project_envelope(&ev).unwrap_err();
         assert!(
@@ -6485,7 +6494,7 @@ mod postgres_tests {
             .map(|t| nostr::Tag::parse(t.iter().copied()).unwrap())
             .collect();
         nostr::EventBuilder::new(
-            nostr::Kind::Custom(buzz_core::kind::KIND_AGENT_TURN_METRIC as u16),
+            nostr::Kind::Custom(colmenis_core::kind::KIND_AGENT_TURN_METRIC as u16),
             content,
         )
         .tags(nostr_tags)
@@ -6591,10 +6600,10 @@ mod postgres_tests {
             .snapshot()
             .into_vec()
             .into_iter()
-            .filter(|(key, ..)| key.key().name() == "buzz_events_rejected_total")
+            .filter(|(key, ..)| key.key().name() == "colmenis_events_rejected_total")
             .map(|(key, _, _, value)| {
                 let metrics_util::debugging::DebugValue::Counter(n) = value else {
-                    panic!("buzz_events_rejected_total must be a counter");
+                    panic!("colmenis_events_rejected_total must be a counter");
                 };
                 let labels: Vec<_> = key.key().labels().collect();
                 let transport = labels
@@ -6629,7 +6638,7 @@ mod postgres_tests {
     /// Fixed-literal contract (pinned so constant mutations go red): the relay
     /// canvas bound IS 300 s; now+300 accepted, now+301 rejected. The relay
     /// general bound is 900 s (a separate guard); the client ceiling is 60 s
-    /// (CANVAS_MAX_FUTURE_SKEW_SECS in buzz-sdk). Mutating the 300 s constant
+    /// (CANVAS_MAX_FUTURE_SKEW_SECS in colmenis-sdk). Mutating the 300 s constant
     /// back to 900 makes the numeric assertions below fail.
     #[test]
     fn canvas_ingest_future_timestamp_boundary() {
@@ -6728,19 +6737,21 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn canvas_ingest_guard_wired_through_ingest_event_inner() {
-        use buzz_auth::Nip98ReplayGuard;
+        use colmenis_auth::Nip98ReplayGuard;
         use nostr::{Keys, Kind, Timestamp};
 
         const FAKE_REDIS_URL: &str = "redis://127.0.0.1:1"; // no Redis needed for this path
 
         // ── Postgres connection ──────────────────────────────────────────────
-        let db_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let db_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            }); // sadscan:disable np.postgres.1
         let pool = sqlx::PgPool::connect(&db_url).await.expect(
             "connect test Postgres — start local Postgres before running ignored ingest tests",
         );
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
         // Do not call db.migrate() here: CI migrates the schema before running
         // integration tests; calling migrate() locally risks version conflicts
         // if the DB was provisioned via a different path.
@@ -6748,9 +6759,9 @@ mod postgres_tests {
         // ── AppState ─────────────────────────────────────────────────────────
         // Redis is lazy and never actually contacted on this rejection path.
         let redis_pool =
-            buzz_pubsub::redis_connection(FAKE_REDIS_URL).expect("lazy redis connection");
+            colmenis_pubsub::redis_connection(FAKE_REDIS_URL).expect("lazy redis connection");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(FAKE_REDIS_URL, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(FAKE_REDIS_URL, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
@@ -6759,14 +6770,15 @@ mod postgres_tests {
         config.redis_url = FAKE_REDIS_URL.to_string();
         config.require_relay_membership = false;
 
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth_svc = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth_svc = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
 
         let (mut state, _audit_shutdown) = crate::state::AppState::new(
             config,
@@ -6791,7 +6803,7 @@ mod postgres_tests {
                 _ttl_secs: u64,
             ) -> std::pin::Pin<
                 Box<
-                    dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>>
+                    dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
                         + Send
                         + 'a,
                 >,
@@ -6829,7 +6841,7 @@ mod postgres_tests {
             scopes: vec![Scope::ChannelsWrite],
             auth_method: HttpAuthMethod::Nip98,
         };
-        let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
+        let tracer: Arc<dyn colmenis_conformance::Tracer> = Arc::new(VecTracer::default());
 
         // ── Submit through the real ingest path ───────────────────────────────
         let result = ingest_event_inner(&state, &tracer, &tenant, event, auth).await;
@@ -7024,15 +7036,15 @@ mod postgres_tests {
         db_url: &str,
         pool: &sqlx::PgPool,
     ) -> Arc<crate::state::AppState> {
-        use buzz_auth::Nip98ReplayGuard;
+        use colmenis_auth::Nip98ReplayGuard;
         use nostr::Keys;
 
         const FAKE_REDIS_URL: &str = "redis://127.0.0.1:1"; // never contacted
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
         let redis_pool =
-            buzz_pubsub::redis_connection(FAKE_REDIS_URL).expect("lazy redis connection");
+            colmenis_pubsub::redis_connection(FAKE_REDIS_URL).expect("lazy redis connection");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(FAKE_REDIS_URL, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(FAKE_REDIS_URL, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
@@ -7041,14 +7053,15 @@ mod postgres_tests {
         config.redis_url = FAKE_REDIS_URL.to_string();
         config.require_relay_membership = false;
 
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth_svc = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth_svc = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
 
         let (mut state, _audit_shutdown) = crate::state::AppState::new(
             config,
@@ -7072,7 +7085,7 @@ mod postgres_tests {
                 _ttl_secs: u64,
             ) -> std::pin::Pin<
                 Box<
-                    dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>>
+                    dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
                         + Send
                         + 'a,
                 >,
@@ -7143,12 +7156,14 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn cluster_global_ingest_denies_post_when_channel_lookup_fails() {
-        use buzz_db::channel::{ChannelType, ChannelVisibility};
+        use colmenis_db::channel::{ChannelType, ChannelVisibility};
         use nostr::{Keys, Tag};
 
-        let db_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let db_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            }); // sadscan:disable np.postgres.1
         let admin = sqlx::PgPool::connect(&db_url)
             .await
             .expect("connect test Postgres");
@@ -7195,7 +7210,7 @@ mod postgres_tests {
                 .await
                 .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
 
-            let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
+            let tracer: Arc<dyn colmenis_conformance::Tracer> = Arc::new(VecTracer::default());
             let post = |content: &str| {
                 EventBuilder::new(Kind::Custom(9), content)
                     .tags([Tag::parse(["h", &channel_id.to_string()]).unwrap()])
@@ -7262,12 +7277,14 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn cluster_global_artifact_move_source_lookup_failure_is_internal() {
-        use buzz_db::channel::{ChannelType, ChannelVisibility};
+        use colmenis_db::channel::{ChannelType, ChannelVisibility};
         use nostr::{Keys, Tag};
 
-        let db_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let db_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            }); // sadscan:disable np.postgres.1
         let admin = sqlx::PgPool::connect(&db_url)
             .await
             .expect("connect test Postgres");
@@ -7280,7 +7297,7 @@ mod postgres_tests {
             let restricted = channel_blind_pool(&admin, &db_url, &role).await?;
             let healthy = build_canvas_ingest_state(&db_url, &admin).await;
             let failing = build_canvas_ingest_state(&db_url, &restricted).await;
-            let db_err = |e: buzz_db::DbError| sqlx::Error::Protocol(e.to_string());
+            let db_err = |e: colmenis_db::DbError| sqlx::Error::Protocol(e.to_string());
 
             let host = format!("artifact-move-{}.test", Uuid::new_v4().simple());
             let community = healthy
@@ -7315,7 +7332,10 @@ mod postgres_tests {
                     vec!["ar".to_string(), "1".into()],
                     vec!["d".into(), artifact.clone()],
                     vec!["h".into(), home.to_string()],
-                    vec!["type".into(), "buzz.task".into()],
+                    vec![
+                        "type".into(),
+                        colmenis_core::wire::TASK_ARTIFACT_TYPE.into(),
+                    ],
                     vec!["op".into(), op.into()],
                     vec!["title".into(), "Task".into()],
                 ];
@@ -7326,7 +7346,7 @@ mod postgres_tests {
                     .expect("sign revision")
             };
             let create = revision(source, "create", None);
-            let env = buzz_core::artifact::validate(&create).expect("valid create");
+            let env = colmenis_core::artifact::validate(&create).expect("valid create");
             healthy
                 .db
                 .accept_artifact(community, &create, &env, None, &healthy.relay_keypair)
@@ -7367,12 +7387,14 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn canvas_cas_dispatch_wired_through_ingest_event_inner() {
-        use buzz_db::channel::{ChannelType, ChannelVisibility};
+        use colmenis_db::channel::{ChannelType, ChannelVisibility};
         use nostr::{Keys, Kind, Tag, Timestamp};
 
-        let db_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let db_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            }); // sadscan:disable np.postgres.1
         let pool = sqlx::PgPool::connect(&db_url).await.expect(
             "connect test Postgres — start local Postgres before running ignored ingest tests",
         );
@@ -7407,7 +7429,7 @@ mod postgres_tests {
 
         let now = chrono::Utc::now().timestamp() as u64;
         let channel_uuid_str = channel_id.to_string();
-        let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
+        let tracer: Arc<dyn colmenis_conformance::Tracer> = Arc::new(VecTracer::default());
 
         let make_auth = |keys: &Keys| IngestAuth::Http {
             pubkey: keys.public_key(),
@@ -7502,12 +7524,14 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn scoped_token_deletion_rejection_does_not_reveal_target() {
-        use buzz_db::channel::{ChannelType, ChannelVisibility};
+        use colmenis_db::channel::{ChannelType, ChannelVisibility};
         use nostr::{Keys, Kind, Tag};
 
-        let db_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let db_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
-            .unwrap_or_else(|_| "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string()); // sadscan:disable np.postgres.1
+            .unwrap_or_else(|_| {
+                "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            }); // sadscan:disable np.postgres.1
         let pool = sqlx::PgPool::connect(&db_url)
             .await
             .expect("connect test Postgres");
@@ -7520,7 +7544,7 @@ mod postgres_tests {
             .expect("ensure community")
             .id;
         let tenant = TenantContext::resolved(community, &host);
-        let tracer: Arc<dyn buzz_conformance::Tracer> = Arc::new(VecTracer::default());
+        let tracer: Arc<dyn colmenis_conformance::Tracer> = Arc::new(VecTracer::default());
 
         let author = Keys::generate();
         let sender = Keys::generate();
@@ -7671,8 +7695,8 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn subject_cannot_delete_relay_verified_profile() {
-        use buzz_core::kind::KIND_VERIFIED_PROFILE;
-        use buzz_db::verified_profiles::ProfileAdmission;
+        use colmenis_core::kind::KIND_VERIFIED_PROFILE;
+        use colmenis_db::verified_profiles::ProfileAdmission;
         use nostr::Tag;
         let f = ScopedTargetFixture::new("verified-profile-deletion").await;
         let subject = f.author.public_key().to_hex();
@@ -7769,7 +7793,7 @@ mod postgres_tests {
     struct ScopedTargetFixture {
         state: Arc<crate::state::AppState>,
         tenant: TenantContext,
-        tracer: Arc<dyn buzz_conformance::Tracer>,
+        tracer: Arc<dyn colmenis_conformance::Tracer>,
         trace: Arc<VecTracer>,
         author: nostr::Keys,
         sender: nostr::Keys,
@@ -7781,7 +7805,7 @@ mod postgres_tests {
 
     impl ScopedTargetFixture {
         async fn new(label: &str) -> Self {
-            use buzz_db::channel::{ChannelType, ChannelVisibility};
+            use colmenis_db::channel::{ChannelType, ChannelVisibility};
             let state = ingest_state().await;
             let host = format!("{label}-{}.test", Uuid::new_v4().simple());
             let community = state
@@ -7792,7 +7816,7 @@ mod postgres_tests {
                 .id;
             let tenant = TenantContext::resolved(community, &host);
             let trace = Arc::new(VecTracer::default());
-            let tracer: Arc<dyn buzz_conformance::Tracer> = trace.clone();
+            let tracer: Arc<dyn colmenis_conformance::Tracer> = trace.clone();
             let (author, sender) = (nostr::Keys::generate(), nostr::Keys::generate());
             let mut channels = Vec::new();
             for creator in [&author, &sender] {
@@ -8044,8 +8068,8 @@ mod postgres_tests {
                 f.tenant.community(),
                 private,
                 &format!("stray-h-private-{}", private.simple()),
-                buzz_db::channel::ChannelType::Stream,
-                buzz_db::channel::ChannelVisibility::Private,
+                colmenis_db::channel::ChannelType::Stream,
+                colmenis_db::channel::ChannelVisibility::Private,
                 None,
                 a.public_key().to_bytes().as_slice(),
                 None,
@@ -8161,7 +8185,7 @@ mod postgres_tests {
             .await
             .expect("timeout owner");
 
-        let dm_open = EventBuilder::new(Kind::Custom(buzz_core::kind::KIND_DM_OPEN as u16), "")
+        let dm_open = EventBuilder::new(Kind::Custom(colmenis_core::kind::KIND_DM_OPEN as u16), "")
             .tags([nostr::Tag::public_key(owner.public_key())])
             .sign_with_keys(&agent)
             .expect("sign dm open");
@@ -8181,8 +8205,8 @@ mod postgres_tests {
 
         for kind in [
             KIND_REPORT,
-            buzz_core::kind::KIND_MODERATION_UNBAN,
-            buzz_core::kind::KIND_MODERATION_UNTIMEOUT,
+            colmenis_core::kind::KIND_MODERATION_UNBAN,
+            colmenis_core::kind::KIND_MODERATION_UNTIMEOUT,
         ] {
             enforce_write_restriction(&state, &tenant, kind, &agent.public_key())
                 .await
@@ -8602,7 +8626,7 @@ mod postgres_tests {
             .await
             .expect("schema pool");
         let state = build_canvas_ingest_state(&db_url, &pool).await;
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
         let tenant = TenantContext::resolved(community, "revoke-owner.test".to_string());
         sqlx::query(sqlx::AssertSqlSafe(format!(
             "INSERT INTO {schema}.communities (id, host) VALUES ($1, 'revoke-owner.test')"

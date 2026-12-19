@@ -1,4 +1,4 @@
-//! Colmenis addition (not part of upstream block/buzz): operator views and
+//! Colmenis addition (not part of upstream aigentis-global-services/cl-agents-core): operator views and
 //! removals of channel memberships across communities.
 //!
 //! An organization's admin panel shows the keys its people run as agents on
@@ -10,8 +10,8 @@
 //! effects of a moderation kick.
 
 use super::*;
-use buzz_db::operator_members::{MemberActivity, OperatorChannelRemoval};
 use chrono::{DateTime, SecondsFormat, Utc};
+use colmenis_db::operator_members::{MemberActivity, OperatorChannelRemoval};
 
 const ACTIVITY_PATH: &str = "/operator/members/activity";
 const REMOVE_PATH: &str = "/operator/channel-members/remove";
@@ -219,13 +219,13 @@ pub async fn remove_channel_member(
         .remove_channel_member_as_operator(community.id, request.channel_id, &pubkey, &relay_key)
         .await
         .map_err(|error| match error {
-            buzz_db::DbError::ChannelNotFound(_) => coded_api_error(
+            colmenis_db::DbError::ChannelNotFound(_) => coded_api_error(
                 StatusCode::NOT_FOUND,
                 "channel_not_found",
                 "channel not found",
             ),
             // The community's deletion fence landed after the lookup.
-            buzz_db::DbError::AccessDenied(_) => not_found(),
+            colmenis_db::DbError::AccessDenied(_) => not_found(),
             error => internal_error(&format!("channel-member removal: {error}")),
         })?;
     let status = match removal {

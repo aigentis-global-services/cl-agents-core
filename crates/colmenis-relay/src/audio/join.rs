@@ -28,7 +28,7 @@
 //! ## `HuddleControl` payload schema (owned here)
 //!
 //! The mesh wire layer carries huddle-control bytes opaquely in
-//! [`MeshStreamFrame::Data`](buzz_relay_mesh::MeshStreamFrame). Their layout is
+//! [`MeshStreamFrame::Data`](colmenis_relay_mesh::MeshStreamFrame). Their layout is
 //! [`HuddleControlMsg`], postcard-encoded. Non-owner → owner:
 //! [`HuddleControlMsg::RegisterPeer`] / [`HuddleControlMsg::UnregisterPeer`].
 //! Owner → non-owner: [`HuddleControlMsg::PeerRegistered`] (assigned index) or
@@ -38,8 +38,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use buzz_core::CommunityId;
-use buzz_relay_mesh::{
+use colmenis_core::CommunityId;
+use colmenis_relay_mesh::{
     FencedHeader, GoodbyeReason, MeshDatagram, MeshError, MeshStream, MeshStreamFrame, Profile,
     RelayPeerTransport, RuntimeId, StreamHello, StreamRole,
 };
@@ -410,9 +410,9 @@ const OWNER_READY_BUDGET: Duration = Duration::from_secs(2);
 pub(crate) mod worst_case {
     use std::time::Duration;
 
-    const CHECKOUT: Duration = buzz_pubsub::REDIS_CONNECT_TIMEOUT;
-    const REDIS_COMMAND: Duration = buzz_pubsub::REDIS_RESPONSE_TIMEOUT;
-    const LEASE_SQL: Duration = buzz_db::deletion::SERVING_WRITE_LEASE_SQL_TIMEOUT;
+    const CHECKOUT: Duration = colmenis_pubsub::REDIS_CONNECT_TIMEOUT;
+    const REDIS_COMMAND: Duration = colmenis_pubsub::REDIS_RESPONSE_TIMEOUT;
+    const LEASE_SQL: Duration = colmenis_db::deletion::SERVING_WRITE_LEASE_SQL_TIMEOUT;
 
     const fn max(a: Duration, b: Duration) -> Duration {
         if a.as_nanos() > b.as_nanos() {
@@ -891,7 +891,7 @@ impl HuddleOwnerRegistry {
 }
 
 /// `HuddleControl` stream payload, carried in
-/// [`MeshStreamFrame::Data`](buzz_relay_mesh::MeshStreamFrame)`.payload`,
+/// [`MeshStreamFrame::Data`](colmenis_relay_mesh::MeshStreamFrame)`.payload`,
 /// postcard-encoded. This schema is owned by the huddle lane; the mesh wire
 /// layer treats it as opaque bytes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1013,7 +1013,7 @@ pub const HUDDLE_COMMIT_PHASE_CAPABILITY: &str = "huddle-commit-phase";
 /// to the pre-commit-phase `RegisterPeer`, which every owner can decode and
 /// publishes at registration (never a hold-back with no confirm coming).
 pub fn owner_supports_commit_phase(
-    membership: &dyn buzz_relay_mesh::RelayMeshMembership,
+    membership: &dyn colmenis_relay_mesh::RelayMeshMembership,
     owner: RuntimeId,
 ) -> bool {
     membership.peer_has_capability(owner, HUDDLE_COMMIT_PHASE_CAPABILITY)
@@ -2050,7 +2050,7 @@ pub async fn dial_remote_owner(
     community_id: CommunityId,
     pubkey: String,
     protocol_version: u8,
-    membership: &dyn buzz_relay_mesh::RelayMeshMembership,
+    membership: &dyn colmenis_relay_mesh::RelayMeshMembership,
 ) -> Result<(RemoteHuddleSession, MeshStream), DialError> {
     let hello = StreamHello {
         sender: local_runtime_id,
@@ -2192,29 +2192,29 @@ impl RemoteHuddleSession {
     pub fn for_test(fenced: FencedHeader, pubkey: String) -> Self {
         use std::sync::Arc;
         struct NullTransport;
-        impl buzz_relay_mesh::RelayPeerTransport for NullTransport {
+        impl colmenis_relay_mesh::RelayPeerTransport for NullTransport {
             fn send_datagram(
                 &self,
-                _to: buzz_relay_mesh::RuntimeId,
-                _dgram: buzz_relay_mesh::MeshDatagram,
-            ) -> Result<(), buzz_relay_mesh::MeshError> {
+                _to: colmenis_relay_mesh::RuntimeId,
+                _dgram: colmenis_relay_mesh::MeshDatagram,
+            ) -> Result<(), colmenis_relay_mesh::MeshError> {
                 Ok(())
             }
             fn open_session_stream(
                 &self,
-                _to: buzz_relay_mesh::RuntimeId,
-                _hello: buzz_relay_mesh::wire::StreamHello,
-            ) -> buzz_relay_mesh::BoxFuture<
+                _to: colmenis_relay_mesh::RuntimeId,
+                _hello: colmenis_relay_mesh::wire::StreamHello,
+            ) -> colmenis_relay_mesh::BoxFuture<
                 '_,
-                Result<buzz_relay_mesh::MeshStream, buzz_relay_mesh::MeshError>,
+                Result<colmenis_relay_mesh::MeshStream, colmenis_relay_mesh::MeshError>,
             > {
                 Box::pin(async {
-                    Err(buzz_relay_mesh::MeshError::PeerNotConnected(
-                        buzz_relay_mesh::RuntimeId([0u8; 32]),
+                    Err(colmenis_relay_mesh::MeshError::PeerNotConnected(
+                        colmenis_relay_mesh::RuntimeId([0u8; 32]),
                     ))
                 })
             }
-            fn set_inbound(&self, _handler: Box<dyn buzz_relay_mesh::InboundHandler>) {}
+            fn set_inbound(&self, _handler: Box<dyn colmenis_relay_mesh::InboundHandler>) {}
         }
         Self {
             peer_index: 0,
@@ -2673,7 +2673,7 @@ mod tests {
     // `accept_inbound` end-to-end without iroh: what the owner side sends, the
     // client side receives, and vice versa. Uses only the public
     // `MeshStream::new` seam plus the public half traits.
-    use buzz_relay_mesh::{BoxFuture, StreamRecvHalf, StreamSendHalf};
+    use colmenis_relay_mesh::{BoxFuture, StreamRecvHalf, StreamSendHalf};
     use tokio::sync::mpsc as tmpsc;
 
     struct ChanSend(tmpsc::UnboundedSender<MeshStreamFrame>);
@@ -2790,7 +2790,7 @@ mod tests {
         ) -> BoxFuture<'_, Result<MeshStream, MeshError>> {
             Box::pin(async { Err(MeshError::Transport("unused".into())) })
         }
-        fn set_inbound(&self, _handler: Box<dyn buzz_relay_mesh::InboundHandler>) {}
+        fn set_inbound(&self, _handler: Box<dyn colmenis_relay_mesh::InboundHandler>) {}
     }
 
     fn fenced_owned_by(owner: RuntimeId, session_id: Uuid) -> FencedHeader {
@@ -4237,7 +4237,7 @@ mod tests {
             let stream = self.0.lock().unwrap().take();
             Box::pin(async move { stream.ok_or_else(|| MeshError::Transport("used".into())) })
         }
-        fn set_inbound(&self, _handler: Box<dyn buzz_relay_mesh::InboundHandler>) {}
+        fn set_inbound(&self, _handler: Box<dyn colmenis_relay_mesh::InboundHandler>) {}
     }
 
     /// Owner room with a committed local observer (Alice). Returns the room,
@@ -4305,12 +4305,10 @@ mod tests {
         let owner_rt = rt(1);
         let session_id = Uuid::new_v4();
         let fenced = fenced_owned_by(owner_rt, session_id);
-        let membership = buzz_relay_mesh::MeshMembership::new(buzz_relay_mesh::GossipRecord::new(
-            rt(2),
-            vec![],
-            1,
-        ));
-        let mut base_owner_record = buzz_relay_mesh::GossipRecord::new(owner_rt, vec![], 1);
+        let membership = colmenis_relay_mesh::MeshMembership::new(
+            colmenis_relay_mesh::GossipRecord::new(rt(2), vec![], 1),
+        );
+        let mut base_owner_record = colmenis_relay_mesh::GossipRecord::new(owner_rt, vec![], 1);
         base_owner_record.capabilities = vec!["huddle-control".into()];
         membership.apply_gossip_record(base_owner_record);
 
@@ -4441,12 +4439,10 @@ mod tests {
     async fn c3_capable_owner_record_selects_commit_phase_hold_back() {
         let (owner_rt, from, session_id) = (rt(1), rt(2), Uuid::new_v4());
         let fenced = fenced_owned_by(owner_rt, session_id);
-        let membership = buzz_relay_mesh::MeshMembership::new(buzz_relay_mesh::GossipRecord::new(
-            from,
-            vec![],
-            1,
-        ));
-        let mut owner_record = buzz_relay_mesh::GossipRecord::new(owner_rt, vec![], 1);
+        let membership = colmenis_relay_mesh::MeshMembership::new(
+            colmenis_relay_mesh::GossipRecord::new(from, vec![], 1),
+        );
+        let mut owner_record = colmenis_relay_mesh::GossipRecord::new(owner_rt, vec![], 1);
         owner_record.capabilities = crate::mesh_boot::capabilities();
         membership.apply_gossip_record(owner_record);
 
@@ -4514,7 +4510,7 @@ mod tests {
     /// the ordering a real dial has when gossip lands mid-connect.
     struct RecordOnOpenTransport {
         stream: Mutex<Option<MeshStream>>,
-        membership: Arc<buzz_relay_mesh::MeshMembership>,
+        membership: Arc<colmenis_relay_mesh::MeshMembership>,
     }
     impl RelayPeerTransport for RecordOnOpenTransport {
         fn send_datagram(&self, _to: RuntimeId, _d: MeshDatagram) -> Result<(), MeshError> {
@@ -4525,13 +4521,13 @@ mod tests {
             to: RuntimeId,
             _hello: StreamHello,
         ) -> BoxFuture<'_, Result<MeshStream, MeshError>> {
-            let mut record = buzz_relay_mesh::GossipRecord::new(to, vec![], 1);
+            let mut record = colmenis_relay_mesh::GossipRecord::new(to, vec![], 1);
             record.capabilities = crate::mesh_boot::capabilities();
             self.membership.apply_gossip_record(record);
             let stream = self.stream.lock().unwrap().take();
             Box::pin(async move { stream.ok_or_else(|| MeshError::Transport("used".into())) })
         }
-        fn set_inbound(&self, _handler: Box<dyn buzz_relay_mesh::InboundHandler>) {}
+        fn set_inbound(&self, _handler: Box<dyn colmenis_relay_mesh::InboundHandler>) {}
     }
 
     /// Mode is chosen after stream acquisition: an owner record that appears
@@ -4542,8 +4538,8 @@ mod tests {
     async fn capability_record_installed_during_open_selects_commit_phase() {
         let (owner_rt, from, session_id) = (rt(1), rt(2), Uuid::new_v4());
         let fenced = fenced_owned_by(owner_rt, session_id);
-        let membership = Arc::new(buzz_relay_mesh::MeshMembership::new(
-            buzz_relay_mesh::GossipRecord::new(from, vec![], 1),
+        let membership = Arc::new(colmenis_relay_mesh::MeshMembership::new(
+            colmenis_relay_mesh::GossipRecord::new(from, vec![], 1),
         ));
         assert!(
             !owner_supports_commit_phase(membership.as_ref(), owner_rt),

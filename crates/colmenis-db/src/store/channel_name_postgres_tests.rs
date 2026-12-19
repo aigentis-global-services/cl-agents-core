@@ -7,8 +7,8 @@
 use crate::channel::ChannelUpdate;
 use crate::error::DbError;
 use crate::Db;
-use buzz_core::channel::{ChannelType, ChannelVisibility};
-use buzz_core::CommunityId;
+use colmenis_core::channel::{ChannelType, ChannelVisibility};
+use colmenis_core::CommunityId;
 use nostr::Keys;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -24,7 +24,7 @@ impl Fixture {
         let pool = PgPool::connect(&crate::test_support::database_url())
             .await
             .expect("connect to test DB");
-        if std::env::var("BUZZ_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
+        if std::env::var("COLMENIS_TEST_SCHEMA_MODE").as_deref() != Ok("desired") {
             crate::migration::run_migrations(&pool)
                 .await
                 .expect("migrate test DB");
@@ -128,7 +128,7 @@ async fn a_listed_name_is_taken_only_for_listed_channels() {
     ] {
         assert_taken(
             f.create(name, channel_type, ChannelVisibility::Open).await,
-            buzz_core::channel::canonical_channel_name(name),
+            colmenis_core::channel::canonical_channel_name(name),
         );
     }
 

@@ -1,15 +1,15 @@
 //! NIP-FI community issuer bindings: backfill and explicit operator edits.
 //!
-//! `backfill` and `bind` read `BUZZ_NIP_FI_PROVISION_BINDING`,
-//! `BUZZ_NIP_FI_ISSUERS` and `BUZZ_NIP_FI_COMMUNITIES` with the relay's own
+//! `backfill` and `bind` read `COLMENIS_NIP_FI_PROVISION_BINDING`,
+//! `COLMENIS_NIP_FI_ISSUERS` and `COLMENIS_NIP_FI_COMMUNITIES` with the relay's own
 //! parser and overlap check, so the CLI binds exactly what relay provisioning
 //! would. `unbind` works without provisioning config. See
 //! `docs/operator-nip-fi-bindings.md`.
 
 use anyhow::{Context, Result};
-use buzz_auth::ProvisionBindingPolicy;
-use buzz_db::{Db, NipFiUnbind};
 use clap::Subcommand;
+use colmenis_auth::ProvisionBindingPolicy;
+use colmenis_db::{Db, NipFiUnbind};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -31,7 +31,7 @@ pub enum NipFiCommand {
         /// Exact community hostname.
         #[arg(long)]
         host: String,
-        /// Issuer configured in `BUZZ_NIP_FI_ISSUERS`.
+        /// Issuer configured in `COLMENIS_NIP_FI_ISSUERS`.
         #[arg(long)]
         issuer: String,
     },
@@ -71,12 +71,12 @@ pub async fn run(command: NipFiCommand) -> Result<i32> {
 /// `bind`, optional for `unbind`, which runs without it.
 fn policy_for(
     command: &NipFiCommand,
-    load: impl FnOnce() -> Result<Option<ProvisionBindingPolicy>, buzz_auth::ProvisionBindingError>,
+    load: impl FnOnce() -> Result<Option<ProvisionBindingPolicy>, colmenis_auth::ProvisionBindingError>,
 ) -> Result<Option<ProvisionBindingPolicy>> {
     if matches!(command, NipFiCommand::Unbind { .. }) {
         return Ok(load().ok().flatten());
     }
-    let policy = load()?.context("BUZZ_NIP_FI_PROVISION_BINDING is required")?;
+    let policy = load()?.context("COLMENIS_NIP_FI_PROVISION_BINDING is required")?;
     Ok(Some(policy))
 }
 
@@ -204,7 +204,8 @@ async fn unbind(
 mod tests {
     use super::*;
 
-    fn unloadable() -> Result<Option<ProvisionBindingPolicy>, buzz_auth::ProvisionBindingError> {
+    fn unloadable() -> Result<Option<ProvisionBindingPolicy>, colmenis_auth::ProvisionBindingError>
+    {
         ProvisionBindingPolicy::parse("not json", "").map(Some)
     }
 
@@ -272,7 +273,7 @@ mod tests {
 #[cfg(test)]
 mod postgres_tests {
     use super::*;
-    use buzz_db::DbConfig;
+    use colmenis_db::DbConfig;
     use uuid::Uuid;
 
     const ISS: &str = "https://issuer.example/api/goose";
@@ -283,7 +284,7 @@ mod postgres_tests {
     /// the first wave of a test lane, where every worker clones its database
     /// at once and a first connection can take longer than 3 s.
     async fn db() -> Db {
-        let database_url = std::env::var("BUZZ_TEST_DATABASE_URL")
+        let database_url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .unwrap_or_else(|_| DbConfig::default().database_url);
         Db::new(&DbConfig {
             database_url,
@@ -307,8 +308,8 @@ mod postgres_tests {
 
     /// Move a community into `quiescing` the way the deletion executor does:
     /// the lifecycle trigger accepts the change only under its GUCs.
-    async fn quiesce(id: buzz_core::CommunityId) {
-        let url = std::env::var("BUZZ_TEST_DATABASE_URL")
+    async fn quiesce(id: colmenis_core::CommunityId) {
+        let url = std::env::var("COLMENIS_TEST_DATABASE_URL")
             .unwrap_or_else(|_| DbConfig::default().database_url);
         let pool = sqlx::PgPool::connect(&url).await.expect("connect");
         let mut tx = pool.begin().await.expect("begin");
@@ -413,8 +414,8 @@ mod postgres_tests {
             .await
             .expect_err("outside suffix");
         assert_eq!(
-            refused.downcast_ref::<buzz_auth::BindRefusal>(),
-            Some(&buzz_auth::BindRefusal::OutsideSuffix)
+            refused.downcast_ref::<colmenis_auth::BindRefusal>(),
+            Some(&colmenis_auth::BindRefusal::OutsideSuffix)
         );
         assert!(issuers(&db, &nested).await.is_empty());
 

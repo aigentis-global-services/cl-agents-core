@@ -14,7 +14,7 @@ const INPUT_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Parser)]
 #[command(
-    name = "buzz-acp run",
+    name = "colmenis-acp run",
     about = "Run one local task in a fresh agent session, then exit",
     after_help = "--task accepts a local file or - (stdin). URLs are not supported.\nExisting launch options are accepted; service-only options do not start service features.\nstdout: one version-1 JSON terminal record; stderr: diagnostics.\nExit: 0 completed, 1 failed/cancelled, 2 invalid input/config, 124 deadline, 130 SIGINT, 143 SIGTERM."
 )]
@@ -117,7 +117,7 @@ pub(crate) async fn run() -> i32 {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let _ = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(crate::boundary::log_filter("buzz_acp=info"))
+        .with_env_filter(crate::boundary::log_filter("colmenis_acp=info"))
         .compact()
         .try_init();
     let args = RunArgs::try_parse_from(std::env::args_os().skip(1));
@@ -217,7 +217,7 @@ pub(crate) async fn run() -> i32 {
             .unwrap_or_default(),
         base_url: crate::relay::relay_ws_to_http(&config.relay_url),
         keys: config.keys.clone(),
-        auth_tag_json: std::env::var("BUZZ_AUTH_TAG")
+        auth_tag_json: std::env::var("COLMENIS_AUTH_TAG")
             .ok()
             .filter(|s| !s.is_empty()),
     };

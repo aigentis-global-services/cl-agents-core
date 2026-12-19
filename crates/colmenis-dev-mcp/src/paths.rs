@@ -108,7 +108,7 @@ fn home_dir() -> Option<String> {
 ///
 /// `$HOME` is preferred because that is exactly what bash — and therefore the
 /// `shell` tool — expands `~` against, and `HOME` is passed through to the MCP
-/// child on every platform (see `buzz-agent`'s `PASSTHROUGH_ENV`). Picking
+/// child on every platform (see `colmenis-agent`'s `PASSTHROUGH_ENV`). Picking
 /// `USERPROFILE` first on Windows would diverge from the shell tool whenever the
 /// two differ (a git-bash `HOME=/c/Users/x`, or an `mcpServers[].env` override),
 /// which is precisely the "match the shell tool" contract this fix exists for.

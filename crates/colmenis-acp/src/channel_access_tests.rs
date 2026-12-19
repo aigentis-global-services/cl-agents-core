@@ -202,7 +202,7 @@ impl World {
                 .collect(),
             self.rest.clone(),
         );
-        let event = relay::BuzzEvent {
+        let event = relay::ColmenisEvent {
             connection_generation: 0,
             channel_id: channel,
             event,
@@ -384,7 +384,7 @@ async fn agents_are_refused() {
 
         let owned = Keys::generate();
         let auth: Vec<String> = serde_json::from_str(
-            &buzz_sdk::nip_oa::compute_auth_tag(&Keys::generate(), &owned.public_key(), "")
+            &colmenis_sdk::nip_oa::compute_auth_tag(&Keys::generate(), &owned.public_key(), "")
                 .unwrap(),
         )
         .unwrap();

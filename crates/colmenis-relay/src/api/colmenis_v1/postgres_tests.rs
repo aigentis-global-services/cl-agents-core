@@ -60,7 +60,7 @@ async fn request(
 /// unread until an account starts.
 async fn start_before_everything(
     state: &crate::state::AppState,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     key: &Keys,
 ) {
     sqlx::query(
@@ -84,8 +84,8 @@ async fn accessory_router_signed_url_body_replay_and_actor_boundary() {
     let config = Arc::make_mut(&mut state.config);
     config.require_auth_token = true;
     config.require_relay_membership = true;
-    config.buzz_v1_enabled = true;
-    state.nip98_replay = Arc::new(buzz_pubsub::RedisNip98ReplayGuard::new(
+    config.colmenis_v1_enabled = true;
+    state.nip98_replay = Arc::new(colmenis_pubsub::RedisNip98ReplayGuard::new(
         state.redis_pool.clone(),
     ));
     let state = Arc::new(state);
@@ -98,7 +98,7 @@ async fn accessory_router_signed_url_body_replay_and_actor_boundary() {
         .id;
     let actor = Keys::generate();
     let other = Keys::generate();
-    let path = "/buzz/v1/me/sidebar?limit=1";
+    let path = "/colmenis/v1/me/sidebar?limit=1";
     let auth = proof(&actor, &host, path, "GET", None);
     assert_eq!(
         request(state.clone(), &host, path, "GET", Some(&auth), b"")
@@ -126,7 +126,13 @@ async fn accessory_router_signed_url_body_replay_and_actor_boundary() {
             .0,
         StatusCode::UNAUTHORIZED
     );
-    let wrong_query = proof(&actor, &host, "/buzz/v1/me/sidebar?limit=2", "GET", None);
+    let wrong_query = proof(
+        &actor,
+        &host,
+        "/colmenis/v1/me/sidebar?limit=2",
+        "GET",
+        None,
+    );
     assert_eq!(
         request(state.clone(), &host, path, "GET", Some(&wrong_query), b"")
             .await
@@ -167,7 +173,7 @@ async fn accessory_router_signed_url_body_replay_and_actor_boundary() {
         ("channel_ids=not-a-uuid".into(), StatusCode::BAD_REQUEST),
         (format!("channel_ids={many}"), StatusCode::BAD_REQUEST),
     ] {
-        let path = format!("/buzz/v1/me/sidebar?{query}");
+        let path = format!("/colmenis/v1/me/sidebar?{query}");
         let auth = proof(&actor, &host, &path, "GET", None);
         let (got, body) = request(state.clone(), &host, &path, "GET", Some(&auth), b"").await;
         assert_eq!(got, status, "{query}: {body}");
@@ -181,8 +187,8 @@ async fn accessory_router_signed_url_body_replay_and_actor_boundary() {
         .create_channel(
             community,
             "boundary",
-            buzz_db::channel::ChannelType::Stream,
-            buzz_db::channel::ChannelVisibility::Open,
+            colmenis_db::channel::ChannelType::Stream,
+            colmenis_db::channel::ChannelVisibility::Open,
             None,
             &actor.public_key().to_bytes(),
             None,
@@ -204,12 +210,12 @@ async fn accessory_router_signed_url_body_replay_and_actor_boundary() {
             community,
             channel,
             &other.public_key().to_bytes(),
-            buzz_db::channel::MemberRole::Member,
+            colmenis_db::channel::MemberRole::Member,
             None,
         )
         .await
         .unwrap();
-    let write_path = "/buzz/v1/me/read-state";
+    let write_path = "/colmenis/v1/me/read-state";
     let body = serde_json::to_vec(&json!({"intents":[{"type":"mark_through",
         "target":{"channel_id":channel},"message_id":event.id.to_hex()}]}))
     .unwrap();
@@ -246,7 +252,7 @@ async fn accessory_router_signed_url_body_replay_and_actor_boundary() {
     assert_eq!(applied.0, StatusCode::OK, "{}", applied.1);
     assert_eq!(applied.1["outcomes"][0]["status"], "applied");
     // The frontier belongs to the signer alone.
-    let path = format!("/buzz/v1/me/sidebar?channel_ids={channel}");
+    let path = format!("/colmenis/v1/me/sidebar?channel_ids={channel}");
     start_before_everything(&state, community, &other).await;
     for (key, unread, read_through) in [
         (&actor, false, json!(event.id.to_hex())),
@@ -267,7 +273,7 @@ async fn accessory_batch_outcomes_are_independent_and_return_applied_rows() {
         .await
         .unwrap();
     let mut state = (*fixture).clone();
-    Arc::make_mut(&mut state.config).buzz_v1_enabled = true;
+    Arc::make_mut(&mut state.config).colmenis_v1_enabled = true;
     let state = Arc::new(state);
     let host = format!("bff-batch-{}.local", uuid::Uuid::new_v4());
     let community = state
@@ -285,8 +291,8 @@ async fn accessory_batch_outcomes_are_independent_and_return_applied_rows() {
                 .create_channel(
                     community,
                     name,
-                    buzz_db::channel::ChannelType::Stream,
-                    buzz_db::channel::ChannelVisibility::Open,
+                    colmenis_db::channel::ChannelType::Stream,
+                    colmenis_db::channel::ChannelVisibility::Open,
                     None,
                     &owner,
                     None,
@@ -315,14 +321,14 @@ async fn accessory_batch_outcomes_are_independent_and_return_applied_rows() {
     };
     let (event, elsewhere) = (post(channel).await, post(unjoined).await);
     start_before_everything(&state, community, &actor).await;
-    let path = format!("/buzz/v1/me/sidebar?channel_ids={channel}");
+    let path = format!("/colmenis/v1/me/sidebar?channel_ids={channel}");
     let auth = proof(&actor, &host, &path, "GET", None);
     let result = request(state.clone(), &host, &path, "GET", Some(&auth), b"").await;
     assert_eq!(result.0, StatusCode::OK, "{}", result.1);
     let unread = json!({"channel_id":channel,"unread":true,"mentions":0,
         "read_through_id":null,"latest_id":event,"threads":[]});
     assert_eq!(result.1["channels"], json!([unread]));
-    let write_path = "/buzz/v1/me/read-state";
+    let write_path = "/colmenis/v1/me/read-state";
     let body = serde_json::to_vec(&json!({"intents":[
         {"type":"unknown"},
         {"type":"mark_through","target":{"channel_id":uuid::Uuid::new_v4()},"message_id":event},
@@ -353,7 +359,7 @@ async fn accessory_batch_outcomes_are_independent_and_return_applied_rows() {
         .bytes()
         .map(|b| format!("%{b:02X}"))
         .collect();
-    let path = format!("/buzz/v1/me/read-state?targets={targets}");
+    let path = format!("/colmenis/v1/me/read-state?targets={targets}");
     let response = crate::router::build_router(state.clone())
         .oneshot(
             Request::builder()
@@ -376,7 +382,7 @@ async fn accessory_write_revocation_is_terminal_before_persistence() {
         .unwrap();
     let mut state = (*fixture).clone();
     let config = Arc::make_mut(&mut state.config);
-    config.buzz_v1_enabled = true;
+    config.colmenis_v1_enabled = true;
     config.require_relay_membership = true;
     let state = Arc::new(state);
     let host = format!("bff-revocation-{}.local", uuid::Uuid::new_v4());
@@ -404,8 +410,8 @@ async fn accessory_write_revocation_is_terminal_before_persistence() {
         .create_channel(
             community,
             "revocation",
-            buzz_db::channel::ChannelType::Stream,
-            buzz_db::channel::ChannelVisibility::Open,
+            colmenis_db::channel::ChannelType::Stream,
+            colmenis_db::channel::ChannelVisibility::Open,
             None,
             &actor.public_key().to_bytes(),
             None,
@@ -421,14 +427,14 @@ async fn accessory_write_revocation_is_terminal_before_persistence() {
         .insert_event(community, &event, Some(channel))
         .await
         .unwrap();
-    let intent = buzz_db::personal_read::ReadIntent::MarkThrough {
-        target: buzz_db::personal_read::ReadTarget {
+    let intent = colmenis_db::personal_read::ReadIntent::MarkThrough {
+        target: colmenis_db::personal_read::ReadTarget {
             channel_id: channel,
             root_id: None,
         },
         message_id: event.id.to_hex(),
     };
-    let path = "/buzz/v1/me/read-state";
+    let path = "/colmenis/v1/me/read-state";
     let body = &serde_json::to_vec(&json!({"intents":[intent]})).unwrap()[..];
     let mut headers = axum::http::HeaderMap::new();
     headers.insert("host", host.parse().unwrap());
@@ -482,8 +488,8 @@ async fn accessory_discovery_is_host_bound_and_opt_in() {
     for enabled in [false, true] {
         let mut state = (*fixture).clone();
         let config = Arc::make_mut(&mut state.config);
-        config.buzz_v1_enabled = enabled;
-        config.buzz_v1_retention_seconds = 1234;
+        config.colmenis_v1_enabled = enabled;
+        config.colmenis_v1_retention_seconds = 1234;
         let state = Arc::new(state);
         for known_host in [true, false] {
             let request_host = if known_host {
@@ -515,15 +521,17 @@ async fn accessory_discovery_is_host_bound_and_opt_in() {
                 let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
                 let doc: Value = serde_json::from_slice(&bytes).unwrap();
                 assert_eq!(
-                    doc.get("buzz_v1").is_some(),
+                    doc.get("colmenis_v1").is_some(),
                     enabled && known_host,
                     "enabled={enabled} known_host={known_host} path={path}"
                 );
+                // Clients released before the rename discover the API under its legacy key.
+                assert_eq!(doc.get("buzz_v1"), doc.get("colmenis_v1"), "path={path}");
                 if enabled && known_host {
                     // Exactly these fields: context and thread-cap limits are gone.
                     assert_eq!(
-                        doc["buzz_v1"],
-                        json!({"version":1,"base_path":"/buzz/v1","retention_seconds":1234,
+                        doc["colmenis_v1"],
+                        json!({"version":1,"base_path":"/colmenis/v1","retention_seconds":1234,
                             "max_channels":20,"max_intents":100,
                             "eligible_kinds":[9, 40002, 45001, 45003]})
                     );
@@ -532,7 +540,11 @@ async fn accessory_discovery_is_host_bound_and_opt_in() {
         }
         // Disabled means unmounted: indistinguishable from a path that never existed.
         let mut statuses = Vec::new();
-        for path in ["/buzz/v1/me/sidebar", "/buzz/v1-never-existed"] {
+        for path in [
+            "/colmenis/v1/me/sidebar",
+            "/colmenis/v1-never-existed",
+            "/buzz/v1/me/sidebar",
+        ] {
             let request = Request::builder().uri(path).header("host", host.as_str());
             let response = crate::router::build_router(state.clone())
                 .oneshot(request.body(Body::empty()).unwrap())
@@ -541,6 +553,8 @@ async fn accessory_discovery_is_host_bound_and_opt_in() {
             statuses.push(response.status());
         }
         assert_eq!(statuses[0] == statuses[1], !enabled, "{statuses:?}");
+        // The legacy prefix answers exactly like the current one.
+        assert_eq!(statuses[2], statuses[0], "{statuses:?}");
     }
 }
 
@@ -566,12 +580,12 @@ async fn accessory_shadow_matches_off() {
             fixture.db.ensure_configured_community(&host).await.unwrap();
         }
         for (mode, records) in [
-            (buzz_auth::NipFiMode::Off, 0),
-            (buzz_auth::NipFiMode::Shadow, 1),
+            (colmenis_auth::NipFiMode::Off, 0),
+            (colmenis_auth::NipFiMode::Shadow, 1),
         ] {
             let mut state = (*fixture).clone();
             let config = Arc::make_mut(&mut state.config);
-            config.buzz_v1_enabled = true;
+            config.colmenis_v1_enabled = true;
             config.nip_fi.mode = mode;
             config.nip_fi.communities = crate::nip_fi_config::NipFiCommunities::for_test(
                 &format!("https://{host}"),
@@ -584,9 +598,9 @@ async fn accessory_shadow_matches_off() {
             let snapshotter = recorder.snapshotter();
             let _guard = metrics::set_default_local_recorder(&recorder);
             // An assertion the guard accepts, and no NIP-98 proof.
-            let req = Request::get("/buzz/v1/me/sidebar")
+            let req = Request::get("/colmenis/v1/me/sidebar")
                 .header("host", &host)
-                .header(buzz_auth::CLIENT_ATTACHED_HEADER, "Bearer a.b.c")
+                .header(colmenis_auth::CLIENT_ATTACHED_HEADER, "Bearer a.b.c")
                 .body(Body::empty())
                 .unwrap();
             let response = crate::router::build_router(Arc::new(state))
@@ -600,7 +614,7 @@ async fn accessory_shadow_matches_off() {
                 .snapshot()
                 .into_vec()
                 .iter()
-                .filter(|(key, ..)| key.key().name() == "buzz_nip_fi_shadow_total")
+                .filter(|(key, ..)| key.key().name() == "colmenis_nip_fi_shadow_total")
                 .map(|(.., value)| match value {
                     metrics_util::debugging::DebugValue::Counter(n) => *n,
                     _ => 0,
@@ -625,7 +639,7 @@ async fn signed_sidebar_deletion(deletion_kind: u16) {
     let config = Arc::make_mut(&mut state.config);
     config.require_auth_token = true;
     config.require_relay_membership = true;
-    config.buzz_v1_enabled = true;
+    config.colmenis_v1_enabled = true;
     let state = Arc::new(state);
     let host = format!("bff-deletion-{}.local", uuid::Uuid::new_v4());
     let community = state
@@ -656,8 +670,8 @@ async fn signed_sidebar_deletion(deletion_kind: u16) {
         .create_channel(
             community,
             "deletion",
-            buzz_db::channel::ChannelType::Stream,
-            buzz_db::channel::ChannelVisibility::Open,
+            colmenis_db::channel::ChannelType::Stream,
+            colmenis_db::channel::ChannelVisibility::Open,
             None,
             &admin.public_key().to_bytes(),
             None,
@@ -672,7 +686,7 @@ async fn signed_sidebar_deletion(deletion_kind: u16) {
                 community,
                 channel,
                 &key.public_key().to_bytes(),
-                buzz_db::channel::MemberRole::Member,
+                colmenis_db::channel::MemberRole::Member,
                 None,
             )
             .await
@@ -697,7 +711,7 @@ async fn signed_sidebar_deletion(deletion_kind: u16) {
         .tags(tags)
         .sign_with_keys(signer)
         .unwrap();
-    let path = format!("/buzz/v1/me/sidebar?channel_ids={channel}");
+    let path = format!("/colmenis/v1/me/sidebar?channel_ids={channel}");
     start_before_everything(&state, community, &reader).await;
     for (event, key, count) in [(&message, &author, 1), (&deletion, signer, 0)] {
         let body = serde_json::to_vec(event).unwrap();

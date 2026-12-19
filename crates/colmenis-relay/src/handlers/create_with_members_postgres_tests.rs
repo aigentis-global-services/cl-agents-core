@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use buzz_core::TenantContext;
-use buzz_db::event::EventQuery;
+use colmenis_core::TenantContext;
+use colmenis_db::event::EventQuery;
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use uuid::Uuid;
 
@@ -102,7 +102,7 @@ async fn create_adds_its_p_tags_as_members() {
     let notices = state
         .db
         .query_events(&EventQuery {
-            kinds: Some(vec![buzz_core::kind::KIND_SYSTEM_MESSAGE as i32]),
+            kinds: Some(vec![colmenis_core::kind::KIND_SYSTEM_MESSAGE as i32]),
             channel_id: Some(channel_id),
             ..EventQuery::for_community(tenant.community())
         })
@@ -235,7 +235,7 @@ async fn resending_a_create_confirms_it() {
     let notices = state
         .db
         .query_events(&EventQuery {
-            kinds: Some(vec![buzz_core::kind::KIND_SYSTEM_MESSAGE as i32]),
+            kinds: Some(vec![colmenis_core::kind::KIND_SYSTEM_MESSAGE as i32]),
             channel_id: Some(channel_id),
             ..EventQuery::for_community(tenant.community())
         })

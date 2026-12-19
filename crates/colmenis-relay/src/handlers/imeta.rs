@@ -1,8 +1,8 @@
 //! imeta tag validation helpers — shared between ingest pipeline and bridge.
 
-use buzz_core::tenant::TenantContext;
-use buzz_media::thumbnail::Thumb;
-use buzz_media::validation::mime_to_ext;
+use colmenis_core::tenant::TenantContext;
+use colmenis_media::thumbnail::Thumb;
+use colmenis_media::validation::mime_to_ext;
 
 /// Validate imeta tags for correctness and safety.
 ///
@@ -209,7 +209,7 @@ pub fn validate_imeta_tags(tags: &[Vec<String>], media_base_url: &str) -> Result
 pub async fn verify_imeta_blobs(
     ctx: &TenantContext,
     tags: &[Vec<String>],
-    storage: &buzz_media::MediaStorage,
+    storage: &colmenis_media::MediaStorage,
 ) -> Result<(), String> {
     for tag in tags {
         let mut x_value = String::new();

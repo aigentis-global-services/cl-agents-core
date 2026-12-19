@@ -19,9 +19,9 @@
 
 use std::sync::Arc;
 
-use buzz_core::tenant::TenantContext;
-use buzz_core::StoredEvent;
-use buzz_db::moderation::{NewReport, ReportTarget};
+use colmenis_core::tenant::TenantContext;
+use colmenis_core::StoredEvent;
+use colmenis_db::moderation::{NewReport, ReportTarget};
 use nostr::Event;
 use uuid::Uuid;
 
@@ -104,8 +104,8 @@ pub async fn handle_report_event(
                     .await;
                 if !matches!(
                     access,
-                    Ok(buzz_db::media::MediaAccess::Allowed
-                        | buzz_db::media::MediaAccess::UploaderPreview)
+                    Ok(colmenis_db::media::MediaAccess::Allowed
+                        | colmenis_db::media::MediaAccess::UploaderPreview)
                 ) {
                     return Err("invalid: report target blob not found".to_owned());
                 }
@@ -308,7 +308,7 @@ fn report_note(event: &Event) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::kind::KIND_REPORT;
+    use colmenis_core::kind::KIND_REPORT;
 
     fn report_with_tags(tags: &[&[&str]]) -> Event {
         let keys = nostr::Keys::generate();

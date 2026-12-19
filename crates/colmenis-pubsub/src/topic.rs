@@ -4,13 +4,15 @@
 //! boundary. Tenant identity still comes from [`TenantContext`] on publish /
 //! retain paths, and the relay re-checks access before local fan-out.
 
-use buzz_core::{CommunityId, TenantContext};
+use colmenis_core::{CommunityId, TenantContext};
 use uuid::Uuid;
 
 use crate::error::PubSubError;
 
-/// Redis key prefix for Buzz-scoped pub/sub topics and keys.
-pub const BUZZ_PREFIX: &str = "buzz";
+/// Redis key prefix for the relay's pub/sub topics and keys.
+///
+/// Wire format, kept for compatibility with relay pods and keys of earlier releases.
+pub const KEY_PREFIX: &str = "buzz";
 
 /// A tenant-local event routing scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,9 +45,9 @@ impl EventTopicKey {
     pub fn redis_channel(&self) -> String {
         match self.topic {
             EventTopic::Channel(channel_id) => {
-                format!("{BUZZ_PREFIX}:{}:channel:{channel_id}", self.community_id)
+                format!("{KEY_PREFIX}:{}:channel:{channel_id}", self.community_id)
             }
-            EventTopic::Global => format!("{BUZZ_PREFIX}:{}:global", self.community_id),
+            EventTopic::Global => format!("{KEY_PREFIX}:{}:global", self.community_id),
         }
     }
 
@@ -55,7 +57,7 @@ impl EventTopicKey {
         let Some(prefix) = parts.next() else {
             return Err(PubSubError::InvalidChannelKey(channel.to_string()));
         };
-        if prefix != BUZZ_PREFIX {
+        if prefix != KEY_PREFIX {
             return Err(PubSubError::InvalidChannelKey(channel.to_string()));
         }
 

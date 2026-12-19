@@ -14,8 +14,8 @@ use axum::{
     Json,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-use buzz_db::admin_moderation::{AdminCommunity, AdminEventPreview};
 use chrono::{DateTime, Utc};
+use colmenis_db::admin_moderation::{AdminCommunity, AdminEventPreview};
 use serde::{Deserialize, Serialize};
 
 use super::auth::{authorize_read, lookup_admin_principal, AdminAccess};

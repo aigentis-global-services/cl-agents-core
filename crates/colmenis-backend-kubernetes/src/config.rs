@@ -31,7 +31,7 @@ impl Default for Resources {
 }
 
 /// Default inactivity budget: the I5 opt-in (§Auto-Stop). The config field and
-/// `BUZZ_ACP_EXIT_AFTER_INACTIVITY` are one knob, not two.
+/// `COLMENIS_ACP_EXIT_AFTER_INACTIVITY` are one knob, not two.
 pub const DEFAULT_INACTIVITY_SECONDS: u64 = 7200;
 
 /// Default `image` schema prefill: the published sprig image, in tag+digest
@@ -41,7 +41,7 @@ pub const DEFAULT_INACTIVITY_SECONDS: u64 = 7200;
 /// stays required, an empty value still fails closed, and the value always
 /// arrives explicitly in `provider_config`, so create-intent fingerprints are
 /// unaffected by provider upgrades.
-pub const DEFAULT_IMAGE: &str = "ghcr.io/block/buzz-sprig:sha-6530b58@sha256:17facfc7608d8ddb33bc056c9aaba1098f4ef6abe5655702fbfd7584d1f74d76";
+pub const DEFAULT_IMAGE: &str = "registry.example/colmenis-sprig:sha-6530b58@sha256:17facfc7608d8ddb33bc056c9aaba1098f4ef6abe5655702fbfd7584d1f74d76";
 
 /// Fixed nonzero UID/GID for the agent container (§Pod shape hardening).
 pub const RUN_AS_UID: i64 = 10001;
@@ -175,7 +175,7 @@ pub fn parse(cfg: &serde_json::Value) -> Result<ProviderConfig, String> {
     })
 }
 
-/// A fresh `buzz-agents-<rand6>` namespace default.
+/// A fresh `colmenis-agents-<rand6>` namespace default.
 ///
 /// Computed per `info` call, which is how "random default" is satisfied with
 /// zero UI changes: the schema's `default` prefills the form (§K8s Namespace).
@@ -186,7 +186,7 @@ pub fn generated_namespace() -> String {
     let suffix: String = (0..6)
         .map(|_| ALPHABET[rng.random_range(0..ALPHABET.len())] as char)
         .collect();
-    format!("buzz-agents-{suffix}")
+    format!("colmenis-agents-{suffix}")
 }
 
 /// The `config_schema` returned by `info`. Drives the UI form:
@@ -211,7 +211,7 @@ pub fn config_schema() -> serde_json::Value {
             "image": {
                 "type": "string",
                 "title": "Agent image",
-                "description": "Digest-pinned image containing the buzz-acp runtime ABI, e.g. ghcr.io/block/buzz-sprig@sha256:<digest>. Tags alone are not accepted: this pod holds the agent's private key.",
+                "description": "Digest-pinned image containing the colmenis-acp runtime ABI, e.g. registry.example/colmenis-sprig@sha256:<digest>. Tags alone are not accepted: this pod holds the agent's private key.",
                 "default": DEFAULT_IMAGE
             },
             "cpu_request": {
@@ -247,11 +247,11 @@ mod tests {
     use super::*;
 
     fn digest_ref() -> String {
-        format!("ghcr.io/block/buzz-sprig@sha256:{}", "a".repeat(64))
+        format!("registry.example/colmenis-sprig@sha256:{}", "a".repeat(64))
     }
 
     fn minimal() -> serde_json::Value {
-        serde_json::json!({"namespace": "buzz-agents-abc123", "image": digest_ref()})
+        serde_json::json!({"namespace": "colmenis-agents-abc123", "image": digest_ref()})
     }
 
     #[test]
@@ -339,7 +339,7 @@ mod tests {
         cfg.as_object_mut().unwrap().remove("image");
         assert!(parse(&cfg).unwrap_err().contains("provider_config.image"));
 
-        cfg["image"] = "ghcr.io/block/buzz-sprig:latest".into();
+        cfg["image"] = "registry.example/colmenis-sprig:latest".into();
         assert!(parse(&cfg).unwrap_err().contains("digest-pinned"));
     }
 
@@ -347,7 +347,7 @@ mod tests {
     fn rejects_invalid_namespace_names() {
         for bad in [
             "",
-            "Buzz-Agents",
+            "Colmenis-Agents",
             "-leading",
             "trailing-",
             "has_underscore",
@@ -391,8 +391,8 @@ mod tests {
         let b = generated_namespace();
         assert_ne!(a, b, "namespace default is not random");
         assert!(valid_namespace(&a), "{a} is not a valid namespace");
-        assert!(a.starts_with("buzz-agents-"));
-        assert_eq!(a.len(), "buzz-agents-".len() + 6);
+        assert!(a.starts_with("colmenis-agents-"));
+        assert_eq!(a.len(), "colmenis-agents-".len() + 6);
     }
 
     /// The schema's own namespace default must be a value the parser accepts —
@@ -415,11 +415,11 @@ mod tests {
         let schema = config_schema();
         let default = schema["properties"]["image"]["default"].as_str().unwrap();
         assert_eq!(default, DEFAULT_IMAGE);
-        let cfg = serde_json::json!({"namespace": "buzz-agents-abc123", "image": default});
+        let cfg = serde_json::json!({"namespace": "colmenis-agents-abc123", "image": default});
         let parsed = parse(&cfg).unwrap();
         assert_eq!(
             parsed.image.as_str(),
-            "ghcr.io/block/buzz-sprig@sha256:17facfc7608d8ddb33bc056c9aaba1098f4ef6abe5655702fbfd7584d1f74d76"
+            "registry.example/colmenis-sprig@sha256:17facfc7608d8ddb33bc056c9aaba1098f4ef6abe5655702fbfd7584d1f74d76"
         );
     }
 

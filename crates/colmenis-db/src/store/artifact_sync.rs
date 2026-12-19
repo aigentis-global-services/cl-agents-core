@@ -1,7 +1,7 @@
 //! Indexed artifact changes. Each page reads current authority on the writer.
 use crate::{Db, DbError, Result};
-use buzz_core::{artifact::ArtifactQuery, CommunityId, StoredEvent};
 use chrono::{DateTime, Utc};
+use colmenis_core::{artifact::ArtifactQuery, CommunityId, StoredEvent};
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use sqlx::{QueryBuilder, Row};
@@ -84,7 +84,7 @@ impl Db {
             .bind(types)
             .bind(named)
             .bind((PAGE_ROWS + 1) as i64)
-            .bind(buzz_core::channel::LEGACY_CHANNEL_TYPES.to_vec())
+            .bind(colmenis_core::channel::LEGACY_CHANNEL_TYPES.to_vec())
             .bind(query.tags.iter().any(|(name, _)| name == "h"))
             .fetch_all(&mut *tx)
             .await?;

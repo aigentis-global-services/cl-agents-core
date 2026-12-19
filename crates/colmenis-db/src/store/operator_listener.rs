@@ -2,8 +2,8 @@
 
 use std::collections::HashSet;
 
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, TimeDelta, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use nostr::Event;
 use sqlx::{PgPool, Postgres, QueryBuilder, Row as _};
 use uuid::Uuid;
@@ -11,7 +11,7 @@ use uuid::Uuid;
 use crate::error::Result;
 use crate::AdmittedTx;
 use crate::{observability, CommunityId, Db};
-use buzz_core::StoredEvent;
+use colmenis_core::StoredEvent;
 
 /// Event kinds whose `p` tags represent user-visible message mentions.
 pub const OPERATOR_LISTENER_MENTION_KINDS: [u32; 4] = [9, 40002, 45001, 45003];
@@ -71,7 +71,7 @@ fn event_targets(event: &Event) -> Vec<Vec<u8>> {
     for tag in event.tags.iter() {
         let parts = tag.as_slice();
         if parts.first().map(String::as_str) != Some("p")
-            || buzz_core::filter::is_workflow_owner_attribution(event, tag)
+            || colmenis_core::filter::is_workflow_owner_attribution(event, tag)
         {
             continue;
         }
@@ -533,7 +533,7 @@ mod tests {
         let targets = |mention_owner: bool| {
             let mut tags = vec![
                 nostr::Tag::parse(["p", &owner.to_hex(), "", "owner"]).unwrap(),
-                nostr::Tag::parse(["buzz:workflow", "true"]).unwrap(),
+                nostr::Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"]).unwrap(),
                 nostr::Tag::public_key(agent),
             ];
             if mention_owner {

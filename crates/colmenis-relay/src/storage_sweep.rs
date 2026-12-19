@@ -11,24 +11,24 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use tokio::sync::Mutex;
 
-use buzz_db::Db;
-use buzz_media::BucketSnapshot;
+use colmenis_db::Db;
+use colmenis_media::BucketSnapshot;
 
 /// Storage metrics are read from PostgreSQL unless explicitly disabled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageMetricsMode {
-    /// Read the newest completed snapshot persisted by `buzz-admin`.
+    /// Read the newest completed snapshot persisted by `colmenis-admin`.
     Snapshot,
     /// Neither read snapshots nor emit storage-family metrics.
     Disabled,
 }
 
 impl StorageMetricsMode {
-    /// Read `BUZZ_STORAGE_METRICS`. Unset enables the database reader.
+    /// Read `COLMENIS_STORAGE_METRICS`. Unset enables the database reader.
     /// Legacy `inline`/`on` values also select the reader so existing charts
     /// need no coordinated mode change. `off` and unknown values disable it.
     pub fn from_env() -> Self {
-        let value = std::env::var("BUZZ_STORAGE_METRICS").ok();
+        let value = std::env::var("COLMENIS_STORAGE_METRICS").ok();
         parse_storage_metrics_mode(value.as_deref())
     }
 }
@@ -37,14 +37,14 @@ fn parse_storage_metrics_mode(value: Option<&str>) -> StorageMetricsMode {
     match value.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
         Some("off") => StorageMetricsMode::Disabled,
         Some("inline") => {
-            tracing::warn!("BUZZ_STORAGE_METRICS=inline now reads worker snapshots; relay S3 sweeps are retired");
+            tracing::warn!("COLMENIS_STORAGE_METRICS=inline now reads worker snapshots; relay S3 sweeps are retired");
             StorageMetricsMode::Snapshot
         }
         Some("snapshot" | "external" | "on") | None => StorageMetricsMode::Snapshot,
         Some(other) => {
             tracing::error!(
                 value = other,
-                "invalid BUZZ_STORAGE_METRICS value; storage metrics disabled"
+                "invalid COLMENIS_STORAGE_METRICS value; storage metrics disabled"
             );
             StorageMetricsMode::Disabled
         }
@@ -145,7 +145,7 @@ async fn emit_storage_metrics(state: &Mutex<StorageSweepState>) {
     let Some(load_ok) = state.persisted_load_ok else {
         return;
     };
-    metrics::gauge!("buzz_storage_snapshot_load_ok").set(if load_ok { 1.0 } else { 0.0 });
+    metrics::gauge!("colmenis_storage_snapshot_load_ok").set(if load_ok { 1.0 } else { 0.0 });
     emit_cached_storage_metrics(&state);
 }
 
@@ -157,28 +157,31 @@ fn emit_cached_storage_metrics(state: &StorageSweepState) {
         .signed_duration_since(cached.completed_at_wall)
         .to_std()
         .unwrap_or_default();
-    metrics::gauge!("buzz_storage_snapshot_age_seconds").set(age.as_secs_f64());
-    metrics::gauge!("buzz_storage_snapshot_duration_seconds").set(cached.duration.as_secs_f64());
+    metrics::gauge!("colmenis_storage_snapshot_age_seconds").set(age.as_secs_f64());
+    metrics::gauge!("colmenis_storage_snapshot_duration_seconds")
+        .set(cached.duration.as_secs_f64());
 
     let snapshot = &cached.data;
-    metrics::gauge!("buzz_total_storage_bytes", "kind" => "physical")
+    metrics::gauge!("colmenis_total_storage_bytes", "kind" => "physical")
         .set(snapshot.physical_bytes as f64);
-    metrics::gauge!("buzz_total_storage_objects", "kind" => "physical")
+    metrics::gauge!("colmenis_total_storage_objects", "kind" => "physical")
         .set(snapshot.physical_objects as f64);
-    metrics::gauge!("buzz_total_storage_bytes", "kind" => "logical")
+    metrics::gauge!("colmenis_total_storage_bytes", "kind" => "logical")
         .set(snapshot.logical_bytes as f64);
-    metrics::gauge!("buzz_total_storage_objects", "kind" => "logical")
+    metrics::gauge!("colmenis_total_storage_objects", "kind" => "logical")
         .set(snapshot.logical_objects as f64);
 
-    metrics::gauge!("buzz_storage_orphan_blob_bytes").set(snapshot.orphan_blob_bytes as f64);
-    metrics::gauge!("buzz_storage_orphan_blobs").set(snapshot.orphan_blob_count as f64);
-    metrics::gauge!("buzz_storage_orphan_sidecars").set(snapshot.orphan_sidecar_count as f64);
-    metrics::gauge!("buzz_storage_multi_variant_shas").set(snapshot.multi_variant_shas as f64);
-    metrics::gauge!("buzz_storage_multi_variant_bytes").set(snapshot.multi_variant_bytes as f64);
-    metrics::gauge!("buzz_storage_unknown_key_bytes").set(snapshot.unknown_key_bytes as f64);
-    metrics::gauge!("buzz_storage_unknown_key_objects").set(snapshot.unknown_key_objects as f64);
-    metrics::gauge!("buzz_storage_snapshot_max_objects").set(cached.max_objects as f64);
-    metrics::gauge!("buzz_storage_snapshot_cap_utilization")
+    metrics::gauge!("colmenis_storage_orphan_blob_bytes").set(snapshot.orphan_blob_bytes as f64);
+    metrics::gauge!("colmenis_storage_orphan_blobs").set(snapshot.orphan_blob_count as f64);
+    metrics::gauge!("colmenis_storage_orphan_sidecars").set(snapshot.orphan_sidecar_count as f64);
+    metrics::gauge!("colmenis_storage_multi_variant_shas").set(snapshot.multi_variant_shas as f64);
+    metrics::gauge!("colmenis_storage_multi_variant_bytes")
+        .set(snapshot.multi_variant_bytes as f64);
+    metrics::gauge!("colmenis_storage_unknown_key_bytes").set(snapshot.unknown_key_bytes as f64);
+    metrics::gauge!("colmenis_storage_unknown_key_objects")
+        .set(snapshot.unknown_key_objects as f64);
+    metrics::gauge!("colmenis_storage_snapshot_max_objects").set(cached.max_objects as f64);
+    metrics::gauge!("colmenis_storage_snapshot_cap_utilization")
         .set(snapshot.physical_objects as f64 / cached.max_objects as f64);
 }
 
@@ -191,7 +194,7 @@ mod tests {
 
     use std::collections::HashMap;
 
-    use buzz_media::CommunityStorage;
+    use colmenis_media::CommunityStorage;
     use metrics_util::debugging::{DebugValue, DebuggingRecorder};
     use uuid::Uuid;
 
@@ -296,7 +299,7 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(
             gauge_snapshot(&recorder),
-            HashMap::from([("buzz_storage_snapshot_load_ok".into(), 0.0)])
+            HashMap::from([("colmenis_storage_snapshot_load_ok".into(), 0.0)])
         );
     }
 
@@ -317,28 +320,28 @@ mod tests {
             futures::executor::block_on(emit_storage_metrics(&state));
         });
         let values = gauge_snapshot(&recorder);
-        assert_eq!(values.get("buzz_storage_snapshot_load_ok"), Some(&1.0));
+        assert_eq!(values.get("colmenis_storage_snapshot_load_ok"), Some(&1.0));
         assert_eq!(
-            values.get("buzz_storage_snapshot_duration_seconds"),
+            values.get("colmenis_storage_snapshot_duration_seconds"),
             Some(&12.0)
         );
         assert_eq!(
-            values.get("buzz_storage_snapshot_max_objects"),
+            values.get("colmenis_storage_snapshot_max_objects"),
             Some(&100.0)
         );
         assert_eq!(
-            values.get("buzz_storage_snapshot_cap_utilization"),
+            values.get("colmenis_storage_snapshot_cap_utilization"),
             Some(&0.25)
         );
-        assert!(values["buzz_storage_snapshot_age_seconds"] >= 30.0);
+        assert!(values["colmenis_storage_snapshot_age_seconds"] >= 30.0);
         // Per-community storage is never attributed in relay metrics.
-        assert!(!values.contains_key("buzz_community_storage_bytes"));
-        assert!(!values.contains_key("buzz_community_storage_objects"));
-        assert!(!values.contains_key("buzz_storage_unmapped_community_bytes"));
-        assert!(!values.contains_key("buzz_storage_sweep_ok"));
-        assert!(!values.contains_key("buzz_storage_sweep_failures"));
-        assert!(!values.contains_key("buzz_storage_sweep_duration_seconds"));
-        assert!(!values.contains_key("buzz_storage_sweep_age_seconds"));
+        assert!(!values.contains_key("colmenis_community_storage_bytes"));
+        assert!(!values.contains_key("colmenis_community_storage_objects"));
+        assert!(!values.contains_key("colmenis_storage_unmapped_community_bytes"));
+        assert!(!values.contains_key("colmenis_storage_sweep_ok"));
+        assert!(!values.contains_key("colmenis_storage_sweep_failures"));
+        assert!(!values.contains_key("colmenis_storage_sweep_duration_seconds"));
+        assert!(!values.contains_key("colmenis_storage_sweep_age_seconds"));
     }
 
     #[tokio::test]
@@ -360,11 +363,11 @@ mod tests {
         });
 
         let values = gauge_snapshot(&recorder);
-        assert_eq!(values.get("buzz_storage_snapshot_load_ok"), Some(&1.0));
-        assert_eq!(values.get("buzz_total_storage_bytes"), Some(&200.0));
-        assert!(values["buzz_storage_snapshot_age_seconds"] >= 48.0 * 60.0 * 60.0);
-        assert!(!values.contains_key("buzz_storage_sweep_ok"));
-        assert!(!values.contains_key("buzz_storage_sweep_failures"));
+        assert_eq!(values.get("colmenis_storage_snapshot_load_ok"), Some(&1.0));
+        assert_eq!(values.get("colmenis_total_storage_bytes"), Some(&200.0));
+        assert!(values["colmenis_storage_snapshot_age_seconds"] >= 48.0 * 60.0 * 60.0);
+        assert!(!values.contains_key("colmenis_storage_sweep_ok"));
+        assert!(!values.contains_key("colmenis_storage_sweep_failures"));
     }
 
     #[tokio::test]
@@ -387,10 +390,10 @@ mod tests {
         });
 
         let values = gauge_snapshot(&recorder);
-        assert_eq!(values.get("buzz_storage_snapshot_load_ok"), Some(&0.0));
-        assert_eq!(values.get("buzz_total_storage_bytes"), Some(&300.0));
-        assert!(values["buzz_storage_snapshot_age_seconds"] >= 5.0 * 60.0);
-        assert!(!values.contains_key("buzz_storage_sweep_ok"));
-        assert!(!values.contains_key("buzz_storage_sweep_failures"));
+        assert_eq!(values.get("colmenis_storage_snapshot_load_ok"), Some(&0.0));
+        assert_eq!(values.get("colmenis_total_storage_bytes"), Some(&300.0));
+        assert!(values["colmenis_storage_snapshot_age_seconds"] >= 5.0 * 60.0);
+        assert!(!values.contains_key("colmenis_storage_sweep_ok"));
+        assert!(!values.contains_key("colmenis_storage_sweep_failures"));
     }
 }

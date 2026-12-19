@@ -1,5 +1,5 @@
-use buzz_auth::{LimitType, RateLimiter};
-use buzz_core::TenantContext;
+use colmenis_auth::{LimitType, RateLimiter};
+use colmenis_core::TenantContext;
 use nostr::PublicKey;
 
 // Desktop startup establishes several independent live subscriptions at once.
@@ -49,8 +49,8 @@ mod tests {
     use std::net::IpAddr;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use buzz_auth::{AuthError, RateLimitResult, RateLimiter};
-    use buzz_core::CommunityId;
+    use colmenis_auth::{AuthError, RateLimitResult, RateLimiter};
+    use colmenis_core::CommunityId;
     use nostr::Keys;
     use uuid::Uuid;
 

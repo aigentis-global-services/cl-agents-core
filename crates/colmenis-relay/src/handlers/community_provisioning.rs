@@ -18,7 +18,7 @@
 //! ## Request shape
 //!
 //! ```json
-//! { "host": "acme.communities.buzz.xyz", "initial_owner_pubkey": "<hex>" }
+//! { "host": "acme.communities.colmenis.example", "initial_owner_pubkey": "<hex>" }
 //! ```
 //!
 //! `initial_owner_pubkey` is optional. Existing-community convergence may
@@ -30,7 +30,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use tracing::info;
 
-use buzz_core::tenant::{normalize_host, TenantContext, MAX_HOST_LEN};
+use colmenis_core::tenant::{normalize_host, TenantContext, MAX_HOST_LEN};
 use url::{Host, Url};
 
 use crate::state::AppState;
@@ -208,9 +208,9 @@ pub(crate) fn normalize_candidate_host(host: &str) -> Result<String, String> {
 /// subscribers. The list is already stored, so this is best-effort.
 async fn fan_out_membership_snapshot(
     state: &Arc<AppState>,
-    community: buzz_core::CommunityId,
+    community: colmenis_core::CommunityId,
     host: &str,
-    snapshot: Option<buzz_core::StoredEvent>,
+    snapshot: Option<colmenis_core::StoredEvent>,
 ) {
     let tenant = TenantContext::resolved(community, host);
     crate::handlers::side_effects::fan_out_nip43_membership_list(&tenant, state, snapshot).await;
@@ -289,7 +289,7 @@ pub async fn provision_community(
             return Err("community_creation_disabled".to_string());
         }
         if nip_fi_policy.is_some_and(|policy| policy.is_reserved(&request.host)) {
-            return Err(buzz_auth::BindRefusal::ReservedHost.to_string());
+            return Err(colmenis_auth::BindRefusal::ReservedHost.to_string());
         }
         let owner_hex = initial_owner.as_deref().ok_or_else(|| {
             "initial_owner_pubkey is required when create_only is true".to_string()
@@ -305,15 +305,17 @@ pub async fn provision_community(
             )
             .await
             .map_err(|e| match e {
-                buzz_db::DbError::NipFiBindingRequired => format!("nip_fi_binding_required: {e}"),
+                colmenis_db::DbError::NipFiBindingRequired => {
+                    format!("nip_fi_binding_required: {e}")
+                }
                 _ => format!("failed to create community: {e}"),
             })?;
         let record = match write.outcome {
-            buzz_db::CreateCommunityWithOwnerResult::Created(record) => record,
-            buzz_db::CreateCommunityWithOwnerResult::HostExists => {
+            colmenis_db::CreateCommunityWithOwnerResult::Created(record) => record,
+            colmenis_db::CreateCommunityWithOwnerResult::HostExists => {
                 return Err("community already exists".to_string());
             }
-            buzz_db::CreateCommunityWithOwnerResult::LimitReached => {
+            colmenis_db::CreateCommunityWithOwnerResult::LimitReached => {
                 return Err("limit_reached: owner has reached the community limit".to_string());
             }
         };
@@ -378,13 +380,13 @@ pub async fn provision_community(
             .await
             .map_err(|e| format!("community provisioned but owner bootstrap failed: {e}"))?;
         match write.outcome {
-            buzz_db::relay_members::ProvisionOwnerResult::Applied => {}
-            buzz_db::relay_members::ProvisionOwnerResult::LifecycleConflict => {
+            colmenis_db::relay_members::ProvisionOwnerResult::Applied => {}
+            colmenis_db::relay_members::ProvisionOwnerResult::LifecycleConflict => {
                 return Err(
                     "owner_conflict: community must be active to rotate ownership".to_string(),
                 );
             }
-            buzz_db::relay_members::ProvisionOwnerResult::DeletionPending => {
+            colmenis_db::relay_members::ProvisionOwnerResult::DeletionPending => {
                 return Err("owner_conflict: community deletion is pending".to_string());
             }
         }
@@ -412,10 +414,10 @@ pub async fn provision_community(
 /// Startup: ensure the deployment community at `host`, bound only as the
 /// provisioning policy allows. `Ok(None)` when `host` is empty.
 pub async fn ensure_deployment_community(
-    db: &buzz_db::Db,
-    policy: Option<&buzz_auth::ProvisionBindingPolicy>,
+    db: &colmenis_db::Db,
+    policy: Option<&colmenis_auth::ProvisionBindingPolicy>,
     host: &str,
-) -> Result<Option<buzz_db::EnsuredCommunityRecord>, buzz_db::DbError> {
+) -> Result<Option<colmenis_db::EnsuredCommunityRecord>, colmenis_db::DbError> {
     if host.is_empty() {
         return Ok(None);
     }
@@ -431,20 +433,20 @@ pub enum ReservedHostsError {
     /// A reserved host holds an issuer binding.
     #[error(
         "reserved hosts hold NIP-FI issuer bindings (a command audience must never be a \
-         community audience): {0:?}; remove each with `buzz-admin nip-fi unbind --host <h> \
+         community audience): {0:?}; remove each with `colmenis-admin nip-fi unbind --host <h> \
          --issuer <i>`, or revert the command audience"
     )]
     Bound(Vec<String>),
     /// The check could not read the database.
     #[error("failed to check reserved NIP-FI hosts: {0}")]
-    Check(buzz_db::DbError),
+    Check(colmenis_db::DbError),
 }
 
 /// Refuse startup when a reserved host (a NIP-FI command audience) holds an
 /// issuer binding. An unbound reserved community row is valid.
 pub async fn verify_reserved_hosts_unbound(
-    db: &buzz_db::Db,
-    policy: &buzz_auth::ProvisionBindingPolicy,
+    db: &colmenis_db::Db,
+    policy: &colmenis_auth::ProvisionBindingPolicy,
 ) -> Result<(), ReservedHostsError> {
     let bound = db
         .nip_fi_bound_hosts(&policy.reserved_hosts())
@@ -475,7 +477,7 @@ mod tests {
 
     #[test]
     fn host_valid_bare_domain() {
-        assert!(validate_host("acme.communities.buzz.xyz").is_ok());
+        assert!(validate_host("acme.communities.colmenis.example").is_ok());
     }
 
     #[test]

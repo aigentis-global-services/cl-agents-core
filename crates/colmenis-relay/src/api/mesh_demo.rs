@@ -1,13 +1,13 @@
 //! `POST /_mesh/demo/echo` — testbed-only join-side ingress for the mesh
 //! reliable-stream smoke.
 //!
-//! This is the *client leg* of the `BUZZ_MESH_DEMO_ECHO` evidence run: the
+//! This is the *client leg* of the `COLMENIS_MESH_DEMO_ECHO` evidence run: the
 //! owner-side echo consumer (see `mesh_boot::run_demo_echo`) validates and
 //! echoes frames, but nothing in the product calls
 //! [`ReliableStreamRouter::join`] yet — so cross-pod evidence needs a way to
 //! drive a join from a chosen pod. This route is that way, and nothing more:
 //!
-//! - Gated on **both** `BUZZ_MESH_DEMO_ECHO=on` and mesh enabled; 404
+//! - Gated on **both** `COLMENIS_MESH_DEMO_ECHO=on` and mesh enabled; 404
 //!   otherwise (the same strictness as the owner-side consumer — the route
 //!   does not exist unless the operator opted the deployment into the demo).
 //! - `Owned` result: this pod acquired the fenced lease. No renewer is
@@ -27,7 +27,7 @@ use std::time::Duration;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Json, Response};
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
@@ -37,7 +37,7 @@ use crate::tunnel::directory::SessionDirectory;
 use crate::tunnel::reliable::{
     ReliableFrame, ReliableJoin, ReliableStreamError, ReliableStreamRouter,
 };
-use buzz_relay_mesh::RelayPeerTransport;
+use colmenis_relay_mesh::RelayPeerTransport;
 
 /// How long the forwarded leg waits for the owner's echo before failing the
 /// smoke. Generous relative to an intra-cluster RTT; small enough that a
@@ -149,8 +149,8 @@ mod tests {
     use std::time::Duration;
 
     use axum::body::to_bytes;
-    use buzz_relay_mesh::endpoint::MeshEndpoint;
-    use buzz_relay_mesh::{
+    use colmenis_relay_mesh::endpoint::MeshEndpoint;
+    use colmenis_relay_mesh::{
         InboundHandler, MeshDatagram, MeshError, MeshStream, MeshStreamFrame, RuntimeId,
         StreamHello,
     };
@@ -159,9 +159,9 @@ mod tests {
     use super::*;
     use crate::tunnel::directory::SessionDirectory;
 
-    fn pool() -> buzz_pubsub::RedisConnection {
+    fn pool() -> colmenis_pubsub::RedisConnection {
         let url = std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".into());
-        buzz_pubsub::redis_connection(&url).expect("create redis pool")
+        colmenis_pubsub::redis_connection(&url).expect("create redis pool")
     }
 
     async fn redis_directory_if_available() -> Option<SessionDirectory> {
@@ -198,7 +198,7 @@ mod tests {
     }
 
     struct DirectTransport {
-        peer: buzz_relay_mesh::peer::MeshPeer,
+        peer: colmenis_relay_mesh::peer::MeshPeer,
     }
 
     impl RelayPeerTransport for DirectTransport {

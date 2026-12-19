@@ -1,9 +1,9 @@
 //! NIP-AR lifecycle entry point.
 use super::ingest::{IngestAuth, IngestError, IngestResult};
 use crate::state::AppState;
-use buzz_core::artifact::ArtifactOp;
-use buzz_core::{StoredEvent, TenantContext};
-use buzz_db::artifact::ArtifactOutcome;
+use colmenis_core::artifact::ArtifactOp;
+use colmenis_core::{StoredEvent, TenantContext};
+use colmenis_db::artifact::ArtifactOutcome;
 use nostr::Event;
 use std::sync::Arc;
 
@@ -15,7 +15,7 @@ pub(crate) async fn accept(
     event: &Event,
     auth: &IngestAuth,
 ) -> Result<IngestResult, IngestError> {
-    let env = buzz_core::artifact::validate(event)
+    let env = colmenis_core::artifact::validate(event)
         .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?;
     verify_revision_auth(event)?;
     let source = if env.op == ArtifactOp::Move {
@@ -69,7 +69,10 @@ pub(crate) async fn accept(
 }
 
 fn head_unavailable() -> IngestError {
-    IngestError::CanvasConflict(format!("conflict: {}", buzz_db::artifact::HEAD_UNAVAILABLE))
+    IngestError::CanvasConflict(format!(
+        "conflict: {}",
+        colmenis_db::artifact::HEAD_UNAVAILABLE
+    ))
 }
 
 /// Live delivery only; unlike kind 9 there are no audit, workflow, or thread
@@ -81,7 +84,7 @@ async fn publish(state: &Arc<AppState>, tenant: &TenantContext, stored: &StoredE
     super::artifact_sync::publish_reliably(
         state,
         tenant,
-        buzz_pubsub::EventTopic::Channel(channel),
+        colmenis_pubsub::EventTopic::Channel(channel),
         stored,
     )
     .await;
@@ -92,7 +95,7 @@ fn verify_revision_auth(event: &Event) -> Result<(), IngestError> {
     for tag in event.tags.iter().filter(|t| t.as_slice()[0] == "auth") {
         let json = serde_json::to_string(tag.as_slice())
             .map_err(|e| IngestError::Internal(e.to_string()))?;
-        buzz_sdk::nip_oa::verify_auth_tag_for_auth_event(
+        colmenis_sdk::nip_oa::verify_auth_tag_for_auth_event(
             &json,
             &event.pubkey,
             event.created_at.as_secs(),
@@ -129,9 +132,10 @@ mod tests {
             ("kind=45010&kind=9", false),
             ("created_at<1", false),
         ] {
-            let json = buzz_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), conditions)
-                .unwrap();
-            let tag = buzz_sdk::nip_oa::parse_auth_tag(&json).unwrap();
+            let json =
+                colmenis_sdk::nip_oa::compute_auth_tag(&owner, &agent.public_key(), conditions)
+                    .unwrap();
+            let tag = colmenis_sdk::nip_oa::parse_auth_tag(&json).unwrap();
             let event = EventBuilder::new(Kind::Custom(45010), "")
                 .tags([tag])
                 .sign_with_keys(&agent)

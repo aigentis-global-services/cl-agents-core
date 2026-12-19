@@ -203,7 +203,7 @@ async fn reports(
     method: Method,
     headers: HeaderMap,
     Query(query): Query<ReportQuery>,
-) -> Result<Json<Vec<buzz_db::admin_moderation::AdminReport>>, ApiError> {
+) -> Result<Json<Vec<colmenis_db::admin_moderation::AdminReport>>, ApiError> {
     authorize_read(&state, &slot, &headers, &method, &uri).await?;
     validate(
         query.status.as_deref(),
@@ -248,7 +248,7 @@ async fn report_detail(
     method: Method,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> Result<Json<buzz_db::admin_moderation::AdminReportDetail>, ApiError> {
+) -> Result<Json<colmenis_db::admin_moderation::AdminReportDetail>, ApiError> {
     authorize_read(&state, &slot, &headers, &method, &uri).await?;
     state
         .db
@@ -311,7 +311,7 @@ async fn feedback_detail(
     method: Method,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> Result<Json<buzz_db::admin_moderation::AdminFeedback>, ApiError> {
+) -> Result<Json<colmenis_db::admin_moderation::AdminFeedback>, ApiError> {
     authorize_read(&state, &slot, &headers, &method, &uri).await?;
     state
         .db
@@ -349,7 +349,7 @@ async fn serve_feedback_attachment_checked(
     headers: &HeaderMap,
     id: Uuid,
     sha256: &str,
-) -> Result<(Response, buzz_core::tenant::CommunityId), ApiError> {
+) -> Result<(Response, colmenis_core::tenant::CommunityId), ApiError> {
     if !is_sha256(sha256) {
         return Err(ApiError::not_found());
     }
@@ -392,7 +392,7 @@ async fn serve_feedback_attachment_checked(
     let response = crate::api::media::serve_feedback_attachment(state, &tenant, sha256, headers)
         .await
         .map_err(|error| match error {
-            buzz_media::MediaError::NotFound => ApiError::not_found(),
+            colmenis_media::MediaError::NotFound => ApiError::not_found(),
             _ => ApiError::internal(),
         })?;
     Ok((response, tenant.community()))
@@ -694,7 +694,7 @@ async fn reopen_report(
     Path(report_id): Path<Uuid>,
     body_bytes: Bytes,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    use buzz_db::relay_admin_actions::ReopenResult;
+    use colmenis_db::relay_admin_actions::ReopenResult;
 
     let principal = authorize_write(&state, &slot, &headers, &method, &uri, Some(&body_bytes))
         .await?
@@ -817,7 +817,7 @@ async fn cancel_report(
         .get_admin_action(body.action_id)
         .await?
         .ok_or_else(ApiError::internal)?;
-    let dto = buzz_db::admin_moderation::AdminActionDto::from_record(&record);
+    let dto = colmenis_db::admin_moderation::AdminActionDto::from_record(&record);
 
     Ok(axum::http::Response::builder()
         .status(200)
@@ -1016,7 +1016,7 @@ async fn upsert_operator(
         )
         .await
         .map_err(|error| match error {
-            buzz_db::DbError::LastOperator => ApiError::conflict(
+            colmenis_db::DbError::LastOperator => ApiError::conflict(
                 "operation would remove the last relay operator — add a replacement operator first",
             ),
             _ => ApiError::internal(),
@@ -1073,7 +1073,7 @@ async fn delete_operator(
         )
         .await
         .map_err(|error| match error {
-            buzz_db::DbError::LastOperator => ApiError::conflict(
+            colmenis_db::DbError::LastOperator => ApiError::conflict(
                 "operation would remove the last relay operator — add a replacement operator first",
             ),
             _ => ApiError::internal(),
@@ -1109,8 +1109,8 @@ struct MemberRestrictionRecord {
     updated_at: DateTime<Utc>,
 }
 
-impl From<buzz_db::moderation::BanRecord> for MemberRestrictionRecord {
-    fn from(r: buzz_db::moderation::BanRecord) -> Self {
+impl From<colmenis_db::moderation::BanRecord> for MemberRestrictionRecord {
+    fn from(r: colmenis_db::moderation::BanRecord) -> Self {
         Self {
             pubkey: hex::encode(&r.pubkey),
             banned: r.banned,
@@ -1191,14 +1191,14 @@ struct CommunityQuery {
 async fn community_for_host(
     state: &crate::state::AppState,
     host: &str,
-) -> Result<buzz_core::CommunityId, ApiError> {
+) -> Result<colmenis_core::CommunityId, ApiError> {
     Ok(tenant_for_host(state, host).await?.community())
 }
 
 async fn tenant_for_host(
     state: &crate::state::AppState,
     host: &str,
-) -> Result<buzz_core::TenantContext, ApiError> {
+) -> Result<colmenis_core::TenantContext, ApiError> {
     match crate::tenant::bind_community(state, host).await {
         Ok(tenant) => Ok(tenant),
         Err(crate::tenant::BindError::UnmappedHost) => Err(ApiError::bad_request(
@@ -1448,8 +1448,8 @@ fn attachment_url_matches(url: &str, community_host: &str, sha256: &str) -> bool
         return false;
     };
     matches!(url.scheme(), "http" | "https")
-        && buzz_core::tenant::normalize_host(&authority)
-            == buzz_core::tenant::normalize_host(community_host)
+        && colmenis_core::tenant::normalize_host(&authority)
+            == colmenis_core::tenant::normalize_host(community_host)
         && url_hash == sha256
         && crate::api::media::is_safe_ext(extension)
         && url.query().is_none()
@@ -1509,8 +1509,9 @@ mod postgres_tests {
     use uuid::Uuid;
 
     fn database_url() -> String {
-        std::env::var("BUZZ_TEST_DATABASE_URL").unwrap_or_else(|_| {
-            "postgres://buzz:buzz_dev@localhost:5432/buzz".to_string() // sadscan:disable np.postgres.1 -- local test-only credentials
+        std::env::var("COLMENIS_TEST_DATABASE_URL").unwrap_or_else(|_| {
+            "postgres://colmenis:colmenis_dev@localhost:5432/colmenis".to_string()
+            // sadscan:disable np.postgres.1 -- local test-only credentials
         })
     }
 
@@ -1542,21 +1543,22 @@ mod postgres_tests {
             web_dir: None,
         });
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -1817,7 +1819,7 @@ mod postgres_tests {
                     .put(&format!("{sha256}.txt"), &bytes, "text/plain")
                     .await
                     .expect("put blob");
-                let meta = buzz_media::BlobMeta {
+                let meta = colmenis_media::BlobMeta {
                     dim: String::new(),
                     blurhash: String::new(),
                     thumb_url: String::new(),
@@ -2120,7 +2122,7 @@ mod postgres_tests {
     fn restriction_record_converts_ban_record_pubkeys_to_hex() {
         // Pure unit test: BanRecord → MemberRestrictionRecord hex encodes the
         // Vec<u8> pubkeys. No database or state needed.
-        let record = buzz_db::moderation::BanRecord {
+        let record = colmenis_db::moderation::BanRecord {
             pubkey: vec![0xAB; 32],
             banned: true,
             ban_expires_at: None,
@@ -2208,7 +2210,7 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&database_url())
             .await
             .expect("connect test database");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
 
         // Create an isolated community so the test doesn't clash with other rows.
         let community_uuid = Uuid::new_v4();
@@ -2246,7 +2248,7 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&database_url())
             .await
             .expect("connect test database");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
 
         let community_uuid = Uuid::new_v4();
         let host = format!("untimeout-test-{}.example", community_uuid.simple());
@@ -2294,21 +2296,22 @@ mod postgres_tests {
             auth: crate::config::AdminAuth::Nip98,
             web_dir: None,
         });
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -2331,7 +2334,7 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&database_url())
             .await
             .expect("connect test database");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
 
         let community_uuid = Uuid::new_v4();
         let host = format!("list-restrictions-{}.example", community_uuid.simple());
@@ -2489,7 +2492,7 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&database_url())
             .await
             .expect("connect test database");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
 
         let community_uuid = Uuid::new_v4();
         let host = format!("list-restrict-pg-{}.example", community_uuid.simple());
@@ -2702,7 +2705,7 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&database_url())
             .await
             .expect("connect test database");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
 
         let community_uuid = Uuid::new_v4();
         let host = format!("unban-success-{}.example", community_uuid.simple());
@@ -2751,7 +2754,7 @@ mod postgres_tests {
             (other_community, target_pubkey.clone()),
         ];
         for key in cached_keys.clone() {
-            state.seed_restriction(key, buzz_db::moderation::RestrictionState::default());
+            state.seed_restriction(key, colmenis_db::moderation::RestrictionState::default());
         }
         let target_hex = hex::encode(&target_pubkey);
         let path = format!("/members/{target_hex}/ban?communityHost={host}");
@@ -2840,7 +2843,7 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&database_url())
             .await
             .expect("connect test database");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
 
         let community_uuid = Uuid::new_v4();
         let host = format!("untimeout-success-{}.example", community_uuid.simple());
@@ -2894,7 +2897,7 @@ mod postgres_tests {
             (other_community, target_pubkey.clone()),
         ];
         for key in cached_keys.clone() {
-            state.seed_restriction(key, buzz_db::moderation::RestrictionState::default());
+            state.seed_restriction(key, colmenis_db::moderation::RestrictionState::default());
         }
         let target_hex = hex::encode(&target_pubkey);
         let path = format!("/members/{target_hex}/timeout?communityHost={host}");
@@ -2991,7 +2994,7 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&database_url())
             .await
             .expect("connect test database");
-        let db = buzz_db::Db::from_pool(pool.clone());
+        let db = colmenis_db::Db::from_pool(pool.clone());
 
         let community_uuid = Uuid::new_v4();
         let host = format!("unban-expired-{}.example", community_uuid.simple());
@@ -3054,14 +3057,18 @@ mod postgres_tests {
     /// Used in NIP-98 tests that don't specifically test replay protection.
     struct AlwaysFreshReplayGuard;
 
-    impl buzz_auth::Nip98ReplayGuard for AlwaysFreshReplayGuard {
+    impl colmenis_auth::Nip98ReplayGuard for AlwaysFreshReplayGuard {
         fn try_mark_in_scope<'a>(
             &'a self,
             _scope: &'a str,
             _event_id: &'a nostr::EventId,
             _ttl_secs: u64,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>> + Send + 'a>,
+            Box<
+                dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
+                    + Send
+                    + 'a,
+            >,
         > {
             Box::pin(async { Ok(true) })
         }
@@ -3087,14 +3094,18 @@ mod postgres_tests {
         }
     }
 
-    impl buzz_auth::Nip98ReplayGuard for TrackingReplayGuard {
+    impl colmenis_auth::Nip98ReplayGuard for TrackingReplayGuard {
         fn try_mark_in_scope<'a>(
             &'a self,
             _scope: &'a str,
             event_id: &'a nostr::EventId,
             _ttl_secs: u64,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<bool, buzz_auth::AuthError>> + Send + 'a>,
+            Box<
+                dyn std::future::Future<Output = Result<bool, colmenis_auth::AuthError>>
+                    + Send
+                    + 'a,
+            >,
         > {
             let bytes = event_id.to_bytes();
             let is_fresh = self.seen.lock().unwrap().insert(bytes);
@@ -3110,7 +3121,7 @@ mod postgres_tests {
 
     async fn nip98_state_with_replay(
         pubkeys: Vec<String>,
-        replay: Arc<dyn buzz_auth::Nip98ReplayGuard>,
+        replay: Arc<dyn colmenis_auth::Nip98ReplayGuard>,
     ) -> Arc<crate::state::AppState> {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
         config.require_relay_membership = false;
@@ -3128,21 +3139,22 @@ mod postgres_tests {
             web_dir: None,
         });
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -3620,21 +3632,22 @@ mod postgres_tests {
             web_dir: None,
         });
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _) = crate::state::AppState::new(
             config,
             db,
@@ -3696,21 +3709,22 @@ mod postgres_tests {
         let pool = sqlx::PgPool::connect(&database_url())
             .await
             .expect("connect to test DB");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -3821,21 +3835,22 @@ mod postgres_tests {
         });
         drop(state); // not used
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _) = crate::state::AppState::new(
             config,
             db,
@@ -3972,7 +3987,7 @@ mod postgres_tests {
     // rejected with 401 on the relay admin path, not silently accepted via
     // `.find()`'s first-match. These exercise the shared verifier through
     // `authorize()`/`authorize_nip98`, covering the production seam Kalvin's
-    // agents probed live — not just the `buzz-auth` unit layer.
+    // agents probed live — not just the `colmenis-auth` unit layer.
 
     #[tokio::test]
     async fn nip98_mode_rejects_duplicate_u_tag() {
@@ -4288,21 +4303,22 @@ mod postgres_tests {
             web_dir: None,
         });
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _) = crate::state::AppState::new(
             config,
             db,
@@ -4359,21 +4375,22 @@ mod postgres_tests {
             web_dir: None,
         });
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _) = crate::state::AppState::new(
             config,
             db,
@@ -4427,21 +4444,22 @@ mod postgres_tests {
             web_dir: None,
         });
         let pool = sqlx::PgPool::connect_lazy(&config.database_url).expect("lazy pg pool");
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (mut state, _) = crate::state::AppState::new(
             config,
             db,
@@ -4667,15 +4685,15 @@ mod postgres_tests {
     // full enforcement state machine including racing moderators, retry
     // idempotency, and community 9044 vs processing report.
     //
-    // They delegate to the DB-layer tests in buzz_db::relay_admin_actions::tests
+    // They delegate to the DB-layer tests in colmenis_db::relay_admin_actions::tests
     // which directly exercise the state machine functions, proving the contracts
     // Paul's dispatch requires without needing the full HTTP stack.
 
     #[tokio::test]
     #[ignore = "requires Postgres — racing moderators, exactly one claim"]
     async fn racing_moderators_one_succeeds_one_gets_409() {
-        // Covered by buzz_db relay_admin_actions::tests::racing_moderators_exactly_one_claim_one_conflict
-        // Run: cargo test -p buzz-db relay_admin_actions::tests::racing -- --ignored
+        // Covered by colmenis_db relay_admin_actions::tests::racing_moderators_exactly_one_claim_one_conflict
+        // Run: cargo test -p colmenis-db relay_admin_actions::tests::racing -- --ignored
         //
         // Two concurrent POST /reports/{id}/resolve with different request_ids
         // against the same open report. Exactly one must succeed (200) and one
@@ -4724,7 +4742,7 @@ mod postgres_tests {
 
         let actor = vec![2u8; 32];
         let target = vec![1u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let req_a = uuid::Uuid::new_v4();
         let req_b = uuid::Uuid::new_v4();
 
@@ -4732,7 +4750,7 @@ mod postgres_tests {
                      pool: sqlx::PgPool,
                      actor: Vec<u8>,
                      target: Vec<u8>| async move {
-            buzz_db::relay_admin_actions::claim_report(
+            colmenis_db::relay_admin_actions::claim_report(
                 &pool,
                 cid,
                 report_id,
@@ -4760,11 +4778,11 @@ mod postgres_tests {
         let outcomes = [&ra, &rb];
         let claimed_count = outcomes
             .iter()
-            .filter(|r| matches!(r, buzz_db::relay_admin_actions::ClaimResult::Claimed(_)))
+            .filter(|r| matches!(r, colmenis_db::relay_admin_actions::ClaimResult::Claimed(_)))
             .count();
         let conflict_count = outcomes
             .iter()
-            .filter(|r| matches!(r, buzz_db::relay_admin_actions::ClaimResult::NotOpen(_)))
+            .filter(|r| matches!(r, colmenis_db::relay_admin_actions::ClaimResult::NotOpen(_)))
             .count();
         assert_eq!(claimed_count, 1, "exactly one claim must succeed");
         assert_eq!(conflict_count, 1, "exactly one must be rejected");
@@ -4823,10 +4841,10 @@ mod postgres_tests {
 
         let actor = vec![2u8; 32];
         let target = vec![1u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let request_id = uuid::Uuid::new_v4();
 
-        let first = buzz_db::relay_admin_actions::claim_report(
+        let first = colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -4845,11 +4863,11 @@ mod postgres_tests {
         .await
         .expect("first claim");
         let first_id = match first {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
-        let second = buzz_db::relay_admin_actions::claim_report(
+        let second = colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -4868,7 +4886,7 @@ mod postgres_tests {
         .await
         .expect("second claim");
         let second_id = match second {
-            buzz_db::relay_admin_actions::ClaimResult::AlreadyClaimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::AlreadyClaimed(a) => a.id,
             other => panic!("expected AlreadyClaimed, got {other:?}"),
         };
 
@@ -4926,10 +4944,10 @@ mod postgres_tests {
 
         let actor = vec![2u8; 32];
         let target = vec![1u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // HTTP enforcement claim moves report to 'processing'.
-        let _ = buzz_db::relay_admin_actions::claim_report(
+        let _ = colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -4949,7 +4967,7 @@ mod postgres_tests {
         .expect("enforcement claim");
 
         // Community 9044 (decision-only) against the now-processing report must fail.
-        let result = buzz_db::relay_admin_actions::resolve_report_decision_atomic(
+        let result = colmenis_db::relay_admin_actions::resolve_report_decision_atomic(
             &pool,
             cid,
             report_id,
@@ -5023,9 +5041,9 @@ mod postgres_tests {
 
         let actor = vec![2u8; 32];
         let target = vec![1u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -5044,18 +5062,18 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
-        let _ = buzz_db::relay_admin_actions::commit_mutation_step(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::commit_mutation_step(&pool, action_id)
             .await
             .expect("commit_mutation_step");
 
-        let cancelled = buzz_db::relay_admin_actions::cancel_action(
+        let cancelled = colmenis_db::relay_admin_actions::cancel_action(
             &pool,
             action_id,
             cid,
@@ -5795,10 +5813,10 @@ mod postgres_tests {
                 .fetch_one(&pool)
                 .await
                 .expect("community id");
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Claim → fail (pre-mutation) leaves a cancellable failed action.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -5817,24 +5835,27 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
         // pending → enforcing → failed (pre-mutation): the only cancellable state.
-        buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire_action_lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire_action_lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
         assert!(
-            buzz_db::relay_admin_actions::record_failure(&pool, action_id, lease_token, "boom")
+            colmenis_db::relay_admin_actions::record_failure(&pool, action_id, lease_token, "boom")
                 .await
                 .expect("record_failure"),
             "record_failure must update the row while the lease is held"
@@ -5918,12 +5939,12 @@ mod postgres_tests {
                 .fetch_one(&pool)
                 .await
                 .expect("community id");
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         let seed_failed_action = |report_id: Uuid| {
             let pool = pool.clone();
             async move {
-                let action_id = match buzz_db::relay_admin_actions::claim_report(
+                let action_id = match colmenis_db::relay_admin_actions::claim_report(
                     &pool,
                     cid,
                     report_id,
@@ -5942,14 +5963,14 @@ mod postgres_tests {
                 .await
                 .expect("claim")
                 {
-                    buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+                    colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
                     other => panic!("expected Claimed, got {other:?}"),
                 };
-                buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+                colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
                     .await
                     .expect("begin_enforcing");
                 let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-                let lease_token = match buzz_db::relay_admin_actions::acquire_action_lease(
+                let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
                     &pool,
                     action_id,
                     lease_until,
@@ -5957,12 +5978,17 @@ mod postgres_tests {
                 .await
                 .expect("acquire_action_lease")
                 {
-                    buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+                    colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
                     other => panic!("expected Acquired, got {other:?}"),
                 };
-                buzz_db::relay_admin_actions::record_failure(&pool, action_id, lease_token, "boom")
-                    .await
-                    .expect("record_failure");
+                colmenis_db::relay_admin_actions::record_failure(
+                    &pool,
+                    action_id,
+                    lease_token,
+                    "boom",
+                )
+                .await
+                .expect("record_failure");
                 action_id
             }
         };
@@ -6088,9 +6114,9 @@ mod postgres_tests {
 
         let actor = vec![2u8; 32];
         let target = vec![1u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -6109,19 +6135,19 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
-        let _ = buzz_db::relay_admin_actions::commit_mutation_step(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::commit_mutation_step(&pool, action_id)
             .await
             .expect("commit_mutation_step");
 
         // Simulate crash-before-finalization: re-load action.
-        let reloaded = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let reloaded = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("action exists");
@@ -6129,7 +6155,7 @@ mod postgres_tests {
         assert_eq!(reloaded.state, "enforcing");
 
         // Re-drive: finalize from persisted state (step_marker present → skip mutation).
-        let finalized = buzz_db::relay_admin_actions::finalize_success(
+        let finalized = colmenis_db::relay_admin_actions::finalize_success(
             &pool,
             action_id,
             cid,
@@ -6148,7 +6174,7 @@ mod postgres_tests {
         assert!(finalized, "re-drive must finalize to succeeded");
 
         // Second finalize call must be idempotent (CAS fails but action is succeeded).
-        let second_finalize = buzz_db::relay_admin_actions::finalize_success(
+        let second_finalize = colmenis_db::relay_admin_actions::finalize_success(
             &pool,
             action_id,
             cid,
@@ -6179,7 +6205,7 @@ mod postgres_tests {
         assert_eq!(status.as_deref(), Some("resolved"));
 
         // Outbox rows are written in the finalize_success transaction (success-gated delivery).
-        let outbox_rows = buzz_db::relay_admin_actions::list_pending_outbox(&pool, action_id)
+        let outbox_rows = colmenis_db::relay_admin_actions::list_pending_outbox(&pool, action_id)
             .await
             .expect("list outbox");
         // After finalization the outbox rows are still pending (worker hasn't run).
@@ -6227,21 +6253,22 @@ mod postgres_tests {
             auth: crate::config::AdminAuth::Disabled,
             web_dir: None,
         });
-        let db = buzz_db::Db::from_pool(pool.clone());
-        let redis_pool = buzz_pubsub::redis_connection(&config.redis_url).expect("redis pool");
+        let db = colmenis_db::Db::from_pool(pool.clone());
+        let redis_pool = colmenis_pubsub::redis_connection(&config.redis_url).expect("redis pool");
         let pubsub = Arc::new(
-            buzz_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
+            colmenis_pubsub::PubSubManager::new(&config.redis_url, redis_pool.clone())
                 .await
                 .expect("pubsub manager"),
         );
-        let audit = buzz_audit::AuditService::new(pool.clone());
-        let auth = buzz_auth::AuthService::new(config.auth.clone());
-        let search = buzz_search::SearchService::new(pool.clone());
-        let workflow_engine = Arc::new(buzz_workflow::WorkflowEngine::new(
+        let audit = colmenis_audit::AuditService::new(pool.clone());
+        let auth = colmenis_auth::AuthService::new(config.auth.clone());
+        let search = colmenis_search::SearchService::new(pool.clone());
+        let workflow_engine = Arc::new(colmenis_workflow::WorkflowEngine::new(
             db.clone(),
-            buzz_workflow::WorkflowConfig::default(),
+            colmenis_workflow::WorkflowConfig::default(),
         ));
-        let media_storage = buzz_media::MediaStorage::new(&config.media).expect("media storage");
+        let media_storage =
+            colmenis_media::MediaStorage::new(&config.media).expect("media storage");
         let (state, _audit_shutdown) = crate::state::AppState::new(
             config,
             db,
@@ -6307,9 +6334,9 @@ mod postgres_tests {
         .expect("insert report")
     }
 
-    fn e2e_tenant(community_id: uuid::Uuid, host: &str) -> buzz_core::tenant::TenantContext {
-        buzz_core::tenant::TenantContext::resolved(
-            buzz_core::CommunityId::from_uuid(community_id),
+    fn e2e_tenant(community_id: uuid::Uuid, host: &str) -> colmenis_core::tenant::TenantContext {
+        colmenis_core::tenant::TenantContext::resolved(
+            colmenis_core::CommunityId::from_uuid(community_id),
             host.to_string(),
         )
     }
@@ -6318,11 +6345,11 @@ mod postgres_tests {
         report_id: uuid::Uuid,
         community_id: uuid::Uuid,
         target: &[u8],
-    ) -> buzz_db::admin_moderation::AdminReportDetail {
+    ) -> colmenis_db::admin_moderation::AdminReportDetail {
         // Minimal AdminReportDetail sufficient to drive enforcement (ban action).
         // target_kind = "pubkey", target = hex of target bytes.
-        buzz_db::admin_moderation::AdminReportDetail {
-            report: buzz_db::admin_moderation::AdminReport {
+        colmenis_db::admin_moderation::AdminReportDetail {
+            report: colmenis_db::admin_moderation::AdminReport {
                 id: report_id,
                 community_id,
                 community_host: "e2e.example".to_string(),
@@ -6365,7 +6392,7 @@ mod postgres_tests {
                 .collect()
         };
         let actor = vec![5u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Create a channel and insert the target event into it.
         let channel_id = uuid::Uuid::new_v4();
@@ -6421,7 +6448,7 @@ mod postgres_tests {
 
         // Step 1: claim DELETE action, advance to enforcing, acquire lease,
         // atomically execute delete mutation + step_marker.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -6440,27 +6467,30 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
 
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
 
         // Execute the delete mutation + step_marker atomically (simulates normal
         // execution; crash happens before finalization below).
-        let committed = buzz_db::relay_admin_actions::execute_delete_with_marker(
+        let committed = colmenis_db::relay_admin_actions::execute_delete_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -6476,7 +6506,7 @@ mod postgres_tests {
         assert!(committed, "delete mutation+marker must commit");
 
         // Crash point: step_marker is set but action not yet finalized.
-        let rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("action exists");
@@ -6505,7 +6535,7 @@ mod postgres_tests {
             .await
             .expect("expire lease");
 
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-crash-worker",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -6524,7 +6554,7 @@ mod postgres_tests {
         crate::handlers::admin_action_worker::recover_one(&state, claim).await;
 
         // Verify: action succeeded, report resolved, tombstone + reporter_notice created.
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action after recover_one")
             .expect("action still exists");
@@ -6566,7 +6596,7 @@ mod postgres_tests {
         // Idempotent re-drive: a second recover_one must not double-finalize.
         // Expire the lease again so the stranded batch can pick it up (but action is now
         // 'succeeded' so it won't be returned by claim_stranded_action_batch).
-        let batch2 = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch2 = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-crash-worker-2",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -6716,7 +6746,7 @@ mod postgres_tests {
         };
         let actor = vec![6u8; 32];
         let author = vec![7u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Create a channel and seed the target event.
         let channel_id = uuid::Uuid::new_v4();
@@ -6772,7 +6802,7 @@ mod postgres_tests {
 
         // Claim DELETE action but do NOT run the mutation or commit the step marker.
         // This simulates a crash immediately after claim — pre-mutation state.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -6791,17 +6821,17 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
         // Advance to enforcing but do not run mutation (crash point = post-claim, pre-mutation).
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
 
         // Action is in enforcing state with no step_marker — stranded pre-mutation.
-        let rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("action exists");
@@ -6832,7 +6862,7 @@ mod postgres_tests {
         .expect("expire lease");
 
         // Re-drive via the real recovery worker.
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-stranded-del-pre",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -6849,7 +6879,7 @@ mod postgres_tests {
         crate::handlers::admin_action_worker::recover_one(&state, claim).await;
 
         // Action must have converged to succeeded.
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("exists");
@@ -7010,7 +7040,7 @@ mod postgres_tests {
 
         // Create community and channel.
         let (community_id, host) = e2e_community(&pool, "kick-provenance").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let channel_id = uuid::Uuid::new_v4();
         sqlx::query(
             r#"INSERT INTO channels (id, community_id, name, channel_type, visibility, created_by)
@@ -7047,7 +7077,7 @@ mod postgres_tests {
         .fetch_one(&pool).await.expect("insert report1");
 
         // Claim action1 for kick.
-        let action_id1 = match buzz_db::relay_admin_actions::claim_report(
+        let action_id1 = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id1,
@@ -7066,16 +7096,16 @@ mod postgres_tests {
         .await
         .expect("claim1")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id1)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id1)
             .await
             .expect("begin_enforcing1");
 
         // Acquire lease for action_id1 (required by execute_kick_with_marker).
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token1 = match buzz_db::relay_admin_actions::acquire_action_lease(
+        let lease_token1 = match colmenis_db::relay_admin_actions::acquire_action_lease(
             &pool,
             action_id1,
             lease_until,
@@ -7083,12 +7113,12 @@ mod postgres_tests {
         .await
         .expect("acquire lease1")
         {
-            buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
             other => panic!("expected Acquired for action1, got {other:?}"),
         };
 
         // Kick: member is present → Removed + step_marker committed.
-        let r1 = buzz_db::relay_admin_actions::execute_kick_with_marker(
+        let r1 = colmenis_db::relay_admin_actions::execute_kick_with_marker(
             &pool,
             action_id1,
             lease_token1,
@@ -7102,14 +7132,14 @@ mod postgres_tests {
         assert!(
             matches!(
                 r1,
-                buzz_db::relay_admin_actions::KickWithMarkerResult::Removed
+                colmenis_db::relay_admin_actions::KickWithMarkerResult::Removed
             ),
             "first kick must be Removed"
         );
 
         // Re-drive action1 via drive_enforcement_pub: sees marker set, skips kick,
         // goes to finalize → succeeded.
-        let rec1 = buzz_db::relay_admin_actions::get_action(&pool, action_id1)
+        let rec1 = colmenis_db::relay_admin_actions::get_action(&pool, action_id1)
             .await
             .expect("get_action1")
             .expect("exists");
@@ -7136,7 +7166,7 @@ mod postgres_tests {
             "re-drive of action1 must succeed: {result1:?}"
         );
 
-        let final_rec1 = buzz_db::relay_admin_actions::get_action(&pool, action_id1)
+        let final_rec1 = colmenis_db::relay_admin_actions::get_action(&pool, action_id1)
             .await
             .expect("get_action1 final")
             .expect("exists");
@@ -7160,7 +7190,7 @@ mod postgres_tests {
         .bind(&target).bind(channel_id)
         .fetch_one(&pool).await.expect("insert report2");
 
-        let action_id2 = match buzz_db::relay_admin_actions::claim_report(
+        let action_id2 = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id2,
@@ -7179,15 +7209,15 @@ mod postgres_tests {
         .await
         .expect("claim2")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id2)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id2)
             .await
             .expect("begin_enforcing2");
 
         // Acquire lease for action_id2.
-        let lease_token2 = match buzz_db::relay_admin_actions::acquire_action_lease(
+        let lease_token2 = match colmenis_db::relay_admin_actions::acquire_action_lease(
             &pool,
             action_id2,
             lease_until,
@@ -7195,12 +7225,12 @@ mod postgres_tests {
         .await
         .expect("acquire lease2")
         {
-            buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
             other => panic!("expected Acquired for action2, got {other:?}"),
         };
 
         // Second kick: target already gone → AlreadyGone; step_marker NOT committed.
-        let r2 = buzz_db::relay_admin_actions::execute_kick_with_marker(
+        let r2 = colmenis_db::relay_admin_actions::execute_kick_with_marker(
             &pool,
             action_id2,
             lease_token2,
@@ -7214,13 +7244,13 @@ mod postgres_tests {
         assert!(
             matches!(
                 r2,
-                buzz_db::relay_admin_actions::KickWithMarkerResult::AlreadyGone
+                colmenis_db::relay_admin_actions::KickWithMarkerResult::AlreadyGone
             ),
             "second kick must return AlreadyGone (pre-existing absence)"
         );
 
         // step_marker must NOT be set on action2 — the marker-fence prevented commit.
-        let rec2 = buzz_db::relay_admin_actions::get_action(&pool, action_id2)
+        let rec2 = colmenis_db::relay_admin_actions::get_action(&pool, action_id2)
             .await
             .expect("get_action2")
             .expect("exists");
@@ -7481,12 +7511,12 @@ mod postgres_tests {
     fn hidden_targets() -> [(i32, serde_json::Value); 2] {
         [
             (
-                buzz_core::kind::SHARED_GATED_KINDS[0] as i32,
+                colmenis_core::kind::SHARED_GATED_KINDS[0] as i32,
                 serde_json::json!([["shared", "true"]]),
             ),
             (
-                buzz_core::kind::KIND_DELETION as i32,
-                serde_json::json!([["k", buzz_core::kind::KIND_EVENT_REMINDER.to_string()]]),
+                colmenis_core::kind::KIND_DELETION as i32,
+                serde_json::json!([["k", colmenis_core::kind::KIND_EVENT_REMINDER.to_string()]]),
             ),
         ]
     }
@@ -7633,9 +7663,9 @@ mod postgres_tests {
                 .expect("report row");
         let actor = vec![0x61u8; 32];
 
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
-            buzz_core::CommunityId::from_uuid(community_id),
+            colmenis_core::CommunityId::from_uuid(community_id),
             report_id,
             Uuid::new_v4(),
             &actor,
@@ -7652,10 +7682,10 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
         sqlx::query(
@@ -7667,7 +7697,7 @@ mod postgres_tests {
         .await
         .expect("expire lease");
 
-        let claim = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let claim = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-stranded-ban-hidden",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -7681,7 +7711,7 @@ mod postgres_tests {
         let state = state_from_pool(pool.clone()).await;
         crate::handlers::admin_action_worker::recover_one(&state, claim).await;
 
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("exists");
@@ -7816,7 +7846,7 @@ mod postgres_tests {
         // never the retry's `timeout`.
         let pool = e2e_pool().await;
         let (community_id, host) = e2e_community(&pool, "retry-changed-body").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0x81u8; 32];
         let actor = vec![0x82u8; 32];
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
@@ -7826,7 +7856,7 @@ mod postgres_tests {
         // Seed the first claim (report open→processing, action row persisted as a
         // `ban`) WITHOUT driving it to completion — the report stays `processing`,
         // reproducing a first request that has not yet finalized.
-        let claimed = match buzz_db::relay_admin_actions::claim_report(
+        let claimed = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -7845,7 +7875,7 @@ mod postgres_tests {
         .await
         .expect("first claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a,
             other => panic!("expected Claimed, got {other:?}"),
         };
         let action_id = claimed.id;
@@ -7885,7 +7915,7 @@ mod postgres_tests {
         );
 
         // Persisted action row still describes the FIRST ban — not the retry.
-        let rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("action exists");
@@ -7975,7 +8005,7 @@ mod postgres_tests {
         let (report_id, channel_id, target_event_id) =
             e2e_event_report_with_author(&pool, community_id, &author).await;
         let actor = vec![0x72u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Claim + enforcing + lease + kick mutation & marker (author derived from
         // the still-present event row).
@@ -7994,7 +8024,7 @@ mod postgres_tests {
             "author derived while event present"
         );
 
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -8013,22 +8043,25 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
-        let committed = buzz_db::relay_admin_actions::execute_kick_with_marker(
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
+        let committed = colmenis_db::relay_admin_actions::execute_kick_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -8042,7 +8075,7 @@ mod postgres_tests {
         assert!(
             matches!(
                 committed,
-                buzz_db::relay_admin_actions::KickWithMarkerResult::Removed
+                colmenis_db::relay_admin_actions::KickWithMarkerResult::Removed
             ),
             "kick must commit its mutation + marker before the crash"
         );
@@ -8050,7 +8083,7 @@ mod postgres_tests {
         // Seed in-process state that simulates a live session after the crash:
         // a stale membership cache entry and an active channel subscription.
         // These are what the crash-recovery live side effects must clear.
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let _tenant = e2e_tenant(community_id, "worker-midflight-purge.example");
         state
             .membership_cache
@@ -8143,7 +8176,7 @@ mod postgres_tests {
         );
 
         // Re-drive through the REAL recovery worker entry point.
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-midflight-worker",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -8192,7 +8225,7 @@ mod postgres_tests {
         );
 
         // 4. DB state.
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("exists");
@@ -8223,10 +8256,10 @@ mod postgres_tests {
         let target = vec![8u8; 32];
         let actor = vec![9u8; 32];
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Full enforcement cycle: claim → enforcing → ban+marker → finalize.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -8245,25 +8278,28 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
 
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
 
-        let _ = buzz_db::relay_admin_actions::execute_ban_with_marker(
+        let _ = colmenis_db::relay_admin_actions::execute_ban_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -8275,7 +8311,7 @@ mod postgres_tests {
         .await
         .expect("execute_ban_with_marker");
 
-        let finalized = buzz_db::relay_admin_actions::finalize_success(
+        let finalized = colmenis_db::relay_admin_actions::finalize_success(
             &pool,
             action_id,
             cid,
@@ -8328,7 +8364,7 @@ mod postgres_tests {
         // Run deliver_one through OUTBOX_MAX_ATTEMPTS iterations.
         // Each iteration: claim the pending row, call deliver_one (which fails →
         // calls fail_outbox_row with the claim token internally), verify state.
-        for attempt in 1..=buzz_db::relay_admin_actions::OUTBOX_MAX_ATTEMPTS {
+        for attempt in 1..=colmenis_db::relay_admin_actions::OUTBOX_MAX_ATTEMPTS {
             // Reset retry_after and lease so the row is immediately re-claimable.
             sqlx::query(
                 "UPDATE relay_admin_outbox \
@@ -8366,7 +8402,7 @@ mod postgres_tests {
                     .expect("fetch row");
 
             assert_eq!(row_attempt, attempt, "attempt_count must be {attempt}");
-            if attempt < buzz_db::relay_admin_actions::OUTBOX_MAX_ATTEMPTS {
+            if attempt < colmenis_db::relay_admin_actions::OUTBOX_MAX_ATTEMPTS {
                 assert_eq!(
                     row_state, "pending",
                     "after {attempt} failures, row must remain pending (retryable)"
@@ -8376,7 +8412,7 @@ mod postgres_tests {
                     row_state,
                     "failed",
                     "after {} failures, row must be terminal failed",
-                    buzz_db::relay_admin_actions::OUTBOX_MAX_ATTEMPTS
+                    colmenis_db::relay_admin_actions::OUTBOX_MAX_ATTEMPTS
                 );
             }
         }
@@ -8416,10 +8452,10 @@ mod postgres_tests {
         let target = vec![10u8; 32];
         let actor = vec![11u8; 32];
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Claim: creates pending action.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -8438,12 +8474,12 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
         // Advance to enforcing so drive_enforcement_pub sees the right state.
-        buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
 
@@ -8465,7 +8501,7 @@ mod postgres_tests {
         // With the C1-liveness fix, this must return an error (LeaseLost) rather
         // than spinning in a tight loop with the expired token.
         let state = state_from_pool(pool.clone()).await;
-        let rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get")
             .expect("exists");
@@ -8475,7 +8511,7 @@ mod postgres_tests {
             .await
             .expect("lookup")
             .expect("host");
-        let tenant = buzz_core::tenant::TenantContext::resolved(cid, host);
+        let tenant = colmenis_core::tenant::TenantContext::resolved(cid, host);
         let result = crate::handlers::report_resolution::drive_enforcement_pub(
             &state,
             &tenant,
@@ -8505,7 +8541,7 @@ mod postgres_tests {
         );
 
         // Action must still be in `enforcing` with step_marker NULL — nothing was committed.
-        let after_phase1 = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let after_phase1 = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get after phase1")
             .expect("exists");
@@ -8528,7 +8564,7 @@ mod postgres_tests {
             .expect("expire lease for batch");
 
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(120);
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-worker",
             lease_until,
@@ -8544,7 +8580,7 @@ mod postgres_tests {
         crate::handlers::admin_action_worker::recover_one(&state, claim).await;
 
         // Action must be succeeded and report resolved.
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("final get_action")
             .expect("exists");
@@ -8559,7 +8595,7 @@ mod postgres_tests {
         assert_eq!(report_status.as_deref(), Some("resolved"));
 
         // Second claim attempt must find nothing (action is now succeeded).
-        let batch2 = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch2 = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-worker-2",
             lease_until,
@@ -8586,9 +8622,9 @@ mod postgres_tests {
         let target = vec![12u8; 32];
         let actor = vec![13u8; 32];
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -8607,7 +8643,7 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
@@ -8621,21 +8657,24 @@ mod postgres_tests {
         assert_eq!(after_claim, 0, "no outbox rows after claim (success-gated)");
 
         // After begin_enforcing + execute_ban_with_marker: still no outbox rows.
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
 
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
 
-        let _ = buzz_db::relay_admin_actions::execute_ban_with_marker(
+        let _ = colmenis_db::relay_admin_actions::execute_ban_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -8659,7 +8698,7 @@ mod postgres_tests {
         );
 
         // After finalize_success: outbox rows must exist.
-        let finalized = buzz_db::relay_admin_actions::finalize_success(
+        let finalized = colmenis_db::relay_admin_actions::finalize_success(
             &pool,
             action_id,
             cid,
@@ -8742,7 +8781,7 @@ mod postgres_tests {
         let pool = e2e_pool().await;
         let (community_id, host) = e2e_community(&pool, "9044-adapter").await;
         let target = vec![15u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let state = state_from_pool(pool.clone()).await;
         let tenant = e2e_tenant(community_id, &host);
 
@@ -8785,7 +8824,7 @@ mod postgres_tests {
         .expect("insert report");
 
         // HTTP enforcement: move report to 'processing'.
-        let _ = buzz_db::relay_admin_actions::claim_report(
+        let _ = colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -8857,10 +8896,10 @@ mod postgres_tests {
         let target = vec![20u8; 32];
         let actor = vec![21u8; 32];
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Claim and advance to enforcing.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -8879,24 +8918,27 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
 
         // Worker A acquires lease.
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let stale_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease A")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
+        let stale_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease A")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
 
         // Simulate lease expiry by back-dating the expiry in the DB.
         let expired = chrono::Utc::now() - chrono::Duration::seconds(300);
@@ -8908,7 +8950,7 @@ mod postgres_tests {
             .expect("expire lease");
 
         // Worker B re-claims (new token, fresh expiry).
-        let valid_token = match buzz_db::relay_admin_actions::acquire_action_lease(
+        let valid_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
             &pool,
             action_id,
             chrono::Utc::now() + chrono::Duration::seconds(60),
@@ -8916,12 +8958,12 @@ mod postgres_tests {
         .await
         .expect("acquire lease B")
         {
-            buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
             other => panic!("expected Acquired for B, got {other:?}"),
         };
 
         // Worker A attempts mutation with stale token — must be rejected.
-        let stale_result = buzz_db::relay_admin_actions::execute_ban_with_marker(
+        let stale_result = colmenis_db::relay_admin_actions::execute_ban_with_marker(
             &pool,
             action_id,
             stale_token,
@@ -8952,7 +8994,7 @@ mod postgres_tests {
         );
 
         // step_marker must still be NULL (mutation was rolled back).
-        let rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("action exists");
@@ -8963,7 +9005,7 @@ mod postgres_tests {
         );
 
         // Worker B commits successfully with its valid token.
-        let valid_result = buzz_db::relay_admin_actions::execute_ban_with_marker(
+        let valid_result = colmenis_db::relay_admin_actions::execute_ban_with_marker(
             &pool,
             action_id,
             valid_token,
@@ -8976,7 +9018,7 @@ mod postgres_tests {
         .expect("execute_ban valid");
         assert!(valid_result, "valid token must commit mutation");
 
-        let rec2 = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let rec2 = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action after valid")
             .expect("action exists");
@@ -9001,10 +9043,10 @@ mod postgres_tests {
         let target = vec![22u8; 32];
         let actor = vec![23u8; 32];
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Full finalization to produce an outbox row.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -9023,15 +9065,15 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
 
-        let lease_token = match buzz_db::relay_admin_actions::acquire_action_lease(
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
             &pool,
             action_id,
             chrono::Utc::now() + chrono::Duration::seconds(60),
@@ -9039,11 +9081,11 @@ mod postgres_tests {
         .await
         .expect("acquire lease")
         {
-            buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
             other => panic!("expected Acquired, got {other:?}"),
         };
 
-        let _ = buzz_db::relay_admin_actions::execute_ban_with_marker(
+        let _ = colmenis_db::relay_admin_actions::execute_ban_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -9055,7 +9097,7 @@ mod postgres_tests {
         .await
         .expect("execute_ban");
 
-        let finalized = buzz_db::relay_admin_actions::finalize_success(
+        let finalized = colmenis_db::relay_admin_actions::finalize_success(
             &pool,
             action_id,
             cid,
@@ -9074,7 +9116,7 @@ mod postgres_tests {
         assert!(finalized, "finalize must succeed");
 
         // Fetch the outbox row.
-        let outbox_rows = buzz_db::relay_admin_actions::list_pending_outbox(&pool, action_id)
+        let outbox_rows = colmenis_db::relay_admin_actions::list_pending_outbox(&pool, action_id)
             .await
             .expect("list_pending_outbox");
         assert!(
@@ -9125,7 +9167,7 @@ mod postgres_tests {
             "claim tokens must differ"
         );
 
-        let delivered = buzz_db::relay_admin_actions::mark_outbox_delivered(
+        let delivered = colmenis_db::relay_admin_actions::mark_outbox_delivered(
             &pool,
             outbox_id,
             valid_claim_token,
@@ -9147,7 +9189,7 @@ mod postgres_tests {
         );
 
         // Worker A tries to record a failure with stale token — must fail (0 rows updated).
-        let stale_fail = buzz_db::relay_admin_actions::fail_outbox_row(
+        let stale_fail = colmenis_db::relay_admin_actions::fail_outbox_row(
             &pool,
             outbox_id,
             stale_claim_token,
@@ -9173,7 +9215,7 @@ mod postgres_tests {
         );
 
         // mark_outbox_delivered with stale token on a non-pending row also returns false.
-        let stale_delivered = buzz_db::relay_admin_actions::mark_outbox_delivered(
+        let stale_delivered = colmenis_db::relay_admin_actions::mark_outbox_delivered(
             &pool,
             outbox_id,
             stale_claim_token,
@@ -9201,7 +9243,7 @@ mod postgres_tests {
         let target = vec![24u8; 32];
         let actor = vec![25u8; 32];
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Build a real community + channel so resolve_tenant succeeds and
         // deliver_tombstone has a channel_id to pass to emit_system_message.
@@ -9216,7 +9258,7 @@ mod postgres_tests {
         .expect("create test channel");
 
         // Finalize an action so we have a real action_id to attach the outbox row to.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -9235,14 +9277,14 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
-        let lease_token = match buzz_db::relay_admin_actions::acquire_action_lease(
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
             &pool,
             action_id,
             chrono::Utc::now() + chrono::Duration::seconds(60),
@@ -9250,10 +9292,10 @@ mod postgres_tests {
         .await
         .expect("acquire lease")
         {
-            buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
             other => panic!("expected Acquired, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::execute_ban_with_marker(
+        let _ = colmenis_db::relay_admin_actions::execute_ban_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -9264,7 +9306,7 @@ mod postgres_tests {
         )
         .await
         .expect("execute_ban");
-        let _ = buzz_db::relay_admin_actions::finalize_success(
+        let _ = colmenis_db::relay_admin_actions::finalize_success(
             &pool,
             action_id,
             cid,
@@ -9389,14 +9431,14 @@ mod postgres_tests {
         let (community_id, _host) = e2e_community(&pool, "notice-overlap").await;
         let target = vec![31u8; 32];
         let actor = vec![32u8; 32];
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
 
         // Insert a report using the standard helper (handles correct column names
         // and types for `moderation_reports`).
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
 
         // Finalize an action so we have an action_id.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -9415,13 +9457,13 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
-        let lt = match buzz_db::relay_admin_actions::acquire_action_lease(
+        let lt = match colmenis_db::relay_admin_actions::acquire_action_lease(
             &pool,
             action_id,
             chrono::Utc::now() + chrono::Duration::seconds(60),
@@ -9429,15 +9471,15 @@ mod postgres_tests {
         .await
         .expect("lease")
         {
-            buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
             other => panic!("{other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::execute_ban_with_marker(
+        let _ = colmenis_db::relay_admin_actions::execute_ban_with_marker(
             &pool, action_id, lt, cid, &target, &actor, None,
         )
         .await
         .expect("execute_ban");
-        let _ = buzz_db::relay_admin_actions::finalize_success(
+        let _ = colmenis_db::relay_admin_actions::finalize_success(
             &pool,
             action_id,
             cid,
@@ -9503,7 +9545,7 @@ mod postgres_tests {
 
         // Worker A claims the outbox row and captures the stable created_at.
         let lease_until_a = chrono::Utc::now() + chrono::Duration::seconds(30);
-        let record_a: buzz_db::relay_admin_actions::OutboxRecord = {
+        let record_a: colmenis_db::relay_admin_actions::OutboxRecord = {
             let state_a = state_from_pool(pool.clone()).await;
             let batch = state_a
                 .db
@@ -9538,7 +9580,7 @@ mod postgres_tests {
         // Build record_b directly from the same immutable row fields but with the
         // current (B) token. record_a keeps the stale (A) token — it is now a
         // "ghost" delivery from the expired worker.
-        let record_b = buzz_db::relay_admin_actions::OutboxRecord {
+        let record_b = colmenis_db::relay_admin_actions::OutboxRecord {
             id: record_a.id,
             action_id: record_a.action_id,
             task_type: record_a.task_type.clone(),
@@ -9612,7 +9654,7 @@ mod postgres_tests {
     async fn crash_recovery_finalizes_kick_after_channel_deleted() {
         let pool = e2e_pool().await;
         let (community_id, host) = e2e_community(&pool, "kick-recovery-deleted").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0xAAu8; 32];
         let actor = vec![0xBBu8; 32];
 
@@ -9642,7 +9684,7 @@ mod postgres_tests {
 
         // Claim → enforcing → lease → kick + commit marker (simulates process
         // that committed the kick but crashed before live side effects ran).
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -9661,22 +9703,25 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
-        let kick_result = buzz_db::relay_admin_actions::execute_kick_with_marker(
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
+        let kick_result = colmenis_db::relay_admin_actions::execute_kick_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -9690,7 +9735,7 @@ mod postgres_tests {
         assert!(
             matches!(
                 kick_result,
-                buzz_db::relay_admin_actions::KickWithMarkerResult::Removed
+                colmenis_db::relay_admin_actions::KickWithMarkerResult::Removed
             ),
             "kick must commit before the simulated crash"
         );
@@ -9738,12 +9783,12 @@ mod postgres_tests {
         };
         assert!(live_discovery().await > 0, "stale discovery seeded");
         assert!(
-            buzz_db::channel::soft_delete_channel(&pool, cid, channel_id)
+            colmenis_db::channel::soft_delete_channel(&pool, cid, channel_id)
                 .await
                 .expect("delete channel")
         );
         let mut barrier = crate::handlers::side_effects::notice_barrier::install(&target);
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-kick-recovery-deleted",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -9773,7 +9818,7 @@ mod postgres_tests {
         release.send(()).expect("recovery waiting");
         recovery.await.expect("recovery task");
 
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("record must still exist");
@@ -9801,7 +9846,7 @@ mod postgres_tests {
     async fn crash_recovery_redrive_fires_kick_live_side_effects() {
         let pool = e2e_pool().await;
         let (community_id, host) = e2e_community(&pool, "kick-crash-recovery").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0xAAu8; 32];
         let actor = vec![0xBBu8; 32];
 
@@ -9831,7 +9876,7 @@ mod postgres_tests {
 
         // Claim → enforcing → lease → kick + commit marker (simulates process
         // that committed the kick but crashed before live side effects ran).
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -9850,22 +9895,25 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
-        let kick_result = buzz_db::relay_admin_actions::execute_kick_with_marker(
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
+        let kick_result = colmenis_db::relay_admin_actions::execute_kick_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -9879,7 +9927,7 @@ mod postgres_tests {
         assert!(
             matches!(
                 kick_result,
-                buzz_db::relay_admin_actions::KickWithMarkerResult::Removed
+                colmenis_db::relay_admin_actions::KickWithMarkerResult::Removed
             ),
             "kick must commit before the simulated crash"
         );
@@ -9982,7 +10030,7 @@ mod postgres_tests {
         );
 
         // Re-drive via the real recovery worker path.
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-kick-recovery",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -10028,7 +10076,7 @@ mod postgres_tests {
         );
 
         // 4. Action reached succeeded.
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("record must still exist");
@@ -10058,7 +10106,7 @@ mod postgres_tests {
     async fn crash_recovery_after_readd_preserves_membership_subscriptions_and_workflows() {
         let pool = e2e_pool().await;
         let (community_id, host) = e2e_community(&pool, "kick-readd-race").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0xCCu8; 32];
         let actor = vec![0xDDu8; 32];
 
@@ -10087,7 +10135,7 @@ mod postgres_tests {
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
 
         // Claim → enforcing → kick + commit marker.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -10106,22 +10154,25 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
-        buzz_db::relay_admin_actions::execute_kick_with_marker(
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
+        colmenis_db::relay_admin_actions::execute_kick_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -10146,19 +10197,19 @@ mod postgres_tests {
         // Re-add the member via the real `add_member` (not direct SQL).
         // This acquires and releases the membership advisory lock, setting
         // removed_at = NULL before the recovery worker's fence is acquired.
-        buzz_db::channel_members::add_member(
+        colmenis_db::channel_members::add_member(
             &pool,
             cid,
             channel_id,
             &target,
-            buzz_db::channel::MemberRole::Member,
+            colmenis_db::channel::MemberRole::Member,
             None,
         )
         .await
         .expect("re-add member via add_member");
 
         // Verify pre-condition: member is active again.
-        let still_member = buzz_db::channel_members::is_member(&pool, cid, channel_id, &target)
+        let still_member = colmenis_db::channel_members::is_member(&pool, cid, channel_id, &target)
             .await
             .expect("is_member");
         assert!(
@@ -10225,7 +10276,7 @@ mod postgres_tests {
             .expect("create workflow");
 
         // Re-drive via the real recovery worker.
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-readd-race",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -10272,7 +10323,7 @@ mod postgres_tests {
         );
 
         // 4. Action still converges to succeeded (the kick itself already landed).
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("exists");
@@ -10298,7 +10349,7 @@ mod postgres_tests {
     async fn membership_removal_fence_blocks_concurrent_add_member() {
         let pool = e2e_pool().await;
         let (community_id, _host) = e2e_community(&pool, "fence-ordering").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0xEEu8; 32];
         let actor = vec![0xFFu8; 32];
 
@@ -10339,7 +10390,7 @@ mod postgres_tests {
 
         // Acquire the fence — this holds the membership advisory lock.
         let fence =
-            buzz_db::channel_members::membership_removal_fence(&pool, cid, channel_id, &target)
+            colmenis_db::channel_members::membership_removal_fence(&pool, cid, channel_id, &target)
                 .await
                 .expect("acquire fence");
         assert!(fence.still_removed, "pre-condition: member must be removed");
@@ -10349,12 +10400,12 @@ mod postgres_tests {
         let pool2 = pool.clone();
         let target_clone = target.clone();
         let mut add_task = tokio::spawn(async move {
-            buzz_db::channel_members::add_member(
+            colmenis_db::channel_members::add_member(
                 &pool2,
                 cid,
                 channel_id,
                 &target_clone,
-                buzz_db::channel::MemberRole::Member,
+                colmenis_db::channel::MemberRole::Member,
                 None,
             )
             .await
@@ -10380,7 +10431,7 @@ mod postgres_tests {
 
         // Confirm member is active again.
         assert!(
-            buzz_db::channel_members::is_member(&pool, cid, channel_id, &target)
+            colmenis_db::channel_members::is_member(&pool, cid, channel_id, &target)
                 .await
                 .expect("is_member"),
             "member must be active after add_member succeeds"
@@ -10410,7 +10461,7 @@ mod postgres_tests {
             .expect("connect with pool-size-1");
 
         let (community_id, host) = e2e_community(&pool, "fence-pool1").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0x11u8; 32];
         let actor = vec![0x22u8; 32];
 
@@ -10487,7 +10538,7 @@ mod postgres_tests {
         // On the old code, commit_disabling_workflows would try to acquire a
         // SECOND connection from the pool here and deadlock (the fence still holds
         // the first). With the fix, the UPDATE runs on the fence's own connection.
-        let tenant = buzz_core::tenant::TenantContext::resolved(cid, host.clone());
+        let tenant = colmenis_core::tenant::TenantContext::resolved(cid, host.clone());
         tokio::time::timeout(
             std::time::Duration::from_secs(10),
             crate::handlers::side_effects::apply_kick_live_side_effects(
@@ -10536,7 +10587,7 @@ mod postgres_tests {
     async fn kick_live_effects_disable_tx_failure_does_not_finalize_and_retries_to_success() {
         let pool = e2e_pool().await;
         let (community_id, host) = e2e_community(&pool, "wf-tx-fail").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0xEEu8; 32];
         let actor = vec![0xFFu8; 32];
 
@@ -10598,7 +10649,7 @@ mod postgres_tests {
 
         // Claim → enforcing → lease → execute kick mutation + marker.
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -10617,22 +10668,25 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(120);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
-        buzz_db::relay_admin_actions::execute_kick_with_marker(
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
+        colmenis_db::relay_admin_actions::execute_kick_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -10645,7 +10699,7 @@ mod postgres_tests {
         .expect("execute_kick_with_marker");
 
         // Pre-condition: mutation_committed set, action still enforcing.
-        let rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("action exists");
@@ -10717,7 +10771,7 @@ mod postgres_tests {
         );
 
         // Action must remain enforcing / mutation_committed — not succeeded.
-        let after_fault = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let after_fault = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action after fault")
             .expect("record must still exist");
@@ -10767,7 +10821,7 @@ mod postgres_tests {
         .await
         .expect("expire lease");
 
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-wf-tx-fail-worker",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -10783,7 +10837,7 @@ mod postgres_tests {
         crate::handlers::admin_action_worker::recover_one(&state, claim).await;
 
         // Recovery must have succeeded and disabled the workflow durably.
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action after recover_one")
             .expect("record still exists");
@@ -10818,7 +10872,7 @@ mod postgres_tests {
         // from a pool that is immediately closed to force the fence to fail.
         let pool = e2e_pool().await;
         let (community_id, host) = e2e_community(&pool, "kick-effects-fail").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0xCCu8; 32];
         let actor = vec![0xDDu8; 32];
 
@@ -10847,7 +10901,7 @@ mod postgres_tests {
         let report_id = e2e_report_pubkey(&pool, community_id, &target).await;
 
         // Claim → enforcing → lease → execute kick (commits removal + marker).
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -10866,22 +10920,25 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(120);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
-        buzz_db::relay_admin_actions::execute_kick_with_marker(
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
+        colmenis_db::relay_admin_actions::execute_kick_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -10894,7 +10951,7 @@ mod postgres_tests {
         .expect("execute_kick_with_marker");
 
         // Verify pre-condition: mutation_committed set, action still enforcing.
-        let rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("action exists");
@@ -10939,7 +10996,7 @@ mod postgres_tests {
         // Action must NOT have been finalized as succeeded — it must remain
         // in enforcing with mutation_committed so the worker can retry.
         // (Use the original pool, which is still open, to check.)
-        let after_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let after_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action after")
             .expect("record must still exist");
@@ -10973,7 +11030,7 @@ mod postgres_tests {
     async fn legacy_kick_row_pre_marker_recovers_via_worker() {
         let pool = e2e_pool().await;
         let (community_id, _host) = e2e_community(&pool, "legacy-kick-pre-marker").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0xE1u8; 32];
         let actor = vec![0xE2u8; 32];
 
@@ -10987,7 +11044,7 @@ mod postgres_tests {
 
         // Claim via the normal path (populates enforcement columns), then clear
         // them to simulate the old writer that did not know about migration 0047.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -11006,7 +11063,7 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
@@ -11118,7 +11175,7 @@ mod postgres_tests {
         );
 
         // Verify that the row has NULL enforcement columns before recovery.
-        let before = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let before = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action before")
             .expect("row must exist");
@@ -11132,7 +11189,7 @@ mod postgres_tests {
         );
 
         // Re-drive via the recovery worker.
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-legacy-kick-pre-marker",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -11149,7 +11206,7 @@ mod postgres_tests {
         // ── Assertions ───────────────────────────────────────────────────────
 
         // 1. Action converged to succeeded.
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("record must still exist");
@@ -11204,7 +11261,7 @@ mod postgres_tests {
     async fn legacy_kick_row_post_marker_recovers_via_worker() {
         let pool = e2e_pool().await;
         let (community_id, _host) = e2e_community(&pool, "legacy-kick-post-marker").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let target = vec![0xE3u8; 32];
         let actor = vec![0xE4u8; 32];
 
@@ -11218,7 +11275,7 @@ mod postgres_tests {
 
         // Claim and execute the kick (mutation + marker), then NULL out the
         // enforcement columns to simulate the old-writer shape.
-        let action_id = match buzz_db::relay_admin_actions::claim_report(
+        let action_id = match colmenis_db::relay_admin_actions::claim_report(
             &pool,
             cid,
             report_id,
@@ -11237,25 +11294,28 @@ mod postgres_tests {
         .await
         .expect("claim")
         {
-            buzz_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
+            colmenis_db::relay_admin_actions::ClaimResult::Claimed(a) => a.id,
             other => panic!("expected Claimed, got {other:?}"),
         };
 
-        let _ = buzz_db::relay_admin_actions::begin_enforcing(&pool, action_id)
+        let _ = colmenis_db::relay_admin_actions::begin_enforcing(&pool, action_id)
             .await
             .expect("begin_enforcing");
         let lease_until = chrono::Utc::now() + chrono::Duration::seconds(60);
-        let lease_token =
-            match buzz_db::relay_admin_actions::acquire_action_lease(&pool, action_id, lease_until)
-                .await
-                .expect("acquire lease")
-            {
-                buzz_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
-                other => panic!("expected Acquired, got {other:?}"),
-            };
+        let lease_token = match colmenis_db::relay_admin_actions::acquire_action_lease(
+            &pool,
+            action_id,
+            lease_until,
+        )
+        .await
+        .expect("acquire lease")
+        {
+            colmenis_db::relay_admin_actions::LeaseResult::Acquired(t) => t,
+            other => panic!("expected Acquired, got {other:?}"),
+        };
 
         // Commit kick + step_marker — the post-marker crash point.
-        let kick_result = buzz_db::relay_admin_actions::execute_kick_with_marker(
+        let kick_result = colmenis_db::relay_admin_actions::execute_kick_with_marker(
             &pool,
             action_id,
             lease_token,
@@ -11269,7 +11329,7 @@ mod postgres_tests {
         assert!(
             matches!(
                 kick_result,
-                buzz_db::relay_admin_actions::KickWithMarkerResult::Removed
+                colmenis_db::relay_admin_actions::KickWithMarkerResult::Removed
             ),
             "kick must commit before simulated crash"
         );
@@ -11357,7 +11417,7 @@ mod postgres_tests {
             .expect("create workflow");
 
         // Verify that the row is post-marker with NULL enforcement columns.
-        let before = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let before = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action before")
             .expect("row must exist");
@@ -11376,7 +11436,7 @@ mod postgres_tests {
         );
 
         // Re-drive via the recovery worker.
-        let batch = buzz_db::relay_admin_actions::claim_stranded_action_batch(
+        let batch = colmenis_db::relay_admin_actions::claim_stranded_action_batch(
             &pool,
             "e2e-legacy-kick-post-marker",
             chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -11393,7 +11453,7 @@ mod postgres_tests {
         // ── Assertions ───────────────────────────────────────────────────────
 
         // 1. Action converged to succeeded.
-        let final_rec = buzz_db::relay_admin_actions::get_action(&pool, action_id)
+        let final_rec = colmenis_db::relay_admin_actions::get_action(&pool, action_id)
             .await
             .expect("get_action")
             .expect("record must still exist");
@@ -11468,11 +11528,11 @@ mod postgres_tests {
     async fn kick_live_side_effects_clears_membership_cache_and_evicts_subscription() {
         let pool = e2e_pool().await;
         let (community_id, host) = e2e_community(&pool, "kick-side-effects-unit").await;
-        let cid = buzz_core::CommunityId::from_uuid(community_id);
+        let cid = colmenis_core::CommunityId::from_uuid(community_id);
         let channel_id = uuid::Uuid::new_v4();
         let target_pubkey: Vec<u8> = vec![0xABu8; 32];
         let actor: Vec<u8> = vec![0xACu8; 32];
-        let tenant = buzz_core::tenant::TenantContext::resolved(cid, host);
+        let tenant = colmenis_core::tenant::TenantContext::resolved(cid, host);
 
         // Create channel and seed the target as a member so the fence query
         // finds a removed_at IS NULL row (kick has already committed in DB but
@@ -11588,7 +11648,7 @@ mod postgres_tests {
     /// Fresh community on a unique host plus a real-pool NIP-98 state.
     async fn direct_fixture() -> (
         sqlx::PgPool,
-        buzz_core::CommunityId,
+        colmenis_core::CommunityId,
         String,
         Arc<crate::state::AppState>,
     ) {
@@ -11596,7 +11656,7 @@ mod postgres_tests {
             .await
             .expect("connect test database");
         let host = format!("direct-{}.example", Uuid::new_v4().simple());
-        let community = buzz_db::Db::from_pool(pool.clone())
+        let community = colmenis_db::Db::from_pool(pool.clone())
             .ensure_configured_community(&host)
             .await
             .expect("create community")
@@ -11691,7 +11751,7 @@ mod postgres_tests {
 
     async fn direct_effects(
         pool: &sqlx::PgPool,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
     ) -> DirectEffects {
         let (a, b, c, d, e, restrictions) = sqlx::query_as(
             "SELECT (SELECT COUNT(*) FROM relay_admin_actions WHERE report_community_id = $1), \
@@ -11717,7 +11777,7 @@ mod postgres_tests {
     /// restriction value changed.
     async fn assert_no_effects(
         pool: &sqlx::PgPool,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         before: &DirectEffects,
         what: &str,
     ) {
@@ -11728,7 +11788,7 @@ mod postgres_tests {
     /// rejection must not touch.
     async fn seed_restriction(
         pool: &sqlx::PgPool,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         target: &[u8],
     ) {
         sqlx::query(
@@ -11746,13 +11806,13 @@ mod postgres_tests {
     }
 
     fn direct_input<'a>(
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         request_id: Uuid,
         actor: &'a [u8],
         target: &'a [u8],
         reason: Option<&'a str>,
-    ) -> buzz_db::relay_admin_actions::DirectActionInput<'a> {
-        buzz_db::relay_admin_actions::DirectActionInput {
+    ) -> colmenis_db::relay_admin_actions::DirectActionInput<'a> {
+        colmenis_db::relay_admin_actions::DirectActionInput {
             community_id: community,
             request_id,
             actor_pubkey: actor,
@@ -11771,7 +11831,7 @@ mod postgres_tests {
     async fn count_where(
         pool: &sqlx::PgPool,
         sql: &'static str,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
     ) -> i64 {
         sqlx::query_scalar(sql)
             .bind(community.as_uuid())
@@ -11787,7 +11847,7 @@ mod postgres_tests {
     /// Insert a real signed kind-1 event (no channel) authored by `keys`.
     async fn seed_signed_event(
         pool: &sqlx::PgPool,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         keys: &nostr::Keys,
     ) -> String {
         let event = nostr::EventBuilder::text_note(format!("direct {}", Uuid::new_v4()))
@@ -12117,7 +12177,7 @@ mod postgres_tests {
         let target = [0x3du8; 32];
         let actor = test_operator_keys().public_key().to_bytes();
         let input = direct_input(community, Uuid::new_v4(), &actor, &target, None);
-        let buzz_db::relay_admin_actions::DirectClaim::Claimed(rec) =
+        let colmenis_db::relay_admin_actions::DirectClaim::Claimed(rec) =
             state.db.claim_direct_action(&input).await.unwrap()
         else {
             panic!("fresh request must be claimed");
@@ -12131,7 +12191,7 @@ mod postgres_tests {
         let claim = claim_stranded(&pool, rec.id).await;
         crate::handlers::admin_action_worker::recover_one(&state, claim).await;
 
-        let done = buzz_db::relay_admin_actions::get_action(&pool, rec.id)
+        let done = colmenis_db::relay_admin_actions::get_action(&pool, rec.id)
             .await
             .unwrap()
             .unwrap();
@@ -12167,7 +12227,7 @@ mod postgres_tests {
                     .unwrap();
             let event = seed_signed_event(
                 &pool,
-                buzz_core::CommunityId::from_uuid(community),
+                colmenis_core::CommunityId::from_uuid(community),
                 &test_operator_keys(),
             )
             .await;
@@ -12180,7 +12240,7 @@ mod postgres_tests {
             )
             .bind(report_id).bind(community).bind([2u8; 32].as_slice()).bind(hex::decode(&event).unwrap())
             .execute(&pool).await.unwrap();
-            let community = buzz_core::CommunityId::from_uuid(community);
+            let community = colmenis_core::CommunityId::from_uuid(community);
             seed_restriction(
                 &pool,
                 community,
@@ -12310,7 +12370,7 @@ mod postgres_tests {
     #[ignore = "requires Postgres"]
     async fn direct_delete_of_foreign_community_event_has_no_effect() {
         let (pool, community, host, state) = direct_fixture().await;
-        let foreign = buzz_db::Db::from_pool(pool.clone())
+        let foreign = colmenis_db::Db::from_pool(pool.clone())
             .ensure_configured_community(&format!("foreign-{}.example", Uuid::new_v4().simple()))
             .await
             .unwrap()
@@ -12445,7 +12505,7 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn competing_direct_claims_accept_once() {
-        use buzz_db::relay_admin_actions::DirectClaim;
+        use colmenis_db::relay_admin_actions::DirectClaim;
         let (pool, community, _host, state) = direct_fixture().await;
         let (actor, target) = (test_operator_keys().public_key().to_bytes(), [0x71u8; 32]);
         for loser_reason in [Some("spam"), Some("different")] {
@@ -12499,7 +12559,7 @@ mod postgres_tests {
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn recovery_after_committed_mutation_finalizes_exactly_once() {
-        use buzz_db::relay_admin_actions as ra;
+        use colmenis_db::relay_admin_actions as ra;
         let (pool, community, _host, state) = direct_fixture().await;
         let (actor, target) = (test_operator_keys().public_key().to_bytes(), [0x73u8; 32]);
         let input = direct_input(community, Uuid::new_v4(), &actor, &target, Some("spam"));
@@ -12569,9 +12629,9 @@ mod postgres_tests {
     async fn claim_stranded(
         pool: &sqlx::PgPool,
         action_id: Uuid,
-    ) -> buzz_db::relay_admin_actions::StrandedActionClaim {
-        let buzz_db::relay_admin_actions::LeaseResult::Acquired(lease_token) =
-            buzz_db::relay_admin_actions::acquire_action_lease(
+    ) -> colmenis_db::relay_admin_actions::StrandedActionClaim {
+        let colmenis_db::relay_admin_actions::LeaseResult::Acquired(lease_token) =
+            colmenis_db::relay_admin_actions::acquire_action_lease(
                 pool,
                 action_id,
                 chrono::Utc::now() + chrono::Duration::seconds(120),
@@ -12581,8 +12641,8 @@ mod postgres_tests {
         else {
             panic!("action {action_id} is not stranded");
         };
-        buzz_db::relay_admin_actions::StrandedActionClaim {
-            record: buzz_db::relay_admin_actions::get_action(pool, action_id)
+        colmenis_db::relay_admin_actions::StrandedActionClaim {
+            record: colmenis_db::relay_admin_actions::get_action(pool, action_id)
                 .await
                 .unwrap()
                 .expect("stranded action"),
@@ -12594,7 +12654,7 @@ mod postgres_tests {
     /// is cancelled when the relay closes it.
     fn live_socket(
         state: &Arc<crate::state::AppState>,
-        community: buzz_core::CommunityId,
+        community: colmenis_core::CommunityId,
         pubkey: &[u8],
     ) -> tokio_util::sync::CancellationToken {
         let conn_id = Uuid::new_v4();
@@ -12641,7 +12701,7 @@ mod postgres_tests {
         let seed = |target: [u8; 32]| {
             state.seed_restriction(
                 (community, target.to_vec()),
-                buzz_db::moderation::RestrictionState::default(),
+                colmenis_db::moderation::RestrictionState::default(),
             )
         };
         seed(timed_out);
@@ -12690,13 +12750,13 @@ mod postgres_tests {
         let target = [0x43u8; 32];
         let actor = test_operator_keys().public_key().to_bytes();
         let input = direct_input(community, Uuid::new_v4(), &actor, &target, None);
-        let buzz_db::relay_admin_actions::DirectClaim::Claimed(rec) =
+        let colmenis_db::relay_admin_actions::DirectClaim::Claimed(rec) =
             state.db.claim_direct_action(&input).await.unwrap()
         else {
             panic!("fresh request must be claimed");
         };
         assert!(state.db.begin_enforcing_action(rec.id).await.unwrap());
-        let buzz_db::relay_admin_actions::LeaseResult::Acquired(lease) = state
+        let colmenis_db::relay_admin_actions::LeaseResult::Acquired(lease) = state
             .db
             .acquire_admin_action_lease(rec.id, chrono::Utc::now() + chrono::Duration::seconds(60))
             .await
@@ -12727,7 +12787,7 @@ mod postgres_tests {
         );
         crate::handlers::admin_action_worker::recover_one(&state, claim).await;
 
-        let done = buzz_db::relay_admin_actions::get_action(&pool, rec.id)
+        let done = colmenis_db::relay_admin_actions::get_action(&pool, rec.id)
             .await
             .unwrap()
             .unwrap();
@@ -12748,7 +12808,7 @@ mod postgres_tests {
         let actor = test_operator_keys().public_key().to_bytes();
         let rid = Uuid::new_v4();
         let input = direct_input(community, rid, &actor, &target, None);
-        let buzz_db::relay_admin_actions::DirectClaim::Claimed(rec) =
+        let colmenis_db::relay_admin_actions::DirectClaim::Claimed(rec) =
             state.db.claim_direct_action(&input).await.unwrap()
         else {
             panic!("fresh request must be claimed");
@@ -12791,13 +12851,13 @@ mod postgres_tests {
         let actor = test_operator_keys().public_key().to_bytes();
         let rid = Uuid::new_v4();
         let input = direct_input(community, rid, &actor, &target, None);
-        let buzz_db::relay_admin_actions::DirectClaim::Claimed(rec) =
+        let colmenis_db::relay_admin_actions::DirectClaim::Claimed(rec) =
             state.db.claim_direct_action(&input).await.unwrap()
         else {
             panic!("fresh request must be claimed");
         };
         assert!(state.db.begin_enforcing_action(rec.id).await.unwrap());
-        let buzz_db::relay_admin_actions::LeaseResult::Acquired(lease) = state
+        let colmenis_db::relay_admin_actions::LeaseResult::Acquired(lease) = state
             .db
             .acquire_admin_action_lease(rec.id, chrono::Utc::now() + chrono::Duration::seconds(60))
             .await
@@ -12859,14 +12919,14 @@ mod postgres_tests {
         delete.target_event_id = Some(&event);
 
         for input in [&timeout, &delete] {
-            let buzz_db::relay_admin_actions::DirectClaim::Claimed(rec) =
+            let colmenis_db::relay_admin_actions::DirectClaim::Claimed(rec) =
                 state.db.claim_direct_action(input).await.unwrap()
             else {
                 panic!("fresh {} request must be claimed", input.action);
             };
             let claim = claim_stranded(&pool, rec.id).await;
             crate::handlers::admin_action_worker::recover_one(&state, claim).await;
-            let done = buzz_db::relay_admin_actions::get_action(&pool, rec.id)
+            let done = colmenis_db::relay_admin_actions::get_action(&pool, rec.id)
                 .await
                 .unwrap()
                 .unwrap();

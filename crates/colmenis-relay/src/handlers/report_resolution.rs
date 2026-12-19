@@ -47,9 +47,9 @@ use chrono::{DateTime, Utc};
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use buzz_core::tenant::TenantContext;
-use buzz_db::admin_moderation::AdminReportDetail;
-use buzz_db::relay_admin_actions::{AdminActionRecord, ClaimResult};
+use colmenis_core::tenant::TenantContext;
+use colmenis_db::admin_moderation::AdminReportDetail;
+use colmenis_db::relay_admin_actions::{AdminActionRecord, ClaimResult};
 
 use crate::state::AppState;
 
@@ -74,8 +74,8 @@ pub enum ResolutionError {
     Internal(String),
 }
 
-impl From<buzz_db::DbError> for ResolutionError {
-    fn from(e: buzz_db::DbError) -> Self {
+impl From<colmenis_db::DbError> for ResolutionError {
+    fn from(e: colmenis_db::DbError) -> Self {
         ResolutionError::Internal(e.to_string())
     }
 }
@@ -353,7 +353,7 @@ pub async fn resolve_report_with_enforcement(
 
 /// Context for the enforcement mutation — reduces argument count.
 struct EnforcementCtx<'a> {
-    community_id: buzz_core::tenant::CommunityId,
+    community_id: colmenis_core::tenant::CommunityId,
     action: &'a str,
     reason: Option<&'a str>,
     timeout_until: Option<DateTime<Utc>>,
@@ -380,7 +380,7 @@ struct EnforcementCtx<'a> {
 async fn drive_enforcement(
     state: &Arc<AppState>,
     tenant: &TenantContext,
-    community_id: buzz_core::tenant::CommunityId,
+    community_id: colmenis_core::tenant::CommunityId,
     report_id: Option<Uuid>,
     action: &str,
     reason: Option<&str>,
@@ -468,8 +468,8 @@ async fn drive_enforcement(
                     .map_err(ResolutionError::from)?;
 
                 match lease {
-                    buzz_db::relay_admin_actions::LeaseResult::Acquired(token) => token,
-                    buzz_db::relay_admin_actions::LeaseResult::Contended => {
+                    colmenis_db::relay_admin_actions::LeaseResult::Acquired(token) => token,
+                    colmenis_db::relay_admin_actions::LeaseResult::Contended => {
                         // Another driver holds the lease. Wait briefly, reload, and loop.
                         // Bounded: after MAX_CONTENTION_ATTEMPTS (≈3 s), return a retryable
                         // error so the HTTP request is not held indefinitely. The recovery
@@ -494,7 +494,7 @@ async fn drive_enforcement(
                             })?;
                         continue;
                     }
-                    buzz_db::relay_admin_actions::LeaseResult::NotLeasable => {
+                    colmenis_db::relay_admin_actions::LeaseResult::NotLeasable => {
                         // Action reached a terminal state concurrently. Reload.
                         rec = state
                             .db
@@ -828,9 +828,9 @@ async fn run_atomic_mutation(
                 .await
                 .map_err(|e| anyhow::anyhow!("kick failed: {e}"))?
             {
-                buzz_db::relay_admin_actions::KickWithMarkerResult::Removed => Ok(true),
-                buzz_db::relay_admin_actions::KickWithMarkerResult::AlreadyMarked => Ok(false),
-                buzz_db::relay_admin_actions::KickWithMarkerResult::AlreadyGone => Err(
+                colmenis_db::relay_admin_actions::KickWithMarkerResult::Removed => Ok(true),
+                colmenis_db::relay_admin_actions::KickWithMarkerResult::AlreadyMarked => Ok(false),
+                colmenis_db::relay_admin_actions::KickWithMarkerResult::AlreadyGone => Err(
                     anyhow::anyhow!("kick target was already absent before this action"),
                 ),
             }
@@ -958,7 +958,7 @@ pub fn derive_enforcement_target_pub(
 pub async fn drive_enforcement_pub(
     state: &Arc<AppState>,
     tenant: &TenantContext,
-    community_id: buzz_core::tenant::CommunityId,
+    community_id: colmenis_core::tenant::CommunityId,
     report_id: Uuid,
     action: &str,
     reason: Option<&str>,
@@ -1042,7 +1042,7 @@ fn decode_report_target(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_db::admin_moderation::{AdminReport, AdminReportedMessage};
+    use colmenis_db::admin_moderation::{AdminReport, AdminReportedMessage};
 
     fn report(target_kind: &str, target: &str) -> AdminReport {
         AdminReport {

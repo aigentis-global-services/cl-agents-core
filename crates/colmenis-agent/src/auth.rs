@@ -77,7 +77,7 @@ const COOLDOWN_DURATION: Duration = Duration::from_secs(300);
 ///   onboarding). May open a browser, but honors an unexpired cooldown and
 ///   returns its recorded outcome instead of re-launching.
 /// - [`UserInitiated`](Self::UserInitiated): an explicit human action — the
-///   saved-agent model picker or `buzz-agent auth databricks`. May open a
+///   saved-agent model picker or `colmenis-agent auth databricks`. May open a
 ///   browser and *bypasses* the cooldown (the user asked for it now).
 /// - [`Headless`](Self::Headless): managed-runtime inference and provider
 ///   preflight. Never opens a browser; may consume another attempt's cached
@@ -176,7 +176,7 @@ impl AuthError {
     /// cooldown-worthy variants always round-trip; `RefreshRejected` and
     /// `NoCredential` are also reconstructed for the cross-process attempt
     /// adoption path. Any other code (a forward-compat sidecar written by a
-    /// newer buzz-agent) yields `None`, treated as "no active record" rather
+    /// newer colmenis-agent) yields `None`, treated as "no active record" rather
     /// than a hard failure.
     fn from_code(code: &str) -> Option<Self> {
         match code {
@@ -193,7 +193,7 @@ impl AuthError {
     fn message(&self) -> String {
         match self {
             Self::NoCredential => {
-                "no cached Databricks token; run `buzz-agent auth databricks` first".into()
+                "no cached Databricks token; run `colmenis-agent auth databricks` first".into()
             }
             Self::Denied => "Databricks authorization was denied".into(),
             Self::TimedOut => "Databricks browser authorization timed out".into(),
@@ -309,7 +309,7 @@ impl TokenSource for StaticTokenSource {
 /// The `discovery_url` must return a JSON document with at least
 /// `authorization_endpoint` and `token_endpoint` (RFC 8414). The
 /// `cache_namespace` is the directory under the platform config directory's
-/// `buzz-agent/oauth/` root where the token JSON lives — separates providers'
+/// `colmenis-agent/oauth/` root where the token JSON lives — separates providers'
 /// caches cleanly.
 #[derive(Debug, Clone)]
 pub struct PkceOAuthConfig {
@@ -318,7 +318,7 @@ pub struct PkceOAuthConfig {
     pub scopes: Vec<String>,
     pub cache_namespace: String,
     /// When `Some`, the engine writes tokens here instead of
-    /// `<platform config dir>/buzz-agent/oauth/<cache_namespace>/`. Production code
+    /// `<platform config dir>/colmenis-agent/oauth/<cache_namespace>/`. Production code
     /// leaves this `None`. Integration tests use it to avoid stomping on
     /// a shared `$HOME` when running in parallel.
     pub cache_dir_override: Option<PathBuf>,
@@ -1040,7 +1040,7 @@ impl PkceOAuthTokenSource {
         // watches for this event to establish deterministic ordering — it fires
         // after the snapshot is taken and before the process queues on the lock.
         tracing::trace!(
-            target: "buzz_agent::auth::acquire_leader_snapshot",
+            target: "colmenis_agent::auth::acquire_leader_snapshot",
             snapshot_gen,
             "snapshot taken"
         );
@@ -1313,7 +1313,7 @@ impl TokenSource for PkceOAuthTokenSource {
     /// [`Headless`](AuthIntent::Headless) acquisition: it serves a cached or
     /// refreshed token but never opens a browser, so a managed runtime with no
     /// interactive display can never hang on inference. First-use auth is the
-    /// job of `buzz-agent auth databricks` ([`interactive_login`]).
+    /// job of `colmenis-agent auth databricks` ([`interactive_login`]).
     ///
     /// [`interactive_login`]: PkceOAuthTokenSource::interactive_login
     async fn bearer(&self) -> Result<String, AgentError> {
@@ -1376,25 +1376,25 @@ fn is_expired(t: &CachedToken) -> bool {
     now_secs() + TOKEN_REFRESH_LEEWAY.as_secs() >= exp
 }
 
-const BUZZ_AGENT_CONFIG_DIR_ENV: &str = "BUZZ_AGENT_CONFIG_DIR";
+const COLMENIS_AGENT_CONFIG_DIR_ENV: &str = "COLMENIS_AGENT_CONFIG_DIR";
 
 fn oauth_cache_root_for(
     config_override: Option<PathBuf>,
     home_dir: Option<PathBuf>,
 ) -> Result<PathBuf, AgentError> {
     if let Some(root) = config_override {
-        return Ok(root.join("buzz-agent").join("oauth"));
+        return Ok(root.join("colmenis-agent").join("oauth"));
     }
     Ok(home_dir
         .ok_or_else(|| AgentError::Llm("oauth cache: home directory not found".into()))?
         .join(".config")
-        .join("buzz-agent")
+        .join("colmenis-agent")
         .join("oauth"))
 }
 
 fn default_oauth_cache_root() -> Result<PathBuf, AgentError> {
     oauth_cache_root_for(
-        std::env::var_os(BUZZ_AGENT_CONFIG_DIR_ENV).map(PathBuf::from),
+        std::env::var_os(COLMENIS_AGENT_CONFIG_DIR_ENV).map(PathBuf::from),
         dirs::home_dir(),
     )
 }
@@ -1791,7 +1791,7 @@ impl Drop for LeaderGuard {
 /// Load a cached token, enforcing the owner-only invariant on load.
 ///
 /// Owner-only permissions are a cache *lifecycle* invariant, not just a
-/// write-path property: a world-readable cache left by an older buzz-agent
+/// write-path property: a world-readable cache left by an older colmenis-agent
 /// (or any tampering) must be tightened the moment we touch it, before the
 /// tokens are used — otherwise a file that never expires stays exposed until
 /// some future refresh happens to rewrite it. Every load path (initial and
@@ -2033,8 +2033,8 @@ fn callback_outcome(
             .unwrap_or_else(|| "missing code".into())),
     };
     let page = match result {
-        Ok(_) => "<h2>Buzz: signed in</h2><p>You can close this window.</p>",
-        Err(_) => "<h2>Buzz auth failed</h2><p>You can close this window and try again.</p>",
+        Ok(_) => "<h2>Colmenis: signed in</h2><p>You can close this window.</p>",
+        Err(_) => "<h2>Colmenis auth failed</h2><p>You can close this window and try again.</p>",
     }
     .to_string();
     (result, page)
@@ -2258,27 +2258,27 @@ mod tests {
         let production = oauth_cache_root_for(None, Some(home.clone())).unwrap();
         let first_demo_config = home
             .join("Library/Application Support")
-            .join("buzz-demo-board-1234567812345678");
+            .join("colmenis-demo-board-1234567812345678");
         let second_demo_config = home
             .join("Library/Application Support")
-            .join("buzz-demo-board-8765432187654321");
+            .join("colmenis-demo-board-8765432187654321");
         let first_demo = oauth_cache_root_for(Some(first_demo_config), Some(home.clone())).unwrap();
         let second_demo = oauth_cache_root_for(Some(second_demo_config), Some(home)).unwrap();
 
         assert_eq!(
             production,
-            PathBuf::from("/Users/demo/.config/buzz-agent/oauth")
+            PathBuf::from("/Users/demo/.config/colmenis-agent/oauth")
         );
         assert_eq!(
             first_demo,
             PathBuf::from(
-                "/Users/demo/Library/Application Support/buzz-demo-board-1234567812345678/buzz-agent/oauth"
+                "/Users/demo/Library/Application Support/colmenis-demo-board-1234567812345678/colmenis-agent/oauth"
             )
         );
         assert_eq!(
             second_demo,
             PathBuf::from(
-                "/Users/demo/Library/Application Support/buzz-demo-board-8765432187654321/buzz-agent/oauth"
+                "/Users/demo/Library/Application Support/colmenis-demo-board-8765432187654321/colmenis-agent/oauth"
             )
         );
         assert_ne!(production, first_demo);
@@ -2299,7 +2299,7 @@ mod tests {
         let expected_dir = dirs::home_dir()
             .unwrap()
             .join(".config")
-            .join("buzz-agent")
+            .join("colmenis-agent")
             .join("oauth")
             .join("demo");
         assert_eq!(p.parent(), Some(expected_dir.as_path()));
@@ -2829,7 +2829,7 @@ mod tests {
         };
         let source = PkceOAuthTokenSource::new(cfg).unwrap();
 
-        // Simulate a world-readable cache written by an older buzz-agent.
+        // Simulate a world-readable cache written by an older colmenis-agent.
         fs::create_dir_all(source.cache_path.parent().unwrap()).unwrap();
         fs::write(&source.cache_path, b"{\"access_token\":\"old\"}").unwrap();
         fs::set_permissions(&source.cache_path, fs::Permissions::from_mode(0o644)).unwrap();
@@ -2912,7 +2912,7 @@ mod tests {
     async fn test_bearer_cache_hit_tightens_preexisting_loose_mode_file() {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
-        // A world-readable cache left by an older buzz-agent must be tightened
+        // A world-readable cache left by an older colmenis-agent must be tightened
         // the moment we load it — on the plain cache-hit path, with no refresh
         // or save. Otherwise the pre-bug population stays exposed indefinitely.
         let dir = tempfile::tempdir().unwrap();

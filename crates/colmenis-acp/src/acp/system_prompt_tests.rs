@@ -17,8 +17,8 @@ async fn session_new_full_sends_pi_replacement_prompt_in_meta() {
         .session_new_full(
             "/tmp",
             vec![],
-            Some(SystemPromptTransport::PiMeta("Buzz instructions")),
-            Some("Pi · #buzz-dev"),
+            Some(SystemPromptTransport::PiMeta("Colmenis instructions")),
+            Some("Pi · #colmenis-dev"),
         )
         .await
         .expect("session_new_full should succeed");
@@ -27,11 +27,11 @@ async fn session_new_full_sends_pi_replacement_prompt_in_meta() {
     assert!(received["params"].get("systemPrompt").is_none());
     assert_eq!(
         received["params"]["_meta"]["systemPrompt"].as_str(),
-        Some("Buzz instructions")
+        Some("Colmenis instructions")
     );
     assert_eq!(
         received["params"]["_meta"]["sessionTitle"].as_str(),
-        Some("Pi · #buzz-dev")
+        Some("Pi · #colmenis-dev")
     );
 }
 
@@ -96,7 +96,7 @@ async fn session_new_full_merges_claude_meta_and_session_title_into_single_meta_
             "/tmp",
             vec![],
             Some(SystemPromptTransport::ClaudeMeta("Be concise")),
-            Some("Fizz · #buzz-dev"),
+            Some("Fizz · #colmenis-dev"),
         )
         .await
         .expect("session_new_full should succeed");
@@ -109,7 +109,7 @@ async fn session_new_full_merges_claude_meta_and_session_title_into_single_meta_
     );
     assert_eq!(
         received["params"]["_meta"]["sessionTitle"].as_str(),
-        Some("Fizz · #buzz-dev"),
+        Some("Fizz · #colmenis-dev"),
         "_meta.sessionTitle must be present alongside systemPrompt"
     );
 }
@@ -131,7 +131,7 @@ async fn spawn_inert_client() -> AcpClient {
 /// Pass `None` to omit the `activeRunId` field entirely.
 ///
 /// `_meta` is nested inside the `update` object (per the ACP
-/// `SessionInfoUpdate` schema), matching what goose and buzz-agent
+/// `SessionInfoUpdate` schema), matching what goose and colmenis-agent
 /// emit on the wire.
 fn session_info_update_msg(active_run_id: Option<serde_json::Value>) -> serde_json::Value {
     let mut goose = serde_json::Map::new();

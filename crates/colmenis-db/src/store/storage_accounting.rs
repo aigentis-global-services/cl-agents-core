@@ -1,7 +1,7 @@
 //! Durable handoff for isolated media-storage accounting.
 
-use buzz_datastore_tracing::datastore_span;
 use chrono::{DateTime, Utc};
+use colmenis_datastore_tracing::datastore_span;
 use sqlx::{postgres::PgConnection, Connection};
 use uuid::Uuid;
 
@@ -29,7 +29,7 @@ pub struct StorageUsageCommunity {
 /// The newest complete snapshot stored by the worker.
 #[derive(Debug, Clone)]
 pub struct StoredStorageSnapshot {
-    /// Serialized `buzz_media::BucketSnapshot`.
+    /// Serialized `colmenis_media::BucketSnapshot`.
     pub snapshot: serde_json::Value,
     /// Database commit time for freshness reporting.
     pub completed_at: DateTime<Utc>,

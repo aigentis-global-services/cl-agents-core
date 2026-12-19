@@ -155,7 +155,7 @@ mod tests {
     /// Scheduling slack on top of a timeout before a test calls it unbounded.
     const SLACK: Duration = Duration::from_millis(400);
     /// The per-command bounds callers budget against (session-directory and
-    /// audio permit budgets in buzz-relay). Literal on purpose: raising a
+    /// audio permit budgets in colmenis-relay). Literal on purpose: raising a
     /// timeout constant must fail these tests rather than move them with it.
     const PROMISED_CONNECT_BOUND: Duration = Duration::from_millis(1000);
     const PROMISED_RESPONSE_BOUND: Duration = Duration::from_millis(500);

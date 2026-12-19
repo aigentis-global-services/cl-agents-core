@@ -1,5 +1,5 @@
 [package]
-name = "buzz-conformance"
+name = "colmenis-conformance"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,15 +8,15 @@ repository.workspace = true
 description = "Runtime trace schema + independent replay checker for MultiTenantRelay.tla"
 
 # Independence rule (skill: skill-runtime-formal-compliance):
-# - Depend on NO production buzz crate. The schema carries its own opaque
-#   `CommunityLabel` UUID newtype rather than reusing `buzz_core::CommunityId`
+# - Depend on NO production colmenis crate. The schema carries its own opaque
+#   `CommunityLabel` UUID newtype rather than reusing `colmenis_core::CommunityId`
 #   so the checker cannot inherit a bug from production type machinery, AND so
-#   buzz-core's deliberate "no Serde, no From<Uuid>" fence on `CommunityId`
+#   colmenis-core's deliberate "no Serde, no From<Uuid>" fence on `CommunityId`
 #   (the no-parse-from-client rule) is preserved.
 # - The relay's emitter module converts at the seam by calling
 #   `tenant.community().as_uuid()` and wrapping into a `CommunityLabel`.
-# - NEVER depend on buzz-db, buzz-relay, buzz-pubsub, buzz-auth, buzz-search,
-#   buzz-audit, or anything that touches the production reducer / authorization
+# - NEVER depend on colmenis-db, colmenis-relay, colmenis-pubsub, colmenis-auth, colmenis-search,
+#   colmenis-audit, or anything that touches the production reducer / authorization
 #   / projection helpers. The checker re-implements the spec transition
 #   relation from scratch so a bug in the production code does not mechanically
 #   become a bug in the checker.

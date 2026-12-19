@@ -1,17 +1,17 @@
 //! Agent GIF search and share via the relay's KLIPY proxy.
 //!
-//! `buzz gifs search` / `buzz gifs share` hit the relay-relative endpoints
+//! `colmenis gifs search` / `colmenis gifs share` hit the relay-relative endpoints
 //! advertised in the NIP-11 `gif` descriptor. No provider credential is held
 //! by the agent — the relay proxies KLIPY and returns only allowlisted data.
 //!
 //! Sending a GIF is a normal message whose content contains the `cdn_url`
 //! returned by search — no special send-path handling, no imeta.
 
-use crate::client::BuzzClient;
+use crate::client::ColmenisClient;
 use crate::error::CliError;
 
 /// Gate: `supported_extensions` must contain this value.
-const REQUIRED_EXTENSION: &str = "buzz-gif";
+const REQUIRED_EXTENSION: &str = colmenis_core::wire::GIF_EXTENSION;
 /// Gate: `gif.provider` must be this value.
 const REQUIRED_PROVIDER: &str = "klipy";
 
@@ -72,7 +72,7 @@ fn default_locale() -> String {
 pub(crate) fn parse_gif_descriptor_info(
     info: &serde_json::Value,
 ) -> Result<(String, String), CliError> {
-    // Gate 1: `supported_extensions` must contain `"buzz-gif"`.
+    // Gate 1: `supported_extensions` must contain `colmenis_core::wire::GIF_EXTENSION`.
     let extensions = info
         .get("supported_extensions")
         .and_then(|v| v.as_array())
@@ -129,7 +129,7 @@ pub(crate) fn parse_gif_descriptor_info(
 /// - the provider is not `klipy`
 /// - either path is absent or fails the `safe_relay_path` check
 pub(crate) async fn resolve_gif_descriptor(
-    client: &BuzzClient,
+    client: &ColmenisClient,
 ) -> Result<(String, String), CliError> {
     let raw = client.get_public("/info").await?;
     let info: serde_json::Value = serde_json::from_str(&raw)
@@ -141,9 +141,9 @@ pub(crate) async fn resolve_gif_descriptor(
 // Response normalization
 // ---------------------------------------------------------------------------
 
-/// Normalized GIF entry emitted by `buzz gifs search`.
+/// Normalized GIF entry emitted by `colmenis gifs search`.
 ///
-/// `cdn_url` is the URL to embed directly in a `buzz messages send --content`
+/// `cdn_url` is the URL to embed directly in a `colmenis messages send --content`
 /// argument.  Agents paste it as-is; no further processing is needed.
 #[derive(serde::Serialize)]
 pub(crate) struct GifEntry {
@@ -276,13 +276,13 @@ fn first_complete_gif_asset(
 // Commands
 // ---------------------------------------------------------------------------
 
-/// `buzz gifs search [--query <q>] [--locale <l>]`
+/// `colmenis gifs search [--query <q>] [--locale <l>]`
 ///
 /// Empty/omitted `query` returns KLIPY trending GIFs. Output is a JSON array
 /// of normalized GIF objects; each entry's `cdn_url` is the URL to embed in a
-/// `buzz messages send --content` argument.
+/// `colmenis messages send --content` argument.
 pub async fn cmd_search(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     query: &str,
     locale: Option<&str>,
 ) -> Result<(), CliError> {
@@ -300,7 +300,7 @@ pub async fn cmd_search(
 /// Extracted from `cmd_search` so tests can assert the typed result directly
 /// without capturing stdout.
 pub(crate) async fn search_entries(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     query: &str,
     locale: Option<&str>,
 ) -> Result<Vec<GifEntry>, CliError> {
@@ -319,12 +319,12 @@ pub(crate) async fn search_entries(
     normalize_gif_response(&raw)
 }
 
-/// `buzz gifs share --slug <slug>`
+/// `colmenis gifs share --slug <slug>`
 ///
 /// Reports a selected GIF to KLIPY so it can update Recents. The `slug` is
 /// the provider identifier returned in search results. Prints
 /// `{"accepted": true}` on success.
-pub async fn cmd_share(client: &BuzzClient, slug: &str) -> Result<(), CliError> {
+pub async fn cmd_share(client: &ColmenisClient, slug: &str) -> Result<(), CliError> {
     let (_, share_path) = resolve_gif_descriptor(client).await?;
     let cid = client
         .credentials()
@@ -340,7 +340,7 @@ pub async fn cmd_share(client: &BuzzClient, slug: &str) -> Result<(), CliError> 
     Ok(())
 }
 
-pub async fn dispatch(cmd: crate::GifsCmd, client: &BuzzClient) -> Result<(), CliError> {
+pub async fn dispatch(cmd: crate::GifsCmd, client: &ColmenisClient) -> Result<(), CliError> {
     match cmd {
         crate::GifsCmd::Search { query, locale } => {
             cmd_search(client, query.as_deref().unwrap_or(""), locale.as_deref()).await
@@ -413,12 +413,12 @@ mod tests {
     #[test]
     fn descriptor_missing_extension_is_rejected() {
         let info = serde_json::json!({
-            "supported_extensions": ["buzz-emoji"],
+            "supported_extensions": ["colmenis-emoji"],
             "gif": { "provider": "klipy", "search": "/gifs/search", "share": "/gifs/share" }
         });
         let err = parse_gif_descriptor_info(&info).unwrap_err();
         assert!(
-            err.to_string().contains("buzz-gif"),
+            err.to_string().contains(colmenis_core::wire::GIF_EXTENSION),
             "error must mention buzz-gif, got: {err}"
         );
     }
@@ -426,7 +426,7 @@ mod tests {
     #[test]
     fn descriptor_wrong_provider_is_rejected() {
         let info = serde_json::json!({
-            "supported_extensions": ["buzz-gif"],
+            "supported_extensions": [colmenis_core::wire::GIF_EXTENSION],
             "gif": { "provider": "tenor", "search": "/gifs/search", "share": "/gifs/share" }
         });
         let err = parse_gif_descriptor_info(&info).unwrap_err();
@@ -439,7 +439,7 @@ mod tests {
     #[test]
     fn descriptor_unsafe_search_path_is_rejected() {
         let info = serde_json::json!({
-            "supported_extensions": ["buzz-gif"],
+            "supported_extensions": [colmenis_core::wire::GIF_EXTENSION],
             "gif": { "provider": "klipy", "search": "//attacker.example/x", "share": "/gifs/share" }
         });
         let err = parse_gif_descriptor_info(&info).unwrap_err();
@@ -452,7 +452,7 @@ mod tests {
     #[test]
     fn descriptor_unsafe_share_path_is_rejected() {
         let info = serde_json::json!({
-            "supported_extensions": ["buzz-gif"],
+            "supported_extensions": [colmenis_core::wire::GIF_EXTENSION],
             "gif": { "provider": "klipy", "search": "/gifs/search", "share": "/gifs/../admin" }
         });
         let err = parse_gif_descriptor_info(&info).unwrap_err();
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn descriptor_valid_passes() {
         let info = serde_json::json!({
-            "supported_extensions": ["buzz-gif"],
+            "supported_extensions": [colmenis_core::wire::GIF_EXTENSION],
             "gif": { "provider": "klipy", "search": "/gifs/search", "share": "/gifs/share" }
         });
         let (search, share) = parse_gif_descriptor_info(&info).unwrap();
@@ -578,7 +578,7 @@ mod tests {
     // HTTP integration tests: real client seam via axum fake server
     // -----------------------------------------------------------------------
 
-    use crate::client::BuzzClient;
+    use crate::client::ColmenisClient;
     use axum::body::Bytes;
     use axum::extract::State;
     use axum::http::{HeaderMap, StatusCode};
@@ -703,9 +703,9 @@ mod tests {
     }
 
     /// Client without an auth tag — used for basic NIP-98 / body / path tests.
-    fn test_client(base_url: &str) -> BuzzClient {
+    fn test_client(base_url: &str) -> ColmenisClient {
         let keys = Keys::generate();
-        BuzzClient::new(
+        ColmenisClient::new(
             base_url.to_string(),
             crate::credentials::Credentials::from_keys(keys),
         )
@@ -714,7 +714,7 @@ mod tests {
 
     /// Client with a synthetic `x-auth-tag` — used to assert that the header
     /// is forwarded verbatim and that its value is the raw JSON of the tag.
-    fn test_client_with_tag(base_url: &str) -> (BuzzClient, String) {
+    fn test_client_with_tag(base_url: &str) -> (ColmenisClient, String) {
         let keys = Keys::generate();
         // Construct a minimal auth tag: ["auth", <owner_hex>, "conditions", <sig_hex>]
         let owner_hex = "a".repeat(64);
@@ -727,7 +727,7 @@ mod tests {
         ];
         let tag_json = serde_json::to_string(&tag_vec).unwrap();
         let tag = Tag::parse(tag_vec).unwrap();
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             base_url.to_string(),
             crate::credentials::Credentials::from_keys(keys).with_auth_tag(tag, tag_json.clone()),
         )
@@ -952,7 +952,7 @@ mod tests {
 
         let err = cmd_search(&client, "test", None).await.unwrap_err();
         assert!(
-            err.to_string().contains("buzz-gif"),
+            err.to_string().contains(colmenis_core::wire::GIF_EXTENSION),
             "error must mention buzz-gif, got: {err}"
         );
     }

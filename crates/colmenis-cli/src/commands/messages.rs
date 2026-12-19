@@ -1,10 +1,10 @@
 mod edit;
 
-use buzz_sdk::{DeleteMessageOptions, DiffMeta, ThreadRef, VoteDirection};
+use colmenis_sdk::{DeleteMessageOptions, DiffMeta, ThreadRef, VoteDirection};
 use nostr::PublicKey;
 use uuid::Uuid;
 
-use crate::client::{normalize_events, normalize_write_response, BuzzClient};
+use crate::client::{normalize_events, normalize_write_response, ColmenisClient};
 use crate::commands::event_output::{format_events, thread_markers};
 use crate::commands::sent_from_thread;
 use crate::error::CliError;
@@ -12,13 +12,13 @@ use crate::validate::{
     infer_language, parse_event_id, parse_uuid, read_or_stdin, truncate_diff,
     validate_content_size, validate_hex64, validate_uuid, MAX_DIFF_BYTES,
 };
-use buzz_sdk::mentions::{
+use colmenis_sdk::mentions::{
     extract_at_mentions_with_known, extract_nostr_uris, strip_code_regions, MENTION_CAP,
 };
 
 /// Extract the thread root event ID from a Nostr tag array.
 ///
-/// Delegates marker parsing and collapse to [`buzz_core::nip10`] (shared with
+/// Delegates marker parsing and collapse to [`colmenis_core::nip10`] (shared with
 /// relay ingest and ACP) so id-validity, marker selection, and top-level
 /// classification cannot drift:
 /// - A `root`+`reply` parent returns its root event ID.
@@ -55,7 +55,7 @@ fn thread_ref_from_parent_tags(
 ///
 /// Ensures CLI-sent replies thread correctly using the same NIP-10 logic.
 pub(super) async fn fetch_event(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     event_id: &str,
 ) -> Result<serde_json::Value, CliError> {
     let filter = serde_json::json!({ "ids": [event_id], "limit": 1 });
@@ -70,7 +70,7 @@ pub(super) async fn fetch_event(
 }
 
 async fn resolve_thread_ref(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     parent_event_id: &str,
 ) -> Result<ThreadRef, CliError> {
     let event = fetch_event(client, parent_event_id).await?;
@@ -113,7 +113,7 @@ pub(super) fn channel_id_from_event(
         })
 }
 
-async fn resolve_channel_id(client: &BuzzClient, event_id: &str) -> Result<Uuid, CliError> {
+async fn resolve_channel_id(client: &ColmenisClient, event_id: &str) -> Result<Uuid, CliError> {
     let event = fetch_event(client, event_id).await?;
     channel_id_from_event(event_id, &event)
 }
@@ -155,7 +155,7 @@ fn resolve_names_to_pubkeys(
 /// Lookup failures are fatal when mention processing is requested: publishing
 /// visible mention text without its intended `p` tag is worse than not sending.
 async fn resolve_content_mentions(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     content: &str,
     has_explicit_mentions: bool,
@@ -291,7 +291,7 @@ fn event_mention_pubkeys(event: &nostr::Event) -> Vec<String> {
 /// Fetch raw events for `filter` via the relay's `/query` endpoint.
 /// Returns `None` on any I/O or parse failure.
 async fn fetch_events(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     filter: &serde_json::Value,
 ) -> Option<Vec<serde_json::Value>> {
     let raw = client.query(filter).await.ok()?;
@@ -301,7 +301,7 @@ async fn fetch_events(
 
 /// Extract member pubkeys (the `p` tag values) from a single 39002 event.
 async fn fetch_member_pubkeys(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     filter: &serde_json::Value,
 ) -> Option<Vec<String>> {
     let events = fetch_events(client, filter).await?;
@@ -330,7 +330,7 @@ fn parse_member_pubkeys(event: &serde_json::Value) -> Vec<String> {
 }
 
 pub async fn cmd_get_messages(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     limit: Option<u32>,
     before: Option<i64>,
@@ -384,14 +384,14 @@ pub fn resolve_thread_target(
         .to_hex();
     if expected_root_id.is_some_and(|expected| expected != root_event_id) {
         return Err(CliError::Usage(
-            "Buzz message link thread root does not match the selected message".into(),
+            "Colmenis message link thread root does not match the selected message".into(),
         ));
     }
     Ok(root_event_id)
 }
 
 pub async fn cmd_get_thread(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel_id: &str,
     event_id: &str,
     expected_root_id: Option<&str>,
@@ -439,7 +439,7 @@ pub async fn cmd_get_thread(
 
 #[allow(clippy::too_many_arguments)]
 pub async fn cmd_search(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     query: Option<&str>,
     author: Option<&str>,
     since: Option<i64>,
@@ -538,7 +538,10 @@ fn search_filter(
 /// must match exactly one user (case-insensitive, on `display_name` or
 /// `name`) — ambiguity is an error listing the candidates rather than a
 /// silent mix of authors.
-pub(crate) async fn resolve_author(client: &BuzzClient, author: &str) -> Result<String, CliError> {
+pub(crate) async fn resolve_author(
+    client: &ColmenisClient,
+    author: &str,
+) -> Result<String, CliError> {
     let author = author.trim();
     if author.len() == 64 && author.chars().all(|c| c.is_ascii_hexdigit()) {
         return Ok(author.to_ascii_lowercase());
@@ -632,7 +635,7 @@ pub struct SendMessageParams {
 /// Verify the thread root exists in `channel` and build the provenance tag
 /// desktop's "Send to channel" attaches.
 async fn resolve_sent_from_thread_tag(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     channel: Uuid,
     root_event_id: &str,
 ) -> Result<nostr::Tag, CliError> {
@@ -669,7 +672,7 @@ fn sent_from_thread_tag_for_root(
 }
 
 pub async fn cmd_send_message(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     mut p: SendMessageParams,
 ) -> Result<(), CliError> {
     // Allow '-' to read content from stdin. This keeps callers from having to
@@ -710,7 +713,7 @@ pub async fn cmd_send_message(
             serde_json::json!({
                 "message": "mentioned pubkeys are not channel members; add them explicitly before retrying",
                 "missing_member_pubkeys": missing,
-                "add_member_command": format!("buzz channels add-member --channel {} --pubkey <pubkey> --role <member|bot>", p.channel_id),
+                "add_member_command": format!("colmenis channels add-member --channel {} --pubkey <pubkey> --role <member|bot>", p.channel_id),
             })
             .to_string(),
         ));
@@ -746,14 +749,14 @@ pub async fn cmd_send_message(
 
     let builder = match p.kind {
         Some(45001) => {
-            buzz_sdk::build_forum_post(channel_uuid, &final_content, &mention_refs, &media_tags)
+            colmenis_sdk::build_forum_post(channel_uuid, &final_content, &mention_refs, &media_tags)
                 .map_err(|e| CliError::Other(format!("build_forum_post failed: {e}")))?
         }
         Some(45003) => {
             let tr = thread_ref.as_ref().ok_or_else(|| {
                 CliError::Usage("--reply-to is required for forum comments (kind 45003)".into())
             })?;
-            buzz_sdk::build_forum_comment(
+            colmenis_sdk::build_forum_comment(
                 channel_uuid,
                 &final_content,
                 tr,
@@ -767,7 +770,7 @@ pub async fn cmd_send_message(
             // kind 9 pays for the palette lookup.
             let emoji_tags =
                 crate::commands::emoji::emoji_tags_for_content(client, &final_content).await;
-            let builder = buzz_sdk::build_message(
+            let builder = colmenis_sdk::build_message(
                 channel_uuid,
                 &final_content,
                 thread_ref.as_ref(),
@@ -819,7 +822,10 @@ pub struct SendDiffParams {
     pub reply_to: Option<String>,
 }
 
-pub async fn cmd_send_diff_message(client: &BuzzClient, p: SendDiffParams) -> Result<(), CliError> {
+pub async fn cmd_send_diff_message(
+    client: &ColmenisClient,
+    p: SendDiffParams,
+) -> Result<(), CliError> {
     if let Some(r) = &p.reply_to {
         validate_hex64(r)?;
     }
@@ -882,7 +888,7 @@ pub async fn cmd_send_diff_message(client: &BuzzClient, p: SendDiffParams) -> Re
     };
 
     let builder =
-        buzz_sdk::build_diff_message(channel_uuid, &diff, &diff_meta, thread_ref.as_ref())
+        colmenis_sdk::build_diff_message(channel_uuid, &diff, &diff_meta, thread_ref.as_ref())
             .map_err(|e| CliError::Other(format!("build_diff_message failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -893,7 +899,7 @@ pub async fn cmd_send_diff_message(client: &BuzzClient, p: SendDiffParams) -> Re
 }
 
 pub async fn cmd_delete_message(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     event_id: &str,
     action_id: Option<Uuid>,
     reason_code: Option<&str>,
@@ -905,7 +911,7 @@ pub async fn cmd_delete_message(
     let channel_uuid = resolve_channel_id(client, event_id).await?;
     let target_eid = parse_event_id(event_id)?;
 
-    let builder = buzz_sdk::build_delete_message_with_options(
+    let builder = colmenis_sdk::build_delete_message_with_options(
         channel_uuid,
         target_eid,
         DeleteMessageOptions {
@@ -925,7 +931,7 @@ pub async fn cmd_delete_message(
 
 /// Vote on a forum post or comment.
 pub async fn cmd_vote_on_post(
-    client: &BuzzClient,
+    client: &ColmenisClient,
     event_id: &str,
     direction: &str,
 ) -> Result<(), CliError> {
@@ -944,7 +950,7 @@ pub async fn cmd_vote_on_post(
     let channel_uuid = resolve_channel_id(client, event_id).await?;
     let target_eid = parse_event_id(event_id)?;
 
-    let builder = buzz_sdk::build_vote(channel_uuid, target_eid, vote_dir)
+    let builder = colmenis_sdk::build_vote(channel_uuid, target_eid, vote_dir)
         .map_err(|e| CliError::Other(format!("build_vote failed: {e}")))?;
 
     let event = client.sign_event(builder).await?;
@@ -956,7 +962,7 @@ pub async fn cmd_vote_on_post(
 
 pub async fn dispatch(
     cmd: crate::MessagesCmd,
-    client: &BuzzClient,
+    client: &ColmenisClient,
     format: &crate::OutputFormat,
 ) -> Result<(), CliError> {
     use crate::MessagesCmd;
@@ -1283,9 +1289,9 @@ mod tests {
         find_root_from_tags, match_profiles_by_name, merge_message_mentions, missing_members,
         normalize_explicit_mentions, parse_member_pubkeys, resolve_names_to_pubkeys,
         resolve_thread_target, sent_from_thread_tag_for_root, thread_ref_from_event,
-        thread_ref_from_parent_tags, BuzzClient, CliError, Uuid,
+        thread_ref_from_parent_tags, CliError, ColmenisClient, Uuid,
     };
-    use buzz_sdk::mentions::{
+    use colmenis_sdk::mentions::{
         extract_at_mentions_with_known, extract_at_names, match_names_to_profiles, MentionProfile,
     };
     use nostr::Keys;
@@ -1303,7 +1309,7 @@ mod tests {
 
     #[tokio::test]
     async fn malformed_channel_is_rejected_before_thread_fetch() {
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             "http://127.0.0.1:1".into(),
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -1506,7 +1512,7 @@ mod tests {
     // events the relay returns, the CLI's parse + match wiring produces
     // the right pubkeys. The async I/O wrapper around them is one
     // straight line; the pure stages it composes are exercised here and
-    // in buzz-sdk.
+    // in colmenis-sdk.
 
     /// End-to-end (sans I/O): body text → extracted names → matched
     /// member pubkeys, using realistic 39002 + kind:0 event JSON.
@@ -1894,7 +1900,7 @@ mod tests {
         serde_json::json!([{
             "created_at": 100,
             "tags": [
-                ["d", "buzz:custom-emoji"],
+                ["d", colmenis_core::wire::CUSTOM_EMOJI_SET_D_TAG],
                 ["emoji", "wave", "https://cdn.example.com/wave.png"],
                 ["emoji", "sweatblob", "https://cdn.example.com/sweatblob.gif"]
             ]
@@ -1929,7 +1935,7 @@ mod tests {
         ] {
             let response = serde_json::json!([{ "tags": parent_tags }]).to_string();
             let (url, _, captured_event) = fake_send_relay(response).await;
-            let client = BuzzClient::new(
+            let client = ColmenisClient::new(
                 url,
                 crate::credentials::Credentials::from_keys(Keys::generate()),
             )
@@ -1968,7 +1974,7 @@ mod tests {
         // Content contains `:wave:` which resolves in the palette.
         // The submitted event must carry an `emoji` tag for `wave`.
         let (url, query_count, captured_event) = fake_send_relay(send_palette_response()).await;
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             url,
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -2024,7 +2030,7 @@ mod tests {
         // Content has no `:` at all — the palette query must be skipped
         // entirely (zero RTTs), and the submitted event must have no emoji tags.
         let (url, query_count, captured_event) = fake_send_relay(send_palette_response()).await;
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             url,
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -2107,7 +2113,7 @@ mod tests {
         let addr: StdSocketAddr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let url = format!("http://{addr}");
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             url,
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -2232,7 +2238,7 @@ mod tests {
             stored_message(&"c".repeat(64), other_channel, "elsewhere", &[]),
         ])
         .await;
-        let client = BuzzClient::new(
+        let client = ColmenisClient::new(
             url,
             crate::credentials::Credentials::from_keys(Keys::generate()),
         )
@@ -2277,7 +2283,7 @@ mod tests {
         assert!(tags.contains(&serde_json::json!(["h", SEND_TEST_CHANNEL])));
         assert!(
             tags.contains(&serde_json::json!([
-                "buzz:sent-from-thread",
+                colmenis_core::wire::SENT_FROM_THREAD_TAG,
                 root,
                 "Plan : see doc 😀"
             ])),

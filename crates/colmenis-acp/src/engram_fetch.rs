@@ -11,18 +11,18 @@
 //!   overwrite real, just-unreachable memory with a fresh profile.
 //! - Either way, session creation is never blocked.
 
-use buzz_core::engram::{conversation_key, d_tag, select_head, validate_and_decrypt, Body};
-use buzz_core::kind::KIND_AGENT_ENGRAM;
+use colmenis_core::engram::{conversation_key, d_tag, select_head, validate_and_decrypt, Body};
+use colmenis_core::kind::KIND_AGENT_ENGRAM;
 use nostr::{Event, Keys, PublicKey};
 
 use crate::relay::RestClient;
 
 /// Onboarding nudge for new agents with no core yet.
 ///
-/// Wording is from Tyler's brief: "No core memory found. Use `buzz mem`
+/// Wording is from Tyler's brief: "No core memory found. Use `colmenis mem`
 /// to create a core memory. Ask your user about yourself."
 pub const ONBOARDING_NUDGE: &str = "No core memory found. \
-Use `buzz mem set core \"…\"` to create one (it will hold your identity, \
+Use `colmenis mem set core \"…\"` to create one (it will hold your identity, \
 lessons, and goals across sessions). Ask your user about yourself.";
 
 /// Build the rendered prompt section for the agent's core.
@@ -71,7 +71,7 @@ async fn fetch_core_body(
     owner: &PublicKey,
 ) -> Result<Option<String>, String> {
     let k_c = conversation_key(agent_keys.secret_key(), owner);
-    let d = d_tag(&k_c, buzz_core::engram::CORE_SLUG);
+    let d = d_tag(&k_c, colmenis_core::engram::CORE_SLUG);
 
     let filter = nostr::Filter::new()
         .kind(nostr::Kind::Custom(KIND_AGENT_ENGRAM as u16))
@@ -169,7 +169,7 @@ fn decode_core_body(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_core::engram::{build_event, Body};
+    use colmenis_core::engram::{build_event, Body};
     use serde_json::json;
 
     /// Empty array → confirmed absence → Ok(None), so the caller emits the

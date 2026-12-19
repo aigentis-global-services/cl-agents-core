@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::Message as WsMessage;
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::{Event, EventBuilder, Keys, Kind, Tag};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -36,7 +36,7 @@ async fn fixture() -> Fixture {
         .db
         .maintain_partitions(
             1,
-            buzz_db::partition::PartitionMaintenancePolicy {
+            colmenis_db::partition::PartitionMaintenancePolicy {
                 create_enabled: true,
                 advance_enabled: false,
             },
@@ -74,7 +74,16 @@ async fn revision(
     op: &str,
     prev: Option<&Event>,
 ) -> Event {
-    typed_revision(f, keys, home, d, "buzz.task", op, prev).await
+    typed_revision(
+        f,
+        keys,
+        home,
+        d,
+        colmenis_core::wire::TASK_ARTIFACT_TYPE,
+        op,
+        prev,
+    )
+    .await
 }
 
 /// Accept one artifact revision of type `ty` and return it.
@@ -146,7 +155,7 @@ fn start_sync(
     conn: &Arc<ConnectionState>,
     filter: Value,
 ) -> tokio::task::JoinHandle<()> {
-    let filter = buzz_core::artifact_sync::parse_sync(&filter);
+    let filter = colmenis_core::artifact_sync::parse_sync(&filter);
     let permit = f
         .state
         .handler_semaphore
@@ -194,7 +203,7 @@ async fn no_frame(rx: &mut mpsc::Receiver<WsMessage>) {
 const PRIVATE: &[&[&str]] = &[&["visibility", "private"]];
 
 fn sync_filter(channels: &[Uuid]) -> Value {
-    json!({"artifact": "current", "#h": channels, "#type": ["buzz.task"]})
+    json!({"artifact": "current", "#h": channels, "#type": [colmenis_core::wire::TASK_ARTIFACT_TYPE]})
 }
 
 /// Accept one `buzz.task` revision with a `status` tag and return it.
@@ -211,7 +220,10 @@ async fn status_revision(
         vec!["ar".to_owned(), "1".into()],
         vec!["d".into(), d.to_string()],
         vec!["h".into(), home.to_string()],
-        vec!["type".into(), "buzz.task".into()],
+        vec![
+            "type".into(),
+            colmenis_core::wire::TASK_ARTIFACT_TYPE.into(),
+        ],
         vec!["op".into(), op.into()],
         vec!["title".into(), "Sync task".into()],
         vec!["status".into(), status.into()],
@@ -248,8 +260,7 @@ async fn live_heads_follow_every_predicate() {
     let open = status_revision(&f, &owner, home, Uuid::new_v4(), "open", None).await;
 
     let (conn, mut rx) = connect(&f, &owner);
-    let filter =
-        json!({"artifact": "current", "#h": [home], "#type": ["buzz.task"], "#status": ["open"]});
+    let filter = json!({"artifact": "current", "#h": [home], "#type": [colmenis_core::wire::TASK_ARTIFACT_TYPE], "#status": ["open"]});
     let task = start_sync(&f, &conn, filter);
     assert_eq!(initial_set(&mut rx).await, vec![open.id.to_hex()]);
 
@@ -323,7 +334,7 @@ async fn sync_sends_one_cut_then_current_heads() {
         &owner,
         home,
         Uuid::new_v4(),
-        "buzz.note",
+        colmenis_core::wire::NOTE_ARTIFACT_TYPE,
         "create",
         None,
     )
@@ -486,7 +497,7 @@ async fn close_during_a_live_head_read_sends_nothing_more() {
     let first = revision(&f, &owner, home, d, "create", None).await;
 
     let (conn, mut rx) = connect(&f, &owner);
-    let filter = buzz_core::artifact_sync::parse_sync(&sync_filter(&[home]));
+    let filter = colmenis_core::artifact_sync::parse_sync(&sync_filter(&[home]));
     let permit = f
         .state
         .handler_semaphore
@@ -576,7 +587,7 @@ async fn resync_during_a_live_head_read_sends_no_payload() {
     let first = revision(&f, &owner, home, d, "create", None).await;
 
     let (conn, mut rx) = connect(&f, &owner);
-    let filter = buzz_core::artifact_sync::parse_sync(&sync_filter(&[home]));
+    let filter = colmenis_core::artifact_sync::parse_sync(&sync_filter(&[home]));
     let permit = f
         .state
         .handler_semaphore
@@ -647,7 +658,7 @@ async fn refused_or_one_shot_replacement_retires_the_old_holder() {
         ]
     };
     let liveness: fn(Uuid) -> Vec<Value> =
-        |home| vec![json!({"kinds": [buzz_core::kind::KIND_HUDDLE_LIVENESS], "#h": [home]})];
+        |home| vec![json!({"kinds": [colmenis_core::kind::KIND_HUDDLE_LIVENESS], "#h": [home]})];
     for (sync_holder, replacement, terminal) in [
         (
             true,
@@ -727,7 +738,7 @@ async fn a_replaced_req_sends_nothing_under_a_sync_that_took_its_id() {
     let history: fn(Uuid) -> Vec<Value> = |home| vec![json!({"kinds": [45010], "#h": [home]})];
     let search: fn(Uuid) -> Vec<Value> = |home| vec![json!({"search": "x", "#h": [home]})];
     let liveness: fn(Uuid) -> Vec<Value> =
-        |home| vec![json!({"kinds": [buzz_core::kind::KIND_HUDDLE_LIVENESS], "#h": [home]})];
+        |home| vec![json!({"kinds": [colmenis_core::kind::KIND_HUDDLE_LIVENESS], "#h": [home]})];
     for (name, old_req) in [
         ("history", history),
         ("search", search),

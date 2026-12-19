@@ -6,9 +6,9 @@
 //! each step logs `Startup phase finished` (`phase`, `elapsed_ms`, `status`)
 //! and sets two gauges:
 //!
-//! - `buzz_startup_phase_current{phase}` is `1` while the step runs and `0`
+//! - `colmenis_startup_phase_current{phase}` is `1` while the step runs and `0`
 //!   once it ends, so a pod that is still starting shows which step it is on.
-//! - `buzz_startup_phase_seconds{phase}` is the step's wall-clock duration,
+//! - `colmenis_startup_phase_seconds{phase}` is the step's wall-clock duration,
 //!   set once when the step ends.
 //!
 //! The `phase` label values are a closed vocabulary ([`StartupStep::ALL`]).
@@ -23,9 +23,9 @@ use std::time::Instant;
 use tracing::{info, warn};
 
 /// Gauge that is `1` while a startup step is running.
-pub const CURRENT_METRIC: &str = "buzz_startup_phase_current";
+pub const CURRENT_METRIC: &str = "colmenis_startup_phase_current";
 /// Gauge holding a finished startup step's duration in seconds.
-pub const SECONDS_METRIC: &str = "buzz_startup_phase_seconds";
+pub const SECONDS_METRIC: &str = "colmenis_startup_phase_seconds";
 
 /// Register the startup-step gauge descriptions.
 pub(crate) fn describe_metrics() {
@@ -45,7 +45,7 @@ pub(crate) fn describe_metrics() {
 pub enum StartupStep {
     /// Connect the Postgres writer (and lazy reader) pools.
     DbConnect,
-    /// Apply database migrations (only when `BUZZ_AUTO_MIGRATE` is on).
+    /// Apply database migrations (only when `COLMENIS_AUTO_MIGRATE` is on).
     DbMigrate,
     /// Ensure or audit future event partitions.
     PartitionEnsure,
@@ -129,7 +129,7 @@ impl StartupStep {
     }
 }
 
-/// How a startup step ended (same values as `buzz_process_lifecycle` `status`).
+/// How a startup step ended (same values as `colmenis_process_lifecycle` `status`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum StepStatus {
     Succeeded,

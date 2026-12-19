@@ -312,7 +312,7 @@ mod tests {
     #[allow(deprecated)]
     async fn a_key_rotated_in_the_shared_profile_is_picked_up() {
         let path =
-            std::env::temp_dir().join(format!("buzz-search-rotation-{}", std::process::id()));
+            std::env::temp_dir().join(format!("colmenis-search-rotation-{}", std::process::id()));
         let profile = |key: &str| {
             let text = format!("[default]\naws_access_key_id = {key}\naws_secret_access_key = x\n");
             std::fs::write(&path, text).expect("write the profile file");

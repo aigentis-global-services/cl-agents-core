@@ -7,11 +7,11 @@
 
 use std::sync::Arc;
 
-use buzz_core::kind::{
+use colmenis_core::kind::{
     KIND_DM_HIDE, KIND_DM_VISIBILITY, KIND_MEMBER_ADDED_NOTIFICATION,
     KIND_MEMBER_REMOVED_NOTIFICATION,
 };
-use buzz_core::TenantContext;
+use colmenis_core::TenantContext;
 use nostr::{EventBuilder, Keys, Kind, Tag};
 use serde_json::{json, Value};
 use tokio::sync::mpsc::Receiver;

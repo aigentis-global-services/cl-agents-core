@@ -1,7 +1,7 @@
 //! One account cleanup handler; the mode chooses printing or deletion.
 use anyhow::Result;
-use buzz_db::entity_deletion::EntityLease;
-use buzz_db::user_deletion::{
+use colmenis_db::entity_deletion::EntityLease;
+use colmenis_db::user_deletion::{
     account_batches::{
         AccountBatchOptions, AccountBatchSummary, AccountScope, GlobalAccountBatchOptions,
     },
@@ -42,11 +42,12 @@ pub struct Args {
 }
 
 fn parse_pubkey(value: &str) -> std::result::Result<String, String> {
-    buzz_db::user_deletion::normalize_user_deletion_pubkey(value).map_err(|error| error.to_string())
+    colmenis_db::user_deletion::normalize_user_deletion_pubkey(value)
+        .map_err(|error| error.to_string())
 }
 
 pub(super) async fn run(
-    db: &buzz_db::Db,
+    db: &colmenis_db::Db,
     options: &AccountBatchOptions,
     mode: ExecutionMode,
     stage: Option<(&EntityLease, Uuid)>,
@@ -67,7 +68,7 @@ pub(super) async fn run(
 /// Run the explicitly selected scope; global work is never inferred from a
 /// community or from the absence of community memberships.
 pub(super) async fn run_command(
-    db: &buzz_db::Db,
+    db: &colmenis_db::Db,
     args: Args,
     mode: ExecutionMode,
 ) -> Result<AccountBatchSummary> {
@@ -141,9 +142,9 @@ pub(super) async fn run_command(
 
 // Preview never needs secret material and never invokes the signing path.
 pub(super) fn store(
-    db: &buzz_db::Db,
+    db: &colmenis_db::Db,
     mode: ExecutionMode,
-) -> Result<buzz_db::user_deletion::UserDeletionStore> {
+) -> Result<colmenis_db::user_deletion::UserDeletionStore> {
     let store = db.user_deletion_store();
     if mode == ExecutionMode::ReadOnly {
         return Ok(store);
@@ -155,14 +156,14 @@ pub(super) fn store(
 }
 
 pub(super) fn configured_signer() -> Result<Option<nostr::Keys>> {
-    match std::env::var("BUZZ_RELAY_PRIVATE_KEY") {
+    match std::env::var("COLMENIS_RELAY_PRIVATE_KEY") {
         Ok(value) => {
             Ok(Some(nostr::Keys::parse(&value).map_err(|_| {
-                anyhow::anyhow!("invalid BUZZ_RELAY_PRIVATE_KEY")
+                anyhow::anyhow!("invalid COLMENIS_RELAY_PRIVATE_KEY")
             })?))
         }
         Err(std::env::VarError::NotPresent) => Ok(None),
-        Err(_) => anyhow::bail!("invalid BUZZ_RELAY_PRIVATE_KEY"),
+        Err(_) => anyhow::bail!("invalid COLMENIS_RELAY_PRIVATE_KEY"),
     }
 }
 

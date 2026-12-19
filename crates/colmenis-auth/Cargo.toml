@@ -1,11 +1,11 @@
 [package]
-name = "buzz-auth"
+name = "colmenis-auth"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Authentication and authorization for Buzz"
+description = "Authentication and authorization for Colmenis"
 
 [features]
 test-utils = []
@@ -19,7 +19,7 @@ tokio        = { workspace = true, features = ["test-util"] }
 [dependencies]
 unicode-normalization = "0.1.25"
 unicode-properties = { version = "0.1.4", default-features = false, features = ["general-category"] }
-buzz-core = { workspace = true }
+colmenis-core = { workspace = true }
 base64       = { workspace = true }
 chrono       = { workspace = true }
 dashmap      = { workspace = true }

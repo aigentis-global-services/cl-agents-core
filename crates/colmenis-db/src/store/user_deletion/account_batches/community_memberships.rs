@@ -1,6 +1,6 @@
 //! Community membership and its signed NIP-43 roster commit together.
 use super::*;
-use buzz_core::CommunityId;
+use colmenis_core::CommunityId;
 
 impl UserDeletionStore {
     pub(super) async fn preflight_community_membership(
@@ -18,7 +18,7 @@ impl UserDeletionStore {
         .await?;
         if exists {
             let signer = self.account_snapshot_signer.as_ref().ok_or_else(|| {
-                invalid("membership cleanup requires the existing relay signing key (BUZZ_RELAY_PRIVATE_KEY)")
+                invalid("membership cleanup requires the existing relay signing key (COLMENIS_RELAY_PRIVATE_KEY)")
             })?;
             check_signer(conn, community, signer).await?;
         }

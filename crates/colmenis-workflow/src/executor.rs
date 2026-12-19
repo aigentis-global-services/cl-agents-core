@@ -11,8 +11,8 @@
 
 use std::collections::HashMap;
 
-use buzz_core::tenant::CommunityId;
-use buzz_db::workflow::RunCause;
+use colmenis_core::tenant::CommunityId;
+use colmenis_db::workflow::RunCause;
 
 use crate::AgentMentions;
 use evalexpr::HashMapContext;
@@ -609,7 +609,7 @@ pub async fn dispatch_action(
     // side effect (message publish, webhook, delay/resume). A storage failure is
     // a denial, never permission to continue.
     let serving_write =
-        buzz_deletion::acquire_serving_write(&engine.db, community_id, "workflow_action")
+        colmenis_deletion::acquire_serving_write(&engine.db, community_id, "workflow_action")
             .await
             .map_err(|error| {
                 WorkflowError::WebhookError(format!(
@@ -727,7 +727,7 @@ pub async fn dispatch_action(
                         );
                         for reason in &withheld_reasons {
                             metrics::counter!(
-                                "buzz_workflow_agent_mentions_withheld_total",
+                                "colmenis_workflow_agent_mentions_withheld_total",
                                 "reason" => *reason
                             )
                             .increment(1);
@@ -796,7 +796,7 @@ pub async fn dispatch_action(
                         );
                         for reason in &withheld_reasons {
                             metrics::counter!(
-                                "buzz_workflow_agent_mentions_withheld_total",
+                                "colmenis_workflow_agent_mentions_withheld_total",
                                 "reason" => *reason
                             ).increment(1);
                         }
@@ -975,7 +975,7 @@ pub(crate) fn parse_duration_secs(duration: &str) -> Result<u64, WorkflowError> 
         .map_err(|_| WorkflowError::InvalidDefinition(format!("invalid duration: {duration}")))
 }
 
-// is_private_ip is provided by buzz_core::network::is_private_ip
+// is_private_ip is provided by colmenis_core::network::is_private_ip
 
 /// Resolve `host` to IP addresses and reject if any are private/reserved.
 ///
@@ -1006,7 +1006,7 @@ async fn check_ssrf(host: &str, port: u16) -> Result<std::net::IpAddr, WorkflowE
     debug!("Resolved webhook host '{}' → {:?}", host, addrs);
 
     for ip in &addrs {
-        if buzz_core::network::is_private_ip(ip) {
+        if colmenis_core::network::is_private_ip(ip) {
             return Err(WorkflowError::WebhookError(format!(
                 "SSRF blocked: '{host}' resolved to private/reserved address {ip}"
             )));
@@ -1129,8 +1129,8 @@ fn shared_http_client() -> &'static reqwest::Client {
 /// POST `{"emoji": emoji}` to `POST /api/messages/{message_id}/reactions`.
 #[cfg(feature = "reqwest")]
 async fn add_reaction_impl(message_id: &str, emoji: &str) -> Result<JsonValue, WorkflowError> {
-    let base_url =
-        std::env::var("BUZZ_RELAY_BASE_URL").unwrap_or_else(|_| "http://localhost:3000".to_owned());
+    let base_url = std::env::var("COLMENIS_RELAY_BASE_URL")
+        .unwrap_or_else(|_| "http://localhost:3000".to_owned());
 
     let url = format!("{base_url}/api/messages/{message_id}/reactions");
 
@@ -1141,9 +1141,9 @@ async fn add_reaction_impl(message_id: &str, emoji: &str) -> Result<JsonValue, W
         .header("Content-Type", "application/json")
         .json(&serde_json::json!({ "emoji": emoji }));
 
-    if let Ok(token) = std::env::var("BUZZ_API_TOKEN") {
+    if let Ok(token) = std::env::var("COLMENIS_API_TOKEN") {
         req = req.header("Authorization", format!("Bearer {token}"));
-    } else if let Ok(pubkey) = std::env::var("BUZZ_RELAY_PUBKEY") {
+    } else if let Ok(pubkey) = std::env::var("COLMENIS_RELAY_PUBKEY") {
         req = req.header("X-Pubkey", pubkey);
     }
 
@@ -1230,7 +1230,7 @@ pub async fn execute_run(
         .update_workflow_run(
             community_id,
             run_id,
-            buzz_db::workflow::RunStatus::Running,
+            colmenis_db::workflow::RunStatus::Running,
             0,
             &serde_json::json!([]),
             None,
@@ -1293,7 +1293,7 @@ pub async fn execute_from_step(
         .update_workflow_run(
             community_id,
             run_id,
-            buzz_db::workflow::RunStatus::Running,
+            colmenis_db::workflow::RunStatus::Running,
             start_index as i32,
             &existing_trace,
             None,
@@ -2090,8 +2090,8 @@ mod tests {
     fn trigger_context_get_field_webhook_field() {
         let mut ctx = make_trigger();
         ctx.webhook_fields
-            .insert("repo".to_owned(), "buzz".to_owned());
-        assert_eq!(ctx.get_field("repo"), Some("buzz"));
+            .insert("repo".to_owned(), "colmenis".to_owned());
+        assert_eq!(ctx.get_field("repo"), Some("colmenis"));
     }
 
     #[test]

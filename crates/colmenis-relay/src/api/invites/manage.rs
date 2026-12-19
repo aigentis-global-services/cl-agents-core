@@ -10,8 +10,8 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::{IntoResponse as _, Json, Response},
 };
-use buzz_core::invite::{hash_v2_code, validate_v2_code};
-use buzz_db::relay_invite::{InviteSelector, InviteSummary};
+use colmenis_core::invite::{hash_v2_code, validate_v2_code};
+use colmenis_db::relay_invite::{InviteSelector, InviteSummary};
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -83,12 +83,12 @@ pub async fn list_invites(
         Some(None) => return api_error(StatusCode::BAD_REQUEST, "invalid before").into_response(),
     };
     let limit = query.limit.unwrap_or(DEFAULT_LIST_LIMIT);
-    if !(1..=buzz_db::relay_invite::MAX_INVITE_LIST_LIMIT).contains(&limit) {
+    if !(1..=colmenis_db::relay_invite::MAX_INVITE_LIST_LIMIT).contains(&limit) {
         return api_error(
             StatusCode::BAD_REQUEST,
             &format!(
                 "limit must be between 1 and {}",
-                buzz_db::relay_invite::MAX_INVITE_LIST_LIMIT
+                colmenis_db::relay_invite::MAX_INVITE_LIST_LIMIT
             ),
         )
         .into_response();
@@ -195,7 +195,7 @@ pub async fn revoke_invite(
         }
         Ok(None) => api_error(StatusCode::NOT_FOUND, "invite_not_found").into_response(),
         // The database made the final role decision; log its refusal.
-        Err(buzz_db::DbError::InviteRevokeForbidden) => {
+        Err(colmenis_db::DbError::InviteRevokeForbidden) => {
             slot.finish(AuthResult::Denied(AuthReason::NotRelayAdmin));
             api_error(
                 StatusCode::FORBIDDEN,
@@ -203,11 +203,11 @@ pub async fn revoke_invite(
             )
             .into_response()
         }
-        Err(buzz_db::DbError::InviteRestricted) => {
+        Err(colmenis_db::DbError::InviteRestricted) => {
             slot.finish(AuthResult::Denied(AuthReason::Restricted));
             api_error(StatusCode::FORBIDDEN, "invite_restricted").into_response()
         }
-        Err(buzz_db::DbError::AccessDenied(_)) => api_error(
+        Err(colmenis_db::DbError::AccessDenied(_)) => api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "community writes are temporarily unavailable",
         )

@@ -42,7 +42,7 @@ async fn phase<T>(
 }
 
 /// `User-Agent` sent on the upgrade unless the caller's headers supply one.
-const DEFAULT_USER_AGENT: &str = concat!("buzz-ws-client/", env!("CARGO_PKG_VERSION"));
+const DEFAULT_USER_AGENT: &str = concat!("colmenis-ws-client/", env!("CARGO_PKG_VERSION"));
 
 /// The upgrade request for `url`: the default `User-Agent`, then `headers`.
 fn upgrade_request(url: &url::Url, headers: HeaderMap) -> Result<Request, WsClientError> {
@@ -100,7 +100,7 @@ impl NostrWsConnection {
     ///
     /// The headers are added after the handshake headers, so supplying a handshake
     /// header such as `Sec-WebSocket-Key` replaces it and breaks the upgrade. A
-    /// `User-Agent` among them replaces the default `buzz-ws-client/<version>`.
+    /// `User-Agent` among them replaces the default `colmenis-ws-client/<version>`.
     pub async fn connect_with_headers(
         url: &str,
         headers: HeaderMap,
@@ -514,7 +514,7 @@ mod tests {
         let expected = Some(HeaderValue::from_static(DEFAULT_USER_AGENT));
         assert_eq!(upgrade_user_agent(HeaderMap::new(), false).await, expected);
         assert_eq!(upgrade_user_agent(HeaderMap::new(), true).await, expected);
-        assert!(DEFAULT_USER_AGENT.starts_with("buzz-ws-client/"));
+        assert!(DEFAULT_USER_AGENT.starts_with("colmenis-ws-client/"));
     }
 
     #[tokio::test]

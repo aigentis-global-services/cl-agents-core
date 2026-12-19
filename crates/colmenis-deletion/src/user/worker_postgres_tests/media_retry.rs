@@ -32,7 +32,7 @@ async fn gate_then_media_requires_delete_and_retries_storage_failure_before_comm
     let target = store.get(id).await.unwrap().target;
     let upload = crate::acquire_media_upload(
         &options.db,
-        buzz_core::CommunityId::from_uuid(Uuid::from_u128(11)),
+        colmenis_core::CommunityId::from_uuid(Uuid::from_u128(11)),
         &nostr::PublicKey::from_hex(&target).unwrap(),
     )
     .await

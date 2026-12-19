@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
     response::Response,
 };
-use buzz_db::personal_read::{
+use colmenis_db::personal_read::{
     ChannelReadSummary, ReadIntent, SidebarPage, MAX_CHANNELS, MAX_INTENTS,
 };
 use serde::Deserialize;
@@ -50,7 +50,7 @@ pub(super) async fn sidebar(
             return Err(Error::invalid());
         }
         let community = principal.tenant.community();
-        let retention = state.config.buzz_v1_retention_seconds;
+        let retention = state.config.colmenis_v1_retention_seconds;
         let page = match query.channel_ids {
             Some(ids) => {
                 let ids = parse_channel_ids(&ids)
@@ -122,7 +122,7 @@ async fn refreshed(
             .personal_read_sidebar_channels(
                 principal.tenant.community(),
                 &principal.actor,
-                state.config.buzz_v1_retention_seconds,
+                state.config.colmenis_v1_retention_seconds,
                 chunk,
             )
             .await
@@ -214,7 +214,7 @@ pub(super) async fn write_intent(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buzz_db::personal_read::{ThreadReadSummary, MAX_THREAD_SUMMARIES};
+    use colmenis_db::personal_read::{ThreadReadSummary, MAX_THREAD_SUMMARIES};
 
     /// A POST that applied to `MAX_INTENTS` channels, each with a full thread
     /// list, must still fit: an oversized body is a 503 that hides committed

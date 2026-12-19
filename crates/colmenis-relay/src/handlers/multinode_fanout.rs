@@ -24,9 +24,9 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
-use buzz_core::event::StoredEvent;
-use buzz_core::CommunityId;
-use buzz_pubsub::ChannelEvent;
+use colmenis_core::event::StoredEvent;
+use colmenis_core::CommunityId;
+use colmenis_pubsub::ChannelEvent;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{broadcast, mpsc};
 use tracing::warn;
@@ -85,7 +85,7 @@ fn drop_event(
     stored: &StoredEvent,
     reason: &'static str,
 ) {
-    metrics::counter!("buzz_multinode_fanout_dropped_total", "reason" => reason).increment(1);
+    metrics::counter!("colmenis_multinode_fanout_dropped_total", "reason" => reason).increment(1);
     let matches = state.sub_registry.fan_out_scoped(community_id, stored);
     state.artifact_syncs.resync_matches(&matches, LAG_RESYNC);
 }
@@ -147,7 +147,7 @@ impl Dispatcher {
     /// The dispatcher skipped `skipped` events it never saw. Any sync may have
     /// missed one, so every sync resyncs.
     fn lagged(&self, state: &AppState, skipped: u64) {
-        metrics::counter!("buzz_multinode_fanout_lag_total").increment(skipped);
+        metrics::counter!("colmenis_multinode_fanout_lag_total").increment(skipped);
         warn!("Multi-node fan-out lagged by {skipped} messages");
         state.artifact_syncs.resync_all(LAG_RESYNC);
     }
@@ -159,8 +159,8 @@ mod tests {
     use std::sync::atomic::AtomicU8;
 
     use axum::extract::ws::Message;
-    use buzz_core::tenant::CommunityId;
-    use buzz_pubsub::EventTopic;
+    use colmenis_core::tenant::CommunityId;
+    use colmenis_pubsub::EventTopic;
     use nostr::{EventBuilder, Filter, Keys, Kind};
     use tokio_util::sync::CancellationToken;
     use uuid::Uuid;
@@ -262,7 +262,7 @@ mod tests {
             .into_vec()
             .into_iter()
             .filter(|(key, ..)| {
-                key.key().name() == "buzz_multinode_fanout_dropped_total"
+                key.key().name() == "colmenis_multinode_fanout_dropped_total"
                     && key.key().labels().any(|label| label.value() == reason)
             })
             .map(|(.., value)| match value {
@@ -381,7 +381,7 @@ mod tests {
     async fn hung_delivery_is_dropped_at_the_bound_and_the_worker_moves_on() {
         let silent_db = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let url = format!(
-            "postgres://buzz@{}/buzz",
+            "postgres://colmenis@{}/colmenis",
             silent_db.local_addr().expect("addr")
         );
         let state = crate::state::tests::test_state_with_database_url_and_pool_options(

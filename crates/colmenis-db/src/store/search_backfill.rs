@@ -7,8 +7,8 @@
 //! event: deleting the row is how an operator backfills again. Queuing an
 //! indexed event again only rewrites its document.
 
-use buzz_core::CommunityId;
 use chrono::{DateTime, Utc};
+use colmenis_core::CommunityId;
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 

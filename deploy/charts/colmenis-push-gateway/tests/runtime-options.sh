@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-chart=deploy/charts/buzz-push-gateway
+chart=deploy/charts/colmenis-push-gateway
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 helm template push "$chart" >"$out/default.yaml"
@@ -18,7 +18,7 @@ raise 'service account missing' unless pod['spec'].delete('serviceAccountName') 
 raise 'grace period missing' unless pod['spec']['terminationGracePeriodSeconds'] == 90
 pod['spec']['terminationGracePeriodSeconds'] = 60
 raise 'runtime options changed unrelated resources or selectors' unless runtime == base
-expected = base.reject { |r| r['kind'] == 'NetworkPolicy' && r['metadata']['name'] == 'push-buzz-push-gateway' }
+expected = base.reject { |r| r['kind'] == 'NetworkPolicy' && r['metadata']['name'] == 'push-colmenis-push-gateway' }
 external.find { |r| r['kind'] == 'Deployment' }['metadata'].delete('annotations')
 raise 'external policy mode changed migration isolation or other resources' unless external == expected
 RUBY
@@ -39,15 +39,15 @@ reject --set terminationGracePeriodSeconds=59
 reject --set podLabels.invalid=true
 
 # Android stays off by default, and enabling it needs a signing digest.
-if grep -q 'BUZZ_PUSH_ANDROID\|BUZZ_PUSH_FCM' "$out/default.yaml"; then
+if grep -q 'COLMENIS_PUSH_ANDROID\|COLMENIS_PUSH_FCM' "$out/default.yaml"; then
   echo 'default values must leave Android disabled' >&2
   exit 1
 fi
 digest=$(printf 'ab%.0s' {1..32})
 helm template push "$chart" --set android.enabled=true \
   --set "android.signingCertDigests[0]=$digest" >"$out/android.yaml"
-for needle in BUZZ_PUSH_ANDROID_PACKAGE_NAME "$digest" BUZZ_PUSH_ANDROID_BOOT_KEY_DIGESTS \
-  BUZZ_PUSH_ANDROID_REVOCATION_GRACE_SECONDS BUZZ_PUSH_FCM_CREDENTIALS_PATH; do
+for needle in COLMENIS_PUSH_ANDROID_PACKAGE_NAME "$digest" COLMENIS_PUSH_ANDROID_BOOT_KEY_DIGESTS \
+  COLMENIS_PUSH_ANDROID_REVOCATION_GRACE_SECONDS COLMENIS_PUSH_FCM_CREDENTIALS_PATH; do
   grep -q "$needle" "$out/android.yaml" || { echo "Android render lacks $needle" >&2; exit 1; }
 done
 if grep -q 'ATTESTATION_ROOTS\|android-attestation' "$out/android.yaml"; then
@@ -61,10 +61,10 @@ env -u GEM_HOME -u GEM_PATH -u RUBYLIB -u RUBYOPT ruby -ryaml - "$out" <<'RUBY'
 docs = YAML.load_stream(File.read("#{ARGV[0]}/android-roots.yaml")).compact
 pod = docs.find { |r| r['kind'] == 'Deployment' }.dig('spec', 'template', 'spec')
 gateway = pod['containers'].find { |c| c['name'] == 'gateway' }
-env = gateway['env'].find { |e| e['name'] == 'BUZZ_PUSH_ANDROID_ATTESTATION_ROOTS_PATH' }
-raise 'roots override env missing' unless env && env['value'] == '/run/buzz/android-attestation/roots.pem'
+env = gateway['env'].find { |e| e['name'] == 'COLMENIS_PUSH_ANDROID_ATTESTATION_ROOTS_PATH' }
+raise 'roots override env missing' unless env && env['value'] == '/run/colmenis/android-attestation/roots.pem'
 mount = gateway['volumeMounts'].find { |m| m['name'] == 'android-attestation-roots' }
-raise 'roots override mount missing' unless mount && mount['mountPath'] == '/run/buzz/android-attestation'
+raise 'roots override mount missing' unless mount && mount['mountPath'] == '/run/colmenis/android-attestation'
 volume = pod['volumes'].find { |v| v['name'] == 'android-attestation-roots' }
 expected = { 'secretName' => 'attestation-roots', 'items' => [{ 'key' => 'android-attestation-roots.pem', 'path' => 'roots.pem' }] }
 raise "roots override volume wrong: #{volume.inspect}" unless volume && volume['secret'] == expected
@@ -99,7 +99,7 @@ env -u GEM_HOME -u GEM_PATH -u RUBYLIB -u RUBYOPT ruby -ryaml - "$out/external-m
 resources = YAML.load_stream(File.read(ARGV[0])).compact
 raise 'PodMonitor missing in external mode' unless resources.any? { |r| r['kind'] == 'PodMonitor' }
 policies = resources.select { |r| r['kind'] == 'NetworkPolicy' }
-raise 'external mode must retain only migration policy' unless policies.map { |r| r['metadata']['name'] } == ['push-buzz-push-gateway-migration']
+raise 'external mode must retain only migration policy' unless policies.map { |r| r['metadata']['name'] } == ['push-colmenis-push-gateway-migration']
 RUBY
 reject --set podMonitor.enabled=true
 reject --set podMonitor.enabled=true --set networkPolicy.monitoring.enabled=true
@@ -165,7 +165,7 @@ variants = {
   'numeric-value' => ->(p) { p['spec']['podSelector']['matchExpressions'] = [{'key' => 'absent', 'operator' => 'NotIn', 'values' => [123]}] },
   'unknown-operator' => ->(p) { p['spec']['podSelector']['matchExpressions'] = [{'key' => 'absent', 'operator' => 'Unknown'}] },
   'empty-notin' => ->(p) { p['spec']['podSelector']['matchExpressions'] = [{'key' => 'absent', 'operator' => 'NotIn', 'values' => []}] },
-  'valued-exists' => ->(p) { p['spec']['podSelector']['matchExpressions'] = [{'key' => 'app.kubernetes.io/name', 'operator' => 'Exists', 'values' => ['buzz-push-gateway']}] },
+  'valued-exists' => ->(p) { p['spec']['podSelector']['matchExpressions'] = [{'key' => 'app.kubernetes.io/name', 'operator' => 'Exists', 'values' => ['colmenis-push-gateway']}] },
   'argo-skip' => ->(p) { p['metadata']['annotations'] = {'argocd.argoproj.io/hook' => 'Skip'} },
   'argo-presync' => ->(p) { p['metadata']['annotations'] = {'argocd.argoproj.io/hook' => 'PreSync', 'argocd.argoproj.io/hook-delete-policy' => 'HookSucceeded'} },
   'hook-policy' => ->(p) { p['metadata']['annotations'] = {'helm.sh/hook' => 'pre-install', 'helm.sh/hook-delete-policy' => 'hook-succeeded'} },
@@ -214,7 +214,7 @@ policy = YAML.load_stream(File.read("#{ARGV[0]}/combined.yaml")).compact.last
   File.write("#{ARGV[0]}/tenant-#{variant}.yaml", (resources + [candidate]).map(&:to_yaml).join)
 end
 # Missing release metadata must fail closed rather than assume default.
-resources.find { |r| r['kind'] == 'Deployment' }['metadata']['annotations'].delete('buzz.block.xyz/release-namespace')
+resources.find { |r| r['kind'] == 'Deployment' }['metadata']['annotations'].delete('colmenis.ai/release-namespace')
 File.write("#{ARGV[0]}/tenant-missing-annotation.yaml", (resources + [policy]).map(&:to_yaml).join)
 RUBY
 for variant in omitted empty explicit; do
@@ -289,7 +289,7 @@ pod = resources.find { |r| r['kind'] == 'Deployment' }
 pod['metadata'].delete('annotations')
 File.write("#{ARGV[0]}/missing-marker.yaml", resources.map(&:to_yaml).join)
 RUBY
-if env -u GEM_HOME -u GEM_PATH -u RUBYLIB -u RUBYOPT ruby "$chart/tests/check-external-policy.rb" --expect push-buzz-push-gateway platform-runtime default <"$out/missing-marker.yaml" >"$out/gated.yaml" 2>"$out/gate-error"; then
+if env -u GEM_HOME -u GEM_PATH -u RUBYLIB -u RUBYOPT ruby "$chart/tests/check-external-policy.rb" --expect push-colmenis-push-gateway platform-runtime default <"$out/missing-marker.yaml" >"$out/gated.yaml" 2>"$out/gate-error"; then
   echo 'expected strict gate to reject removed marker' >&2
   exit 1
 fi

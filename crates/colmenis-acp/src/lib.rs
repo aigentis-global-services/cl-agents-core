@@ -38,14 +38,14 @@ use std::time::Duration;
 
 use acp::{AcpClient, EnvVar, McpServer};
 use anyhow::{ensure, Context, Result};
-use buzz_core::kind::{
+use clap::Parser;
+use colmenis_core::kind::{
     KIND_MEMBER_ADDED_NOTIFICATION, KIND_MEMBER_REMOVED_NOTIFICATION, KIND_STREAM_MESSAGE,
 };
-use buzz_core::observer::{
+use colmenis_core::observer::{
     decrypt_observer_payload, encrypt_observer_payload, OBSERVER_FRAME_TELEMETRY,
     OBSERVER_MAX_PLAINTEXT_LEN,
 };
-use clap::Parser;
 use config::{
     AuthAgentArgs, AuthMethodsArgs, AuthenticateArgs, Config, DedupMode, ModelsArgs,
     MultipleEventHandling, RespondTo, SubscribeMode,
@@ -70,7 +70,7 @@ use uuid::Uuid;
 /// dedicated parser; the default path uses the existing `CliArgs`.
 ///
 /// **Constraint**: subcommand must be argv[1] — flags before the subcommand
-/// name (e.g., `buzz-acp --verbose models`) are not supported.
+/// name (e.g., `colmenis-acp --verbose models`) are not supported.
 fn is_subcommand(name: &str) -> bool {
     std::env::args().nth(1).map(|a| a == name).unwrap_or(false)
 }
@@ -78,7 +78,7 @@ fn is_subcommand(name: &str) -> bool {
 /// Timeout for lightweight helper subcommands (spawn + initialize + model/method probes).
 const MODELS_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Timeout for `buzz-acp authenticate`. Browser-based vendor auth can require
+/// Timeout for `colmenis-acp authenticate`. Browser-based vendor auth can require
 /// human interaction, so it must not share the short probe timeout.
 const AUTHENTICATE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -111,7 +111,7 @@ async fn publish_presence(
     keys: &nostr::Keys,
     status: &str,
 ) -> Result<(), relay::RelayError> {
-    use buzz_core::kind::KIND_PRESENCE_UPDATE;
+    use colmenis_core::kind::KIND_PRESENCE_UPDATE;
     use nostr::{EventBuilder, Kind};
 
     let event = EventBuilder::new(Kind::Custom(KIND_PRESENCE_UPDATE as u16), status)
@@ -149,22 +149,22 @@ fn emit_runtime_lifecycle(
 /// Resolve the agent's owner pubkey at startup.
 ///
 /// Priority:
-/// 1. `BUZZ_AUTH_TAG` env var — NIP-OA attestation signed by the owner.
+/// 1. `COLMENIS_AUTH_TAG` env var — NIP-OA attestation signed by the owner.
 ///    Verified against the agent's own pubkey to extract the owner pubkey.
-/// 2. `--agent-owner` CLI flag / `BUZZ_ACP_AGENT_OWNER` env var.
+/// 2. `--agent-owner` CLI flag / `COLMENIS_ACP_AGENT_OWNER` env var.
 fn resolve_agent_owner(config: &Config) -> Option<String> {
-    // Try BUZZ_AUTH_TAG first (NIP-OA attestation).
-    if let Ok(auth_tag) = std::env::var("BUZZ_AUTH_TAG") {
+    // Try COLMENIS_AUTH_TAG first (NIP-OA attestation).
+    if let Ok(auth_tag) = std::env::var("COLMENIS_AUTH_TAG") {
         if !auth_tag.is_empty() {
             let agent_pk = config.keys.public_key();
-            match buzz_sdk::nip_oa::verify_auth_tag(&auth_tag, &agent_pk) {
+            match colmenis_sdk::nip_oa::verify_auth_tag(&auth_tag, &agent_pk) {
                 Ok(owner_pk) => {
                     let owner_hex = owner_pk.to_hex().to_ascii_lowercase();
-                    tracing::info!("owner resolved from BUZZ_AUTH_TAG: {owner_hex}");
+                    tracing::info!("owner resolved from COLMENIS_AUTH_TAG: {owner_hex}");
                     return Some(owner_hex);
                 }
                 Err(e) => {
-                    tracing::warn!("BUZZ_AUTH_TAG verification failed: {e} — falling back");
+                    tracing::warn!("COLMENIS_AUTH_TAG verification failed: {e} — falling back");
                 }
             }
         }
@@ -462,9 +462,11 @@ fn verified_workflow_owner(
         .tags
         .iter()
         .map(|tag| tag.as_slice())
-        .filter(|values| values.first().map(String::as_str) == Some("buzz:workflow"))
+        .filter(|values| {
+            values.first().map(String::as_str) == Some(colmenis_core::wire::WORKFLOW_TAG)
+        })
         .collect();
-    if markers.as_slice() != [["buzz:workflow", "true"]] {
+    if markers.as_slice() != [[colmenis_core::wire::WORKFLOW_TAG, "true"]] {
         return None;
     }
 
@@ -472,7 +474,9 @@ fn verified_workflow_owner(
         .tags
         .iter()
         .map(|tag| tag.as_slice())
-        .filter(|values| values.first().map(String::as_str) == Some("buzz:workflow-owner"))
+        .filter(|values| {
+            values.first().map(String::as_str) == Some(colmenis_core::wire::WORKFLOW_OWNER_TAG)
+        })
         .collect();
     let [owner_tag] = owners.as_slice() else {
         return None;
@@ -490,7 +494,9 @@ fn verified_workflow_owner(
         .tags
         .iter()
         .map(|tag| tag.as_slice())
-        .filter(|values| values.first().map(String::as_str) == Some("buzz:workflow-mention"))
+        .filter(|values| {
+            values.first().map(String::as_str) == Some(colmenis_core::wire::WORKFLOW_MENTION_TAG)
+        })
         .collect();
     let mut mentioned_pubkeys = HashSet::with_capacity(workflow_mentions.len());
     for mention_tag in workflow_mentions {
@@ -557,13 +563,13 @@ mod inbound_author_gate {
     /// or publish the event; replacing the call with a raw signer or a local
     /// `allowed = true` no longer type-checks.
     pub(crate) struct AuthorizedListenerEvent {
-        buzz_event: relay::BuzzEvent,
+        colmenis_event: relay::ColmenisEvent,
         effective_author: String,
     }
 
     impl AuthorizedListenerEvent {
-        pub(crate) fn into_parts(self) -> (relay::BuzzEvent, String) {
-            (self.buzz_event, self.effective_author)
+        pub(crate) fn into_parts(self) -> (relay::ColmenisEvent, String) {
+            (self.colmenis_event, self.effective_author)
         }
     }
 
@@ -677,7 +683,7 @@ mod inbound_author_gate {
         /// policy and relay identity are private to this module.
         pub(crate) async fn evaluate_listener_event(
             &mut self,
-            buzz_event: &relay::BuzzEvent,
+            colmenis_event: &relay::ColmenisEvent,
             respond_to: &RespondTo,
             allowlist: &HashSet<String>,
             owner_cache: &OwnerCache,
@@ -687,18 +693,21 @@ mod inbound_author_gate {
             // Retry failed startup discovery on generation 0 as well as failed
             // reconnect refreshes. Only an authoritative result completes the
             // generation; transient failure retains the last verified key.
-            if refresh_needed(self.refreshed_generation, buzz_event.connection_generation) {
+            if refresh_needed(
+                self.refreshed_generation,
+                colmenis_event.connection_generation,
+            ) {
                 let (relay_self, completed) =
                     refresh_relay_self(rest_client, self.relay_self.take(), "listener").await;
                 self.relay_self = relay_self;
                 if completed {
-                    self.refreshed_generation = Some(buzz_event.connection_generation);
+                    self.refreshed_generation = Some(colmenis_event.connection_generation);
                 }
             }
-            let is_dm = is_dm_channel(buzz_event.channel_id, channel_info).await;
+            let is_dm = is_dm_channel(colmenis_event.channel_id, channel_info).await;
             self.evaluate_with_channel_trust(
-                &buzz_event.event,
-                buzz_event.channel_id,
+                &colmenis_event.event,
+                colmenis_event.channel_id,
                 respond_to,
                 allowlist,
                 is_dm,
@@ -752,7 +761,7 @@ mod inbound_author_gate {
 
         pub(crate) async fn authorize_listener_event(
             &mut self,
-            buzz_event: relay::BuzzEvent,
+            colmenis_event: relay::ColmenisEvent,
             respond_to: &RespondTo,
             allowlist: &HashSet<String>,
             owner_cache: &OwnerCache,
@@ -761,7 +770,7 @@ mod inbound_author_gate {
         ) -> Option<AuthorizedListenerEvent> {
             let decision = self
                 .evaluate_listener_event(
-                    &buzz_event,
+                    &colmenis_event,
                     respond_to,
                     allowlist,
                     owner_cache,
@@ -774,8 +783,8 @@ mod inbound_author_gate {
                 // the whole story of "the agent never answered", and the
                 // default log filter hides debug.
                 tracing::info!(
-                    channel_id = %buzz_event.channel_id,
-                    raw_author = %buzz_event.event.pubkey.to_hex(),
+                    channel_id = %colmenis_event.channel_id,
+                    raw_author = %colmenis_event.event.pubkey.to_hex(),
                     effective_author = %decision.effective_author,
                     mode = %respond_to,
                     is_dm = decision.is_dm,
@@ -784,7 +793,7 @@ mod inbound_author_gate {
                 return None;
             }
             Some(AuthorizedListenerEvent {
-                buzz_event,
+                colmenis_event,
                 effective_author: decision.effective_author,
             })
         }
@@ -818,7 +827,7 @@ use inbound_author_gate::{AuthorizedListenerEvent, InboundAuthorGate};
 struct AuthorizedNormalListenerEvent(AuthorizedListenerEvent);
 
 struct NormalListenerIngress {
-    buzz_event: relay::BuzzEvent,
+    colmenis_event: relay::ColmenisEvent,
     effective_author: String,
     prompt_tag: String,
     /// Original-message routing for an admitted edit; see
@@ -832,16 +841,16 @@ impl AuthorizedNormalListenerEvent {
         rules: &[SubscriptionRule],
         agent_pubkey_hex: &str,
     ) -> Option<NormalListenerIngress> {
-        let (buzz_event, effective_author) = self.0.into_parts();
+        let (colmenis_event, effective_author) = self.0.into_parts();
         let matched = filter::match_event(
-            &buzz_event.event,
-            buzz_event.channel_id,
+            &colmenis_event.event,
+            colmenis_event.channel_id,
             rules,
             agent_pubkey_hex,
         )
         .await?;
         Some(NormalListenerIngress {
-            buzz_event,
+            colmenis_event,
             effective_author,
             prompt_tag: matched.prompt_tag,
             edit: None,
@@ -924,8 +933,8 @@ impl NormalListenerIngress {
     /// default: edits that newly mention this agent).
     async fn resolve_edit_routing(mut self, rest_client: &relay::RestClient) -> Self {
         self.edit = edit_routing::resolve_edit(
-            &self.buzz_event.event,
-            self.buzz_event.channel_id,
+            &self.colmenis_event.event,
+            self.colmenis_event.channel_id,
             rest_client,
         )
         .await;
@@ -935,9 +944,9 @@ impl NormalListenerIngress {
     fn session_scope(&self, policy: scope::SessionPolicy, is_dm: bool) -> scope::SessionScope {
         scope::SessionScope::derive_routed(
             policy,
-            self.buzz_event.channel_id,
+            self.colmenis_event.channel_id,
             is_dm,
-            &self.buzz_event.event,
+            &self.colmenis_event.event,
             self.edit.as_ref(),
         )
     }
@@ -949,24 +958,24 @@ impl NormalListenerIngress {
         channel_is_dm: bool,
     ) -> QueuedNormalListenerEvent {
         let Self {
-            buzz_event,
+            colmenis_event,
             effective_author,
             prompt_tag,
             edit,
         } = self;
-        let reaction_target_id = queue::reaction_target_id(&buzz_event.event);
+        let reaction_target_id = queue::reaction_target_id(&colmenis_event.event);
         let received_at = std::time::Instant::now();
         let steer_event = queue::BatchEvent {
-            event: buzz_event.event.clone(),
+            event: colmenis_event.event.clone(),
             prompt_tag: prompt_tag.clone(),
             received_at,
             edit: edit.clone(),
         };
-        let channel_id = buzz_event.channel_id;
+        let channel_id = colmenis_event.channel_id;
         let accepted = queue.push(QueuedEvent {
             channel_id,
             scope: session_scope.clone(),
-            event: buzz_event.event,
+            event: colmenis_event.event,
             received_at,
             prompt_tag,
             edit,
@@ -988,7 +997,7 @@ impl NormalListenerIngress {
 /// from the gate's private authorized capability.
 async fn authorize_normal_listener_event(
     author_gate: &mut InboundAuthorGate,
-    buzz_event: relay::BuzzEvent,
+    colmenis_event: relay::ColmenisEvent,
     respond_to: &RespondTo,
     allowlist: &HashSet<String>,
     owner_cache: &OwnerCache,
@@ -997,7 +1006,7 @@ async fn authorize_normal_listener_event(
 ) -> Option<AuthorizedListenerEvent> {
     author_gate
         .authorize_listener_event(
-            buzz_event,
+            colmenis_event,
             respond_to,
             allowlist,
             owner_cache,
@@ -1148,7 +1157,7 @@ async fn check_sibling_via_profile(
         }
         // Cryptographically verify the NIP-OA attestation signature.
         let tag_json = serde_json::to_string(tag).unwrap_or_default();
-        match buzz_sdk::nip_oa::verify_auth_tag(&tag_json, &agent_pk) {
+        match colmenis_sdk::nip_oa::verify_auth_tag(&tag_json, &agent_pk) {
             Ok(_) => {
                 tracing::debug!(author, expected_owner, "sibling verified via NIP-OA");
                 return SiblingVerdict::Sibling;
@@ -1542,7 +1551,7 @@ struct ObserverChunkKey {
 /// Flush coalesced chunks before they exceed the NIP-44 plaintext limit (65,535 bytes).
 /// Leave headroom for the JSON envelope wrapping the text. This is a SOFT pre-flush
 /// of raw text below the hard cap; `fit_observer_event_to_budget` (the final ceiling,
-/// keyed to `OBSERVER_MAX_PLAINTEXT_LEN` in buzz-core/observer.rs:25) is what actually
+/// keyed to `OBSERVER_MAX_PLAINTEXT_LEN` in colmenis-core/observer.rs:25) is what actually
 /// guarantees the serialized frame fits. Edit one of these two and review the other.
 const OBSERVER_CHUNK_MAX_TEXT_BYTES: usize = 60_000;
 
@@ -1878,7 +1887,7 @@ async fn publish_relay_observer_event(
             return;
         }
     };
-    let builder = match buzz_sdk::build_agent_observer_frame(
+    let builder = match colmenis_sdk::build_agent_observer_frame(
         owner_pubkey_hex,
         agent_pubkey_hex,
         OBSERVER_FRAME_TELEMETRY,
@@ -1915,7 +1924,7 @@ fn handle_relay_observer_control_event(
     conversation_scoped: &dyn Fn(Uuid) -> bool,
 ) {
     // Defense-in-depth: verify signature even though the relay already checked.
-    if let Err(e) = buzz_core::verify_event(&event) {
+    if let Err(e) = colmenis_core::verify_event(&event) {
         tracing::warn!(error = %e, "observer control frame failed signature verification");
         return;
     }
@@ -2813,7 +2822,7 @@ mod idle_pool_sleep_tests {
 const REPLAY_FLOOR_MAX_AGE_SECS: u64 = 15 * 60;
 
 /// Resolve the startup watermark from process-start time and an optional
-/// replay floor (`--replay-floor` / `BUZZ_ACP_REPLAY_FLOOR`).
+/// replay floor (`--replay-floor` / `COLMENIS_ACP_REPLAY_FLOOR`).
 ///
 /// A publish-first mention send publishes the triggering message BEFORE this
 /// harness spawns, so the watermark must reach back to the send timestamp for
@@ -2924,11 +2933,11 @@ async fn tokio_main() -> Result<()> {
         return run_authenticate(args).await;
     }
 
-    // Stdout is the ACP transport when buzz-acp is launched as an agent command.
+    // Stdout is the ACP transport when colmenis-acp is launched as an agent command.
     // Keep every harness diagnostic on stderr so logging can never corrupt NDJSON.
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_env_filter(boundary::log_filter("buzz_acp=info"))
+        .with_env_filter(boundary::log_filter("colmenis_acp=info"))
         .compact()
         .init();
 
@@ -2937,12 +2946,12 @@ async fn tokio_main() -> Result<()> {
     // ── Setup-mode early branch ───────────────────────────────────────────────
     //
     // When the desktop determines an agent is not ready (missing credentials,
-    // model, or provider), it spawns buzz-acp with BUZZ_ACP_SETUP_PAYLOAD set.
+    // model, or provider), it spawns colmenis-acp with COLMENIS_ACP_SETUP_PAYLOAD set.
     // We enter the minimal setup-listener path and never start the agent pool.
     if let Some(payload) = setup_mode::SetupPayload::from_env()
         .map_err(|e| anyhow::anyhow!("setup payload error: {e}"))?
     {
-        tracing::info!("buzz-acp: setup payload present, entering setup-listener mode");
+        tracing::info!("colmenis-acp: setup payload present, entering setup-listener mode");
         return setup_mode::run_setup_listener(config, payload).await;
     }
 
@@ -2991,7 +3000,7 @@ async fn run_harness(
     let runtime = AgentRuntime::prepare(config)?;
     let config = runtime.config();
 
-    tracing::info!("buzz-acp starting: {}", config.summary());
+    tracing::info!("colmenis-acp starting: {}", config.summary());
 
     let observer = config
         .relay_observer
@@ -3026,7 +3035,7 @@ async fn run_harness(
     // blind spot between "agents ready" and "first REQ sent".
     //
     // A publish-first mention send passes the triggering message's send
-    // timestamp as a replay floor (`--replay-floor` / `BUZZ_ACP_REPLAY_FLOOR`):
+    // timestamp as a replay floor (`--replay-floor` / `COLMENIS_ACP_REPLAY_FLOOR`):
     // the message is already on the relay when this process spawns, so the
     // watermark must reach back to it for the first REQ to replay it — however
     // long the spawn took.
@@ -3045,11 +3054,11 @@ async fn run_harness(
 
     let pubkey_hex = config.keys.public_key().to_hex();
 
-    // Parse BUZZ_AUTH_TAG into a nostr::Tag for NIP-OA relay membership delegation.
-    let relay_auth_tag: Option<nostr::Tag> = std::env::var("BUZZ_AUTH_TAG")
+    // Parse COLMENIS_AUTH_TAG into a nostr::Tag for NIP-OA relay membership delegation.
+    let relay_auth_tag: Option<nostr::Tag> = std::env::var("COLMENIS_AUTH_TAG")
         .ok()
         .filter(|s| !s.is_empty())
-        .and_then(|s| buzz_sdk::nip_oa::parse_auth_tag(&s).ok());
+        .and_then(|s| colmenis_sdk::nip_oa::parse_auth_tag(&s).ok());
 
     let mut relay =
         HarnessRelay::connect(&config.relay_url, &config.keys, &pubkey_hex, relay_auth_tag)
@@ -3084,7 +3093,7 @@ async fn run_harness(
     let presence_publisher = relay.event_publisher();
     let presence_keys = config.keys.clone();
 
-    // Priority: BUZZ_AUTH_TAG (NIP-OA attestation) → --agent-owner flag.
+    // Priority: COLMENIS_AUTH_TAG (NIP-OA attestation) → --agent-owner flag.
     let startup_owner: Option<String> = resolve_agent_owner(config);
     if let Some(ref owner) = startup_owner {
         tracing::info!("agent owner: {owner}");
@@ -3097,7 +3106,7 @@ async fn run_harness(
             RespondTo::OwnerOnly => {
                 tracing::warn!(
                     "respond-to=owner-only but no owner is set — all events will be \
-                     dropped. Set BUZZ_AUTH_TAG or --agent-owner, or use --respond-to=anyone."
+                     dropped. Set COLMENIS_AUTH_TAG or --agent-owner, or use --respond-to=anyone."
                 );
             }
             RespondTo::Allowlist => {
@@ -3185,7 +3194,8 @@ async fn run_harness(
         ));
     }
 
-    let runtime_start_nonce = std::env::var("BUZZ_MANAGED_AGENT_START_NONCE").unwrap_or_default();
+    let runtime_start_nonce =
+        std::env::var("COLMENIS_MANAGED_AGENT_START_NONCE").unwrap_or_default();
     let dedup_mode = config.dedup_mode;
     let mut queue =
         EventQueue::new(dedup_mode).with_in_flight_deadline(config.max_turn_duration_secs);
@@ -3220,7 +3230,7 @@ async fn run_harness(
     if !config.memory_enabled {
         tracing::info!(
             target: "engram::core",
-            "NIP-AE core memory injection disabled (re-enable by removing --no-memory / BUZZ_ACP_NO_MEMORY)"
+            "NIP-AE core memory injection disabled (re-enable by removing --no-memory / COLMENIS_ACP_NO_MEMORY)"
         );
     }
 
@@ -3593,18 +3603,18 @@ async fn run_harness(
                     None
                 }
                 // Remaining branches don't touch pool — evaluated when pool is idle.
-                buzz_event = relay.next_event() => {
+                colmenis_event = relay.next_event() => {
                     let _ = result_rx; // end split borrow before relay handling
-                    match buzz_event {
-                        Some(buzz_event) => {
-                            let kind_u32 = buzz_event.event.kind.as_u16() as u32;
+                    match colmenis_event {
+                        Some(colmenis_event) => {
+                            let kind_u32 = colmenis_event.event.kind.as_u16() as u32;
 
                             if kind_u32 == KIND_MEMBER_ADDED_NOTIFICATION
                                 || kind_u32 == KIND_MEMBER_REMOVED_NOTIFICATION
                             {
-                                let ch = buzz_event.channel_id;
-                                let ts = buzz_event.event.created_at.as_secs();
-                                let eid = buzz_event.event.id.to_hex();
+                                let ch = colmenis_event.channel_id;
+                                let ts = colmenis_event.event.created_at.as_secs();
+                                let eid = colmenis_event.event.id.to_hex();
 
                                 // Two-layer membership dedup:
                                 //
@@ -3717,14 +3727,14 @@ async fn run_harness(
                                 continue;
                             }
 
-                            if config.ignore_self && buzz_event.event.pubkey.to_hex() == pubkey_hex {
-                                tracing::debug!(channel_id = %buzz_event.channel_id, "dropping self-authored event");
+                            if config.ignore_self && colmenis_event.event.pubkey.to_hex() == pubkey_hex {
+                                tracing::debug!(channel_id = %colmenis_event.channel_id, "dropping self-authored event");
                                 continue;
                             }
 
                             // Check: kind:9, content "!shutdown", from owner, mentions THIS agent.
                             let is_shutdown = is_owner_control_command(
-                                &buzz_event.event,
+                                &colmenis_event.event,
                                 kind_u32,
                                 "!shutdown",
                                 &pubkey_hex,
@@ -3732,10 +3742,10 @@ async fn run_harness(
                             if is_shutdown {
                                 let owner = owner_cache.get();
                                 if let Some(owner) = owner {
-                                    if buzz_event.event.pubkey.to_hex() == *owner {
+                                    if colmenis_event.event.pubkey.to_hex() == *owner {
                                         tracing::info!(
-                                            channel_id = %buzz_event.channel_id,
-                                            sender = %buzz_event.event.pubkey.to_hex(),
+                                            channel_id = %colmenis_event.channel_id,
+                                            sender = %colmenis_event.event.pubkey.to_hex(),
                                             "shutdown command from owner — exiting gracefully"
                                         );
                                         let _ = shutdown_tx.send(());
@@ -3755,14 +3765,14 @@ async fn run_harness(
                             // --multiple-event-handling. It is explicit user
                             // intent, not an automatic policy decision.
                             let is_cancel = is_owner_control_command(
-                                &buzz_event.event,
+                                &colmenis_event.event,
                                 kind_u32,
                                 "!cancel",
                                 &pubkey_hex,
                             );
                             if is_cancel {
                                 let from_owner = owner_cache.get().is_some_and(|owner| {
-                                    buzz_event.event.pubkey.to_hex() == *owner
+                                    colmenis_event.event.pubkey.to_hex() == *owner
                                 });
                                 if from_owner {
                                     // Scope-exact: an owner's !cancel in thread A
@@ -3773,10 +3783,10 @@ async fn run_harness(
                                     // byte-for-byte the prior behavior.
                                     let scope = scope::SessionScope::derive(
                                         config.session_policy,
-                                        buzz_event.channel_id,
-                                        is_dm_channel(buzz_event.channel_id, &ctx.channel_info)
+                                        colmenis_event.channel_id,
+                                        is_dm_channel(colmenis_event.channel_id, &ctx.channel_info)
                                             .await,
-                                        &buzz_event.event,
+                                        &colmenis_event.event,
                                     );
                                     let fired = signal_in_flight_task_for_scope(
                                         &mut pool,
@@ -3785,7 +3795,7 @@ async fn run_harness(
                                     );
                                     if !fired {
                                         tracing::warn!(
-                                            channel_id = %buzz_event.channel_id,
+                                            channel_id = %colmenis_event.channel_id,
                                             scope = %scope.telemetry_label(),
                                             "!cancel received but no in-flight task — no-op"
                                         );
@@ -3808,14 +3818,14 @@ async fn run_harness(
                             // session immediately. Queued future events remain
                             // queued and will create a fresh session on dispatch.
                             let is_rotate = is_owner_control_command(
-                                &buzz_event.event,
+                                &colmenis_event.event,
                                 kind_u32,
                                 "!rotate",
                                 &pubkey_hex,
                             );
                             if is_rotate {
                                 let from_owner = owner_cache.get().is_some_and(|owner| {
-                                    buzz_event.event.pubkey.to_hex() == *owner
+                                    colmenis_event.event.pubkey.to_hex() == *owner
                                 });
                                 if from_owner {
                                     // Scope-exact: rotate only the thread the
@@ -3825,10 +3835,10 @@ async fn run_harness(
                                     // prior channel-wide rotate.
                                     let scope = scope::SessionScope::derive(
                                         config.session_policy,
-                                        buzz_event.channel_id,
-                                        is_dm_channel(buzz_event.channel_id, &ctx.channel_info)
+                                        colmenis_event.channel_id,
+                                        is_dm_channel(colmenis_event.channel_id, &ctx.channel_info)
                                             .await,
-                                        &buzz_event.event,
+                                        &colmenis_event.event,
                                     );
                                     let fired = signal_in_flight_task_for_scope(
                                         &mut pool,
@@ -3837,7 +3847,7 @@ async fn run_harness(
                                     );
                                     if fired {
                                         tracing::info!(
-                                            channel_id = %buzz_event.channel_id,
+                                            channel_id = %colmenis_event.channel_id,
                                             scope = %scope.telemetry_label(),
                                             "!rotate received — cancelling in-flight turn and rotating session"
                                         );
@@ -3845,7 +3855,7 @@ async fn run_harness(
                                         let invalidated =
                                             pool.invalidate_scope_session(&scope);
                                         tracing::info!(
-                                            channel_id = %buzz_event.channel_id,
+                                            channel_id = %colmenis_event.channel_id,
                                             scope = %scope.telemetry_label(),
                                             invalidated,
                                             "!rotate received — invalidated idle session for scope"
@@ -3870,7 +3880,7 @@ async fn run_harness(
                             // it never revokes same-owner team bots.
                             let Some(authorized_event) = authorize_normal_listener_event(
                                 &mut author_gate_ctx,
-                                buzz_event,
+                                colmenis_event,
                                 &config.respond_to,
                                 &config.respond_to_allowlist,
                                 &owner_cache,
@@ -3898,7 +3908,7 @@ async fn run_harness(
                             // queue/pool partitioning by scope lands in a
                             // follow-up (see ticket outline steps 2–4).
                             let channel_is_dm = is_dm_channel(
-                                ingress.buzz_event.channel_id,
+                                ingress.colmenis_event.channel_id,
                                 &ctx.channel_info,
                             )
                             .await;
@@ -4557,7 +4567,7 @@ async fn run_harness(
     // for the background task to finish, rather than aborting immediately (#40).
     relay.shutdown().await;
 
-    tracing::info!("buzz-acp stopped");
+    tracing::info!("colmenis-acp stopped");
     Ok(())
 }
 
@@ -4721,7 +4731,7 @@ fn try_native_steer(
     // native and cancel+merge fallback share these so the agent gets the
     // same orientation regardless of transport). The single event block
     // is rendered by `queue::format_event_block`, the same function
-    // `queue::format_prompt` uses internally for `[Buzz event: …]`
+    // `queue::format_prompt` uses internally for `[Colmenis event: …]`
     // sections, so the rendering also cannot drift.
     //
     // Passing `None` for `channel_info` / `profile_lookup` is intentional:
@@ -4807,7 +4817,7 @@ fn native_steer_body(channel_id: Uuid, be: &queue::BatchEvent) -> String {
     let event_block = queue::format_event_block(channel_id, None, be, None);
     let new_message = prompt_framing::semantic_section(tag, "");
     let event_section = prompt_framing::semantic_section_with_attributes(
-        "buzz-event",
+        "colmenis-event",
         &[("type", be.prompt_tag.as_str())],
         &event_block,
     );
@@ -4878,9 +4888,9 @@ mod try_native_steer_fallback_log_tests {
         }
     }
 
-    /// Captures INFO events on `buzz_acp` carrying a `reason` field — the
+    /// Captures INFO events on `colmenis_acp` carrying a `reason` field — the
     /// fallback log's signature — mirroring the workspace's Layer+Visit
-    /// capture fixture (buzz-agent `count_silent_turn_warnings`).
+    /// capture fixture (colmenis-agent `count_silent_turn_warnings`).
     struct Capture {
         logs: Arc<std::sync::Mutex<Vec<FallbackLog>>>,
     }
@@ -4894,7 +4904,7 @@ mod try_native_steer_fallback_log_tests {
             if *event.metadata().level() != tracing::Level::INFO {
                 return;
             }
-            if event.metadata().target() != "buzz_acp" {
+            if event.metadata().target() != "colmenis_acp" {
                 return;
             }
             let mut recorder = Recorder::default();
@@ -5598,7 +5608,7 @@ fn handle_prompt_result(
     // Capture the spawn-time configured model and our PID before the agent is
     // moved into match arms below. `desired_model` reflects the config/persona
     // model at spawn time — it does NOT reflect `session/set_model` overrides,
-    // which live in buzz-agent's session state and are what `llm: (model) …`
+    // which live in colmenis-agent's session state and are what `llm: (model) …`
     // errors carry. The two can legitimately differ; `configured_model=` is
     // still valuable for identifying a stale orphan running an old model.
     let harness_configured_model = result
@@ -6022,9 +6032,9 @@ mod agent_draft_prompt_tests {
     fn shared_base_prompt_teaches_portable_agent_drafts() {
         let prompt = include_str!("base_prompt.md");
         assert!(prompt.starts_with(
-            "You are an agent operating inside Buzz — a Nostr-based messaging platform for human-agent collaboration.\nBuzz is a desktop and mobile collaboration app organized around channels, conversations, and shared work."
+            "You are an agent operating inside Colmenis — a Nostr-based messaging platform for human-agent collaboration.\nColmenis is a desktop and mobile collaboration app organized around channels, conversations, and shared work."
         ));
-        assert!(prompt.contains("buzz agents draft-create"));
+        assert!(prompt.contains("colmenis agents draft-create"));
         assert!(prompt.contains("ask for at most two things"));
         assert!(prompt.contains("what it should do day-to-day"));
         assert!(prompt.contains("owner saves it"));
@@ -6035,8 +6045,8 @@ mod agent_draft_prompt_tests {
     fn shared_base_prompt_names_current_context_framing() {
         let prompt = include_str!("base_prompt.md");
         assert!(prompt.contains("## Incoming Turn Contract"));
-        assert!(prompt.contains("`Content:` field in the current `<buzz-event>`"));
-        assert!(prompt.contains("each event inside `<buzz-events>`"));
+        assert!(prompt.contains("`Content:` field in the current `<colmenis-event>`"));
+        assert!(prompt.contains("each event inside `<colmenis-events>`"));
         // Bind native-steer wording to its production framing. Interrupt
         // framing is bound through `format_prompt` in the queue tests.
         assert!(prompt.contains(crate::queue::native_steer_framing().0));
@@ -6054,7 +6064,7 @@ mod agent_draft_prompt_tests {
         let prompt = include_str!("base_prompt.md");
         assert!(prompt.contains("pass real newline bytes through stdin"));
         assert!(prompt.contains("single-quoted shell strings preserve `\\n` literally"));
-        assert!(prompt.contains("buzz messages send ... --content -"));
+        assert!(prompt.contains("colmenis messages send ... --content -"));
     }
 
     #[test]
@@ -6073,15 +6083,15 @@ mod agent_draft_prompt_tests {
     #[test]
     fn shared_base_prompt_teaches_not_to_duplicate_projects() {
         let prompt = include_str!("base_prompt.md");
-        assert!(prompt.contains("do **not** run `buzz projects create`"));
-        assert!(prompt.contains("buzz issues create --channel"));
-        assert!(prompt.contains("is not a Buzz repository"));
+        assert!(prompt.contains("do **not** run `colmenis projects create`"));
+        assert!(prompt.contains("colmenis issues create --channel"));
+        assert!(prompt.contains("is not a Colmenis repository"));
     }
 
     #[test]
     fn shared_base_prompt_teaches_single_command_mentions_and_preflight() {
         let prompt = include_str!("base_prompt.md");
-        assert!(prompt.contains("use the person's **exact display name as shown in Buzz**"));
+        assert!(prompt.contains("use the person's **exact display name as shown in Colmenis**"));
         assert!(prompt.contains("Do not expand a short display name, infer a surname"));
         assert!(prompt.contains("Preserve it exactly; do not infer, expand, or look up a surname"));
         assert!(prompt.contains("--mention <hex-or-npub>"));
@@ -6092,8 +6102,9 @@ mod agent_draft_prompt_tests {
         assert!(prompt.contains("success JSON's `mention_pubkeys`"));
         assert!(prompt.contains("no follow-up verification command is needed"));
         assert!(prompt.contains("stops before sending"));
-        assert!(prompt
-            .contains("add them explicitly with `buzz channels add-member` only when authorized"));
+        assert!(prompt.contains(
+            "add them explicitly with `colmenis channels add-member` only when authorized"
+        ));
         assert!(prompt.contains("never changes membership automatically"));
     }
 }
@@ -6105,14 +6116,14 @@ fn default_heartbeat_prompt() -> String {
          You have been awakened for a routine heartbeat. You have NO incoming messages or\n\
          active channel context for this turn.\n\n\
          Your tasks:\n\
-         1. Run `buzz feed get --types needs_action` to check for pending workflow approvals or\n\
+         1. Run `colmenis feed get --types needs_action` to check for pending workflow approvals or\n\
             high-priority requests addressed to you.\n\
-         2. Run `buzz feed get --types mentions` to check for unanswered @mentions.\n\
+         2. Run `colmenis feed get --types mentions` to check for unanswered @mentions.\n\
          3. If you find actionable items, address them using the appropriate CLI commands\n\
-            (e.g., `buzz workflows approve --token <UUID>`, `buzz messages send`,\n\
-            `buzz messages send --reply-to <event-id>`).\n\
+            (e.g., `colmenis workflows approve --token <UUID>`, `colmenis messages send`,\n\
+            `colmenis messages send --reply-to <event-id>`).\n\
          4. If there are no pending actions or mentions, end your turn immediately.\n\n\
-         Do not run `buzz channels list` or `buzz messages search` unless you have a specific reason.\n\
+         Do not run `colmenis channels list` or `colmenis messages search` unless you have a specific reason.\n\
          Do not invent work — only act on items surfaced by the feed commands."
     )
 }
@@ -6367,7 +6378,7 @@ fn extract_auth_methods(init_result: &serde_json::Value) -> Vec<serde_json::Valu
         .unwrap_or_default()
 }
 
-/// `buzz-acp auth-methods` — spawn an adapter, initialize it, print authMethods.
+/// `colmenis-acp auth-methods` — spawn an adapter, initialize it, print authMethods.
 async fn run_auth_methods(args: AuthMethodsArgs) -> Result<()> {
     let mut client = match spawn_auth_client(&args.agent).await {
         Ok(c) => c,
@@ -6415,7 +6426,7 @@ async fn run_auth_methods(args: AuthMethodsArgs) -> Result<()> {
     Ok(())
 }
 
-/// `buzz-acp authenticate` — invoke one adapter-owned auth method.
+/// `colmenis-acp authenticate` — invoke one adapter-owned auth method.
 async fn run_authenticate(args: AuthenticateArgs) -> Result<()> {
     let mut client = match spawn_auth_client(&args.agent).await {
         Ok(c) => c,
@@ -6629,7 +6640,7 @@ fn bridge_mcp_server(config: &Config, name: &str) -> McpServer {
     let env = config
         .persona_env_vars
         .iter()
-        .filter(|(var, _)| var == "BUZZ_BOUNDARY_SERVICE")
+        .filter(|(var, _)| var == "COLMENIS_BOUNDARY_SERVICE")
         .map(|(var, value)| EnvVar {
             name: var.clone(),
             value: value.clone(),
@@ -6658,15 +6669,15 @@ fn build_command_mcp_server(config: &Config) -> Vec<McpServer> {
         env: {
             let mut env = vec![
                 EnvVar {
-                    name: "BUZZ_OUTPUT_FORMAT".into(),
+                    name: "COLMENIS_OUTPUT_FORMAT".into(),
                     value: config::agent_output_format(&config.persona_env_vars),
                 },
                 EnvVar {
-                    name: "BUZZ_RELAY_URL".into(),
+                    name: "COLMENIS_RELAY_URL".into(),
                     value: config.relay_url.clone(),
                 },
                 EnvVar {
-                    name: "BUZZ_PRIVATE_KEY".into(),
+                    name: "COLMENIS_PRIVATE_KEY".into(),
                     // bech32 encoding of a valid secret key is infallible.
                     // Panic here is correct: injecting a bogus secret would cause
                     // delayed, hard-to-diagnose agent failures downstream.
@@ -6677,22 +6688,22 @@ fn build_command_mcp_server(config: &Config) -> Vec<McpServer> {
                         .expect("secret key bech32 encoding should never fail"),
                 },
             ];
-            // Forward BUZZ_AUTH_TAG (NIP-OA owner attestation credential)
+            // Forward COLMENIS_AUTH_TAG (NIP-OA owner attestation credential)
             // so the MCP server can attach it to every signed event.
-            if let Ok(auth_tag) = std::env::var("BUZZ_AUTH_TAG") {
+            if let Ok(auth_tag) = std::env::var("COLMENIS_AUTH_TAG") {
                 if !auth_tag.is_empty() {
                     env.push(EnvVar {
-                        name: "BUZZ_AUTH_TAG".into(),
+                        name: "COLMENIS_AUTH_TAG".into(),
                         value: auth_tag,
                     });
                 }
             }
             // Preserve the display-name contract for tools. Git authorship is
             // already normalized by the harness bootstrap.
-            if let Ok(display_name) = std::env::var("BUZZ_ACP_DISPLAY_NAME") {
+            if let Ok(display_name) = std::env::var("COLMENIS_ACP_DISPLAY_NAME") {
                 if !display_name.is_empty() {
                     env.push(EnvVar {
-                        name: "BUZZ_ACP_DISPLAY_NAME".into(),
+                        name: "COLMENIS_ACP_DISPLAY_NAME".into(),
                         value: display_name,
                     });
                 }
@@ -6709,7 +6720,7 @@ fn build_command_mcp_server(config: &Config) -> Vec<McpServer> {
                 }
             }
             if boundary::dir().is_some() {
-                env.retain(|entry| entry.name != "BUZZ_PRIVATE_KEY");
+                env.retain(|entry| entry.name != "COLMENIS_PRIVATE_KEY");
             }
             env
         },
@@ -7433,7 +7444,10 @@ mod workflow_owner_tests {
             tags.push(Tag::parse(marker.iter().copied()).expect("workflow marker"));
         }
         if let Some(owner) = owner {
-            tags.push(Tag::parse(["buzz:workflow-owner", owner]).expect("workflow owner tag"));
+            tags.push(
+                Tag::parse([colmenis_core::wire::WORKFLOW_OWNER_TAG, owner])
+                    .expect("workflow owner tag"),
+            );
         }
         for mention in workflow_mentions {
             tags.push(Tag::parse(mention.iter().copied()).expect("workflow mention tag"));
@@ -7471,8 +7485,8 @@ mod workflow_owner_tests {
         let event = workflow_event(
             &relay,
             Some(&owner),
-            &[&["buzz:workflow", "true"]],
-            &[&["buzz:workflow-mention", agent.as_str()]],
+            &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
+            &[&[colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()]],
             &[owner.as_str(), agent.as_str()],
         );
 
@@ -7491,10 +7505,10 @@ mod workflow_owner_tests {
         let event = workflow_event(
             &relay,
             Some(&owner),
-            &[&["buzz:workflow", "true"]],
+            &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
             &[
-                &["buzz:workflow-mention", agent_a.as_str()],
-                &["buzz:workflow-mention", agent_b.as_str()],
+                &[colmenis_core::wire::WORKFLOW_MENTION_TAG, agent_a.as_str()],
+                &[colmenis_core::wire::WORKFLOW_MENTION_TAG, agent_b.as_str()],
             ],
             &[owner.as_str(), agent_a.as_str(), agent_b.as_str()],
         );
@@ -7514,8 +7528,8 @@ mod workflow_owner_tests {
         let event = workflow_event(
             &relay,
             Some(&owner),
-            &[&["buzz:workflow", "true"]],
-            &[&["buzz:workflow-mention", owner.as_str()]],
+            &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
+            &[&[colmenis_core::wire::WORKFLOW_MENTION_TAG, owner.as_str()]],
             &[owner.as_str()],
         );
 
@@ -7533,7 +7547,7 @@ mod workflow_owner_tests {
         let event = workflow_event(
             &relay,
             Some(&owner),
-            &[&["buzz:workflow", "true"]],
+            &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
             &[],
             &[owner.as_str()],
         );
@@ -7553,8 +7567,8 @@ mod workflow_owner_tests {
         let event = workflow_event(
             &relay,
             Some(&owner),
-            &[&["buzz:workflow", "true"]],
-            &[&["buzz:workflow-mention", other.as_str()]],
+            &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
+            &[&[colmenis_core::wire::WORKFLOW_MENTION_TAG, other.as_str()]],
             &[owner.as_str(), agent.as_str(), other.as_str()],
         );
 
@@ -7570,11 +7584,11 @@ mod workflow_owner_tests {
         let attacker = Keys::generate();
         let owner = Keys::generate().public_key().to_hex();
         let agent = Keys::generate().public_key().to_hex();
-        let mentions = [&["buzz:workflow-mention", agent.as_str()][..]];
+        let mentions = [&[colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()][..]];
         let forged = workflow_event(
             &attacker,
             Some(&owner),
-            &[&["buzz:workflow", "true"]],
+            &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
             &mentions,
             &[agent.as_str()],
         );
@@ -7586,7 +7600,7 @@ mod workflow_owner_tests {
         let mut tampered = workflow_event(
             &relay,
             Some(&owner),
-            &[&["buzz:workflow", "true"]],
+            &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
             &mentions,
             &[agent.as_str()],
         );
@@ -7603,7 +7617,7 @@ mod workflow_owner_tests {
         let owner = Keys::generate().public_key().to_hex();
         let agent = Keys::generate().public_key().to_hex();
         let relay_hex = relay.public_key().to_hex();
-        let valid_mentions = [&["buzz:workflow-mention", agent.as_str()][..]];
+        let valid_mentions = [&[colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()][..]];
 
         for event in [
             workflow_event(
@@ -7616,46 +7630,53 @@ mod workflow_owner_tests {
             workflow_event(
                 &relay,
                 None,
-                &[&["buzz:workflow", "true"]],
+                &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
                 &valid_mentions,
                 &[agent.as_str()],
             ),
             workflow_event(
                 &relay,
                 Some(&owner),
-                &[&["buzz:workflow", "true"], &["buzz:workflow", "true"]],
-                &valid_mentions,
-                &[agent.as_str()],
-            ),
-            workflow_event(
-                &relay,
-                Some(&owner),
-                &[&["buzz:workflow", "true", "extra"]],
-                &valid_mentions,
-                &[agent.as_str()],
-            ),
-            workflow_event(
-                &relay,
-                Some(&owner),
-                &[&["buzz:workflow", "true"]],
-                &[&["buzz:workflow-mention", agent.as_str(), "extra"]],
-                &[agent.as_str()],
-            ),
-            workflow_event(
-                &relay,
-                Some(&owner),
-                &[&["buzz:workflow", "true"]],
                 &[
-                    &["buzz:workflow-mention", agent.as_str()],
-                    &["buzz:workflow-mention", agent.as_str()],
+                    &[colmenis_core::wire::WORKFLOW_TAG, "true"],
+                    &[colmenis_core::wire::WORKFLOW_TAG, "true"],
+                ],
+                &valid_mentions,
+                &[agent.as_str()],
+            ),
+            workflow_event(
+                &relay,
+                Some(&owner),
+                &[&[colmenis_core::wire::WORKFLOW_TAG, "true", "extra"]],
+                &valid_mentions,
+                &[agent.as_str()],
+            ),
+            workflow_event(
+                &relay,
+                Some(&owner),
+                &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
+                &[&[
+                    colmenis_core::wire::WORKFLOW_MENTION_TAG,
+                    agent.as_str(),
+                    "extra",
+                ]],
+                &[agent.as_str()],
+            ),
+            workflow_event(
+                &relay,
+                Some(&owner),
+                &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
+                &[
+                    &[colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()],
+                    &[colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()],
                 ],
                 &[agent.as_str()],
             ),
             workflow_event(
                 &relay,
                 Some(&owner),
-                &[&["buzz:workflow", "true"]],
-                &[&["buzz:workflow-mention", "not-a-pubkey"]],
+                &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
+                &[&[colmenis_core::wire::WORKFLOW_MENTION_TAG, "not-a-pubkey"]],
                 &[agent.as_str()],
             ),
         ] {
@@ -7668,12 +7689,15 @@ mod workflow_owner_tests {
         let duplicate_owner = workflow_event(
             &relay,
             Some(&owner),
-            &[&["buzz:workflow", "true"]],
+            &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
             &valid_mentions,
             &[agent.as_str()],
         );
         let mut tags: Vec<Tag> = duplicate_owner.tags.iter().cloned().collect();
-        tags.push(Tag::parse(["buzz:workflow-owner", owner.as_str()]).expect("duplicate owner"));
+        tags.push(
+            Tag::parse([colmenis_core::wire::WORKFLOW_OWNER_TAG, owner.as_str()])
+                .expect("duplicate owner"),
+        );
         let duplicate_owner =
             EventBuilder::new(Kind::Custom(KIND_STREAM_MESSAGE as u16), "scheduled prompt")
                 .tags(tags)
@@ -7693,9 +7717,11 @@ mod workflow_owner_tests {
         let relay_hex = relay.public_key().to_hex();
         let wrong_kind = EventBuilder::new(Kind::TextNote, "scheduled prompt")
             .tags([
-                Tag::parse(["buzz:workflow", "true"]).expect("marker"),
-                Tag::parse(["buzz:workflow-owner", owner.as_str()]).expect("owner"),
-                Tag::parse(["buzz:workflow-mention", agent.as_str()]).expect("workflow mention"),
+                Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"]).expect("marker"),
+                Tag::parse([colmenis_core::wire::WORKFLOW_OWNER_TAG, owner.as_str()])
+                    .expect("owner"),
+                Tag::parse([colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()])
+                    .expect("workflow mention"),
             ])
             .sign_with_keys(&relay)
             .expect("signed event");
@@ -7707,8 +7733,8 @@ mod workflow_owner_tests {
         let valid = workflow_event(
             &relay,
             Some(&owner),
-            &[&["buzz:workflow", "true"]],
-            &[&["buzz:workflow-mention", agent.as_str()]],
+            &[&[colmenis_core::wire::WORKFLOW_TAG, "true"]],
+            &[&[colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()]],
             &[agent.as_str()],
         );
         assert_eq!(effective_prompt_author(&valid, None, &agent), relay_hex);
@@ -7838,9 +7864,12 @@ mod author_gate_tests {
     ) -> nostr::Event {
         nostr::EventBuilder::new(nostr::Kind::Custom(KIND_STREAM_MESSAGE as u16), "dispatch")
             .tags([
-                nostr::Tag::parse(["buzz:workflow", "true"]).expect("workflow marker"),
-                nostr::Tag::parse(["buzz:workflow-owner", owner]).expect("workflow owner tag"),
-                nostr::Tag::parse(["buzz:workflow-mention", agent]).expect("workflow mention tag"),
+                nostr::Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"])
+                    .expect("workflow marker"),
+                nostr::Tag::parse([colmenis_core::wire::WORKFLOW_OWNER_TAG, owner])
+                    .expect("workflow owner tag"),
+                nostr::Tag::parse([colmenis_core::wire::WORKFLOW_MENTION_TAG, agent])
+                    .expect("workflow mention tag"),
                 nostr::Tag::parse(["p", agent]).expect("recipient tag"),
             ])
             .sign_with_keys(relay_keys)
@@ -7903,7 +7932,7 @@ mod author_gate_tests {
             )]),
             rest_client.clone(),
         );
-        let event = relay::BuzzEvent {
+        let event = relay::ColmenisEvent {
             connection_generation: event_generation,
             channel_id,
             event: relay_signed_workflow_dispatch(relay_keys, workflow_owner, &agent),
@@ -8220,14 +8249,14 @@ mod author_gate_tests {
             )]),
             rest_client.clone(),
         );
-        let buzz_event = relay::BuzzEvent {
+        let colmenis_event = relay::ColmenisEvent {
             connection_generation: 0,
             channel_id,
             event,
         };
         let decision = gate
             .evaluate_listener_event(
-                &buzz_event,
+                &colmenis_event,
                 &RespondTo::OwnerOnly,
                 &HashSet::new(),
                 &cache,
@@ -8330,7 +8359,7 @@ mod author_gate_tests {
             )]),
             rest_client.clone(),
         );
-        let buzz_event = relay::BuzzEvent {
+        let colmenis_event = relay::ColmenisEvent {
             connection_generation: 1,
             channel_id,
             event,
@@ -8338,7 +8367,7 @@ mod author_gate_tests {
 
         let decision = gate
             .evaluate_listener_event(
-                &buzz_event,
+                &colmenis_event,
                 &RespondTo::OwnerOnly,
                 &HashSet::new(),
                 &cache,
@@ -8396,7 +8425,7 @@ mod author_gate_tests {
             )]),
             rest_client.clone(),
         );
-        let event = relay::BuzzEvent {
+        let event = relay::ColmenisEvent {
             connection_generation: 0,
             channel_id,
             event: relay_signed_workflow_dispatch(&relay_keys, &workflow_owner, &agent),
@@ -8457,7 +8486,7 @@ mod author_gate_tests {
                 )]),
                 rest_client.clone(),
             );
-            let mut event = relay::BuzzEvent {
+            let mut event = relay::ColmenisEvent {
                 connection_generation: 0,
                 channel_id,
                 event: relay_signed_workflow_dispatch(&relay_keys, &workflow_owner, &agent),
@@ -8538,7 +8567,7 @@ mod author_gate_tests {
 
         assert_eq!(gate.relay_identity_for_test(), Some(old_relay_hex.as_str()));
 
-        let new_event = relay::BuzzEvent {
+        let new_event = relay::ColmenisEvent {
             connection_generation: 2,
             channel_id,
             event: relay_signed_workflow_dispatch(&new_relay, &workflow_owner, &agent),
@@ -8576,7 +8605,7 @@ mod author_gate_tests {
             "a later event on the same connection must use the refreshed relay key"
         );
 
-        let stale_old_event = relay::BuzzEvent {
+        let stale_old_event = relay::ColmenisEvent {
             connection_generation: 2,
             channel_id,
             event: relay_signed_workflow_dispatch(&old_relay, &workflow_owner, &agent),
@@ -8604,10 +8633,14 @@ mod author_gate_tests {
         let event =
             nostr::EventBuilder::new(nostr::Kind::Custom(KIND_STREAM_MESSAGE as u16), "dispatch")
                 .tags([
-                    nostr::Tag::parse(["buzz:workflow", "true"]).expect("workflow marker"),
-                    nostr::Tag::parse(["buzz:workflow-owner", workflow_owner.as_str()])
-                        .expect("workflow owner tag"),
-                    nostr::Tag::parse(["buzz:workflow-mention", agent.as_str()])
+                    nostr::Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"])
+                        .expect("workflow marker"),
+                    nostr::Tag::parse([
+                        colmenis_core::wire::WORKFLOW_OWNER_TAG,
+                        workflow_owner.as_str(),
+                    ])
+                    .expect("workflow owner tag"),
+                    nostr::Tag::parse([colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()])
                         .expect("workflow mention tag"),
                     nostr::Tag::parse(["p", agent.as_str()]).expect("recipient tag"),
                 ])
@@ -8644,9 +8677,13 @@ mod author_gate_tests {
         let event =
             nostr::EventBuilder::new(nostr::Kind::Custom(KIND_STREAM_MESSAGE as u16), "dispatch")
                 .tags([
-                    nostr::Tag::parse(["buzz:workflow", "true"]).expect("workflow marker"),
-                    nostr::Tag::parse(["buzz:workflow-owner", workflow_owner.as_str()])
-                        .expect("workflow owner tag"),
+                    nostr::Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"])
+                        .expect("workflow marker"),
+                    nostr::Tag::parse([
+                        colmenis_core::wire::WORKFLOW_OWNER_TAG,
+                        workflow_owner.as_str(),
+                    ])
+                    .expect("workflow owner tag"),
                     nostr::Tag::parse(["p", agent.as_str()]).expect("legacy owner p tag"),
                 ])
                 .sign_with_keys(&relay)
@@ -8684,10 +8721,14 @@ mod author_gate_tests {
         let event =
             nostr::EventBuilder::new(nostr::Kind::Custom(KIND_STREAM_MESSAGE as u16), "dispatch")
                 .tags([
-                    nostr::Tag::parse(["buzz:workflow", "true"]).expect("workflow marker"),
-                    nostr::Tag::parse(["buzz:workflow-owner", workflow_owner.as_str()])
-                        .expect("workflow owner tag"),
-                    nostr::Tag::parse(["buzz:workflow-mention", agent.as_str()])
+                    nostr::Tag::parse([colmenis_core::wire::WORKFLOW_TAG, "true"])
+                        .expect("workflow marker"),
+                    nostr::Tag::parse([
+                        colmenis_core::wire::WORKFLOW_OWNER_TAG,
+                        workflow_owner.as_str(),
+                    ])
+                    .expect("workflow owner tag"),
+                    nostr::Tag::parse([colmenis_core::wire::WORKFLOW_MENTION_TAG, agent.as_str()])
                         .expect("workflow mention tag"),
                     nostr::Tag::parse(["p", agent.as_str()]).expect("recipient tag"),
                 ])
@@ -9013,7 +9054,7 @@ mod author_gate_tests {
         let agent_keys = nostr::Keys::generate();
         let author = agent_keys.public_key().to_hex();
         let tag_json =
-            buzz_sdk::nip_oa::compute_auth_tag(&owner_keys, &agent_keys.public_key(), "")
+            colmenis_sdk::nip_oa::compute_auth_tag(&owner_keys, &agent_keys.public_key(), "")
                 .expect("compute auth tag");
         let tag: serde_json::Value = serde_json::from_str(&tag_json).expect("tag json");
         let profile = serde_json::json!([{ "tags": [tag] }]);
@@ -9894,7 +9935,7 @@ mod build_mcp_servers_tests {
             kinds_override: None,
             channels_override: None,
             no_mention_filter: false,
-            config_path: std::path::PathBuf::from("./buzz-acp.toml"),
+            config_path: std::path::PathBuf::from("./colmenis-acp.toml"),
             context_message_limit: 12,
             max_turns_per_session: 0,
             presence_enabled: true,
@@ -9940,7 +9981,7 @@ mod build_mcp_servers_tests {
     }
 
     /// Run `GitEnvironment::install` with `vars` set and the runner's own
-    /// `GIT_CONFIG*` / `BUZZ_GIT_IDENTITY` hidden, so an agent session's
+    /// `GIT_CONFIG*` / `COLMENIS_GIT_IDENTITY` hidden, so an agent session's
     /// inherited identity cannot leak into the result. Caller holds `ENV_LOCK`.
     fn install_git_with_env(
         config: &Config,
@@ -9950,7 +9991,7 @@ mod build_mcp_servers_tests {
             saved: std::env::vars_os()
                 .filter(|(name, _)| {
                     name.to_str().is_some_and(|name| {
-                        name.starts_with("GIT_CONFIG") || name == "BUZZ_GIT_IDENTITY"
+                        name.starts_with("GIT_CONFIG") || name == "COLMENIS_GIT_IDENTITY"
                     })
                 })
                 .collect(),
@@ -9974,12 +10015,12 @@ mod build_mcp_servers_tests {
         let _guard = ENV_LOCK.lock().unwrap();
         let err = install_git_with_env(
             &test_config(),
-            &[("BUZZ_GIT_IDENTITY".into(), "human".into())],
+            &[("COLMENIS_GIT_IDENTITY".into(), "human".into())],
         )
         .err()
         .unwrap()
         .to_string();
-        assert!(err.contains("BUZZ_GIT_IDENTITY"), "{err}");
+        assert!(err.contains("COLMENIS_GIT_IDENTITY"), "{err}");
     }
 
     #[test]
@@ -10003,7 +10044,7 @@ mod build_mcp_servers_tests {
             ("core.abbrev", "12"),
         ];
         let mut vars = vec![
-            ("BUZZ_GIT_IDENTITY".into(), "user".into()),
+            ("COLMENIS_GIT_IDENTITY".into(), "user".into()),
             ("GIT_CONFIG_COUNT".into(), inherited.len().to_string()),
         ];
         for (i, (key, value)) in inherited.iter().enumerate() {
@@ -10056,7 +10097,7 @@ mod build_mcp_servers_tests {
             entries.iter().any(|(key, _)| key == "nostr.keyfile"),
             "{entries:?}"
         );
-        assert_eq!(value_of("BUZZ_GIT_IDENTITY").as_deref(), Some("user"));
+        assert_eq!(value_of("COLMENIS_GIT_IDENTITY").as_deref(), Some("user"));
     }
 
     #[test]
@@ -10065,20 +10106,20 @@ mod build_mcp_servers_tests {
         let mut config = test_config();
         config
             .persona_env_vars
-            .push(("BUZZ_GIT_IDENTITY".into(), "stale".into()));
+            .push(("COLMENIS_GIT_IDENTITY".into(), "stale".into()));
         let restore = EnvRestore {
             saved: std::env::vars_os()
-                .filter(|(name, _)| name == "BUZZ_GIT_IDENTITY")
+                .filter(|(name, _)| name == "COLMENIS_GIT_IDENTITY")
                 .collect(),
-            fixture: vec!["BUZZ_GIT_IDENTITY".into()],
+            fixture: vec!["COLMENIS_GIT_IDENTITY".into()],
         };
-        std::env::set_var("BUZZ_GIT_IDENTITY", "user");
+        std::env::set_var("COLMENIS_GIT_IDENTITY", "user");
         let _git = git::GitEnvironment::for_config(&mut config).unwrap();
         drop(restore);
         let modes: Vec<_> = config
             .persona_env_vars
             .iter()
-            .filter(|(name, _)| name == "BUZZ_GIT_IDENTITY")
+            .filter(|(name, _)| name == "COLMENIS_GIT_IDENTITY")
             .map(|(_, value)| value.as_str())
             .collect();
         assert_eq!(modes, ["user"]);
@@ -10086,7 +10127,7 @@ mod build_mcp_servers_tests {
         let forwarded: Vec<_> = servers[0]
             .env
             .iter()
-            .filter(|entry| entry.name == "BUZZ_GIT_IDENTITY")
+            .filter(|entry| entry.name == "COLMENIS_GIT_IDENTITY")
             .map(|entry| entry.value.as_str())
             .collect();
         assert_eq!(forwarded, ["user"]);
@@ -10136,19 +10177,19 @@ mod build_mcp_servers_tests {
 
         let names: Vec<&str> = server.env.iter().map(|e| e.name.as_str()).collect();
         assert!(
-            names.contains(&"BUZZ_RELAY_URL"),
-            "missing BUZZ_RELAY_URL; got {names:?}"
+            names.contains(&"COLMENIS_RELAY_URL"),
+            "missing COLMENIS_RELAY_URL; got {names:?}"
         );
         assert!(
-            names.contains(&"BUZZ_PRIVATE_KEY"),
-            "missing BUZZ_PRIVATE_KEY; got {names:?}"
+            names.contains(&"COLMENIS_PRIVATE_KEY"),
+            "missing COLMENIS_PRIVATE_KEY; got {names:?}"
         );
     }
 
     #[test]
     fn session_new_mcp_server_uses_effective_output_format() {
         let _guard = ENV_LOCK.lock().unwrap();
-        let inherited = std::env::var_os("BUZZ_OUTPUT_FORMAT");
+        let inherited = std::env::var_os("COLMENIS_OUTPUT_FORMAT");
         for (operator, persona, expected) in [
             (None, vec![], "agent"),
             (None, vec!["json"], "json"),
@@ -10158,23 +10199,23 @@ mod build_mcp_servers_tests {
             (Some(""), vec!["json"], ""),
         ] {
             match operator {
-                Some(value) => std::env::set_var("BUZZ_OUTPUT_FORMAT", value),
-                None => std::env::remove_var("BUZZ_OUTPUT_FORMAT"),
+                Some(value) => std::env::set_var("COLMENIS_OUTPUT_FORMAT", value),
+                None => std::env::remove_var("COLMENIS_OUTPUT_FORMAT"),
             }
             let mut config = test_config();
             config.persona_env_vars = persona
                 .iter()
-                .map(|value| ("BUZZ_OUTPUT_FORMAT".into(), (*value).into()))
+                .map(|value| ("COLMENIS_OUTPUT_FORMAT".into(), (*value).into()))
                 .collect();
             let servers = build_mcp_servers(&config);
             match &inherited {
-                Some(value) => std::env::set_var("BUZZ_OUTPUT_FORMAT", value),
-                None => std::env::remove_var("BUZZ_OUTPUT_FORMAT"),
+                Some(value) => std::env::set_var("COLMENIS_OUTPUT_FORMAT", value),
+                None => std::env::remove_var("COLMENIS_OUTPUT_FORMAT"),
             }
             let formats: Vec<_> = servers[0]
                 .env
                 .iter()
-                .filter(|entry| entry.name == "BUZZ_OUTPUT_FORMAT")
+                .filter(|entry| entry.name == "COLMENIS_OUTPUT_FORMAT")
                 .map(|entry| entry.value.as_str())
                 .collect();
             assert_eq!(
@@ -10186,47 +10227,50 @@ mod build_mcp_servers_tests {
     }
 
     #[test]
-    fn session_new_mcp_server_forwards_buzz_auth_tag() {
+    fn session_new_mcp_server_forwards_colmenis_auth_tag() {
         let _guard = ENV_LOCK.lock().unwrap();
-        std::env::set_var("BUZZ_AUTH_TAG", "test-attestation-tag");
+        std::env::set_var("COLMENIS_AUTH_TAG", "test-attestation-tag");
         let config = test_config();
         let servers = build_mcp_servers(&config);
-        std::env::remove_var("BUZZ_AUTH_TAG");
+        std::env::remove_var("COLMENIS_AUTH_TAG");
 
         let server = &servers[0];
-        let auth_tag_env = server.env.iter().find(|e| e.name == "BUZZ_AUTH_TAG");
+        let auth_tag_env = server.env.iter().find(|e| e.name == "COLMENIS_AUTH_TAG");
         assert!(
             auth_tag_env.is_some(),
-            "BUZZ_AUTH_TAG should be forwarded when set"
+            "COLMENIS_AUTH_TAG should be forwarded when set"
         );
         assert_eq!(auth_tag_env.unwrap().value, "test-attestation-tag");
     }
 
     #[test]
-    fn session_new_mcp_server_skips_empty_buzz_auth_tag() {
+    fn session_new_mcp_server_skips_empty_colmenis_auth_tag() {
         let _guard = ENV_LOCK.lock().unwrap();
-        std::env::set_var("BUZZ_AUTH_TAG", "");
+        std::env::set_var("COLMENIS_AUTH_TAG", "");
         let config = test_config();
         let servers = build_mcp_servers(&config);
-        std::env::remove_var("BUZZ_AUTH_TAG");
+        std::env::remove_var("COLMENIS_AUTH_TAG");
 
         let server = &servers[0];
-        let has_auth_tag = server.env.iter().any(|e| e.name == "BUZZ_AUTH_TAG");
-        assert!(!has_auth_tag, "empty BUZZ_AUTH_TAG should not be forwarded");
+        let has_auth_tag = server.env.iter().any(|e| e.name == "COLMENIS_AUTH_TAG");
+        assert!(
+            !has_auth_tag,
+            "empty COLMENIS_AUTH_TAG should not be forwarded"
+        );
     }
 
     #[test]
     fn test_display_name_set_is_forwarded_to_mcp_server() {
         let _guard = ENV_LOCK.lock().unwrap();
-        std::env::set_var("BUZZ_ACP_DISPLAY_NAME", "Duncan");
+        std::env::set_var("COLMENIS_ACP_DISPLAY_NAME", "Duncan");
         let config = test_config();
         let servers = build_mcp_servers(&config);
-        std::env::remove_var("BUZZ_ACP_DISPLAY_NAME");
+        std::env::remove_var("COLMENIS_ACP_DISPLAY_NAME");
 
         let entry = servers[0]
             .env
             .iter()
-            .find(|e| e.name == "BUZZ_ACP_DISPLAY_NAME");
+            .find(|e| e.name == "COLMENIS_ACP_DISPLAY_NAME");
         assert_eq!(
             entry.map(|e| e.value.as_str()),
             Some("Duncan"),
@@ -10237,7 +10281,7 @@ mod build_mcp_servers_tests {
     #[test]
     fn test_display_name_unset_omits_the_key_entirely() {
         let _guard = ENV_LOCK.lock().unwrap();
-        std::env::remove_var("BUZZ_ACP_DISPLAY_NAME");
+        std::env::remove_var("COLMENIS_ACP_DISPLAY_NAME");
         let config = test_config();
         let servers = build_mcp_servers(&config);
 
@@ -10247,7 +10291,7 @@ mod build_mcp_servers_tests {
             !servers[0]
                 .env
                 .iter()
-                .any(|e| e.name == "BUZZ_ACP_DISPLAY_NAME"),
+                .any(|e| e.name == "COLMENIS_ACP_DISPLAY_NAME"),
             "unset display name should not add the key"
         );
     }
@@ -10255,16 +10299,16 @@ mod build_mcp_servers_tests {
     #[test]
     fn test_display_name_empty_omits_the_key_entirely() {
         let _guard = ENV_LOCK.lock().unwrap();
-        std::env::set_var("BUZZ_ACP_DISPLAY_NAME", "");
+        std::env::set_var("COLMENIS_ACP_DISPLAY_NAME", "");
         let config = test_config();
         let servers = build_mcp_servers(&config);
-        std::env::remove_var("BUZZ_ACP_DISPLAY_NAME");
+        std::env::remove_var("COLMENIS_ACP_DISPLAY_NAME");
 
         assert!(
             !servers[0]
                 .env
                 .iter()
-                .any(|e| e.name == "BUZZ_ACP_DISPLAY_NAME"),
+                .any(|e| e.name == "COLMENIS_ACP_DISPLAY_NAME"),
             "empty display name should not be forwarded"
         );
     }
@@ -10285,8 +10329,8 @@ mod build_mcp_servers_tests {
         let mut config = test_config();
         config.mcp_bridges = vec!["crm".into(), "odoo".into()];
         config.persona_env_vars.extend([
-            ("BUZZ_BOUNDARY_SERVICE".into(), "127.0.0.1:7000".into()),
-            ("BUZZ_CREDENTIAL_PROVIDER".into(), "{}".into()),
+            ("COLMENIS_BOUNDARY_SERVICE".into(), "127.0.0.1:7000".into()),
+            ("COLMENIS_CREDENTIAL_PROVIDER".into(), "{}".into()),
         ]);
         let servers = build_mcp_servers(&config);
         let names: Vec<_> = servers.iter().map(|s| s.name.as_str()).collect();
@@ -10301,7 +10345,7 @@ mod build_mcp_servers_tests {
             .iter()
             .map(|e| (e.name.as_str(), e.value.as_str()))
             .collect();
-        assert_eq!(env, [("BUZZ_BOUNDARY_SERVICE", "127.0.0.1:7000")]);
+        assert_eq!(env, [("COLMENIS_BOUNDARY_SERVICE", "127.0.0.1:7000")]);
 
         // Claude Code gets no command server, but still its bridges.
         config.mcp_command = "".into();
@@ -10455,7 +10499,7 @@ mod edit_native_steer_tests {
             target_thread_tags: queue::parse_thread_tags(&original),
         };
         let ingress = NormalListenerIngress {
-            buzz_event: relay::BuzzEvent {
+            colmenis_event: relay::ColmenisEvent {
                 connection_generation: 0,
                 channel_id,
                 event: edit,
@@ -10502,7 +10546,7 @@ mod edit_native_steer_tests {
         let channel_id = Uuid::new_v4();
         let ingress =
             |event: nostr::Event, edit: Option<queue::ResolvedEdit>| NormalListenerIngress {
-                buzz_event: relay::BuzzEvent {
+                colmenis_event: relay::ColmenisEvent {
                     connection_generation: 0,
                     channel_id,
                     event,
@@ -10665,7 +10709,7 @@ mod edit_native_steer_tests {
         let channel_id = Uuid::new_v4();
         let is_dm = channel_type == "dm";
         let capture = std::env::temp_dir().join(format!(
-            "buzz-acp-dispatched-steer-{}.ndjson",
+            "colmenis-acp-dispatched-steer-{}.ndjson",
             Uuid::new_v4()
         ));
         let quoted_capture = capture.to_string_lossy().replace('\'', "'\\''");
@@ -10682,7 +10726,7 @@ mod edit_native_steer_tests {
             .await
             .expect("spawn holding ACP");
         let ingress = |event: nostr::Event| NormalListenerIngress {
-            buzz_event: relay::BuzzEvent {
+            colmenis_event: relay::ColmenisEvent {
                 connection_generation: 0,
                 channel_id,
                 event,
@@ -10941,7 +10985,7 @@ mod edit_native_steer_tests {
                 .unwrap()
         };
         let running = EventBuilder::new(
-            Kind::Custom(buzz_core::kind::KIND_STREAM_MESSAGE as u16),
+            Kind::Custom(colmenis_core::kind::KIND_STREAM_MESSAGE as u16),
             "agent asks",
         )
         .tags([
@@ -11061,7 +11105,7 @@ mod error_outcome_emission_tests {
             kinds_override: None,
             channels_override: None,
             no_mention_filter: false,
-            config_path: std::path::PathBuf::from("./buzz-acp.toml"),
+            config_path: std::path::PathBuf::from("./colmenis-acp.toml"),
             context_message_limit: 12,
             max_turns_per_session: 0,
             presence_enabled: true,
@@ -11098,9 +11142,9 @@ mod error_outcome_emission_tests {
         );
         assert_eq!(
             normalized_agent_name(&serde_json::json!({
-                "serverInfo": { "name": "buzz-agent" }
+                "serverInfo": { "name": "colmenis-agent" }
             })),
-            "buzz-agent"
+            "colmenis-agent"
         );
     }
 
@@ -13275,12 +13319,12 @@ mod observer_payload_trim_tests {
     fn test_multi_block_prompt_retains_every_section_header_after_elision() {
         // The real session/prompt fix: format_prompt now emits one block per
         // section, so the observer payload is params.prompt = [{text: "[Base]…"},
-        // {text: "[Agent Memory — core]…"}, … {text: "[Buzz event: …]…<huge>"}].
+        // {text: "[Agent Memory — core]…"}, … {text: "[Colmenis event: …]…<huge>"}].
         // An oversized section is its own leaf, so eliding its body keeps the
         // leaf's head-3000 (which begins with the section's [Header] line) — every
         // header survives, so the desktop "Prompt context" panel counts them all.
         // This is the regression the single-fat-leaf shape caused (the trailing
-        // [Buzz event] header fell into the elided middle and the count collapsed
+        // [Colmenis event] header fell into the elided middle and the count collapsed
         // to 1).
         let sections = [
             "[Base]\nyou are a helpful agent".to_string(),
@@ -13288,7 +13332,10 @@ mod observer_payload_trim_tests {
             "[Agent Memory — core]\nremember this".to_string(),
             "[Context]\nScope: thread".to_string(),
             // The triggering event body, oversized on its own.
-            format!("[Buzz event: @mention]\nContent: {}", "E".repeat(90_000)),
+            format!(
+                "[Colmenis event: @mention]\nContent: {}",
+                "E".repeat(90_000)
+            ),
         ];
         let block_refs: Vec<&str> = sections.iter().map(String::as_str).collect();
         // Mirror the wire shape build_prompt_params produces: each block is its
@@ -13324,7 +13371,7 @@ mod observer_payload_trim_tests {
             "[Agent Instructions]",
             "[Agent Memory — core]",
             "[Context]",
-            "[Buzz event: @mention]",
+            "[Colmenis event: @mention]",
         ] {
             assert!(
                 texts.iter().any(|t| t.starts_with(header)),
@@ -13334,7 +13381,7 @@ mod observer_payload_trim_tests {
         // The oversized event body was elided in place (header kept, middle cut).
         let event_block = texts
             .iter()
-            .find(|t| t.starts_with("[Buzz event: @mention]"))
+            .find(|t| t.starts_with("[Colmenis event: @mention]"))
             .unwrap();
         assert!(
             event_block.contains("…[elided"),

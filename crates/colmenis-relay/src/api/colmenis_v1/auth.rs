@@ -7,8 +7,8 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use buzz_auth::DenialClass;
-use buzz_core::TenantContext;
+use colmenis_auth::DenialClass;
+use colmenis_core::TenantContext;
 use serde_json::{json, Value};
 use std::sync::Arc;
 

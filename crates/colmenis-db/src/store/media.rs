@@ -1,7 +1,7 @@
 //! Fresh media reads use primary-database event and channel state.
 use crate::{Db, DbError, Result};
-use buzz_core::{kind, media::reference_hashes, CommunityId};
-use buzz_datastore_tracing::datastore_span;
+use colmenis_core::{kind, media::reference_hashes, CommunityId};
+use colmenis_datastore_tracing::datastore_span;
 use futures_util::TryStreamExt;
 use sqlx::{Postgres, QueryBuilder, Row};
 
@@ -16,7 +16,7 @@ pub(super) const MEDIA_LOOKUP_SETTINGS_SQL: &str =
     "SET LOCAL statement_timeout = '2s'; SET LOCAL jit = off";
 
 fn edit_governed_kinds_sql() -> String {
-    buzz_core::media::EDIT_GOVERNED_KINDS
+    colmenis_core::media::EDIT_GOVERNED_KINDS
         .iter()
         .map(u16::to_string)
         .collect::<Vec<_>>()
@@ -261,7 +261,7 @@ impl Db {
             .await?;
         if icon
             .as_deref()
-            .and_then(|value| buzz_core::media::local_hash(value, base))
+            .and_then(|value| colmenis_core::media::local_hash(value, base))
             .as_deref()
             == Some(sha256)
         {

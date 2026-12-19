@@ -5,18 +5,18 @@ use std::sync::Arc;
 
 use tracing::{debug, warn};
 
-use buzz_core::filter::filters_match;
-use buzz_core::kind::{
+use colmenis_core::filter::filters_match;
+use colmenis_core::kind::{
     is_unshared_gated_event, AUTHOR_ONLY_KINDS, KIND_AGENT_ENGRAM, KIND_DELETION,
     KIND_HUDDLE_LIVENESS, P_GATED_KINDS, RESULT_GATED_KINDS, SHARED_GATED_KINDS,
 };
-use buzz_core::tenant::TenantContext;
-use buzz_db::EventQuery;
-use buzz_pubsub::EventTopic;
+use colmenis_core::tenant::TenantContext;
+use colmenis_db::EventQuery;
+use colmenis_pubsub::EventTopic;
 use hex;
 use nostr::Filter;
 
-use buzz_auth::Scope;
+use colmenis_auth::Scope;
 
 use crate::connection::{AuthState, ConnectionState};
 use crate::protocol::RelayMessage;
@@ -147,7 +147,7 @@ pub async fn handle_admitted_req(
         super::system_channels::channels_named_by_filters(&filters, MAX_EXPLICIT_CHANNEL_VALUES);
 
     let (mut accessible_channels, cached_access) = if filters_are_nip43_membership_only(&filters) {
-        metrics::counter!("buzz_req_global_access_resolution_skips_total", "kind" => "13534")
+        metrics::counter!("colmenis_req_global_access_resolution_skips_total", "kind" => "13534")
             .increment(1);
         (Vec::new(), crate::state::ChannelAccess::default())
     } else {
@@ -208,7 +208,7 @@ pub async fn handle_admitted_req(
     // `Option` only goes `None` on malformed pubkey bytes (already a
     // separate failure path elsewhere); on the hot read path this is
     // always `Some` and shared by every emit below.
-    let trace_state = buzz_core::PublicKey::from_slice(&pubkey_bytes)
+    let trace_state = colmenis_core::PublicKey::from_slice(&pubkey_bytes)
         .ok()
         .map(|pk| crate::conformance::state_for_request(&conn.tenant, &pk));
 
@@ -782,7 +782,8 @@ const SEARCH_PAGE_SIZE: u32 = 100;
 /// smaller than the requested limit remains possible and is not a NIP-11
 /// violation — `max_limit` promises a clamp on the request, not a count in
 /// the response.
-const MAX_SEARCH_PAGES: u32 = (buzz_db::DEFAULT_MAX_PAGE_LIMIT as u32).div_ceil(SEARCH_PAGE_SIZE);
+const MAX_SEARCH_PAGES: u32 =
+    (colmenis_db::DEFAULT_MAX_PAGE_LIMIT as u32).div_ceil(SEARCH_PAGE_SIZE);
 
 /// Requested channels whose access needs a DB membership check: not already
 /// in the cached `accessible_channels` or `named_only` sets, and inside
@@ -836,13 +837,13 @@ pub(crate) fn channels_needing_membership_check(
 /// sticky for the rest of the request.
 pub(crate) async fn confirm_requested_channel_access(
     state: &AppState,
-    community: buzz_core::tenant::CommunityId,
+    community: colmenis_core::tenant::CommunityId,
     pubkey: &[u8],
     requested: &[uuid::Uuid],
     token_channel_ids: Option<&[uuid::Uuid]>,
     accessible_channels: &mut Vec<uuid::Uuid>,
     named_only: &[uuid::Uuid],
-) -> buzz_db::Result<Vec<(uuid::Uuid, bool)>> {
+) -> colmenis_db::Result<Vec<(uuid::Uuid, bool)>> {
     let unconfirmed = channels_needing_membership_check(
         requested,
         accessible_channels,
@@ -872,12 +873,12 @@ pub(crate) async fn confirm_requested_channel_access(
 }
 
 /// Map the legacy `(accessible_channels, include_global)` pair onto the
-/// [`buzz_search::ChannelScope`] enum that the Postgres-FTS search layer takes.
+/// [`colmenis_search::ChannelScope`] enum that the Postgres-FTS search layer takes.
 ///
 /// `None` means "don't call search at all" — the empty-accessible &&
 /// !include_global case, where the caller short-circuits to EOSE exactly as the
 /// old `build_search_channel_scope_filter` returned `None`. The four cases are
-/// 1-to-1 with the table in [`buzz_search::ChannelScope`]'s docs:
+/// 1-to-1 with the table in [`colmenis_search::ChannelScope`]'s docs:
 ///
 /// | accessible | include_global | `ChannelScope` |
 /// |---|---|---|
@@ -888,8 +889,8 @@ pub(crate) async fn confirm_requested_channel_access(
 pub(crate) fn build_search_channel_scope_filter(
     accessible_channels: &[uuid::Uuid],
     include_global: bool,
-) -> Option<buzz_search::ChannelScope> {
-    use buzz_search::ChannelScope;
+) -> Option<colmenis_search::ChannelScope> {
+    use colmenis_search::ChannelScope;
     if accessible_channels.is_empty() {
         return if include_global {
             Some(ChannelScope::ChannelLessOnly)
@@ -946,7 +947,8 @@ async fn handle_search_req(
         let accessible_channels =
             &*super::system_channels::filter_channel_scope(filter, implicit_channels, named_only);
 
-        let limit = buzz_core::filter::clamp_limit(filter.limit, PAGE_LIMIT_MAX, PAGE_LIMIT_MAX);
+        let limit =
+            colmenis_core::filter::clamp_limit(filter.limit, PAGE_LIMIT_MAX, PAGE_LIMIT_MAX);
 
         if limit == 0 {
             continue; // NIP-01: limit 0 means "no results from this filter"
@@ -971,7 +973,7 @@ async fn handle_search_req(
                 if valid.is_empty() {
                     continue; // all #h values invalid/inaccessible — skip filter
                 }
-                buzz_search::ChannelScope::Channels(valid)
+                colmenis_search::ChannelScope::Channels(valid)
             } else {
                 // The community-wide scope (no #h tag on the filter).
                 match build_search_channel_scope_filter(accessible_channels, include_global) {
@@ -1008,7 +1010,7 @@ async fn handle_search_req(
                 break;
             }
 
-            let search_query = buzz_search::SearchQuery {
+            let search_query = colmenis_search::SearchQuery {
                 community: tenant.community(),
                 q: search_text.clone(),
                 channel_scope: channel_scope.clone(),
@@ -1018,8 +1020,8 @@ async fn handle_search_req(
                 until,
                 page,
                 per_page: SEARCH_PAGE_SIZE,
-                mode: buzz_search::SearchMode::FullText,
-                sort: buzz_search::SearchSort::Relevance,
+                mode: colmenis_search::SearchMode::FullText,
+                sort: colmenis_search::SearchSort::Relevance,
             };
 
             let search_result = match state.search.search(&search_query).await {
@@ -1140,7 +1142,7 @@ async fn handle_search_req(
                     );
                 }
 
-                let event_map: std::collections::HashMap<[u8; 32], &buzz_core::StoredEvent> =
+                let event_map: std::collections::HashMap<[u8; 32], &colmenis_core::StoredEvent> =
                     events
                         .iter()
                         .map(|ev| (ev.event.id.to_bytes(), ev))
@@ -1201,7 +1203,7 @@ pub async fn build_event_query_from_filter(
     filter: &Filter,
     _pubkey_bytes: &[u8],
     _state: &AppState,
-    community: buzz_core::tenant::CommunityId,
+    community: colmenis_core::tenant::CommunityId,
 ) -> EventQuery {
     let channel_id = extract_channel_id_from_filter(filter);
     filter_to_query_params(filter, channel_id, community)
@@ -1245,7 +1247,7 @@ pub fn filter_fully_pushable(filter: &Filter) -> bool {
         !ks.is_empty()
             && ks
                 .iter()
-                .all(|k| buzz_core::kind::is_parameterized_replaceable(k.as_u16() as u32))
+                .all(|k| colmenis_core::kind::is_parameterized_replaceable(k.as_u16() as u32))
     });
 
     for (tag_key, tag_values) in filter.generic_tags.iter() {
@@ -1298,7 +1300,7 @@ fn filters_are_nip43_membership_only(filters: &[Filter]) -> bool {
             filter.kinds.as_ref().is_some_and(|kinds| {
                 !kinds.is_empty()
                     && kinds.iter().all(|kind| {
-                        kind.as_u16() as u32 == buzz_core::kind::KIND_NIP43_MEMBERSHIP_LIST
+                        kind.as_u16() as u32 == colmenis_core::kind::KIND_NIP43_MEMBERSHIP_LIST
                     })
             })
         })
@@ -1320,8 +1322,8 @@ fn extract_channel_id_from_filter(filter: &Filter) -> Option<uuid::Uuid> {
     values.iter().next()?.parse::<uuid::Uuid>().ok()
 }
 
-/// [`buzz_db::DEFAULT_MAX_PAGE_LIMIT`] as the `u32` that [`buzz_core::filter::clamp_limit`] takes.
-const PAGE_LIMIT_MAX: u32 = buzz_db::DEFAULT_MAX_PAGE_LIMIT as u32;
+/// [`colmenis_db::DEFAULT_MAX_PAGE_LIMIT`] as the `u32` that [`colmenis_core::filter::clamp_limit`] takes.
+const PAGE_LIMIT_MAX: u32 = colmenis_db::DEFAULT_MAX_PAGE_LIMIT as u32;
 
 /// Convert a single NIP-01 filter into an [`EventQuery`] for the database.
 ///
@@ -1330,7 +1332,7 @@ const PAGE_LIMIT_MAX: u32 = buzz_db::DEFAULT_MAX_PAGE_LIMIT as u32;
 fn filter_to_query_params(
     filter: &Filter,
     channel_id: Option<uuid::Uuid>,
-    community: buzz_core::tenant::CommunityId,
+    community: colmenis_core::tenant::CommunityId,
 ) -> EventQuery {
     let kinds: Option<Vec<i32>> = filter.kinds.as_ref().map(|ks| {
         if ks.is_empty() {
@@ -1339,7 +1341,7 @@ fn filter_to_query_params(
             // We use Some(vec![]) which the DB layer treats as "no matching kinds".
             vec![]
         } else {
-            // Cast to i32 for Postgres INT column; safe because all Buzz kinds fit in i32.
+            // Cast to i32 for Postgres INT column; safe because all Colmenis kinds fit in i32.
             ks.iter().map(|k| k.as_u16() as i32).collect()
         }
     });
@@ -1357,7 +1359,7 @@ fn filter_to_query_params(
     let until = filter
         .until
         .and_then(|u| chrono::DateTime::from_timestamp(u.as_secs() as i64, 0));
-    let limit = i64::from(buzz_core::filter::clamp_limit(
+    let limit = i64::from(colmenis_core::filter::clamp_limit(
         filter.limit,
         PAGE_LIMIT_MAX,
         PAGE_LIMIT_MAX,
@@ -1436,7 +1438,7 @@ fn filter_to_query_params(
         !ks.is_empty()
             && ks
                 .iter()
-                .all(|&k| buzz_core::kind::is_parameterized_replaceable(k as u32))
+                .all(|&k| colmenis_core::kind::is_parameterized_replaceable(k as u32))
     });
     let d_tag_key = nostr::SingleLetterTag::lowercase(nostr::Alphabet::D);
     let (d_tag, d_tags) = if filter_is_nip33_only {
@@ -1460,7 +1462,7 @@ fn filter_to_query_params(
     // `LIMIT` whenever the filter can select them.
     let filter_can_match_artifacts = kinds.as_ref().is_none_or(|ks| {
         ks.iter()
-            .any(|k| buzz_db::event::ARTIFACT_KINDS.contains(k))
+            .any(|k| colmenis_db::event::ARTIFACT_KINDS.contains(k))
     });
     let d_tag_values = filter_can_match_artifacts
         .then(|| filter.generic_tags.get(&d_tag_key))
@@ -1471,7 +1473,7 @@ fn filter_to_query_params(
     let tag_values = group_state_tag_values(filter);
     // NIP-CL: a membership notice's `#t` is its channel type. SQL keeps only
     // the types this filter may see; a filter without `#t` sees legacy types.
-    let notice_channel_types = buzz_core::filter::notice_channel_types(filter);
+    let notice_channel_types = colmenis_core::filter::notice_channel_types(filter);
     // NIP-CW: a filter with `#p` is never a plain thread-reply read. Only a
     // single value reaches SQL as `p_tag_hex`, so mark every `#p` filter here.
     let exact_match = filter.generic_tags.contains_key(&p_tag);
@@ -1686,7 +1688,7 @@ async fn handle_huddle_liveness_req(
                 .lookup(conn.tenant.community(), session_id)
                 .await
             {
-                Ok(Some(lease)) if lease.profile == buzz_relay_mesh::Profile::HuddleControl => {
+                Ok(Some(lease)) if lease.profile == colmenis_relay_mesh::Profile::HuddleControl => {
                     lease.generation.to_string()
                 }
                 Ok(_) => continue,
@@ -1875,7 +1877,7 @@ pub(crate) const QUERY_TIMED_OUT_CLOSED: &str = "error: query timed out";
 pub(crate) const DATABASE_ERROR_CLOSED: &str = "error: database error";
 
 /// CLOSED reason for a failed REQ history read.
-fn history_read_closed_reason(e: &buzz_db::DbError) -> &'static str {
+fn history_read_closed_reason(e: &colmenis_db::DbError) -> &'static str {
     if e.is_statement_cancelled() {
         QUERY_TIMED_OUT_CLOSED
     } else {
@@ -1891,7 +1893,7 @@ pub(crate) const SEARCH_FAILED_CLOSED: &str = "error: search failed";
 /// (the Postgres statement timeout or an OpenSearch timeout) gets the stable
 /// timeout reason, like any other cancelled read; anything else is the
 /// retryable [`SEARCH_FAILED_CLOSED`].
-fn search_closed_reason(e: &buzz_search::SearchError) -> &'static str {
+fn search_closed_reason(e: &colmenis_search::SearchError) -> &'static str {
     if e.is_timeout() {
         QUERY_TIMED_OUT_CLOSED
     } else {
@@ -1901,7 +1903,7 @@ fn search_closed_reason(e: &buzz_search::SearchError) -> &'static str {
 
 /// CLOSED reason for a failed one-shot DB read (COUNT): a statement cancel gets
 /// the stable timeout reason; anything else keeps the raw error.
-pub(crate) fn db_read_closed_reason(e: &buzz_db::DbError) -> String {
+pub(crate) fn db_read_closed_reason(e: &colmenis_db::DbError) -> String {
     if e.is_statement_cancelled() {
         QUERY_TIMED_OUT_CLOSED.to_string()
     } else {
@@ -2099,11 +2101,11 @@ pub(crate) fn result_gated_count_safe_for_pushdown(
 }
 
 /// Returns `true` if the event is author-only (see
-/// [`buzz_core::kind::is_author_only_event_kind`]) and the requester is NOT the
+/// [`colmenis_core::kind::is_author_only_event_kind`]) and the requester is NOT the
 /// author. Used as a per-event filter during historical delivery and fan-out
 /// to silently omit unauthorized events from mixed-kind result sets.
 pub(crate) fn is_author_only_event(event: &nostr::Event, requester_pubkey_bytes: &[u8]) -> bool {
-    buzz_core::kind::is_author_only_event_kind(event)
+    colmenis_core::kind::is_author_only_event_kind(event)
         && event.pubkey.to_bytes() != requester_pubkey_bytes
 }
 
@@ -2136,7 +2138,7 @@ pub(crate) fn event_visible_to_reader(event: &nostr::Event, requester_pubkey_byt
         return false;
     }
     let requester_pubkey_hex = hex::encode(requester_pubkey_bytes);
-    if !buzz_core::filter::reader_authorized_for_event(event, &requester_pubkey_hex) {
+    if !colmenis_core::filter::reader_authorized_for_event(event, &requester_pubkey_hex) {
         return false;
     }
     true
@@ -2188,12 +2190,15 @@ mod tests {
         use std::sync::atomic::AtomicU8;
         let (send_tx, send_rx) = tokio::sync::mpsc::channel(8);
         let (ctrl_tx, _ctrl_rx) = tokio::sync::mpsc::channel(1);
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let cancel = tokio_util::sync::CancellationToken::new();
         let conn = ConnectionState {
             refusal_budget: Default::default(),
             conn_id: uuid::Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(community, "t.local".to_string()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                community,
+                "t.local".to_string(),
+            ),
             remote_addr: "127.0.0.1:1234".parse().expect("addr"),
             auth_state: std::sync::Mutex::new(AuthState::Failed),
             subscriptions: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
@@ -2278,9 +2283,10 @@ mod tests {
             .sign_with_keys(&nostr::Keys::generate())
             .expect("sign");
         let matches = vec![(conn.conn_id, "s".to_string())];
-        let delivered = state
-            .artifact_syncs
-            .divert(&buzz_core::StoredEvent::new(event, None), matches.clone());
+        let delivered = state.artifact_syncs.divert(
+            &colmenis_core::StoredEvent::new(event, None),
+            matches.clone(),
+        );
         assert_eq!(delivered, matches);
     }
 
@@ -2295,7 +2301,7 @@ mod tests {
         let conn = Arc::new(conn);
         let channel = uuid::Uuid::new_v4();
         let topic = EventTopic::Channel(channel);
-        let valid = buzz_core::artifact_sync::parse_sync(
+        let valid = colmenis_core::artifact_sync::parse_sync(
             &serde_json::json!({"artifact":"current","#h":[channel.to_string()]}),
         );
         for (filter, reason) in [
@@ -2978,12 +2984,15 @@ mod tests {
         // the fix's explicit cancel must fire.
         let (send_tx, mut send_rx) = tokio::sync::mpsc::channel(1);
         let (ctrl_tx, _ctrl_rx) = tokio::sync::mpsc::channel(1);
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let cancel = tokio_util::sync::CancellationToken::new();
         let conn = Arc::new(ConnectionState {
             refusal_budget: Default::default(),
             conn_id: uuid::Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(community, "t.local".to_string()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                community,
+                "t.local".to_string(),
+            ),
             remote_addr: "127.0.0.1:1234".parse().expect("addr"),
             auth_state: std::sync::Mutex::new(AuthState::Failed),
             subscriptions: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
@@ -3039,12 +3048,15 @@ mod tests {
         // fix's explicit cancel_conn must fire.
         let (send_tx, mut send_rx) = tokio::sync::mpsc::channel(1);
         let (ctrl_tx, _ctrl_rx) = tokio::sync::mpsc::channel(1);
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let cancel = tokio_util::sync::CancellationToken::new();
         let conn = Arc::new(ConnectionState {
             refusal_budget: Default::default(),
             conn_id: uuid::Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(community, "t.local".to_string()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                community,
+                "t.local".to_string(),
+            ),
             remote_addr: "127.0.0.1:1234".parse().expect("addr"),
             auth_state: std::sync::Mutex::new(AuthState::Failed),
             subscriptions: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
@@ -3114,7 +3126,7 @@ mod tests {
     fn huddle_liveness_filters_require_only_the_snapshot_kind() {
         let liveness = Filter::new().kind(nostr::Kind::Custom(KIND_HUDDLE_LIVENESS as u16));
         let mixed = liveness.clone().kind(nostr::Kind::Custom(
-            buzz_core::kind::KIND_HUDDLE_STARTED as u16,
+            colmenis_core::kind::KIND_HUDDLE_STARTED as u16,
         ));
 
         assert!(filters_are_huddle_liveness_only(&[liveness]));
@@ -3147,7 +3159,7 @@ mod tests {
     #[test]
     fn global_queries_push_access_scope_before_limit() {
         let accessible = vec![uuid::Uuid::new_v4(), uuid::Uuid::new_v4()];
-        let mut query = EventQuery::for_community(buzz_core::tenant::CommunityId::from_uuid(
+        let mut query = EventQuery::for_community(colmenis_core::tenant::CommunityId::from_uuid(
             uuid::Uuid::new_v4(),
         ));
 
@@ -3160,7 +3172,7 @@ mod tests {
     fn channel_scoped_queries_keep_exact_channel_predicate() {
         let channel = uuid::Uuid::new_v4();
         let accessible = vec![channel, uuid::Uuid::new_v4()];
-        let mut query = EventQuery::for_community(buzz_core::tenant::CommunityId::from_uuid(
+        let mut query = EventQuery::for_community(colmenis_core::tenant::CommunityId::from_uuid(
             uuid::Uuid::new_v4(),
         ));
         query.channel_id = Some(channel);
@@ -3275,16 +3287,16 @@ mod tests {
 
     #[test]
     fn huge_filter_limit_is_clamped_to_page_max() {
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let q = filter_to_query_params(&Filter::new().limit(usize::MAX), None, community);
-        assert_eq!(q.limit, Some(buzz_db::DEFAULT_MAX_PAGE_LIMIT));
+        assert_eq!(q.limit, Some(colmenis_db::DEFAULT_MAX_PAGE_LIMIT));
         let q = filter_to_query_params(&Filter::new().limit(0), None, community);
         assert_eq!(q.limit, Some(0));
     }
 
     #[test]
     fn artifact_d_filter_is_pushed_before_limit() {
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
         let d = nostr::SingleLetterTag::lowercase(nostr::Alphabet::D);
         let artifact = Filter::new()
             .kind(nostr::Kind::Custom(45010))
@@ -3315,7 +3327,7 @@ mod tests {
     fn req_filter_limit_clamps_to_advertised_nip11_max_limit() {
         let advertised = advertised_max_limit();
 
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::new_v4());
 
         // A filter asking for more than the relay advertises is clamped down to
         // exactly the advertised ceiling — the NIP-11 document is the promise,
@@ -3336,7 +3348,7 @@ mod tests {
         // clamp above would be undone one layer down.
         assert_eq!(greedy.max_limit, None);
         assert_eq!(unbounded.max_limit, None);
-        assert_eq!(buzz_db::DEFAULT_MAX_PAGE_LIMIT, advertised);
+        assert_eq!(colmenis_db::DEFAULT_MAX_PAGE_LIMIT, advertised);
 
         // Under-ceiling requests are honored verbatim.
         let modest = filter_to_query_params(&Filter::new().limit(10), None, community);
@@ -3375,8 +3387,9 @@ mod tests {
 
     #[test]
     fn count_fallback_fetches_one_extra_candidate() {
-        let mut query =
-            EventQuery::for_community(buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()));
+        let mut query = EventQuery::for_community(colmenis_core::tenant::CommunityId::from_uuid(
+            uuid::Uuid::nil(),
+        ));
         prepare_count_fallback(&mut query);
         assert!(
             query.exact_match,
@@ -3408,7 +3421,7 @@ mod tests {
 
     #[test]
     fn group_state_t_and_creator_tags_reach_sql_only_for_group_state_kinds() {
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
         let creator = "ab".repeat(32);
         let filter = |kinds: serde_json::Value| -> Filter {
             serde_json::from_value(serde_json::json!({
@@ -3453,7 +3466,7 @@ mod tests {
     /// the fast path. An empty `#a` matches nothing, as the post-filter does.
     #[test]
     fn a_tag_filters_reach_sql_and_are_fully_pushable() {
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
         let owner = "ab".repeat(32);
         let addr = format!("30175:{owner}:persona");
         let other = format!("30175:{owner}:other");
@@ -3493,7 +3506,7 @@ mod tests {
 
     #[test]
     fn empty_filter_sets_match_nothing_in_sql() {
-        let community = buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil());
         let addr = format!("30175:{}:persona", "ab".repeat(32));
         for key in ["authors", "ids", "#e", "#p", "#d", "#h", "#k", "#t"] {
             for with_a in [false, true] {
@@ -3540,7 +3553,7 @@ mod tests {
             filter_to_query_params(
                 &filter,
                 extract_channel_id_from_filter(&filter),
-                buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+                colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             )
             .channel_id,
             None,
@@ -3634,7 +3647,7 @@ mod tests {
         let mut query = filter_to_query_params(
             &filter,
             extract_channel_id_from_filter(&filter),
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
         );
 
         apply_channel_scope_to_query(
@@ -3663,7 +3676,7 @@ mod tests {
         let mut query = filter_to_query_params(
             &filter,
             extract_channel_id_from_filter(&filter),
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
         );
 
         apply_channel_scope_to_query(&mut query, &filter, None, &[authorized]);
@@ -3681,7 +3694,7 @@ mod tests {
             let mut query = filter_to_query_params(
                 &filter,
                 None,
-                buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+                colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
             );
 
             apply_channel_scope_to_query(&mut query, &filter, None, &[uuid::Uuid::new_v4()]);
@@ -3739,7 +3752,7 @@ mod tests {
         let authed = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
         let snapshot_id = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
-        let dm_vis = nostr::Kind::Custom(buzz_core::kind::KIND_DM_VISIBILITY as u16);
+        let dm_vis = nostr::Kind::Custom(colmenis_core::kind::KIND_DM_VISIBILITY as u16);
 
         // Knowing another viewer's snapshot id must NOT authorize reading it:
         // ids alone, or ids + someone else's #p, are both rejected.
@@ -3761,8 +3774,8 @@ mod tests {
         // Membership notices are relay-signed too: knowing one's id is not
         // authorization (a system channel's notice names a hidden channel).
         for kind in [
-            buzz_core::kind::KIND_MEMBER_ADDED_NOTIFICATION,
-            buzz_core::kind::KIND_MEMBER_REMOVED_NOTIFICATION,
+            colmenis_core::kind::KIND_MEMBER_ADDED_NOTIFICATION,
+            colmenis_core::kind::KIND_MEMBER_REMOVED_NOTIFICATION,
         ] {
             let ids_only = Filter::new()
                 .kind(nostr::Kind::Custom(kind as u16))
@@ -3785,7 +3798,7 @@ mod tests {
         let authed = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
         let event_id = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
-        let metric_kind = nostr::Kind::Custom(buzz_core::kind::KIND_AGENT_TURN_METRIC as u16);
+        let metric_kind = nostr::Kind::Custom(colmenis_core::kind::KIND_AGENT_TURN_METRIC as u16);
 
         // Case 1: {kinds:[44200], ids:[...]} — explicit kind, should require #p owner.
         let explicit_kind_ids_only = Filter::new()
@@ -3808,7 +3821,7 @@ mod tests {
         // Case 2: kindless {ids:[...]} — the existing ids exemption applies
         // at this filter-authorization gate (consistent with other p-gated kinds).
         // The kindless path is closed at the result level by
-        // `reader_authorized_for_event` (buzz-core/src/filter.rs), which gates
+        // `reader_authorized_for_event` (colmenis-core/src/filter.rs), which gates
         // kind:44200 delivery to the #p owner across all pull paths (WS historical,
         // HTTP bridge) and live fan-out. Pass-through here is correct; the
         // result-level gate is the enforcement point for this path.
@@ -3864,20 +3877,20 @@ mod tests {
         let other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
         let missing_p = Filter::new().kind(nostr::Kind::Custom(
-            buzz_core::kind::KIND_AGENT_OBSERVER_FRAME as u16,
+            colmenis_core::kind::KIND_AGENT_OBSERVER_FRAME as u16,
         ));
         assert!(!p_gated_filters_authorized(&[missing_p], authed));
 
         let wrong_p = Filter::new()
             .kind(nostr::Kind::Custom(
-                buzz_core::kind::KIND_AGENT_OBSERVER_FRAME as u16,
+                colmenis_core::kind::KIND_AGENT_OBSERVER_FRAME as u16,
             ))
             .custom_tags(p_tag, [other]);
         assert!(!p_gated_filters_authorized(&[wrong_p], authed));
 
         let matching_p = Filter::new()
             .kind(nostr::Kind::Custom(
-                buzz_core::kind::KIND_AGENT_OBSERVER_FRAME as u16,
+                colmenis_core::kind::KIND_AGENT_OBSERVER_FRAME as u16,
             ))
             .custom_tags(p_tag, [authed]);
         assert!(p_gated_filters_authorized(&[matching_p], authed));
@@ -3894,7 +3907,7 @@ mod tests {
         let q = filter_to_query_params(
             &nip33_filter,
             None,
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
         );
         assert_eq!(q.d_tag, Some("my-slug".to_string()));
 
@@ -3905,7 +3918,7 @@ mod tests {
         let q2 = filter_to_query_params(
             &non_nip33_filter,
             None,
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
         );
         assert_eq!(q2.d_tag, None);
 
@@ -3916,7 +3929,7 @@ mod tests {
         let q3 = filter_to_query_params(
             &mixed_filter,
             None,
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
         );
         assert_eq!(q3.d_tag, None);
 
@@ -3925,7 +3938,7 @@ mod tests {
         let q4 = filter_to_query_params(
             &no_kinds_filter,
             None,
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
         );
         assert_eq!(q4.d_tag, None);
 
@@ -3936,7 +3949,7 @@ mod tests {
         let q5 = filter_to_query_params(
             &multi_d_filter,
             None,
-            buzz_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
+            colmenis_core::tenant::CommunityId::from_uuid(uuid::Uuid::nil()),
         );
         assert_eq!(q5.d_tag, None);
     }
@@ -3951,7 +3964,7 @@ mod tests {
         // A scoped token with channel access but include_global=false must scope
         // to exactly that channel — never broaden to channel-less/global events.
         match scope {
-            buzz_search::ChannelScope::Channels(ids) => assert_eq!(ids, vec![channel_id]),
+            colmenis_search::ChannelScope::Channels(ids) => assert_eq!(ids, vec![channel_id]),
             other => panic!("expected Channels([channel_id]), got {other:?}"),
         }
     }
@@ -3993,12 +4006,18 @@ mod tests {
         let owner_key = nostr::PublicKey::from_hex(&owner).unwrap();
         let other_key = nostr::PublicKey::from_hex(&other).unwrap();
         let own = Filter::new()
-            .kind(nostr::Kind::Custom(buzz_core::kind::KIND_PUSH_LEASE as u16))
+            .kind(nostr::Kind::Custom(
+                colmenis_core::kind::KIND_PUSH_LEASE as u16,
+            ))
             .author(owner_key);
         let foreign = Filter::new()
-            .kind(nostr::Kind::Custom(buzz_core::kind::KIND_PUSH_LEASE as u16))
+            .kind(nostr::Kind::Custom(
+                colmenis_core::kind::KIND_PUSH_LEASE as u16,
+            ))
             .author(other_key);
-        let bare = Filter::new().kind(nostr::Kind::Custom(buzz_core::kind::KIND_PUSH_LEASE as u16));
+        let bare = Filter::new().kind(nostr::Kind::Custom(
+            colmenis_core::kind::KIND_PUSH_LEASE as u16,
+        ));
 
         assert!(author_only_filters_authorized(
             std::slice::from_ref(&own),
@@ -4014,7 +4033,7 @@ mod tests {
         let owner_keys = nostr::Keys::generate();
         let reader_keys = nostr::Keys::generate();
         let lease = nostr::EventBuilder::new(
-            nostr::Kind::Custom(buzz_core::kind::KIND_PUSH_LEASE as u16),
+            nostr::Kind::Custom(colmenis_core::kind::KIND_PUSH_LEASE as u16),
             "ciphertext",
         )
         .sign_with_keys(&owner_keys)
@@ -4178,7 +4197,7 @@ mod tests {
         let (agent, _, _) = three_pubkeys();
         let f = Filter::new()
             .kind(nostr::Kind::Custom(
-                buzz_core::kind::KIND_AGENT_OBSERVER_FRAME as u16,
+                colmenis_core::kind::KIND_AGENT_OBSERVER_FRAME as u16,
             ))
             .search("x");
         assert!(!p_gated_filters_authorized(&[f], &agent));
@@ -4196,7 +4215,7 @@ mod tests {
     #[test]
     fn result_gated_explicit_44200_can_match() {
         let f = Filter::new().kind(nostr::Kind::Custom(
-            buzz_core::kind::KIND_AGENT_TURN_METRIC as u16,
+            colmenis_core::kind::KIND_AGENT_TURN_METRIC as u16,
         ));
         assert!(filter_can_match_result_gated_kinds(&f));
     }
@@ -4204,7 +4223,7 @@ mod tests {
     #[test]
     fn result_gated_explicit_30622_can_match() {
         let f = Filter::new().kind(nostr::Kind::Custom(
-            buzz_core::kind::KIND_DM_VISIBILITY as u16,
+            colmenis_core::kind::KIND_DM_VISIBILITY as u16,
         ));
         assert!(filter_can_match_result_gated_kinds(&f));
     }
@@ -4221,7 +4240,7 @@ mod tests {
         let p_tag = nostr::SingleLetterTag::lowercase(nostr::Alphabet::P);
         let f = nostr::Filter::new()
             .kind(nostr::Kind::Custom(
-                buzz_core::kind::KIND_AGENT_TURN_METRIC as u16,
+                colmenis_core::kind::KIND_AGENT_TURN_METRIC as u16,
             ))
             .custom_tags(p_tag, [owner.clone()]);
         // Owner querying their own metrics — safe to push down.
@@ -4234,7 +4253,7 @@ mod tests {
         let p_tag = nostr::SingleLetterTag::lowercase(nostr::Alphabet::P);
         let f = nostr::Filter::new()
             .kind(nostr::Kind::Custom(
-                buzz_core::kind::KIND_AGENT_TURN_METRIC as u16,
+                colmenis_core::kind::KIND_AGENT_TURN_METRIC as u16,
             ))
             .custom_tags(p_tag, [other.clone()]);
         // Authenticated as owner but #p is someone else — NOT safe.
@@ -4245,7 +4264,7 @@ mod tests {
     fn result_gated_safe_pushdown_rejects_when_no_p_tag() {
         let (owner, _agent, _other) = three_pubkeys();
         let f = nostr::Filter::new().kind(nostr::Kind::Custom(
-            buzz_core::kind::KIND_AGENT_TURN_METRIC as u16,
+            colmenis_core::kind::KIND_AGENT_TURN_METRIC as u16,
         ));
         // No #p tag — fallback required.
         assert!(!result_gated_count_safe_for_pushdown(&f, &owner));
@@ -4285,7 +4304,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
 
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::nil());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::nil());
 
         let (send_tx, mut send_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
         let (ctrl_tx, _ctrl_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
@@ -4295,14 +4314,17 @@ mod tests {
         let conn = Arc::new(crate::connection::ConnectionState {
             refusal_budget: Default::default(),
             conn_id: Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                community,
+                "test.local".to_string(),
+            ),
             remote_addr: "127.0.0.1:1234".parse().unwrap(),
             auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                buzz_auth::AuthContext {
+                colmenis_auth::AuthContext {
                     pubkey: keys.public_key(),
                     scopes: vec![],
                     channel_ids: None,
-                    auth_method: buzz_auth::AuthMethod::Nip42,
+                    auth_method: colmenis_auth::AuthMethod::Nip42,
                     agent_owner_pubkey: None,
                 },
             )),
@@ -4415,7 +4437,7 @@ mod tests {
         // other tests that also use Uuid::nil(). The liveness_query_counter and
         // liveness_req_hook are keyed per community.
         let community =
-            buzz_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0x0000_0001_1500_0000));
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::from_u128(0x0000_0001_1500_0000));
 
         let (send_tx, mut send_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
         let (ctrl_tx, _ctrl_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
@@ -4425,14 +4447,17 @@ mod tests {
         let conn = Arc::new(crate::connection::ConnectionState {
             refusal_budget: Default::default(),
             conn_id: Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                community,
+                "test.local".to_string(),
+            ),
             remote_addr: "127.0.0.1:1234".parse().unwrap(),
             auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                buzz_auth::AuthContext {
+                colmenis_auth::AuthContext {
                     pubkey: keys.public_key(),
                     scopes: vec![],
                     channel_ids: None,
-                    auth_method: buzz_auth::AuthMethod::Nip42,
+                    auth_method: colmenis_auth::AuthMethod::Nip42,
                     agent_owner_pubkey: None,
                 },
             )),
@@ -4470,7 +4495,7 @@ mod tests {
         //   - handler enters the liveness branch, reaches before_liveness_req hook
         let h_tag = nostr::SingleLetterTag::lowercase(nostr::Alphabet::H);
         let mut filter = Filter::new().kind(nostr::Kind::Custom(
-            buzz_core::kind::KIND_HUDDLE_LIVENESS as u16,
+            colmenis_core::kind::KIND_HUDDLE_LIVENESS as u16,
         ));
         filter
             .generic_tags
@@ -4552,7 +4577,8 @@ mod tests {
         let deadline = chrono::Utc::now() + chrono::Duration::hours(1);
         let cancel = CancellationToken::new();
         let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::from_u128(community_bits));
+        let community =
+            colmenis_core::tenant::CommunityId::from_uuid(Uuid::from_u128(community_bits));
 
         let (send_tx, mut send_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
         let (ctrl_tx, _ctrl_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
@@ -4561,14 +4587,17 @@ mod tests {
         let conn = Arc::new(crate::connection::ConnectionState {
             refusal_budget: Default::default(),
             conn_id: Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                community,
+                "test.local".to_string(),
+            ),
             remote_addr: "127.0.0.1:1234".parse().unwrap(),
             auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                buzz_auth::AuthContext {
+                colmenis_auth::AuthContext {
                     pubkey: keys.public_key(),
                     scopes: vec![],
                     channel_ids: None,
-                    auth_method: buzz_auth::AuthMethod::Nip42,
+                    auth_method: colmenis_auth::AuthMethod::Nip42,
                     agent_owner_pubkey: None,
                 },
             )),
@@ -4695,7 +4724,7 @@ mod tests {
         let deadline = chrono::Utc::now() + chrono::Duration::hours(1);
         let cancel = CancellationToken::new();
         let gate = crate::nip_fi_gate::SessionAdmissionGate::new(deadline, cancel.clone());
-        let community = buzz_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
+        let community = colmenis_core::tenant::CommunityId::from_uuid(Uuid::new_v4());
         let (send_tx, _send_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
         let (ctrl_tx, _ctrl_rx) = mpsc::channel::<axum::extract::ws::Message>(8);
         let (terminal_ctrl_tx, _terminal_ctrl_rx) = mpsc::channel::<axum::extract::ws::Message>(1);
@@ -4703,14 +4732,17 @@ mod tests {
         let conn = Arc::new(crate::connection::ConnectionState {
             refusal_budget: Default::default(),
             conn_id: Uuid::new_v4(),
-            tenant: buzz_core::tenant::TenantContext::resolved(community, "test.local".to_string()),
+            tenant: colmenis_core::tenant::TenantContext::resolved(
+                community,
+                "test.local".to_string(),
+            ),
             remote_addr: "127.0.0.1:1234".parse().unwrap(),
             auth_state: std::sync::Mutex::new(crate::connection::AuthState::Authenticated(
-                buzz_auth::AuthContext {
+                colmenis_auth::AuthContext {
                     pubkey: keys.public_key(),
                     scopes: vec![],
                     channel_ids: None,
-                    auth_method: buzz_auth::AuthMethod::Nip42,
+                    auth_method: colmenis_auth::AuthMethod::Nip42,
                     agent_owner_pubkey: None,
                 },
             )),
@@ -4744,7 +4776,7 @@ mod tests {
                     .limit(1)
             })
             .collect();
-        let topics = channels.map(buzz_pubsub::EventTopic::Channel);
+        let topics = channels.map(colmenis_pubsub::EventTopic::Channel);
 
         let pause = Arc::new(Pause::default());
         let handle = tokio::spawn(RELEASE_PAUSE.scope(
@@ -4817,7 +4849,7 @@ mod tests {
             let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
                 .await
                 .expect("connect");
-            let db = buzz_db::Db::from_pool(pool.clone());
+            let db = colmenis_db::Db::from_pool(pool.clone());
             let community_uuid = uuid::Uuid::new_v4();
             sqlx::query("INSERT INTO communities (id, host) VALUES ($1, $2)")
                 .bind(community_uuid)
@@ -4836,7 +4868,7 @@ mod tests {
             .execute(&pool)
             .await
             .expect("insert channel");
-            let community = buzz_core::tenant::CommunityId::from_uuid(community_uuid);
+            let community = colmenis_core::tenant::CommunityId::from_uuid(community_uuid);
             let h = Tag::parse(["h", &channel.to_string()]).expect("h tag");
             let (author, alice, bob) = (Keys::generate(), Keys::generate(), Keys::generate());
             let root = EventBuilder::new(Kind::Custom(9), "root")
