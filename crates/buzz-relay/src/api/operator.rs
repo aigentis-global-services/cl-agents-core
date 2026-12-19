@@ -6,8 +6,10 @@
 
 mod community_policy;
 mod invites;
+mod members;
 pub use community_policy::{community_nip_fi_policy_status, set_community_nip_fi_policy};
 pub use invites::mint_community_invite;
+pub use members::{member_activity, remove_channel_member};
 
 use crate::access::{AccessSlot, AuthMethod, AuthResult};
 use std::sync::Arc;
@@ -1236,12 +1238,18 @@ fn upgrade_configured_trust(
     Ok(())
 }
 
-/// Keep all policy responses, including auth and dependency errors, out of caches.
+/// Keep all policy responses, including auth and dependency errors, out of
+/// caches. Colmenis addition: member activity and removal responses too.
 pub async fn no_store_policy_response(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    let policy = request.uri().path() == "/operator/communities/nip-fi-policy";
+    let policy = matches!(
+        request.uri().path(),
+        "/operator/communities/nip-fi-policy"
+            | "/operator/members/activity"
+            | "/operator/channel-members/remove"
+    );
     let mut response = next.run(request).await;
     if policy {
         response.headers_mut().insert(
@@ -1257,6 +1265,7 @@ mod postgres_tests {
     mod creation_policy_postgres_tests;
     mod initial_policy_postgres_tests;
     mod invite_postgres_tests;
+    mod member_activity_postgres_tests;
     use std::{
         collections::HashSet,
         sync::{Arc, Mutex},

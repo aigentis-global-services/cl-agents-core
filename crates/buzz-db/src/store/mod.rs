@@ -58,6 +58,8 @@ pub mod membership_snapshot;
 pub mod moderation;
 /// Deployment-global operator-listener mention registrations and delivery queues.
 pub mod operator_listener;
+/// Colmenis addition: operator reads and removals of channel memberships.
+pub mod operator_members;
 /// Monthly table partition management.
 pub mod partition;
 /// Private signer-owned accessory read progress.

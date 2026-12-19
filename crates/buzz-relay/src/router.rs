@@ -527,6 +527,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/operator/communities/invites",
             post(api::operator::mint_community_invite),
         )
+        // Colmenis addition: cross-community member activity and operator kicks.
+        .route(
+            "/operator/members/activity",
+            post(api::operator::member_activity),
+        )
+        .route(
+            "/operator/channel-members/remove",
+            post(api::operator::remove_channel_member),
+        )
         // Relay invites: mint/list (owner/admin), revoke (admin or creator) + claim (membership-gate exempt)
         .route(
             "/api/invites",
