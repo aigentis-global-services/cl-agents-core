@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Modified by aiGentis - Gentis Global Services, 2026: adds the sprig-claude target
-# (Claude Code) at the end of the file, and the names agent-worker, agent-launch
-# and agent-knowledge.
+# (Claude Code) at the end of the file, and the names agent-worker, agent-launch,
+# agent-knowledge and agent-mcp.
 # Multi-arch is produced by building this file on native amd64 and arm64 runners.
 # Keep both bases pinned to manifest-list digests so either architecture resolves
 # to immutable source bytes.
@@ -36,7 +36,7 @@ COPY --from=builder --chmod=0755 /build/target/sprig/sprig /usr/local/bin/sprig
 COPY --chmod=0755 scripts/sprig-entrypoint.sh /usr/local/bin/sprig-entrypoint
 RUN for name in \
       buzz-acp buzz-agent buzz-dev-mcp rg tree buzz \
-      git-credential-nostr git-sign-nostr agent-worker agent-launch agent-knowledge; do \
+      git-credential-nostr git-sign-nostr agent-worker agent-launch agent-knowledge agent-mcp; do \
         ln -s sprig "/usr/local/bin/$name"; \
     done
 

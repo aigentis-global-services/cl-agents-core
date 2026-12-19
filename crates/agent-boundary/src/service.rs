@@ -21,6 +21,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 pub use crate::knowledge::Bases;
+pub use crate::mcp::Bridges;
 use crate::model::Gateway;
 pub use crate::model::Model;
 use crate::policy;
@@ -77,13 +78,18 @@ pub(crate) struct Calls(Mutex<HashMap<&'static str, (Instant, u32)>>);
 impl Calls {
     /// Count a call; false when the method has had too many.
     pub(crate) fn admit(&self, method: &'static str) -> bool {
+        self.admit_up_to(method, CALLS_PER_WINDOW)
+    }
+
+    /// Count a call; false when the method has had more than `limit`.
+    pub(crate) fn admit_up_to(&self, method: &'static str, limit: u32) -> bool {
         let mut calls = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let (since, count) = calls.entry(method).or_insert((Instant::now(), 0));
         if since.elapsed() >= WINDOW {
             (*since, *count) = (Instant::now(), 0);
         }
         *count += 1;
-        *count <= CALLS_PER_WINDOW
+        *count <= limit
     }
 }
 
@@ -107,8 +113,15 @@ impl Drop for Guard {
     }
 }
 
-/// Serve `identity`, `model` and the knowledge `bases` on the socket in `dir`.
-pub fn start(dir: &Path, identity: Identity, model: Model, bases: Bases) -> std::io::Result<Guard> {
+/// Serve `identity`, `model`, the knowledge `bases` and the MCP `bridges` on
+/// the socket in `dir`.
+pub fn start(
+    dir: &Path,
+    identity: Identity,
+    model: Model,
+    bases: Bases,
+    bridges: Bridges,
+) -> std::io::Result<Guard> {
     let path = crate::socket(dir);
     // Left by a harness that was killed.
     match std::fs::remove_file(&path) {
@@ -136,7 +149,8 @@ pub fn start(dir: &Path, identity: Identity, model: Model, bases: Bases) -> std:
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(provider)
         .nest(MODEL_PATH, crate::model::router(gateway.clone()))
-        .merge(crate::knowledge::router(gateway, bases));
+        .merge(crate::knowledge::router(gateway.clone(), bases))
+        .merge(crate::mcp::router(gateway, bridges));
     let task = tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
             tracing::error!("the credential service ended: {error}");

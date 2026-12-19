@@ -117,4 +117,27 @@ docker run --rm --network none --entrypoint /bin/bash \
     exit 1
 }
 
+# 6. The MCP bridge an agent's harness starts in the worker relays a message to the
+#    service and writes the answer as one line. Node stands in for the harness.
+docker run --rm --network none --entrypoint /bin/bash \
+  -e BUZZ_BOUNDARY_DIR=/tmp -e BUZZ_BOUNDARY_SERVICE=127.0.0.1:4870 \
+  -e BUZZ_BOUNDARY_LAUNCH=127.0.0.1:4871 "$IMAGE" -ceu '
+  node -e "
+    require(\"http\").createServer((request, response) => {
+      const found = request.url === \"/mcp/odoo\";
+      response.writeHead(found ? 200 : 404, {\"content-type\": \"application/json\"});
+      response.end(JSON.stringify({messages: [{jsonrpc: \"2.0\", id: 1, result: {tools: []}}]}));
+    }).listen(\"/tmp/service.sock\")" &
+  agent-worker &
+  for _ in {1..50}; do [[ -S /tmp/service.sock ]] && break; sleep 0.1; done
+  echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}" > /tmp/list
+  mkfifo /tmp/open && exec 3<>/tmp/open
+  answer=$(timeout -k 5 30 agent-launch bash -c "agent-mcp odoo < /tmp/list" <&3)
+  grep -qF "\"result\":{\"tools\":[]}" <<< "$answer"
+  grep -qF "\"id\":1" <<< "$answer"
+' || {
+    echo "agent-mcp did not relay the message" >&2
+    exit 1
+}
+
 echo "PASS: Sprig Claude image runtime contract ($IMAGE)"

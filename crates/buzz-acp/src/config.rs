@@ -558,6 +558,9 @@ pub struct Config {
     pub agent_command: String,
     pub agent_args: Vec<String>,
     pub mcp_command: String,
+    /// Colmenis: names of the gateway's MCP servers the agent reaches through
+    /// `agent-mcp <name>` (`BUZZ_BOUNDARY_MCP`, set by `boundary::start`).
+    pub mcp_bridges: Vec<String>,
     pub idle_timeout_secs: u64,
     pub max_turn_duration_secs: u64,
     pub agents: u32,
@@ -1238,6 +1241,7 @@ impl Config {
             agent_command,
             agent_args,
             mcp_command: args.mcp_command,
+            mcp_bridges: vec![],
             idle_timeout_secs,
             max_turn_duration_secs,
             agents: args.agents,
@@ -1629,6 +1633,7 @@ mod tests {
             agent_command: "goose".into(),
             agent_args: vec!["acp".into()],
             mcp_command: "".into(),
+            mcp_bridges: vec![],
             idle_timeout_secs: DEFAULT_IDLE_TIMEOUT_SECS,
             max_turn_duration_secs: DEFAULT_MAX_TURN_DURATION_SECS,
             agents: 1,

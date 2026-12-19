@@ -52,12 +52,7 @@ impl Bases {
         let list: Vec<Base> = serde_json::from_str(list).map_err(|e| e.to_string())?;
         let mut bases = BTreeMap::new();
         for Base { name, id } in list {
-            let named = (1..=40).contains(&name.len())
-                && !name.starts_with('-')
-                && name
-                    .bytes()
-                    .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'));
-            if !named {
+            if !crate::is_name(&name) {
                 return Err(format!("{name:?} is not a name"));
             }
             // It becomes part of a URL.
