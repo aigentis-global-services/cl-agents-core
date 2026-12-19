@@ -6612,6 +6612,38 @@ async fn run_models(args: ModelsArgs) -> Result<()> {
 }
 
 fn build_mcp_servers(config: &Config) -> Vec<McpServer> {
+    let mut servers = build_command_mcp_server(config);
+    servers.extend(
+        config
+            .mcp_bridges
+            .iter()
+            .map(|name| bridge_mcp_server(config, name)),
+    );
+    servers
+}
+
+/// Colmenis: `agent-mcp <name>` in the agent's container, which reaches the
+/// gateway's MCP server through the harness (`agent-boundary`). It needs only
+/// the harness's service address; it holds no credential.
+fn bridge_mcp_server(config: &Config, name: &str) -> McpServer {
+    let env = config
+        .persona_env_vars
+        .iter()
+        .filter(|(var, _)| var == "BUZZ_BOUNDARY_SERVICE")
+        .map(|(var, value)| EnvVar {
+            name: var.clone(),
+            value: value.clone(),
+        })
+        .collect();
+    McpServer {
+        name: name.to_owned(),
+        command: "agent-mcp".into(),
+        args: vec![name.to_owned()],
+        env,
+    }
+}
+
+fn build_command_mcp_server(config: &Config) -> Vec<McpServer> {
     if config.mcp_command.is_empty() {
         return vec![];
     }
@@ -9844,6 +9876,7 @@ mod build_mcp_servers_tests {
             agent_command: "goose".into(),
             agent_args: vec!["acp".into()],
             mcp_command: "test-mcp-server".into(),
+            mcp_bridges: vec![],
             idle_timeout_secs: config::DEFAULT_IDLE_TIMEOUT_SECS,
             max_turn_duration_secs: config::DEFAULT_MAX_TURN_DURATION_SECS,
             agents: 1,
@@ -10245,6 +10278,34 @@ mod build_mcp_servers_tests {
             servers.is_empty(),
             "empty mcp_command should produce no MCP servers"
         );
+    }
+
+    #[test]
+    fn each_bridge_is_an_agent_mcp_server_with_only_the_service_address() {
+        let mut config = test_config();
+        config.mcp_bridges = vec!["crm".into(), "odoo".into()];
+        config.persona_env_vars.extend([
+            ("BUZZ_BOUNDARY_SERVICE".into(), "127.0.0.1:7000".into()),
+            ("BUZZ_CREDENTIAL_PROVIDER".into(), "{}".into()),
+        ]);
+        let servers = build_mcp_servers(&config);
+        let names: Vec<_> = servers.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["test-mcp-server", "crm", "odoo"]);
+        let odoo = &servers[2];
+        assert_eq!(
+            (odoo.command.as_str(), odoo.args.as_slice()),
+            ("agent-mcp", &["odoo".to_owned()][..])
+        );
+        let env: Vec<_> = odoo
+            .env
+            .iter()
+            .map(|e| (e.name.as_str(), e.value.as_str()))
+            .collect();
+        assert_eq!(env, [("BUZZ_BOUNDARY_SERVICE", "127.0.0.1:7000")]);
+
+        // Claude Code gets no command server, but still its bridges.
+        config.mcp_command = "".into();
+        assert_eq!(build_mcp_servers(&config).len(), 2);
     }
 
     #[test]
@@ -10982,6 +11043,7 @@ mod error_outcome_emission_tests {
             agent_command: "true".into(),
             agent_args: vec![],
             mcp_command: "test-mcp-server".into(),
+            mcp_bridges: vec![],
             idle_timeout_secs: config::DEFAULT_IDLE_TIMEOUT_SECS,
             max_turn_duration_secs: config::DEFAULT_MAX_TURN_DURATION_SECS,
             agents: 1,

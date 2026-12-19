@@ -15,14 +15,18 @@
 //!   start the agent and carries its ACP stream.
 //!
 //! A fourth, [`search`], `agent-knowledge`, is what the model runs to search the
-//! agent's knowledge bases through that service.
+//! agent's knowledge bases through that service, and a fifth, [`bridge`],
+//! `agent-mcp`, is the MCP server through which the agent reaches the
+//! gateway's MCP servers it was given.
 //!
 //! Off unless [`DIR_ENV`] is set. `docs/remote-agents.md` describes the pod.
 #![cfg(unix)]
 #![forbid(unsafe_code)]
 
+pub mod bridge;
 mod knowledge;
 pub mod launch;
+mod mcp;
 mod model;
 mod policy;
 pub mod search;
@@ -41,6 +45,8 @@ pub const MODEL_URL_ENV: &str = "BUZZ_BOUNDARY_MODEL_URL";
 pub const MODEL_KEY_ENV: &str = "BUZZ_BOUNDARY_MODEL_KEY";
 /// The knowledge bases the agent may search, see [`service::Bases`]. Harness only.
 pub const KNOWLEDGE_ENV: &str = "BUZZ_BOUNDARY_KNOWLEDGE";
+/// The gateway's MCP servers the agent may use, see [`service::Bridges`]. Harness only.
+pub const MCP_ENV: &str = "BUZZ_BOUNDARY_MCP";
 
 /// Variables that carry a credential. The worker refuses to start with one.
 const CREDENTIAL_ENV: [&str; 4] = [
@@ -53,6 +59,15 @@ const CREDENTIAL_ENV: [&str; 4] = [
 /// The harness's socket in the shared directory.
 fn socket(dir: &std::path::Path) -> std::path::PathBuf {
     dir.join("service.sock")
+}
+
+/// A name the agent uses for one of its knowledge bases or MCP servers.
+fn is_name(name: &str) -> bool {
+    (1..=40).contains(&name.len())
+        && !name.starts_with('-')
+        && name
+            .bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
 }
 
 fn required(name: &str) -> std::io::Result<String> {

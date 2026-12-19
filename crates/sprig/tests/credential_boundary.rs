@@ -667,6 +667,17 @@ async fn the_harness_refuses_to_start_with_unreadable_knowledge() {
     assert!(pod.crossed.lock().unwrap().is_empty());
 }
 
+/// Likewise for the gateway's MCP servers.
+#[tokio::test]
+async fn the_harness_refuses_to_start_with_an_unreadable_mcp_list() {
+    let mut pod = Pod::new("true").await;
+    pod.harness
+        .env("BUZZ_BOUNDARY_MCP", r#"[{"name":"odoo","server":"../v1"}]"#);
+    let status = pod.harness.status().await.unwrap();
+    assert!(!status.success());
+    assert!(pod.crossed.lock().unwrap().is_empty());
+}
+
 /// A cancelled or crashed harness must not leave an agent behind.
 #[tokio::test]
 async fn the_agent_ends_with_its_harness_and_with_the_worker() {

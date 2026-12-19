@@ -1946,6 +1946,7 @@ alternatives and what a command can still do are in cl-agents-runtime,
 | `BUZZ_ACP_LAUNCH_PREFIX` | `["/usr/local/bin/agent-launch"]` (required) | |
 | `BUZZ_BOUNDARY_MODEL_URL`, `BUZZ_BOUNDARY_MODEL_KEY` | the gateway without `/v1`, and its key | |
 | `BUZZ_BOUNDARY_KNOWLEDGE` | the agent's knowledge bases, if it has any | |
+| `BUZZ_BOUNDARY_MCP` | the gateway's MCP servers the agent may use, if any | |
 | Key, grant file, adapter | as without the boundary | never: `agent-worker` refuses to start |
 | Model settings | | base URL `http://<BUZZ_BOUNDARY_SERVICE>/model` (`/model/v1` for buzz-agent), any key |
 | `BUZZ_AUTH_TAG` | yes | yes (public; the Git helpers read it) |
@@ -1984,6 +1985,26 @@ each search, never the question.
   is wrong, for example the agent does not have that base.
 - Marking passages as data lowers the risk of instructions hidden in a document.
   It does not remove it.
+
+**MCP servers of the gateway.** `BUZZ_BOUNDARY_MCP` is a JSON list such as
+`[{"name":"odoo","server":"odoo_<connection id>"}]`: the name the agent uses
+and the gateway's (LiteLLM's) MCP server. Unset means none; the harness does not
+start with a list it cannot read. For each name the agent gets one more stdio
+MCP server in `session/new`, `agent-mcp <name>`, both with Buzz Agent and with
+Claude Code. It runs in the worker, holds no credential and sends each JSON-RPC
+message to the harness (`POST /mcp/<name>`), which:
+
+- passes only `initialize`, `ping`, `tools/list`, `tools/call` and
+  `notifications/*`; anything else is refused with a JSON-RPC error, and
+  requests of the server (sampling, roots, elicitation) are not passed back;
+- calls `<BUZZ_BOUNDARY_MODEL_URL>/<server>/mcp` with the agent's key and only
+  the transport headers `mcp-session-id` and `mcp-protocol-version`, so no
+  header from the worker can claim an identity;
+- caps a message at 64 KiB, an answer at 1 MiB and all the agent's MCP calls at
+  20 per ten seconds;
+- logs the name, the method, the tool and the outcome, never arguments or
+  results. A gateway failure reaches the agent as a JSON-RPC error with our
+  text, not the gateway's.
 
 Limits: the harness cannot probe the Claude CLI behind a launch prefix, so
 Claude's thinking summaries are off.
