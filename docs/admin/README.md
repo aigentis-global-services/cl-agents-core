@@ -55,6 +55,37 @@ operator origin and an allowlisted NIP-98 signature over the full request URL.
 The relay authenticates the operator, not a Builderlab end-user session; the
 operator is responsible for choosing the appropriate member pubkey.
 
+Colmenis addition (not part of upstream block/buzz): two more operator routes,
+with the same origin, allowlist and NIP-98 requirements, let an organization's
+admin panel see and remove the keys its people run as agents. Responses carry
+`Cache-Control: no-store`; errors are `{"error", "code"}`.
+
+- `POST /operator/members/activity` with `{"pubkeys": ["<64-char hex>", ...]}`
+  (1 to 100 distinct keys; otherwise `400 invalid_request`) returns
+  `{"members": [...]}`, one entry per key in request order:
+  `{"pubkey", "display_name"?, "last_event_at"?, "messages", "channels",
+  "channels_truncated"}`. `channels` lists the key's current memberships in
+  channels that are not deleted, in active communities, as
+  `{"community_host", "channel_id", "channel_name", "role", "joined_at",
+  "messages", "last_message_at"?}`: the key's most recent message first (then
+  newest join), at most 50. `messages` counts the key's kinds 9, 40002, 45001
+  and 45003 that are not deleted, per channel and summed over the listed
+  channels. `last_event_at` is the key's latest event of any kind in any
+  community; `display_name` comes from its most recently updated profile.
+  Timestamps are RFC 3339 UTC in whole seconds. Read only.
+- `POST /operator/channel-members/remove` with `{"community_host",
+  "channel_id", "pubkey"}` returns `{"status": "removed" | "not_member"}`. The
+  removal is an operator kick: `removed_by` is the relay key, the actor's
+  channel role is not checked, and the channel's only owner is refused with
+  `409 last_owner`. It then applies a moderation kick's live effects
+  (membership cache invalidation on every pod, subscription eviction, workflow
+  disable, discovery roster refresh, removal notice). `404
+  community_not_found` / `channel_not_found` name a missing target, and a
+  single-community relay refuses another host with `403 community_not_served`. If the
+  live effects fail after the removal commits, the response is `503
+  propagation_pending`; repeating the request answers `not_member` and
+  re-applies the effects of a removal made by the relay key.
+
 #### Auto-discovery via NIP-11
 
 When `BUZZ_ADMIN_HOST` is set, the relay advertises the admin API origin in its
