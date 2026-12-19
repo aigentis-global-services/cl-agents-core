@@ -321,8 +321,8 @@ mod tests {
     const CAROL: &str = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
     const EVE: &str = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
 
-    /// Recorded sequences shared with `tests/huddle_interop.mjs`, which replays
-    /// the same events through desktop's own tracker.
+    /// Recorded huddle event sequences; desktop clients can replay the same
+    /// fixtures through their own trackers.
     const SEQUENCES: &str = include_str!("../../tests/fixtures/huddle_sequences.json");
 
     fn event(

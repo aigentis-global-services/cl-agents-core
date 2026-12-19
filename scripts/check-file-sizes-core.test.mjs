@@ -12,8 +12,6 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
-import { policy as desktopPolicy } from "../desktop/scripts/check-file-sizes.mjs";
-import { policy as mobilePolicy } from "../mobile/scripts/check-file-sizes.mjs";
 import { policy as webPolicy } from "../web/scripts/check-file-sizes.mjs";
 import {
   allowedLineCount,
@@ -216,21 +214,6 @@ test("counts empty, LF, and CRLF content with the existing semantics", () => {
 
 test("surface entrypoints expose the exact ordered production policies", () => {
   const policies = [
-    [
-      desktopPolicy,
-      [
-        ["src-tauri/src", [".rs"], 1500],
-        ["src-tauri/crates", [".rs"], 1500],
-        ["src/app", [".ts", ".tsx"], 1200],
-        ["src/features", [".ts", ".tsx"], 1200],
-        ["src/shared/api", [".ts", ".tsx"], 1200],
-        ["src/shared/context", [".ts", ".tsx"], 1200],
-        ["src/shared/lib", [".ts", ".tsx"], 1200],
-        ["src/shared/ui", [".ts", ".tsx"], 1200],
-        ["src/shared/styles", [".css"], 1200],
-      ],
-    ],
-    [mobilePolicy, [["lib", [".dart"], 1200]]],
     [
       webPolicy,
       [
