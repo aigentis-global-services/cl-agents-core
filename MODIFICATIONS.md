@@ -1,0 +1,30 @@
+# Modifications
+
+This repository is the aiGentis fork of Block's `buzz` (Apache-2.0,
+"Copyright 2026 Block, Inc."). `LICENSE` and the upstream copyright headers are
+unchanged; `NOTICE` carries the attribution. Apache-2.0 §4(b): files changed by
+aiGentis are covered by this notice and by the git history of this repository.
+
+Modified by aiGentis - Gentis Global Services, 2026. Main changes:
+
+- Renamed to Colmenis (#15): crates `buzz-*` are `colmenis-*` (the relay reports
+  itself as "Colmenis Relay"), binaries, images, environment variables
+  (`COLMENIS_*`, with the old `BUZZ_*` names still read during the transition)
+  and documentation. Nostr wire tags (`buzz-channel` and similar) and database
+  names are kept so existing data and clients keep working.
+- Removed the legacy `desktop/` and `mobile/` clients; the Colmenis clients live in
+  `cl-agents-desktop` and `cl-agents-mobile`.
+- Relay: operator member activity and channel member removal routes (#14).
+- Agent runtime pieces (`sprig`, agent boundary, ACP):
+  - a `sprig-claude` image target with Claude Code (#4);
+  - an agent presents its federated identity from its grant (#5);
+  - agent credentials stay out of the container its model uses (#7, #9);
+  - isolated agents can search their knowledge bases (#10, #12) and use the
+    gateway's MCP servers (#13);
+  - members of chosen channels can instruct an agent (#11);
+  - output and platform fixes (#6, #8).
+- CI publishes the relay and push gateway images to Amazon ECR (#1, #3).
+
+The complete list of changes is the commit history after the fork point
+(`git log --author` of the aiGentis contributors, or the pull requests of
+`aigentis-global-services/cl-agents-core`).
