@@ -8,13 +8,15 @@
 //! ## Architecture
 //!
 //! `HarnessRelay::connect()` retries a transient initial connect/auth failure
-//! (e.g. a dropped handshake on a spotty link) with bounded jittered backoff
-//! before giving up; a terminal configuration/auth error fails immediately.
+//! (e.g. a dropped handshake on a spotty link) forever with capped exponential
+//! backoff and full jitter (see [`backoff`]); a terminal configuration/auth
+//! error fails immediately.
 //!
 //! A background tokio task owns the WebSocket stream. It:
 //! - Responds to Ping frames with Pong (preventing relay disconnect on long turns)
 //! - Forwards `ColmenisEvent`s through an `mpsc` channel
-//! - Handles reconnection with `since` filters to avoid event loss
+//! - Handles reconnection with `since` filters to avoid event loss, retrying
+//!   until the relay is back (it never gives up; only Shutdown stops it)
 //! - Responds to mid-session AUTH challenges
 //! - Publishes ephemeral events (typing indicators) via `PublishEvent` commands
 //!
@@ -51,10 +53,10 @@ const PONG_TIMEOUT: Duration = Duration::from_secs(10);
 /// Timeout for individual ws.send() calls. Prevents a stalled socket from
 /// wedging the background task indefinitely.
 const WS_SEND_TIMEOUT_SECS: u64 = 10;
-/// Diagnostic threshold: log when a connection has been stable for this long.
-/// The stability block resets `BgState::backoff_step` to 0 here so the next
-/// drop after a long healthy run retries at the short end of the ladder again.
-const STABLE_CONNECTION_SECS: u64 = 60;
+/// A connection that stays up this long is healthy: the stability block resets
+/// `BgState::reconnect_failures` to 0 so the next drop retries at the short
+/// end of the backoff again, while a flapping link keeps its elevated delay.
+const STABLE_CONNECTION_SECS: u64 = 30;
 /// Seconds subtracted from `since` on resubscribe to tolerate clock skew.
 const SINCE_SKEW_SECS: u64 = 5;
 /// WebSocket close code 1001 (Going Away): the peer is shutting down.
@@ -75,34 +77,6 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(20);
 /// Raised from 10s to 30s so the OS TCP connect attempt (SYN→SYN-ACK) has time
 /// to succeed at 3.4s average / 10s max observed RTT.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
-/// Backoff delay values shared by the initial-connect retry in
-/// `HarnessRelay::connect()` and `try_autonomous_reconnect`'s post-start
-/// reconnect loop — a spotty link should get consistent retry pacing whether
-/// the failure happens at agent startup or later. Bounded so a dead relay
-/// can't hang either path forever.
-///
-/// The two callers consume this differently: `retry_initial_connect` sleeps
-/// before every entry (1 immediate attempt + up to 5 delayed retries, all 5
-/// values used), while `try_autonomous_reconnect` skips the sleep after its
-/// final attempt (5 attempts total, only the first 4 values used) — so
-/// "shared values," not "identical schedule."
-const STARTUP_CONNECT_BACKOFFS: [Duration; 5] = [
-    Duration::from_secs(1),
-    Duration::from_secs(2),
-    Duration::from_secs(4),
-    Duration::from_secs(8),
-    Duration::from_secs(16),
-];
-/// Flat retry interval for DNS failures — no backoff ladder rung consumed.
-/// 2s gives name servers a short window to recover from a brownout without driving
-/// a tight storm; jitter (±20%) staggers concurrent agent instances.
-///
-/// DNS flat retries are capped at 10 in the bounded startup/reconnect path
-/// (`try_autonomous_reconnect`) so a full brownout cannot hang agent startup
-/// indefinitely. In `wait_for_reconnect` the DNS path is unbounded — a
-/// reconnecting agent should keep trying across extended outages rather than
-/// give up.
-const DNS_RETRY_INTERVAL: Duration = Duration::from_secs(2);
 /// Minimum inter-REQ spacing during resubscribe bursts.
 /// 125 ms ≈ 8 frames/s — safely below the relay's 50-frames-per-5s admission
 /// window (10 frames/s at the limit). A 48-channel reconnect spreads over ≈6 s
@@ -1254,12 +1228,14 @@ struct BgState {
     /// after each successful reconnect handshake, before buffered or live
     /// events from the new connection are forwarded.
     connection_generation: u64,
-    /// Current position in the exponential backoff ladder.
+    /// Consecutive failed reconnect attempts; drives the backoff ceiling.
     ///
-    /// Persisted across calls to `wait_for_reconnect` so a flapping link stays at
-    /// the elevated rung it earned. Reset to 0 by the stability block once the
-    /// connection has been up for `STABLE_CONNECTION_SECS`.
-    backoff_step: usize,
+    /// Persisted across reconnects so a flapping link keeps the elevated delay
+    /// it earned. Reset to 0 by the stability block once the connection has
+    /// been up for `STABLE_CONNECTION_SECS`.
+    reconnect_failures: u32,
+    /// Backoff policy for reconnect attempts (cap read from the environment).
+    reconnect_policy: backoff::ReconnectPolicy,
     /// Loss records (`channel_dropped_since` / `membership_dropped_since`)
     /// that a REQ written on the CURRENT connection retired, keyed by
     /// subscription ID. Writing a replay REQ retires its loss record, but the
@@ -1312,7 +1288,8 @@ impl BgState {
             gated_observer_dropped: 0,
             resubscribe_retry: HashSet::new(),
             connection_generation: 0,
-            backoff_step: 0,
+            reconnect_failures: 0,
+            reconnect_policy: backoff::ReconnectPolicy::from_env(),
             retired_loss_this_conn: HashMap::new(),
             last_close_code: None,
             req_sent_this_conn: HashSet::new(),
@@ -2306,14 +2283,14 @@ async fn run_background_task(
                    }
                }
 
-        // Reset backoff_step on a long healthy run so a subsequent brief drop
-        // retries at the short end of the backoff ladder.
+        // Reset the failure count on a healthy run so a subsequent brief drop
+        // retries at the short end of the backoff.
         if !stable_logged && connected_since.elapsed() > Duration::from_secs(STABLE_CONNECTION_SECS)
         {
             stable_logged = true;
-            state.backoff_step = 0;
+            state.reconnect_failures = 0;
             debug!(
-                "connection stable for >{}s — backoff ladder reset",
+                "connection stable for >{}s — reconnect backoff reset",
                 STABLE_CONNECTION_SECS
             );
         }
@@ -3115,8 +3092,9 @@ async fn drain_resubscribe_retry(
 enum ReconnectOutcome {
     /// Reconnected and resubscribed successfully.
     Ok,
-    /// Reconnect or resubscription attempts failed; caller should retry or fall
-    /// back to `wait_for_reconnect`. Live command intent is retained.
+    /// A send or rotation failed on the current connection; the caller falls
+    /// back to `wait_for_reconnect`. Live command intent is retained. The
+    /// reconnect loop itself never returns this: it retries until connected.
     Failed,
     /// A Shutdown command was received during backoff — caller must return immediately.
     Shutdown,
@@ -3218,14 +3196,12 @@ async fn drain_post_reconnect(
     drain_commands(ws, cmd_rx, &mut VecDeque::new(), state, agent_pubkey_hex).await
 }
 
-/// Attempt autonomous reconnect on socket loss.
+/// Autonomous reconnect on socket loss.
 ///
-/// Returns [`ReconnectOutcome::Ok`] on success, [`ReconnectOutcome::Failed`]
-/// if all attempts are exhausted, or [`ReconnectOutcome::Shutdown`] if a
-/// Shutdown command was received during backoff sleep. Callers MUST check
-/// for `Shutdown` and return immediately — do NOT fall through to
-/// `wait_for_reconnect`, which would loop forever since the Shutdown command
-/// was already consumed.
+/// Retries until the relay is back ([`reconnect_until_connected`]): returns
+/// [`ReconnectOutcome::Ok`] once reconnected and resubscribed, or
+/// [`ReconnectOutcome::Shutdown`] if a Shutdown command arrived. It never
+/// returns `Failed`. Callers MUST return immediately on `Shutdown`.
 #[allow(clippy::too_many_arguments)]
 async fn try_autonomous_reconnect(
     ws: &mut WsStream,
@@ -3242,120 +3218,23 @@ async fn try_autonomous_reconnect(
     if !prepare_reconnect(cmd_rx, state).await {
         return ReconnectOutcome::Shutdown;
     }
-    // 5 attempts, up to 16s base backoff. Shares delay values with the
-    // initial-connect retry in `HarnessRelay::connect()` (STARTUP_CONNECT_BACKOFFS) —
-    // see its doc comment for how the two loops consume the array differently.
-    // DNS failures sleep flat (DNS_RETRY_INTERVAL) without consuming a ladder
-    // rung. Capped at 10 DNS-only retries in this bounded startup path so a
-    // total brownout cannot hang agent startup indefinitely. By contrast,
-    // `wait_for_reconnect` (the post-startup loop) retries DNS failures without
-    // a cap — a reconnecting agent should keep trying across extended outages.
-    let backoffs = STARTUP_CONNECT_BACKOFFS;
-    const MAX_DNS_FLAT_RETRIES: usize = 10;
-    let mut dns_retry_count = 0usize;
-
-    let mut attempt = 0usize;
-    while attempt < backoffs.len() {
-        if !await_identity(relay_url, cmd_rx, state).await {
-            return ReconnectOutcome::Shutdown;
-        }
-        info!(
-            "autonomous reconnect attempt {}/{} to {relay_url}…",
-            attempt + 1,
-            backoffs.len()
-        );
-        match do_connect(relay_url, keys, auth_tag).await {
-            Ok((new_ws, handshake_buffer)) => {
-                *ws = new_ws;
-                state.connection_generation = state.connection_generation.saturating_add(1);
-                info!("autonomous reconnect succeeded (attempt {})", attempt + 1);
-                let handshake_ok = process_handshake_buffer(
-                    ws,
-                    handshake_buffer,
-                    event_tx,
-                    observer_control_tx,
-                    state,
-                    keys,
-                    relay_url,
-                    agent_pubkey_hex,
-                    auth_tag,
-                )
-                .await;
-                if !handshake_ok {
-                    warn!(
-                        "handshake buffer drop signal after autonomous reconnect (attempt {})",
-                        attempt + 1
-                    );
-                    // Fall through to backoff sleep instead of returning immediately.
-                    // Returning false here would skip remaining attempts; continuing
-                    // without sleep would drive a tight reconnect storm.
-                } else {
-                    match resubscribe_after_reconnect(ws, cmd_rx, state, agent_pubkey_hex, true)
-                        .await
-                    {
-                        ResubscribeResult::Ok => return ReconnectOutcome::Ok,
-                        ResubscribeResult::Shutdown => return ReconnectOutcome::Shutdown,
-                        ResubscribeResult::RetryConnection => {
-                            warn!("resubscribe failed after autonomous reconnect — treating as failed attempt");
-                            // Fall through to backoff sleep and retry.
-                        }
-                    }
-                }
-            }
-            // DNS failures retry flat without consuming a ladder rung.
-            // Cap at MAX_DNS_FLAT_RETRIES so a total brownout doesn't hang startup.
-            Err(e) if is_dns_error(&e) && dns_retry_count < MAX_DNS_FLAT_RETRIES => {
-                dns_retry_count += 1;
-                warn!(
-                    "autonomous reconnect DNS failure ({}/{}), flat retry in {:.1}s: {e}",
-                    dns_retry_count,
-                    MAX_DNS_FLAT_RETRIES,
-                    DNS_RETRY_INTERVAL.as_secs_f64()
-                );
-                if !dns_flat_sleep(cmd_rx, state, DNS_RETRY_INTERVAL).await {
-                    return ReconnectOutcome::Shutdown;
-                }
-                continue; // retry WITHOUT incrementing attempt
-            }
-            Err(e) => {
-                warn!("autonomous reconnect attempt {} failed: {e}", attempt + 1);
-            }
-        }
-
-        // Backoff sleep between ladder attempts (shared by handshake-drop and connect-error).
-        // Skip sleep on the final attempt — we'll fall through to the caller.
-        // Use select! so Shutdown commands are honoured during sleep.
-        if attempt + 1 < backoffs.len() {
-            let jittered = jittered_duration(backoffs[attempt]);
-            tracing::info!(
-                "retrying autonomous reconnect in {:.1}s",
-                jittered.as_secs_f64()
-            );
-            // Deadline-based sleep: commands processed during the wait don't
-            // reset the timer (prevents PublishEvent traffic from collapsing backoff).
-            let deadline = tokio::time::Instant::now() + jittered;
-            let sleep = tokio::time::sleep_until(deadline);
-            tokio::pin!(sleep);
-            loop {
-                tokio::select! {
-                    _ = &mut sleep => break,
-                    cmd = cmd_rx.recv() => {
-                        match cmd {
-                            Some(RelayCommand::Shutdown) | None => return ReconnectOutcome::Shutdown,
-                            Some(cmd) => apply_command_to_state(state, cmd),
-                        }
-                    }
-                }
-            }
-        }
-        attempt += 1;
-    }
-
-    ReconnectOutcome::Failed
+    reconnect_until_connected(
+        ws,
+        cmd_rx,
+        state,
+        keys,
+        relay_url,
+        agent_pubkey_hex,
+        event_tx,
+        observer_control_tx,
+        auth_tag,
+    )
+    .await
 }
 
-/// Attempt reconnection with exponential backoff. Resubscribes all active
-/// channels with `since` filters on success.
+/// Reconnect requested by the caller (or after a failed rotation). Resubscribes
+/// all active channels with `since` filters and drains commands queued while
+/// disconnected.
 ///
 /// If `skip_drain` is `false`, drains the command channel until a `Reconnect`
 /// command arrives (used when called from the WS-error path where the caller
@@ -3391,29 +3270,57 @@ async fn wait_for_reconnect(
         }
     }
 
-    // 6 attempts with backoff up to 32s + jitter; uses tokio::select! so shutdown is
-    // honoured during sleep. Resumes from state.backoff_step so a flapping link
-    // keeps its elevated position; the stability block resets it to 0 after 60s.
-    // DNS failures retry flat without consuming a ladder rung.
-    let backoffs = [
-        Duration::from_secs(1),
-        Duration::from_secs(2),
-        Duration::from_secs(4),
-        Duration::from_secs(8),
-        Duration::from_secs(16),
-        Duration::from_secs(32),
-    ];
-    let mut attempt = state.backoff_step;
+    match reconnect_until_connected(
+        ws,
+        cmd_rx,
+        state,
+        keys,
+        relay_url,
+        agent_pubkey_hex,
+        event_tx,
+        observer_control_tx,
+        auth_tag,
+    )
+    .await
+    {
+        // Drain any commands that arrived during do_connect() + resubscribe
+        // (which don't poll cmd_rx).
+        ReconnectOutcome::Ok => drain_post_reconnect(ws, cmd_rx, state, agent_pubkey_hex).await,
+        outcome => outcome,
+    }
+}
+
+/// The reconnect loop shared by every reconnect path. It never gives up: each
+/// failed attempt (connect error, handshake drop signal, failed resubscribe)
+/// waits a capped, fully jittered exponential delay from
+/// `state.reconnect_policy` and tries again, re-authenticating with a fresh
+/// assertion each time. Returns `Ok` after a successful resubscribe, or
+/// `Shutdown`. Commands arriving while waiting update state without
+/// shortening the wait.
+#[allow(clippy::too_many_arguments)]
+async fn reconnect_until_connected(
+    ws: &mut WsStream,
+    cmd_rx: &mut mpsc::Receiver<RelayCommand>,
+    state: &mut BgState,
+    keys: &Keys,
+    relay_url: &str,
+    agent_pubkey_hex: &str,
+    event_tx: &mpsc::Sender<Option<ColmenisEvent>>,
+    observer_control_tx: &mpsc::Sender<Event>,
+    auth_tag: Option<&nostr::Tag>,
+) -> ReconnectOutcome {
+    let mut attempt: u32 = 0;
     loop {
         if !await_identity(relay_url, cmd_rx, state).await {
             return ReconnectOutcome::Shutdown;
         }
-        info!("attempting relay reconnect to {relay_url}…");
-        match do_connect(relay_url, keys, auth_tag).await {
+        attempt = attempt.saturating_add(1);
+        info!("relay reconnect attempt {attempt} to {relay_url}…");
+        let failure = match do_connect(relay_url, keys, auth_tag).await {
             Ok((new_ws, handshake_buffer)) => {
                 *ws = new_ws;
                 state.connection_generation = state.connection_generation.saturating_add(1);
-                info!("relay reconnected to {relay_url}");
+                info!("relay reconnected to {relay_url} (attempt {attempt})");
                 let handshake_ok = process_handshake_buffer(
                     ws,
                     handshake_buffer,
@@ -3427,75 +3334,44 @@ async fn wait_for_reconnect(
                 )
                 .await;
                 if !handshake_ok {
-                    warn!("handshake buffer contained a drop signal after reconnect — will retry with backoff");
-                    // Fall through to the backoff sleep below instead of
-                    // tight-looping. A relay that consistently fails the
-                    // handshake would otherwise drive a reconnect storm.
+                    // Back off instead of tight-looping: a relay that keeps
+                    // failing the handshake would otherwise drive a storm.
+                    "handshake buffer contained a drop signal".to_string()
                 } else {
                     match resubscribe_after_reconnect(ws, cmd_rx, state, agent_pubkey_hex, true)
                         .await
                     {
-                        ResubscribeResult::Ok => {
-                            // Drain any commands that arrived during do_connect() +
-                            // resubscribe (which don't poll cmd_rx).
-                            return drain_post_reconnect(ws, cmd_rx, state, agent_pubkey_hex).await;
-                        }
+                        ResubscribeResult::Ok => return ReconnectOutcome::Ok,
                         ResubscribeResult::Shutdown => return ReconnectOutcome::Shutdown,
-                        ResubscribeResult::RetryConnection => {
-                            warn!("resubscribe failed after reconnect — will retry with backoff");
-                            // Fall through to backoff sleep.
-                        }
+                        ResubscribeResult::RetryConnection => "resubscribe failed".to_string(),
                     }
                 }
             }
-            // DNS failures retry on a flat interval without consuming a backoff
-            // ladder rung — the host is temporarily unresolvable, not persistently
-            // rejecting us, so exponential back-off is counter-productive.
-            // This loop is unbounded (unlike the 10-retry cap in `try_autonomous_reconnect`)
-            // so a reconnecting agent keeps trying across extended DNS brownouts.
-            Err(e) if is_dns_error(&e) => {
-                warn!("relay reconnect DNS failure (not consuming ladder rung): {e}");
-                if !dns_flat_sleep(cmd_rx, state, DNS_RETRY_INTERVAL).await {
-                    return ReconnectOutcome::Shutdown;
-                }
-                continue; // retry without incrementing attempt
-            }
-            Err(e) => {
-                warn!("relay reconnect failed: {e}");
-            }
-        }
-
-        // Persist ladder position before sleeping — if shutdown arrives mid-sleep,
-        // the next session resumes from here rather than restarting at 0.
-        state.backoff_step = attempt;
-
-        // Backoff sleep — shared by both handshake-drop and connect-error paths.
-        // Uses a deadline so commands processed during the wait don't reset
-        // the timer. Without this, periodic PublishEvent traffic (typing
-        // refresh every 3s) would collapse the jittered backoff into a
-        // reconnect storm.
-        let delay = if attempt < backoffs.len() {
-            backoffs[attempt]
-        } else {
-            Duration::from_secs(60)
+            Err(e) => e.to_string(),
         };
-        let jittered = jittered_duration(delay);
-        warn!("retrying reconnect in {:.1}s", jittered.as_secs_f64());
-        let deadline = tokio::time::Instant::now() + jittered;
-        let sleep = tokio::time::sleep_until(deadline);
-        tokio::pin!(sleep);
-        loop {
-            tokio::select! {
-                _ = &mut sleep => break,
-                cmd = cmd_rx.recv() => {
-                    match cmd {
-                        Some(RelayCommand::Shutdown) | None => return ReconnectOutcome::Shutdown,
-                        Some(cmd) => apply_command_to_state(state, cmd),
-                    }
-                }
-            }
+
+        state.reconnect_failures = state.reconnect_failures.saturating_add(1);
+        let delay = state
+            .reconnect_policy
+            .delay(state.reconnect_failures, random_unit_sample());
+        if backoff::warn_on_attempt(attempt) {
+            warn!(
+                "relay {relay_url} still unreachable after {attempt} consecutive attempts \
+                 (last error: {failure}); retrying in {:.1}s",
+                delay.as_secs_f64()
+            );
+        } else {
+            info!(
+                "relay reconnect attempt {attempt} failed: {failure}; next attempt in {:.1}s",
+                delay.as_secs_f64()
+            );
         }
-        attempt += 1;
+        // Deadline-based sleep: commands processed during the wait don't reset
+        // the timer (periodic typing refreshes would otherwise collapse the
+        // backoff into a reconnect storm).
+        if !shutdown_aware_sleep(cmd_rx, state, delay).await {
+            return ReconnectOutcome::Shutdown;
+        }
     }
 }
 
@@ -3758,24 +3634,9 @@ fn begin_reconnect(state: &mut BgState, sample: f64) -> Duration {
     first_reconnect_delay(state.last_close_code.take(), sample)
 }
 
-/// Classify a `RelayError` as a DNS resolution failure.
-///
-/// Matches the OS-level "name not found" strings surfaced by the platform's
-/// resolver, covering macOS (`nodename nor servname`), Linux (`Name or service not
-/// known`), and common BSD/Windows variants (`No such host`,
-/// `failed to lookup address`). These are transient on brownouts and must NOT
-/// consume a backoff ladder rung — they retry on a flat `DNS_RETRY_INTERVAL`.
-pub(crate) fn is_dns_error(err: &RelayError) -> bool {
-    let msg = err.to_string();
-    msg.contains("nodename nor servname")
-        || msg.contains("Name or service not known")
-        || msg.contains("No such host")
-        || msg.contains("failed to lookup address")
-}
-
 /// Shutdown-aware fixed-duration sleep for REQ pacing in `resubscribe_after_reconnect`.
 ///
-/// Unlike `dns_flat_sleep`, no jitter is applied — exact `duration` is required
+/// Unlike the reconnect backoff, no jitter is applied — exact `duration` is required
 /// to maintain the ≤8 REQ/s pacing invariant. Non-Shutdown commands received
 /// during the sleep are deferred in arrival order for live execution after
 /// replay. Returns `true` if sleep completed normally, `false` if shutdown was
@@ -3799,19 +3660,6 @@ async fn pacing_sleep(
             }
         }
     }
-}
-
-/// Shutdown-aware sleep used for DNS flat retries.
-///
-/// Selects between `duration` elapsing and a `Shutdown`/channel-closed signal on
-/// `cmd_rx`. Returns `true` if the sleep completed normally, `false` if the task
-/// should shut down.
-async fn dns_flat_sleep(
-    cmd_rx: &mut mpsc::Receiver<RelayCommand>,
-    state: &mut BgState,
-    duration: Duration,
-) -> bool {
-    shutdown_aware_sleep(cmd_rx, state, jittered_duration(duration)).await
 }
 
 /// Shutdown-aware sleep for exactly `duration`. Non-Shutdown commands received
@@ -4237,35 +4085,22 @@ fn is_terminal_auth_failure(message: &str) -> bool {
     !message.trim_start().starts_with("error:")
 }
 
-/// Retry `op` with bounded jittered backoff, stopping immediately on a
-/// terminal error (see [`is_terminal_connect_error`]). Used by
-/// `HarnessRelay::connect()` so a transient failure during the initial
-/// WebSocket/NIP-42 handshake — e.g. a dropped connection on a spotty link —
-/// doesn't fail agent startup outright.
+/// Retry `op` until it succeeds, stopping immediately on a terminal error
+/// (see [`is_terminal_connect_error`]). Used by `HarnessRelay::connect()` so a
+/// relay that is unreachable at startup (a spotty link, a relay mid-rollout)
+/// is waited for with capped exponential backoff and full jitter instead of
+/// failing the process into a container restart loop.
 ///
 /// Generic over the success type so the backoff/classification logic can be
-/// exercised in tests without a real socket. Returns the last transient
-/// error if all attempts are exhausted.
+/// exercised in tests without a real socket.
 async fn retry_initial_connect<F, Fut, T>(mut op: F) -> Result<T, RelayError>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, RelayError>>,
 {
-    let mut last_err = None;
-
-    for (attempt, delay) in std::iter::once(None)
-        .chain(STARTUP_CONNECT_BACKOFFS.iter().map(|d| Some(*d)))
-        .enumerate()
-    {
-        if let Some(base) = delay {
-            let jittered = jittered_duration(base);
-            info!(
-                "retrying initial relay connect (attempt {attempt}) in {:.1}s",
-                jittered.as_secs_f64()
-            );
-            tokio::time::sleep(jittered).await;
-        }
-
+    let policy = backoff::ReconnectPolicy::from_env();
+    let mut failures: u32 = 0;
+    loop {
         match op().await {
             Ok(v) => return Ok(v),
             Err(e) if is_terminal_connect_error(&e) => {
@@ -4273,13 +4108,24 @@ where
                 return Err(e);
             }
             Err(e) => {
-                warn!("initial relay connect attempt {attempt} failed: {e}");
-                last_err = Some(e);
+                failures = failures.saturating_add(1);
+                let delay = policy.delay(failures, random_unit_sample());
+                if backoff::warn_on_attempt(failures) {
+                    warn!(
+                        "relay still unreachable after {failures} initial connect attempts \
+                         (last error: {e}); retrying in {:.1}s",
+                        delay.as_secs_f64()
+                    );
+                } else {
+                    info!(
+                        "initial relay connect attempt {failures} failed: {e}; next attempt in {:.1}s",
+                        delay.as_secs_f64()
+                    );
+                }
+                tokio::time::sleep(delay).await;
             }
         }
     }
-
-    Err(last_err.unwrap_or(RelayError::ConnectionClosed))
 }
 
 /// `User-Agent` sent on every relay WebSocket upgrade.
@@ -4478,8 +4324,12 @@ async fn wait_for_any_ok(
     }
 }
 
+mod backoff;
 mod recovery;
 mod rotation;
+
+#[cfg(test)]
+mod backoff_tests;
 
 #[cfg(test)]
 mod recovery_tests;
@@ -6598,29 +6448,29 @@ mod tests {
         );
     }
 
-    /// Once every attempt (1 initial + N backoff retries) is exhausted, the
-    /// last transient error is returned rather than retrying forever — a
-    /// dead relay must not hang agent startup indefinitely.
+    /// A relay that stays unreachable at startup is retried forever (capped
+    /// exponential backoff) instead of failing the process: exiting would only
+    /// trade the retry for a container restart loop.
     #[tokio::test(start_paused = true)]
-    async fn retry_initial_connect_exhausts_and_returns_last_error() {
+    async fn retry_initial_connect_keeps_retrying_transient_failures() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
+        const OLD_STARTUP_LIMIT: usize = 6;
         let attempts = AtomicUsize::new(0);
-        let result: Result<(), RelayError> = retry_initial_connect(|| {
-            attempts.fetch_add(1, Ordering::SeqCst);
-            async { Err(RelayError::Timeout) }
+        let result: Result<&'static str, RelayError> = retry_initial_connect(|| {
+            let n = attempts.fetch_add(1, Ordering::SeqCst);
+            async move {
+                if n < OLD_STARTUP_LIMIT * 4 {
+                    Err(RelayError::Timeout)
+                } else {
+                    Ok("connected")
+                }
+            }
         })
         .await;
 
-        assert!(
-            matches!(result, Err(RelayError::Timeout)),
-            "must surface the last attempt's error, not a generic one"
-        );
-        assert_eq!(
-            attempts.load(Ordering::SeqCst),
-            STARTUP_CONNECT_BACKOFFS.len() + 1,
-            "must attempt exactly once plus one retry per backoff entry"
-        );
+        assert_eq!(result.unwrap(), "connected");
+        assert_eq!(attempts.load(Ordering::SeqCst), OLD_STARTUP_LIMIT * 4 + 1);
     }
 
     /// Backoff sleeps must actually elapse (not be skipped) — this pins the
@@ -7096,43 +6946,6 @@ mod tests {
             Some(overflow.id),
             "newest frame must be retained"
         );
-    }
-
-    /// is_dns_error correctly classifies platform resolver strings, including
-    /// the production shape: a WebSocket I/O error wrapping the OS message.
-    #[test]
-    fn is_dns_error_classification() {
-        use tokio_tungstenite::tungstenite;
-
-        // macOS resolver (Http-wrapped, used in many existing tests)
-        assert!(is_dns_error(&RelayError::Http(
-            "nodename nor servname provided, or not known".into()
-        )));
-        // Linux resolver
-        assert!(is_dns_error(&RelayError::Http(
-            "Name or service not known".into()
-        )));
-        // BSD/Windows
-        assert!(is_dns_error(&RelayError::Http("No such host".into())));
-        // Another common variant
-        assert!(is_dns_error(&RelayError::Http(
-            "failed to lookup address information".into()
-        )));
-        // F15: production-shaped error — RelayError::WebSocket wrapping a
-        // tungstenite I/O error (the shape emitted by connect_async on macOS).
-        let ws_io_err = RelayError::WebSocket(Box::new(tungstenite::Error::Io(
-            std::io::Error::other("nodename nor servname provided, or not known"),
-        )));
-        assert!(
-            is_dns_error(&ws_io_err),
-            "WebSocket-wrapped I/O DNS error must be classified as DNS"
-        );
-        // Normal connection errors are NOT DNS errors.
-        assert!(!is_dns_error(&RelayError::Timeout));
-        assert!(!is_dns_error(&RelayError::ConnectionClosed));
-        assert!(!is_dns_error(&RelayError::Http(
-            "connection refused".into()
-        )));
     }
 
     /// resubscribe_retry is populated when a channel REQ fails during partial reconnect.

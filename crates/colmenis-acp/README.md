@@ -119,6 +119,7 @@ All configuration is via environment variables (or CLI flags — every env var h
 | `COLMENIS_ACP_IDLE_TIMEOUT` | no | `620` | Idle timeout: max seconds of silence before cancelling a turn. Resets on any agent stdout activity. |
 | `COLMENIS_ACP_MAX_TURN_DURATION` | no | `7200` | Absolute wall-clock cap per turn (safety valve). |
 | `COLMENIS_API_TOKEN` | no | — | API token (required if relay enforces token auth). |
+| `COLMENIS_ACP_RECONNECT_MAX_DELAY_SECS` | no | `60` | Cap, in seconds (minimum 1), on the wait between relay reconnect attempts. Reconnects never give up. |
 
 **Note:** `COLMENIS_ACP_AGENT_ARGS` splits on commas. For args with values, use: `-c,key="value"`.
 
@@ -340,7 +341,7 @@ Forum event kinds:
 3. **Event loop** — Listens for @mention events (kind 9 with the agent's pubkey in a `#p` tag). Events queue per channel.
 4. **Prompting** — When events are pending and no prompt is in flight for that channel, drains all queued events for the oldest channel into a single batched prompt via ACP `session/prompt`.
 5. **Agent response** — The agent processes the prompt and uses the Colmenis CLI (`send_message`, `get_messages`, etc.) to interact with Colmenis.
-6. **Recovery** — If the agent crashes, the harness respawns it. If the relay disconnects, the harness reconnects with a `since` filter to avoid missing events.
+6. **Recovery** — If the agent crashes, the harness respawns it. If the relay disconnects (or is unreachable at startup), the harness retries forever with capped exponential backoff and full jitter (1 s base, `COLMENIS_ACP_RECONNECT_MAX_DELAY_SECS` cap), re-authenticates, and resubscribes with a `since` filter to avoid missing events. Each attempt is logged at INFO; every tenth consecutive failure at WARN.
    If the inbound queue overflows, the harness attempts replay for affected
    subscriptions when capacity and relay quota permit, with at least five seconds
    between attempts. Recovery depends on available relay history and the consumer
