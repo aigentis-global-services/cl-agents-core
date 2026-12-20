@@ -169,13 +169,6 @@ EXPOSE 3000 8080 9102
 # deploy/compose mounts a volume here; pre-created so it inherits colmenis:colmenis.
 RUN mkdir -p /data/git && chown colmenis:colmenis /data/git
 
-# The legacy names stay as links for jobs and scripts that exec them by name;
-# each later stage copies the binary they point to.
-# TODO(rename-cleanup): drop the legacy links.
-RUN for name in relay admin pair-relay acceptance; do \
-        ln -s "colmenis-$name" "/usr/local/bin/buzz-$name"; \
-    done
-
 USER colmenis:colmenis
 WORKDIR /var/lib/colmenis
 

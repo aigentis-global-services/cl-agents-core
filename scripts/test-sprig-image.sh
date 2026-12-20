@@ -13,10 +13,12 @@ assert_run() {
 assert_run '
   command -v bash git update-ca-certificates >/dev/null
   test "$(readlink /usr/local/bin/colmenis-acp)" = sprig
-  # buzz-*: legacy names kept as links. TODO(rename-cleanup): drop them.
-  for name in colmenis-agent colmenis-dev-mcp rg tree colmenis git-credential-nostr git-sign-nostr agent-worker agent-launch agent-knowledge agent-mcp \
-      buzz-acp buzz-agent buzz-dev-mcp buzz; do
+  for name in colmenis-agent colmenis-dev-mcp rg tree colmenis git-credential-nostr git-sign-nostr agent-worker agent-launch agent-knowledge agent-mcp; do
     test "$(readlink "/usr/local/bin/$name")" = sprig
+  done
+  # The names from before the Colmenis rename are gone.
+  for name in buzz-acp buzz-agent buzz-dev-mcp buzz; do
+    ! test -e "/usr/local/bin/$name"
   done
   ! git config --system --get gpg.x509.program
   ! git config --system --get-all credential.helper

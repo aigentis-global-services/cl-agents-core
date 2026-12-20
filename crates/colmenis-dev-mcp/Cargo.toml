@@ -14,7 +14,6 @@ name = "colmenis-dev-mcp"
 path = "src/main.rs"
 
 [dependencies]
-colmenis-env-compat = { workspace = true }
 colmenis-cli = { path = "../colmenis-cli" }
 nostr = { workspace = true }
 tokio = { workspace = true }

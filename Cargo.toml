@@ -35,7 +35,6 @@ members = [
     "crates/colmenis-audio-client",
     "crates/colmenis-backend-kubernetes",
     "crates/colmenis-datastore-tracing",
-    "crates/colmenis-env-compat",
     "examples/countdown-bot",
 ]
 resolver = "2"
@@ -148,7 +147,6 @@ schemars = { version = "1", default-features = false }
 
 # Internal crates
 colmenis-core = { path = "crates/colmenis-core" }
-colmenis-env-compat = { path = "crates/colmenis-env-compat" }
 colmenis-conformance = { path = "crates/colmenis-conformance" }
 colmenis-db = { path = "crates/colmenis-db" }
 colmenis-deletion = { path = "crates/colmenis-deletion" }

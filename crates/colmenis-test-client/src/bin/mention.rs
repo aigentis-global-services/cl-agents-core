@@ -6,7 +6,6 @@ use nostr::{EventBuilder, Keys, Kind, Tag};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    colmenis_env_compat::promote_legacy_env_and_warn();
     // rustls needs a CryptoProvider even for plain ws:// connections.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let args: Vec<String> = std::env::args().collect();

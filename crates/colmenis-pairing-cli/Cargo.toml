@@ -12,7 +12,6 @@ name = "colmenis-pair"
 path = "src/main.rs"
 
 [dependencies]
-colmenis-env-compat = { workspace = true }
 colmenis-core = { workspace = true }
 nostr = { workspace = true }
 tokio = { workspace = true }

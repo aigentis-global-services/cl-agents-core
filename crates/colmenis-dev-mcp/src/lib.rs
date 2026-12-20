@@ -142,7 +142,6 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|n| n.to_str())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let cmd = colmenis_env_compat::current_command_name(&cmd).to_owned();
 
     // Multicall dispatch — sync personalities exit before any runtime is built.
     // No tracing, no tokio, no allocations beyond argv parsing.

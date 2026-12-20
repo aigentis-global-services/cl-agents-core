@@ -168,7 +168,6 @@ enum ProductFeedbackCommand {
 
 #[tokio::main]
 async fn main() {
-    colmenis_env_compat::promote_legacy_env_and_warn();
     // Install the ring CryptoProvider for rustls. The workspace redis TLS
     // feature compiles both aws-lc-rs and ring in transitively, so rustls can't
     // auto-select a provider and would panic on the first rediss:// (ElastiCache)

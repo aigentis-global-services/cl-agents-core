@@ -8,7 +8,6 @@ repository.workspace = true
 description = "Integration test client and E2E test suite for Colmenis"
 
 [dependencies]
-colmenis-env-compat = { workspace = true }
 anyhow = { workspace = true }
 colmenis-core = { workspace = true }
 colmenis-ws-client = { workspace = true }

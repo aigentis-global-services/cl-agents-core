@@ -32,7 +32,6 @@ use nostr::{Filter, Keys};
 
 #[tokio::main]
 async fn main() {
-    colmenis_env_compat::promote_legacy_env_and_warn();
     tracing_subscriber::fmt()
         .with_env_filter(
             std::env::var("RUST_LOG")

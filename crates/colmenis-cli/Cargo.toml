@@ -16,7 +16,6 @@ name = "colmenis"
 path = "src/main.rs"
 
 [dependencies]
-colmenis-env-compat = { workspace = true }
 # CLI argument parsing — derive macros + env var support (COLMENIS_API_TOKEN auto-wired)
 clap = { version = "4", features = ["derive", "env"] }
 

@@ -33,7 +33,6 @@ fn log_env_filter(rust_log: Option<&str>) -> EnvFilter {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    colmenis_env_compat::promote_legacy_env_and_warn();
     tracing_subscriber::fmt()
         .json()
         .with_env_filter(log_env_filter(std::env::var("RUST_LOG").ok().as_deref()))
