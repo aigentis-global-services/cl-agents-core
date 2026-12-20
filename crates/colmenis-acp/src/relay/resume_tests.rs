@@ -882,3 +882,59 @@ async fn a_second_replay_on_one_socket_restores_the_older_retired_loss() {
         );
     }
 }
+
+/// Attempts the old bounded ladder stopped after (5 autonomous attempts).
+const OLD_AUTONOMOUS_LIMIT: usize = 5;
+
+/// A relay that stays down keeps being retried: the autonomous reconnect never
+/// reports `Failed`, it only stops for Shutdown.
+#[tokio::test]
+async fn autonomous_reconnect_never_gives_up_on_a_relay_that_stays_down() {
+    let (mut dead, _server) = test_ws_pair().await;
+    let (url, accepted, relay) = counting_relay().await;
+    let mut state = BgState::new();
+    state.reconnect_policy = backoff::ReconnectPolicy {
+        base: Duration::from_millis(1),
+        max_delay: Duration::from_millis(5),
+    };
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let (event_tx, _event_rx) = mpsc::channel(1);
+    let (control_tx, _control_rx) = mpsc::channel(1);
+    let keys = Keys::generate();
+    let wanted = OLD_AUTONOMOUS_LIMIT * 3;
+
+    let reconnect = try_autonomous_reconnect(
+        &mut dead,
+        &mut cmd_rx,
+        &mut state,
+        &keys,
+        &url,
+        "agent",
+        &event_tx,
+        &control_tx,
+        None,
+    );
+    let stop_after_enough_attempts = async {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+        while accepted.load(Ordering::SeqCst) < wanted && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let _ = cmd_tx.send(RelayCommand::Shutdown).await;
+    };
+    let (outcome, ()) = tokio::join!(reconnect, stop_after_enough_attempts);
+
+    assert!(
+        matches!(outcome, ReconnectOutcome::Shutdown),
+        "only Shutdown may end the reconnect loop"
+    );
+    assert!(
+        accepted.load(Ordering::SeqCst) >= wanted,
+        "expected at least {wanted} attempts, saw {}",
+        accepted.load(Ordering::SeqCst)
+    );
+    assert!(
+        state.reconnect_failures as usize >= wanted,
+        "consecutive failures drive the backoff and persist in state"
+    );
+    relay.abort();
+}
