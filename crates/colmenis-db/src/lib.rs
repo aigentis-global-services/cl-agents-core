@@ -95,8 +95,8 @@ pub(crate) use runtime::{
 };
 pub use store::{
     admin_moderation, allowlist, api_token, archived_identities, artifact, artifact_sync, channel,
-    channel_members, community, community_auth, deletion, dm, entity_deletion, event, feed,
-    git_repo, leader_lock, media, membership_snapshot, moderation, nip_fi_binding,
+    channel_members, community, community_auth, community_roster, deletion, dm, entity_deletion,
+    event, feed, git_repo, leader_lock, media, membership_snapshot, moderation, nip_fi_binding,
     operator_listener, operator_members, partition, personal_read, pins, product_feedback, push,
     reaction, read_state, relay_admin_actions, relay_invite, relay_members, relay_operators,
     reminder, replaceable, search_backfill, search_outbox, storage_accounting, thread,

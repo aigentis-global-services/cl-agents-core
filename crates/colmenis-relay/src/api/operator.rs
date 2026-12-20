@@ -9,7 +9,9 @@ mod invites;
 mod members;
 pub use community_policy::{community_nip_fi_policy_status, set_community_nip_fi_policy};
 pub use invites::mint_community_invite;
-pub use members::{member_activity, remove_channel_member};
+pub use members::{
+    member_activity, remove_channel_member, remove_roster_member, upsert_roster_member,
+};
 
 use crate::access::{AccessSlot, AuthMethod, AuthResult};
 use std::sync::Arc;
@@ -66,6 +68,9 @@ struct TransferCommunityRequest {
     community_id: String,
     new_owner_pubkey: String,
     expected_owner_pubkey: String,
+    /// Colmenis addition: `member` (default) or `admin`.
+    #[serde(default)]
+    previous_owner_role: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -845,9 +850,13 @@ pub async fn list_owned_communities(
 /// { "community_id": "<uuid>", "new_owner_pubkey": "<hex>" }
 /// ```
 ///
-/// The previous owner is demoted to `member` (not `admin`). The transfer is
-/// instant and atomic at the database layer. Publication of the updated
-/// NIP-43 membership list is best-effort, matching the provision path.
+/// The previous owner is demoted to `member` (not `admin`), unless the body
+/// sets `"previous_owner_role": "admin"` (Colmenis addition, for an
+/// organization steward key taking over a community). An optional
+/// `x-colmenis-actor` header (a Keycloak subject UUID) is recorded as the
+/// rows' `updated_by`. The transfer is instant and atomic at the database
+/// layer. Publication of the updated NIP-43 membership list is best-effort,
+/// matching the provision path.
 pub async fn transfer_community(
     State(state): State<Arc<AppState>>,
     slot: AccessSlot,
@@ -894,14 +903,28 @@ pub async fn transfer_community(
             )
         })?;
 
+    let previous_owner_role = match request.previous_owner_role.as_deref() {
+        None | Some("member") => colmenis_db::relay_members::PreviousOwnerRole::Member,
+        Some("admin") => colmenis_db::relay_members::PreviousOwnerRole::Admin,
+        Some(_) => {
+            return Err(api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid previous_owner_role: expected member or admin",
+            ));
+        }
+    };
+    let actor = members::colmenis_actor(&headers, false)?;
+
     let community = CommunityId::from_uuid(community_uuid);
 
     let write = state
         .db
-        .transfer_ownership(
+        .transfer_ownership_as(
             community,
             &new_owner_pubkey,
             &expected_owner_pubkey,
+            previous_owner_role,
+            actor,
             &state.relay_keypair,
         )
         .await
@@ -1266,6 +1289,7 @@ mod postgres_tests {
     mod initial_policy_postgres_tests;
     mod invite_postgres_tests;
     mod member_activity_postgres_tests;
+    mod roster_postgres_tests;
     use std::{
         collections::HashSet,
         sync::{Arc, Mutex},
@@ -1386,6 +1410,16 @@ mod postgres_tests {
         nip_fi_provision_binding: Option<colmenis_auth::ProvisionBindingPolicy>,
         redis_url: &str,
     ) -> Option<Arc<AppState>> {
+        operator_test_state_configured(operator_keys, nip_fi_provision_binding, redis_url, |_| {})
+            .await
+    }
+
+    async fn operator_test_state_configured(
+        operator_keys: &[Keys],
+        nip_fi_provision_binding: Option<colmenis_auth::ProvisionBindingPolicy>,
+        redis_url: &str,
+        configure: impl FnOnce(&mut crate::config::Config),
+    ) -> Option<Arc<AppState>> {
         let mut config = crate::config::Config::for_test(); // [FI-TRACE-ENV-RACE]
         config.nip_fi_provision_binding = nip_fi_provision_binding;
         config.database_url = crate::test_support::database_url();
@@ -1397,6 +1431,7 @@ mod postgres_tests {
             .map(|keys| keys.public_key().to_hex())
             .collect();
         config.require_relay_membership = true;
+        configure(&mut config);
 
         let pool = sqlx::PgPool::connect(&crate::test_support::database_url())
             .await

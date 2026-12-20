@@ -947,6 +947,20 @@ impl ChannelWrite {
 }
 
 const NOT_A_CHANNEL_MEMBER: &str = "restricted: not a channel member";
+/// Refusal for a kind a community guest may not publish (Colmenis addition).
+pub(crate) const COMMUNITY_GUEST_DENIED: &str =
+    "restricted: community guests cannot create or join channels or open direct messages";
+
+/// Kinds a community guest may not publish: they create a channel (kind:9007),
+/// join one by itself (kind:9021), open a direct message (kind:41010) or add
+/// people to one (kind:41011). A guest joins channels only when someone adds
+/// it (Colmenis addition).
+pub(crate) fn community_guest_may_not_publish(kind: u32) -> bool {
+    matches!(
+        kind,
+        KIND_NIP29_CREATE_GROUP | KIND_NIP29_JOIN_REQUEST | KIND_DM_OPEN | KIND_DM_ADD_MEMBER
+    )
+}
 const MEMBERS_ONLY_POSTING: &str = "restricted: only members can post in this channel";
 
 /// The channel write gate: member OR open-visibility channel, plus, for
@@ -971,6 +985,15 @@ pub(crate) async fn check_channel_membership(
         .map_err(|e| format!("error: database error: {e}"))?;
     if is_member && write == ChannelWrite::Membership {
         return Ok(());
+    }
+    // A community guest has no open-channel fallback (Colmenis addition).
+    if !is_member
+        && state
+            .is_community_guest(community_id, pubkey_bytes)
+            .await
+            .map_err(|e| format!("error: database error: {e}"))?
+    {
+        return Err(NOT_A_CHANNEL_MEMBER.to_string());
     }
     let fetched;
     let channel = match channel {
@@ -2750,6 +2773,17 @@ async fn ingest_event_inner(
     // Ban / timeout write-block. Runs before every kind-specific branch below
     // (commands, feedback, reports, moderation) so no write returns ahead of it.
     enforce_write_restriction(state, tenant, kind_u32, auth.pubkey()).await?;
+
+    // Colmenis addition: a community guest cannot create, join or open a
+    // channel by itself. Runs before command routing (DMs are commands).
+    if community_guest_may_not_publish(kind_u32)
+        && state
+            .is_community_guest(tenant.community(), &auth.pubkey().to_bytes())
+            .await
+            .map_err(|e| IngestError::Internal(format!("error: database error: {e}")))?
+    {
+        return Err(IngestError::Rejected(COMMUNITY_GUEST_DENIED.into()));
+    }
 
     super::media_access::validate_media_references(tenant, state, &event).await?;
 

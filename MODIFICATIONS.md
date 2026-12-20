@@ -16,6 +16,13 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
 - Removed the legacy `desktop/` and `mobile/` clients; the Colmenis clients live in
   `cl-agents-desktop` and `cl-agents-mobile`.
 - Relay: operator member activity and channel member removal routes (#14).
+- Relay: community guests and operator roster routes (COL-311): the
+  `relay_members` role `guest` (a key that reads and writes only the channels
+  it is an explicit member of), `POST /operator/members/upsert` and
+  `/operator/members/remove`, `previous_owner_role` on
+  `/operator/communities/transfer`, the `x-colmenis-actor` header, and the
+  `created_by`/`updated_by` columns on `relay_members` (migration 0112). See
+  `docs/operator-community-guests.md`.
 - Agent runtime pieces (`sprig`, agent boundary, ACP):
   - a `sprig-claude` image target with Claude Code (#4);
   - an agent presents its federated identity from its grant (#5);

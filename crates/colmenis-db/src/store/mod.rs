@@ -46,6 +46,8 @@ mod event_follow_up_postgres_tests;
 #[cfg(test)]
 mod event_floor_postgres_tests;
 
+/// Colmenis addition: operator roster writes and the community-guest role.
+pub mod community_roster;
 /// Home feed queries.
 pub mod feed;
 /// Git repository name registry (NIP-34 kind:30617).

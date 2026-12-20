@@ -257,6 +257,21 @@ pub mod relay_members {
         }
     }
 
+    /// Whether `owner_hex` may admit its agents: a roster member that is not a
+    /// community guest (Colmenis addition: a guest's access is its explicit
+    /// channel memberships, which its agents do not share). Read from the
+    /// writer, since only agent admissions take this path.
+    async fn read_delegating_membership(
+        state: &AppState,
+        community: CommunityId,
+        owner_hex: &str,
+    ) -> colmenis_db::Result<bool> {
+        state
+            .db
+            .is_delegating_relay_member(community, owner_hex)
+            .await
+    }
+
     async fn check_membership(
         state: &AppState,
         community: CommunityId,
@@ -282,7 +297,7 @@ pub mod relay_members {
         // NIP-FI binding check, so its owner's membership admits the agent
         // without NIP-OA.
         if let Some(owner) = token_owner {
-            let owner_is_member = read_membership(state, community, &owner.to_hex(), writer)
+            let owner_is_member = read_delegating_membership(state, community, &owner.to_hex())
                 .await
                 .map_err(|e| format!("relay membership check (token owner) failed: {e}"))?;
             return Ok(if owner_is_member {
@@ -308,9 +323,12 @@ pub mod relay_members {
                 ) {
                     Ok(owner_pubkey) => {
                         let owner_hex = owner_pubkey.to_hex();
-                        let owner_is_member = read_membership(state, community, &owner_hex, writer)
-                            .await
-                            .map_err(|e| format!("relay membership check (owner) failed: {e}"))?;
+                        let owner_is_member =
+                            read_delegating_membership(state, community, &owner_hex)
+                                .await
+                                .map_err(|e| {
+                                    format!("relay membership check (owner) failed: {e}")
+                                })?;
                         if owner_is_member {
                             debug!(
                                 agent = %pubkey_hex,

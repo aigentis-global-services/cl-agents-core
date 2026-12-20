@@ -332,6 +332,14 @@ pub struct Config {
     /// Default: `false`. Set via `COLMENIS_ALLOW_NIP_OA_AUTH=true`.
     pub allow_nip_oa_auth: bool,
 
+    /// Colmenis addition: let `/operator/members/upsert` grant the community
+    /// `guest` role (a key that reads and writes only the channels it is an
+    /// explicit member of). The relay always enforces the role on rows that
+    /// hold it; this flag only gates granting it.
+    ///
+    /// Default: `false`. Set via `COLMENIS_COMMUNITY_GUESTS=true`.
+    pub community_guests: bool,
+
     /// Relay-owned KLIPY integration. Unset means GIF search is not advertised
     /// and its proxy routes return 404.
     pub klipy: Option<KlipyConfig>,
@@ -917,6 +925,10 @@ impl Config {
             .unwrap_or(false);
 
         let allow_nip_oa_auth = std::env::var("COLMENIS_ALLOW_NIP_OA_AUTH")
+            .map(|v| v == "true" || v == "1")
+            .unwrap_or(false);
+
+        let community_guests = std::env::var("COLMENIS_COMMUNITY_GUESTS")
             .map(|v| v == "true" || v == "1")
             .unwrap_or(false);
 
@@ -1625,6 +1637,7 @@ impl Config {
             opensearch,
             search_indexer_workers,
             allow_nip_oa_auth,
+            community_guests,
             klipy,
             media,
             media_read_mode,
@@ -2142,6 +2155,10 @@ mod tests {
         assert!(
             !config.allow_nip_oa_auth,
             "allow_nip_oa_auth should default to false"
+        );
+        assert!(
+            !config.community_guests,
+            "community_guests should default to false"
         );
         assert!(
             !config.serve_git_web_gui,
