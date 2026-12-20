@@ -35,11 +35,29 @@ community role is always called "community guest" (`is_community_guest`,
 | Join a huddle | In channels it is a member of; in a private ephemeral huddle whose parent it is a member of | Also open channels |
 | Workflow actions posting to a channel | Only channels it is a member of | Also open channels |
 | Admit its agents through owner delegation (NIP-OA, agent assertion `nostr_owner_pubkey`) | Refused: its agents need their own roster row | Allowed |
-| Read community-global events (profiles, kind:8000/8001, the NIP-43 list kind:13534) | Allowed (see open items) | Allowed |
+| Read the member list (NIP-43 kind:13534) and member added/removed announcements (kind:8000/8001) | Never | Allowed |
+| Read other community-global events (profiles kind:0 and the like) | Only those written by itself or by a *peer* (a key that shares at least one active channel with it), and relay-signed ones whose `p`/`d` subjects are all peers. Counts (COUNT, `/count`) leave global events out | All |
+| Be removed (kind:9031) or have its role changed (kind:9032) | By the owner or a community admin | Admins only by the owner |
 
 The relay always enforces the role on a row that holds it. The
 `COLMENIS_COMMUNITY_GUESTS` setting (default `false`) only controls whether
-`/operator/members/upsert` may grant it.
+the role may be granted (`/operator/members/upsert`, kind:9032).
+
+A guest's peer set is read per request and reused for up to 10 seconds; a
+channel change for the guest itself clears it on the pod that made it. A
+community with no guests at all skips the check (its "no guests" answer is
+reused for up to 5 seconds), so communities without guests pay nothing.
+
+### Managing guests from the app
+
+- kind:9031: the owner removes admins, members and guests; an admin removes
+  members and guests.
+- kind:9032: the owner sets `admin`, `member` or `guest` on any non-owner; an
+  admin moves keys between `member` and `guest`. `guest` needs
+  `COLMENIS_COMMUNITY_GUESTS=true`. A key that becomes a guest has its live
+  sessions closed; a former guest gets its open channels back at once.
+- kind:9030 still adds only `admin` or `member`: guests are granted by the
+  operator route.
 
 ## Operator routes
 
@@ -50,9 +68,10 @@ Errors are JSON `{"error", "code"}`.
 ### `x-colmenis-actor`
 
 The Keycloak subject (a UUID) of the person or service account the caller acts
-for. Exactly one value. Required on `/operator/members/upsert` and
-`/operator/members/remove` (`400 actor_required`, `400 invalid_actor`);
-optional on `/operator/communities/transfer`. The relay stores it in
+for. Exactly one value. Required on `/operator/members/upsert`,
+`/operator/members/remove` and `/operator/channel-members/upsert`
+(`400 actor_required`, `400 invalid_actor`); optional on
+`/operator/channel-members/remove` and `/operator/communities/transfer`. The relay stores it in
 `relay_members.created_by`/`updated_by` and in the community audit chain
 (`audit_log.detail.actor`); `audit_log.actor_pubkey` is the operator key that
 signed the request. A request body never sets it.
@@ -94,12 +113,55 @@ kind:9031; they give no access without the roster row.
 Errors: as upsert, without `community_guests_disabled`; `409 owner_role` for
 the owner.
 
+### `POST /operator/channel-members/upsert`
+
+Header `x-colmenis-actor` (required). Body (unknown fields refused):
+`{"community_host", "channel_id": "<uuid>", "pubkey": "<64 hex>", "role"?:
+"admin" | "member" | "guest"}`; `role` defaults to `member` (`guest` here is
+the read-only *channel* role).
+
+Response: `{"status": "added" | "updated" | "unchanged", "community_host",
+"channel_id", "pubkey", "role", "previous_role"?}`. Idempotent. Works on
+channels of any visibility, on the operator's authority (no channel role
+check). BuilderLab grants community guests their channels with it. An add
+posts the `member_joined` notice and the member-added kind:44100 and
+refreshes kind:39000/39002; every change refreshes the key's access on every
+pod.
+
+Errors: `403 not_operator`, `400 actor_required`, `400 invalid_actor`,
+`400 invalid_request` (also `role: owner`), `404 community_not_found`,
+`403 community_not_served`, `409 not_member` (the key has no roster row:
+upsert it with `/operator/members/upsert` first), `404 channel_not_found`, `409 channel_refused`
+(a DM, or a new member of an archived channel), `409 last_owner` (demoting
+the channel's only owner).
+
+### `POST /operator/channel-members/remove` (extended)
+
+Unchanged body and behaviour (an operator kick: membership removed, the key's
+subscriptions to that channel evicted, its workflows there disabled). It now
+reads `x-colmenis-actor` when present (optional, since BuilderLab already
+calls the route without it) and records the removal in the community audit
+chain.
+
 ### `POST /operator/communities/transfer` (extended)
 
 Body: `{"community_id", "new_owner_pubkey", "expected_owner_pubkey",
 "previous_owner_role"?: "member" | "admin"}`. Without `previous_owner_role` the
 former owner becomes `member`, as before. Colmenis moves every community to its
 organization's steward key with `"previous_owner_role": "admin"`.
+
+### Owner quota and steward keys
+
+A key may own at most `COLMENIS_MAX_COMMUNITIES_PER_OWNER` (default 50)
+communities, and at most 50 over its lifetime (owner-deleted communities
+count). An organization steward key owns every community of its
+organization, so the operator may exempt it per request:
+`"exempt_owner_quota": true` on `/operator/communities/transfer` and on an
+atomic create (`create_only: true`) of `/operator/communities`. Absent or
+`false` keeps the quota; any other value is `400`. Only an operator can ask,
+and only for the key in that request; end-user paths keep the quota, which
+exists to bound host squatting. The non-atomic owner path of
+`/operator/communities` never applied the quota.
 
 ## Audit columns (`relay_members`)
 

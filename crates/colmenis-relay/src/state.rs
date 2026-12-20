@@ -3866,6 +3866,23 @@ pub(crate) mod tests {
         build_test_state(config, pool).await
     }
 
+    /// [`test_state_with_database_url_and_pool_options`] with `configure`
+    /// applied to the config (Colmenis addition).
+    pub(crate) async fn test_state_configured(
+        configure: impl FnOnce(&mut crate::config::Config),
+    ) -> Arc<AppState> {
+        let mut config = crate::config::Config::for_test();
+        config.require_relay_membership = false;
+        config.redis_url = "redis://127.0.0.1:1".to_string();
+        config.database_url = crate::test_support::database_url();
+        config.read_database_url = None;
+        configure(&mut config);
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy(&config.database_url)
+            .expect("lazy pg pool");
+        build_test_state(config, pool).await
+    }
+
     /// Build test state around a caller-owned writer pool. Production-path
     /// lifecycle tests use this to hold the sole connection as a deterministic
     /// barrier while AUTH waits in the real database acquisition path.

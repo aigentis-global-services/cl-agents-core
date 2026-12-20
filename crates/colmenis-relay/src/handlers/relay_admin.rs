@@ -8,8 +8,8 @@
 //! | Kind | Operation       | Required sender role |
 //! |------|-----------------|----------------------|
 //! | 9030 | Add member      | admin or owner       |
-//! | 9031 | Remove member   | admin or owner       |
-//! | 9032 | Change role     | owner only           |
+//! | 9031 | Remove member   | admin or owner (an admin removes members and community guests) |
+//! | 9032 | Change role     | owner; an admin may move keys between member and community guest (Colmenis addition) |
 //! | 9033 | Set workspace profile (icon) | admin or owner; on an open relay whose community has no admin/owner row at all, any authenticated sender (see [`may_set_workspace_profile`]) |
 
 use std::sync::Arc;
@@ -22,6 +22,7 @@ use colmenis_core::kind::{
     RELAY_ADMIN_SET_WORKSPACE_PROFILE,
 };
 use colmenis_core::tenant::TenantContext;
+use colmenis_db::community_roster::{RoleChange, COMMUNITY_GUEST_ROLE};
 use colmenis_db::relay_members::RemoveResult;
 
 use crate::handlers::side_effects::{
@@ -390,16 +391,28 @@ async fn execute_relay_admin_command(
             //   between a prior role read and the delete.
             // - Owners: can remove admins and members, not other owners.
             let write = if sender_role == "admin" {
-                state
-                    .db
-                    .remove_relay_member_if_role(
-                        tenant.community(),
-                        &target_hex,
-                        "member",
-                        &state.relay_keypair,
-                    )
-                    .await
-                    .map_err(|e| format!("database error: {e}"))?
+                // An admin removes members and, as a Colmenis addition,
+                // community guests: each attempt is an atomic conditional
+                // delete on one role.
+                let mut write = None;
+                for role in ["member", COMMUNITY_GUEST_ROLE] {
+                    let attempt = state
+                        .db
+                        .remove_relay_member_if_role(
+                            tenant.community(),
+                            &target_hex,
+                            role,
+                            &state.relay_keypair,
+                        )
+                        .await
+                        .map_err(|e| format!("database error: {e}"))?;
+                    let done = attempt.outcome != RemoveResult::RoleMismatch;
+                    write = Some(attempt);
+                    if done {
+                        break;
+                    }
+                }
+                write.expect("at least one removal attempt")
             } else {
                 // Owner path — atomic delete that refuses to remove other owners.
                 state
@@ -418,7 +431,10 @@ async fn execute_relay_admin_command(
                     return Err(format!("member not found: {target_hex}"));
                 }
                 RemoveResult::RoleMismatch => {
-                    return Err("actor not authorized: admins can only remove members".to_string());
+                    return Err(
+                        "actor not authorized: admins can only remove members and guests"
+                            .to_string(),
+                    );
                 }
             }
 
@@ -453,10 +469,14 @@ async fn execute_relay_admin_command(
 
         // kind:9032 — Change relay member role
         k if k == RELAY_ADMIN_CHANGE_ROLE => {
-            // Only owners may change roles.
-            if sender_role != "owner" {
-                return Err("actor not authorized: must be owner".to_string());
-            }
+            // Owners change admins, members and community guests; admins
+            // move keys between member and community guest (Colmenis
+            // addition).
+            let may_change: &[&str] = match sender_role {
+                "owner" => &["admin", "member", COMMUNITY_GUEST_ROLE],
+                "admin" => &["member", COMMUNITY_GUEST_ROLE],
+                _ => return Err("actor not authorized: must be admin or owner".to_string()),
+            };
 
             // Cannot change your own role.
             if target_hex == sender_hex {
@@ -472,43 +492,72 @@ async fn execute_relay_admin_command(
             if new_role == "owner" {
                 return Err("cannot set role to owner".to_string());
             }
-            if new_role != "admin" && new_role != "member" {
+            if new_role != "admin" && new_role != "member" && new_role != COMMUNITY_GUEST_ROLE {
                 return Err(format!("invalid role: {new_role}"));
+            }
+            if new_role == "admin" && sender_role != "owner" {
+                return Err("actor not authorized: only owner can grant admin role".to_string());
+            }
+            if new_role == COMMUNITY_GUEST_ROLE && !state.config.community_guests {
+                return Err("restricted: community guests are disabled on this relay".to_string());
             }
 
             let write = state
                 .db
-                .update_relay_member_role(
+                .update_relay_member_role_from(
                     tenant.community(),
                     &target_hex,
                     &new_role,
+                    may_change,
                     &state.relay_keypair,
                 )
                 .await
                 .map_err(|e| format!("database error: {e}"))?;
 
-            if !write.outcome {
-                // Distinguish "owner (protected)" from "doesn't exist"
-                let exists = state
-                    .db
-                    .get_relay_member(tenant.community(), &target_hex)
-                    .await
-                    .map_err(|e| format!("database error: {e}"))?;
-                return Err(if exists.is_some() {
-                    "cannot change the relay owner's role".to_string()
-                } else {
-                    format!("member not found: {target_hex}")
-                });
-            }
+            let previous_role = match write.outcome {
+                RoleChange::Updated { ref previous_role } => previous_role.clone(),
+                RoleChange::Unchanged => return Ok(()),
+                RoleChange::NotFound => return Err(format!("member not found: {target_hex}")),
+                RoleChange::NotAllowed { ref current_role } if current_role == "owner" => {
+                    return Err("cannot change the relay owner's role".to_string());
+                }
+                RoleChange::NotAllowed { .. } => {
+                    return Err(
+                        "actor not authorized: admins can only change members and guests"
+                            .to_string(),
+                    );
+                }
+            };
 
             info!(
                 sender = %sender_hex,
                 target_pubkey = %target_hex,
                 new_role = %new_role,
+                previous_role = %previous_role,
                 "relay member role changed"
             );
 
             fan_out_nip43_membership_list(tenant, state, write.snapshot).await;
+            crate::community_guest::forget_has_guests(tenant.community());
+
+            // Access follows the role at once: a new community guest
+            // reconnects with guest access; a former guest gets its open
+            // channels on every pod.
+            let target_bytes =
+                hex::decode(&target_hex).map_err(|e| format!("invalid target pubkey: {e}"))?;
+            if new_role == COMMUNITY_GUEST_ROLE {
+                state
+                    .revoke_live_access(
+                        tenant,
+                        &target_bytes,
+                        &event.id.to_hex(),
+                        "restricted: your access to this community changed",
+                    )
+                    .await
+                    .map_err(|e| format!("error: role changed but live revoke incomplete: {e}"))?;
+            } else if previous_role == COMMUNITY_GUEST_ROLE {
+                state.invalidate_membership(tenant, uuid::Uuid::nil(), &target_bytes);
+            }
         }
 
         other => {

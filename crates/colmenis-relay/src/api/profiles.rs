@@ -131,10 +131,16 @@ async fn search_inner(
     // Keep search order. Search never widens visibility: apply the shared
     // per-event read gate.
     let reader = pubkey.to_bytes();
+    // Colmenis addition: a community guest finds only its peers' profiles.
+    let guest_scope =
+        crate::community_guest::guest_global_scope(&state, tenant.community(), &reader).await;
     let events = hits
         .iter()
         .filter_map(|hit| by_id.remove(&hit.event_id))
         .filter(|stored| crate::handlers::req::event_visible_to_reader(&stored.event, &reader))
+        .filter(|stored| {
+            crate::community_guest::admits(guest_scope.as_ref(), &stored.event, stored.channel_id)
+        })
         .filter_map(|stored| serde_json::to_value(&stored.event).ok())
         .collect();
     Ok(Json(Value::Array(events)))

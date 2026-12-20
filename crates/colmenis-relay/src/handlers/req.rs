@@ -123,6 +123,11 @@ pub async fn handle_admitted_req(
     };
 
     let channel_id = extract_channel_id_from_filters(&filters);
+    // Colmenis addition: what of the community-global events a community
+    // guest reads (`None` for everyone else).
+    let guest_scope =
+        crate::community_guest::guest_global_scope(&state, conn.tenant.community(), &pubkey_bytes)
+            .await;
     let requested_channel_ids = match extract_channel_ids_from_filters_limited(&filters) {
         Ok(ids) => ids,
         Err(()) => {
@@ -706,6 +711,13 @@ pub async fn handle_admitted_req(
                 if !event_visible_to_reader(&stored.event, &pubkey_bytes) {
                     continue;
                 }
+                if !crate::community_guest::admits(
+                    guest_scope.as_ref(),
+                    &stored.event,
+                    stored.channel_id,
+                ) {
+                    continue;
+                }
 
                 // Dedup AFTER acceptance — an event that fails filter A's constraints
                 // must remain eligible for filter B (NIP-01 OR semantics).
@@ -923,6 +935,10 @@ async fn handle_search_req(
     trace_state: Option<&crate::conformance::AbstractState>,
     access: &mut crate::access::ReadLog,
 ) {
+    // Colmenis addition: a community guest's view of global events.
+    let guest_scope =
+        crate::community_guest::guest_global_scope(state, tenant.community(), reader_pubkey_bytes)
+            .await;
     // `None` means "no accessible channels and no global access" → EOSE,
     // exactly as the legacy string-filter helper short-circuited. A filter
     // that names a readable named-only channel can still match it.
@@ -1168,6 +1184,13 @@ async fn handle_search_req(
                     // Result-level gate: covers author-only, persona shared-gate,
                     // and result-gated kinds in one call.
                     if !event_visible_to_reader(&stored.event, reader_pubkey_bytes) {
+                        continue;
+                    }
+                    if !crate::community_guest::admits(
+                        guest_scope.as_ref(),
+                        &stored.event,
+                        stored.channel_id,
+                    ) {
                         continue;
                     }
                     // Dedup AFTER acceptance — an event that fails filter A's constraints

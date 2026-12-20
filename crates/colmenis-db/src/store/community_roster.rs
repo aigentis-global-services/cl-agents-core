@@ -198,7 +198,159 @@ pub async fn is_delegating_relay_member(
     .await?)
 }
 
+/// Outcome of [`update_relay_member_role_from`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RoleChange {
+    /// The role changed from `previous_role`.
+    Updated {
+        /// The role the key held before.
+        previous_role: String,
+    },
+    /// The key already held the role.
+    Unchanged,
+    /// The key holds `current_role`, which the caller may not change.
+    NotAllowed {
+        /// The key's role.
+        current_role: String,
+    },
+    /// The key is not on the roster.
+    NotFound,
+}
+
+/// Change `pubkey`'s role in `community` to `new_role`, only while it holds
+/// one of `from_roles`; the owner row never changes. Used by kind:9032, where
+/// an admin may move keys between `member` and `guest` and the owner may
+/// also change admins (Colmenis addition). A key that becomes a guest drops
+/// its pending default-channel work. `updated_by` is cleared: a Nostr-signed
+/// change has no Keycloak subject.
+pub async fn update_relay_member_role_from(
+    pool: &PgPool,
+    community: CommunityId,
+    pubkey: &str,
+    new_role: &str,
+    from_roles: &[&str],
+    relay_keypair: &nostr::Keys,
+) -> Result<MembershipWrite<RoleChange>> {
+    let mut tx = crate::begin_community_write_transaction(
+        pool,
+        community,
+        observability::WriterOperation::Authorization,
+    )
+    .await?;
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT role FROM relay_members WHERE community_id = $1 AND pubkey = $2 FOR UPDATE",
+    )
+    .bind(community.as_uuid())
+    .bind(pubkey)
+    .fetch_optional(tx.conn())
+    .await?;
+    let outcome = match current {
+        None => RoleChange::NotFound,
+        Some(current) if current == "owner" || !from_roles.contains(&current.as_str()) => {
+            RoleChange::NotAllowed {
+                current_role: current,
+            }
+        }
+        Some(current) if current == new_role => RoleChange::Unchanged,
+        Some(previous_role) => {
+            sqlx::query(
+                "UPDATE relay_members SET role = $3, updated_at = now(), updated_by = NULL, \
+                 auto_join_pending = CASE WHEN $3 = 'guest' THEN NULL ELSE auto_join_pending END \
+                 WHERE community_id = $1 AND pubkey = $2",
+            )
+            .bind(community.as_uuid())
+            .bind(pubkey)
+            .bind(new_role)
+            .execute(tx.conn())
+            .await?;
+            RoleChange::Updated { previous_role }
+        }
+    };
+    let changed = matches!(outcome, RoleChange::Updated { .. });
+    commit_membership_write(tx, outcome, changed, relay_keypair).await
+}
+
+/// Keys that share at least one active channel membership with `guest` (32
+/// bytes) in `community`, `guest` included: the keys whose profiles and other
+/// community-global events a community guest may read. At most
+/// [`MAX_GUEST_PEERS`] keys; a larger set is cut, which hides events rather
+/// than showing them.
+pub async fn community_guest_peers(
+    pool: &PgPool,
+    community: CommunityId,
+    guest: &[u8],
+) -> Result<Vec<Vec<u8>>> {
+    let mut conn =
+        observability::acquire_writer(pool, observability::WriterOperation::Authorization).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT peer.pubkey FROM channel_members mine \
+         JOIN channels c ON c.community_id = mine.community_id AND c.id = mine.channel_id \
+              AND c.deleted_at IS NULL \
+         JOIN channel_members peer ON peer.community_id = mine.community_id \
+              AND peer.channel_id = mine.channel_id AND peer.removed_at IS NULL \
+         WHERE mine.community_id = $1 AND mine.pubkey = $2 AND mine.removed_at IS NULL \
+         LIMIT $3",
+    )
+    .bind(community.as_uuid())
+    .bind(guest)
+    .bind(MAX_GUEST_PEERS)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Whether `community` has any community guest on its roster.
+pub async fn community_has_guests(pool: &PgPool, community: CommunityId) -> Result<bool> {
+    let mut conn =
+        observability::acquire_writer(pool, observability::WriterOperation::Authorization).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM relay_members WHERE community_id = $1 AND role = 'guest')",
+    )
+    .bind(community.as_uuid())
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// Most keys [`community_guest_peers`] returns.
+pub const MAX_GUEST_PEERS: i64 = 10_000;
+
 impl Db {
+    /// See [`update_relay_member_role_from`].
+    #[datastore_span(name = "update_relay_member_role_from", system = "postgresql")]
+    pub async fn update_relay_member_role_from(
+        &self,
+        community: CommunityId,
+        pubkey: &str,
+        new_role: &str,
+        from_roles: &[&str],
+        relay_keypair: &nostr::Keys,
+    ) -> Result<MembershipWrite<RoleChange>> {
+        update_relay_member_role_from(
+            &self.pool,
+            community,
+            pubkey,
+            new_role,
+            from_roles,
+            relay_keypair,
+        )
+        .await
+    }
+
+    /// See [`community_has_guests`].
+    #[datastore_span(name = "community_has_guests", system = "postgresql")]
+    pub async fn community_has_guests(&self, community: CommunityId) -> Result<bool> {
+        community_has_guests(&self.pool, community).await
+    }
+
+    /// See [`community_guest_peers`].
+    #[datastore_span(name = "community_guest_peers", system = "postgresql")]
+    pub async fn community_guest_peers(
+        &self,
+        community: CommunityId,
+        guest: &[u8],
+    ) -> Result<Vec<Vec<u8>>> {
+        community_guest_peers(&self.pool, community, guest).await
+    }
+
     /// See [`upsert_relay_member_as_operator`].
     #[datastore_span(name = "upsert_relay_member_as_operator", system = "postgresql")]
     pub async fn upsert_relay_member_as_operator(

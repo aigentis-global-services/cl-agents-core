@@ -238,7 +238,21 @@ async fn check_fanout_access(
     };
 
     let Some(channel_id) = stored_event.channel_id else {
-        return verified(matches);
+        // Colmenis addition: a community guest reads only the global events
+        // of its peers (see `crate::community_guest`).
+        let mut allowed = Vec::with_capacity(matches.len());
+        for (conn_id, sub_id) in matches {
+            let Some(pubkey) = state.conn_manager.pubkey_for_conn(conn_id) else {
+                allowed.push((conn_id, sub_id));
+                continue;
+            };
+            let scope =
+                crate::community_guest::fanout_guest_scope(state, community_id, &pubkey).await;
+            if crate::community_guest::admits(scope.as_ref(), &stored_event.event, None) {
+                allowed.push((conn_id, sub_id));
+            }
+        }
+        return verified(allowed);
     };
     // Fence 3 (§4.8 phase-2): the threaded value is used only when it was
     // resolved under exactly this (community_id, channel_id); anything else

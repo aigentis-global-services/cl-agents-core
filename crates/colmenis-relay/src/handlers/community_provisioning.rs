@@ -51,6 +51,10 @@ pub struct ProvisionCommunityRequest {
     /// Initial policy for an atomic create only; absent/null preserves legacy behavior.
     #[serde(default)]
     pub initial_requires_nip_fi: Option<bool>,
+    /// Colmenis addition: on an atomic create, `true` exempts the initial
+    /// owner from the owner quota (an organization steward key).
+    #[serde(default)]
+    pub exempt_owner_quota: Option<serde_json::Value>,
 }
 
 /// JSON response from `POST /operator/communities`.
@@ -294,13 +298,17 @@ pub async fn provision_community(
         let owner_hex = initial_owner.as_deref().ok_or_else(|| {
             "initial_owner_pubkey is required when create_only is true".to_string()
         })?;
+        let owner_quota =
+            crate::api::operator::owner_quota_policy(request.exempt_owner_quota.as_ref())
+                .map_err(str::to_owned)?;
         let write = state
             .db
-            .create_community_with_owner_and_nip_fi_policy(
+            .create_community_with_owner_and_nip_fi_policy_as(
                 &request.host,
                 owner_hex,
                 nip_fi_issuers,
                 request.initial_requires_nip_fi.unwrap_or(false),
+                owner_quota,
                 &state.relay_keypair,
             )
             .await

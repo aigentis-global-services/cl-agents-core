@@ -543,6 +543,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/operator/channel-members/remove",
             post(api::operator::remove_channel_member),
         )
+        // Colmenis addition: BuilderLab grants community guests channels.
+        .route(
+            "/operator/channel-members/upsert",
+            post(api::operator::upsert_channel_member),
+        )
         // Colmenis addition: BuilderLab keeps community rosters in step.
         .route(
             "/operator/members/upsert",

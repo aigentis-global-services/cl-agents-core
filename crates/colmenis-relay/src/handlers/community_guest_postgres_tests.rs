@@ -11,7 +11,9 @@ use nostr::{EventBuilder, Keys, Kind, Tag};
 use uuid::Uuid;
 
 use super::group_state_postgres_tests::{community, create_channel, http_auth, state};
-use crate::handlers::ingest::{ingest_event, IngestError, IngestResult, COMMUNITY_GUEST_DENIED};
+use crate::handlers::ingest::{
+    ingest_event, IngestAuth, IngestError, IngestResult, COMMUNITY_GUEST_DENIED,
+};
 use crate::state::AppState;
 
 struct Fixture {
@@ -20,6 +22,8 @@ struct Fixture {
     owner: Keys,
     guest: Keys,
     member: Keys,
+    /// A community admin.
+    admin: Keys,
     /// An open channel the guest is not in.
     open: Uuid,
     /// An open channel the owner added the guest to.
@@ -28,12 +32,30 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
-        let state = state().await;
+        Self::build(state().await).await
+    }
+
+    /// A fixture on a relay with `COLMENIS_COMMUNITY_GUESTS=true`.
+    async fn with_guests() -> Self {
+        Self::build(
+            crate::state::tests::test_state_configured(|config| config.community_guests = true)
+                .await,
+        )
+        .await
+    }
+
+    async fn build(state: Arc<AppState>) -> Self {
         let tenant = community(&state, "community-guest").await;
-        let (owner, guest, member) = (Keys::generate(), Keys::generate(), Keys::generate());
+        let (owner, guest, member, admin) = (
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+            Keys::generate(),
+        );
         for (keys, role) in [
             (&guest, OperatorRosterRole::Guest),
             (&member, OperatorRosterRole::Member),
+            (&admin, OperatorRosterRole::Admin),
         ] {
             let _ = state
                 .db
@@ -55,6 +77,7 @@ impl Fixture {
             owner,
             guest,
             member,
+            admin,
             open,
             shared,
         };
@@ -87,7 +110,23 @@ impl Fixture {
             .tags(tags)
             .sign_with_keys(actor)
             .expect("sign");
-        ingest_event(&self.state, &self.tenant, event, http_auth(actor)).await
+        let auth = match http_auth(actor) {
+            // Roster commands (kind:9030-9032) need admin:users.
+            IngestAuth::Http {
+                pubkey,
+                mut scopes,
+                auth_method,
+            } => {
+                scopes.push(colmenis_auth::Scope::AdminUsers);
+                IngestAuth::Http {
+                    pubkey,
+                    scopes,
+                    auth_method,
+                }
+            }
+            other => other,
+        };
+        ingest_event(&self.state, &self.tenant, event, auth).await
     }
 
     async fn post(&self, actor: &Keys, channel: Uuid) -> Result<IngestResult, IngestError> {
@@ -229,4 +268,162 @@ async fn a_community_guest_reads_only_its_member_channels() {
         .expect("member access");
     assert!(member_access.implicit.contains(&f.open));
     assert!(member_access.implicit.contains(&f.shared));
+}
+
+impl Fixture {
+    /// The roster role of `keys`, if any.
+    async fn roster_role(&self, keys: &Keys) -> Option<String> {
+        self.state
+            .db
+            .get_relay_member(self.tenant.community(), &keys.public_key().to_hex())
+            .await
+            .expect("roster read")
+            .map(|member| member.role)
+    }
+
+    async fn change_role(
+        &self,
+        actor: &Keys,
+        target: &Keys,
+        role: &str,
+    ) -> Result<IngestResult, IngestError> {
+        self.submit(
+            actor,
+            9032,
+            vec![
+                vec!["p".into(), target.public_key().to_hex()],
+                vec!["role".into(), role.into()],
+            ],
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn a_community_guest_reads_global_events_of_its_channel_peers_only() {
+    let f = Fixture::new().await;
+    let community = f.tenant.community();
+    let profile = |keys: &Keys| {
+        EventBuilder::new(Kind::Metadata, "{}")
+            .sign_with_keys(keys)
+            .expect("sign")
+    };
+    let relay_list = EventBuilder::new(Kind::Custom(13534), "")
+        .sign_with_keys(&f.state.relay_keypair)
+        .expect("sign");
+
+    let scope = crate::community_guest::guest_global_scope(
+        &f.state,
+        community,
+        &f.guest.public_key().to_bytes(),
+    )
+    .await
+    .expect("a guest has a scope");
+    // The owner shares the guest's channel; the member shares none.
+    assert!(scope.allows(&profile(&f.owner), None));
+    assert!(scope.allows(&profile(&f.guest), None));
+    assert!(!scope.allows(&profile(&f.member), None));
+    assert!(!scope.allows(&relay_list, None));
+
+    // Everyone else reads every global event.
+    assert!(crate::community_guest::guest_global_scope(
+        &f.state,
+        community,
+        &f.member.public_key().to_bytes(),
+    )
+    .await
+    .is_none());
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn a_community_admin_removes_and_changes_community_guests() {
+    let f = Fixture::with_guests().await;
+
+    // member -> guest -> member, by an admin.
+    accepted(
+        f.change_role(&f.admin, &f.member, "guest").await,
+        "admin makes a guest",
+    );
+    assert_eq!(f.roster_role(&f.member).await.as_deref(), Some("guest"));
+    assert!(f
+        .state
+        .is_community_guest(f.tenant.community(), &f.member.public_key().to_bytes())
+        .await
+        .expect("guest read"));
+    accepted(
+        f.change_role(&f.admin, &f.member, "member").await,
+        "admin makes a member",
+    );
+    assert_eq!(f.roster_role(&f.member).await.as_deref(), Some("member"));
+    // Same role again is a no-op.
+    accepted(f.change_role(&f.admin, &f.member, "member").await, "no-op");
+
+    // An admin neither grants admin nor changes another admin.
+    let other_admin = Keys::generate();
+    let _ = f
+        .state
+        .db
+        .upsert_relay_member_as_operator(
+            f.tenant.community(),
+            &other_admin.public_key().to_hex(),
+            OperatorRosterRole::Admin,
+            Uuid::new_v4(),
+            &f.state.relay_keypair,
+        )
+        .await
+        .expect("second admin");
+    rejected(
+        f.change_role(&f.admin, &f.member, "admin").await,
+        "only owner can grant admin",
+    );
+    rejected(
+        f.change_role(&f.admin, &other_admin, "member").await,
+        "admins can only change members and guests",
+    );
+    // A member changes nothing.
+    rejected(
+        f.change_role(&f.member, &f.guest, "member").await,
+        "must be admin or owner",
+    );
+
+    // An admin removes a guest.
+    accepted(
+        f.submit(
+            &f.admin,
+            9031,
+            vec![vec!["p".into(), f.guest.public_key().to_hex()]],
+        )
+        .await,
+        "admin removes a guest",
+    );
+    assert_eq!(f.roster_role(&f.guest).await, None);
+    // But still no other admin.
+    rejected(
+        f.submit(
+            &f.admin,
+            9031,
+            vec![vec!["p".into(), other_admin.public_key().to_hex()]],
+        )
+        .await,
+        "admins can only remove members and guests",
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn no_one_makes_a_community_guest_while_guests_are_off() {
+    let f = Fixture::new().await;
+
+    rejected(
+        f.change_role(&f.admin, &f.member, "guest").await,
+        "community guests are disabled",
+    );
+    assert_eq!(f.roster_role(&f.member).await.as_deref(), Some("member"));
+    // A guest that exists may still become a member.
+    accepted(
+        f.change_role(&f.admin, &f.guest, "member").await,
+        "guest to member",
+    );
 }

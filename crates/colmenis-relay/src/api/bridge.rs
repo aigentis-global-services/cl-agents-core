@@ -1752,6 +1752,9 @@ async fn query_member_events(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let pubkey = caller.pubkey;
     let pubkey_bytes = pubkey.to_bytes().to_vec();
+    // Colmenis addition: a community guest's view of global events.
+    let guest_scope =
+        crate::community_guest::guest_global_scope(state, tenant.community(), &pubkey_bytes).await;
     // Two-pass parse: preserve raw JSON for custom extension fields (before_id,
     // depth_limit, feed_types) that nostr::Filter silently drops.
     let raw_filters: Vec<Value> = serde_json::from_slice(body)
@@ -2287,6 +2290,13 @@ async fn query_member_events(
                     if !crate::handlers::req::event_visible_to_reader(&se.event, &pubkey_bytes) {
                         continue;
                     }
+                    if !crate::community_guest::admits(
+                        guest_scope.as_ref(),
+                        &se.event,
+                        se.channel_id,
+                    ) {
+                        continue;
+                    }
                     if let Ok(v) = serde_json::to_value(&se.event) {
                         events.push(v);
                     }
@@ -2654,6 +2664,14 @@ async fn count_member_events(
             )
             .await;
             query.channel_ids = Some(accessible_channels.to_vec());
+            // Colmenis addition: a community guest's count leaves global
+            // events out; a count cannot hide the ones it may not read.
+            if crate::community_guest::guest_global_scope(state, tenant.community(), &pubkey_bytes)
+                .await
+                .is_some()
+            {
+                query.channel_ids_include_global = false;
+            }
             if let Some(channel) = extract_colmenis_channel(raw) {
                 query.custom_tag = Some((colmenis_core::wire::CHANNEL_TAG.into(), channel.into()));
             }
@@ -2776,6 +2794,9 @@ async fn handle_bridge_search(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let mut events: Vec<Value> = Vec::new();
     let mut seen_ids: std::collections::HashSet<[u8; 32]> = std::collections::HashSet::new();
+    // Colmenis addition: a community guest's view of global events.
+    let guest_scope =
+        crate::community_guest::guest_global_scope(state, tenant.community(), pubkey_bytes).await;
 
     for (raw, filter) in raw_filters.iter().zip(filters) {
         let search_mode = extract_search_mode(raw);
@@ -2901,6 +2922,13 @@ async fn handle_bridge_search(
             // check here ensures that a future FTS allowlist change cannot silently
             // reopen the bypass.
             if !crate::handlers::req::event_visible_to_reader(&stored.event, pubkey_bytes) {
+                continue;
+            }
+            if !crate::community_guest::admits(
+                guest_scope.as_ref(),
+                &stored.event,
+                stored.channel_id,
+            ) {
                 continue;
             }
             // Dedup across filters.

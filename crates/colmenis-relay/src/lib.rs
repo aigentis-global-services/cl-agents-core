@@ -7,6 +7,8 @@ pub(crate) mod access;
 mod admission;
 mod build_info;
 mod community_active;
+// Colmenis addition: community-guest reads of community-global events.
+pub(crate) mod community_guest;
 mod fenced_cache;
 mod host_cache;
 mod invite_preview;

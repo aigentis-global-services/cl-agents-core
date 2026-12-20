@@ -20,11 +20,12 @@ use super::*;
 use chrono::{DateTime, SecondsFormat, Utc};
 use colmenis_audit::{AuditAction, NewAuditEntry};
 use colmenis_db::community_roster::{OperatorRosterRole, OperatorUpsert};
-use colmenis_db::operator_members::{MemberActivity, OperatorChannelRemoval};
+use colmenis_db::operator_members::{MemberActivity, OperatorChannelPut, OperatorChannelRemoval};
 use colmenis_db::relay_members::RemoveResult;
 
 const ACTIVITY_PATH: &str = "/operator/members/activity";
 const REMOVE_PATH: &str = "/operator/channel-members/remove";
+const CHANNEL_UPSERT_PATH: &str = "/operator/channel-members/upsert";
 const ROSTER_UPSERT_PATH: &str = "/operator/members/upsert";
 const ROSTER_REMOVE_PATH: &str = "/operator/members/remove";
 /// The header naming the Keycloak subject (a UUID) on whose behalf
@@ -226,7 +227,9 @@ pub async fn remove_channel_member(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, Error> {
-    let _ = authorize(&state, &slot, &headers, REMOVE_PATH, &body).await?;
+    let operator = authorize(&state, &slot, &headers, REMOVE_PATH, &body).await?;
+    // Optional here: the route predates the header (Colmenis addition).
+    let actor = colmenis_actor(&headers, false)?;
     let request: RemoveRequest = serde_json::from_slice(&body)
         .map_err(|e| invalid_request(&format!("invalid channel-member removal JSON: {e}")))?;
     let pubkey = validate_pubkey_hex(&request.pubkey)
@@ -281,6 +284,20 @@ pub async fn remove_channel_member(
             ));
         }
         OperatorChannelRemoval::Removed => {
+            crate::community_guest::forget_peers(community.id, &pubkey);
+            audit_roster_change(
+                &state,
+                &tenant,
+                AuditAction::MemberRemoved,
+                &operator,
+                &hex::encode(&pubkey),
+                serde_json::json!({
+                    "scope": "channel",
+                    "channel_id": request.channel_id.to_string(),
+                    "actor": actor.map(|actor| actor.to_string()),
+                }),
+            )
+            .await;
             apply_removal_effects(&state, &tenant, request.channel_id, &pubkey).await?;
             tracing::info!(
                 community = %community.id,
@@ -297,6 +314,188 @@ pub async fn remove_channel_member(
         }
     };
     Ok(Json(serde_json::json!({ "status": status })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChannelUpsertRequest {
+    community_host: String,
+    channel_id: Uuid,
+    pubkey: String,
+    #[serde(default)]
+    role: Option<String>,
+}
+
+/// The live effects of an operator channel add or role change: fresh access
+/// on every pod, then, for an add, the `member_joined` kind:40099, the
+/// member-added kind:44100; and in both cases kind:39000/39002. Only the
+/// cache invalidation matters for access; the rest is best effort.
+async fn apply_channel_put_effects(
+    state: &Arc<AppState>,
+    tenant: &TenantContext,
+    channel_id: Uuid,
+    pubkey: &[u8],
+    added: bool,
+) {
+    use crate::handlers::side_effects as effects;
+    state.invalidate_membership(tenant, channel_id, pubkey);
+    crate::community_guest::forget_peers(tenant.community(), pubkey);
+    let relay_key = state.relay_keypair.public_key().to_bytes();
+    if added {
+        let target = hex::encode(pubkey);
+        if let Err(error) = effects::emit_system_message(
+            tenant,
+            state,
+            channel_id,
+            serde_json::json!({
+                "type": "member_joined",
+                "actor": hex::encode(relay_key),
+                "target": target,
+            }),
+            chrono::Utc::now(),
+        )
+        .await
+        {
+            tracing::warn!(channel = %channel_id, %error, "operator add: system message failed");
+        }
+        if let Err(error) = effects::emit_membership_notification(
+            tenant,
+            state,
+            channel_id,
+            pubkey,
+            &relay_key,
+            colmenis_core::kind::KIND_MEMBER_ADDED_NOTIFICATION,
+        )
+        .await
+        {
+            tracing::warn!(channel = %channel_id, %error, "operator add: notification failed");
+        }
+    }
+    if let Err(error) = effects::emit_group_discovery_events(tenant, state, channel_id).await {
+        tracing::warn!(channel = %channel_id, %error, "operator add: discovery events failed");
+    }
+}
+
+/// `POST /operator/channel-members/upsert`: add `pubkey` to a channel of any
+/// visibility with `role` (`admin`, `member` (default) or `guest`, the
+/// read-only channel role), or change its role, on the operator's authority.
+/// Requires `x-colmenis-actor`. BuilderLab grants community guests their
+/// channels with it. Returns `{"status": "added" | "updated" | "unchanged",
+/// "community_host", "channel_id", "pubkey", "role", "previous_role"?}`.
+/// Errors carry a stable `code`: `not_operator`, `actor_required`,
+/// `invalid_actor`, `invalid_request`, `community_not_found`,
+/// `community_not_served`, `not_member` (the key has no roster row),
+/// `channel_not_found`, `channel_refused` (a DM, or a new member of an
+/// archived channel) or `last_owner`.
+pub async fn upsert_channel_member(
+    State(state): State<Arc<AppState>>,
+    slot: AccessSlot,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, Error> {
+    use colmenis_core::channel::MemberRole;
+    let operator = authorize(&state, &slot, &headers, CHANNEL_UPSERT_PATH, &body).await?;
+    let actor = colmenis_actor(&headers, true)?.expect("required actor");
+    let request: ChannelUpsertRequest = serde_json::from_slice(&body)
+        .map_err(|e| invalid_request(&format!("invalid channel-member upsert JSON: {e}")))?;
+    let pubkey_hex = roster_pubkey(&request.pubkey)?;
+    let role = match request.role.as_deref() {
+        None | Some("member") => MemberRole::Member,
+        Some("admin") => MemberRole::Admin,
+        Some("guest") => MemberRole::Guest,
+        Some(_) => return Err(invalid_request("role must be admin, member or guest")),
+    };
+    let tenant = served_community(&state, &slot, &request.community_host).await?;
+    let pubkey = hex::decode(&pubkey_hex).map_err(|_| invalid_request("invalid pubkey"))?;
+    // A channel grant needs a roster row first: without one the key has no
+    // community access for the channel to extend.
+    if state
+        .db
+        .get_relay_member(tenant.community(), &pubkey_hex)
+        .await
+        .map_err(|e| internal_error(&format!("channel-member upsert roster read: {e}")))?
+        .is_none()
+    {
+        return Err(coded_api_error(
+            StatusCode::CONFLICT,
+            "not_member",
+            "the key is not on the community roster: upsert it with /operator/members/upsert first",
+        ));
+    }
+    let relay_key = state.relay_keypair.public_key().to_bytes();
+    let outcome = state
+        .db
+        .put_channel_member_as_operator(
+            tenant.community(),
+            request.channel_id,
+            &pubkey,
+            role,
+            &relay_key,
+        )
+        .await
+        .map_err(|error| match error {
+            colmenis_db::DbError::ChannelNotFound(_) => coded_api_error(
+                StatusCode::NOT_FOUND,
+                "channel_not_found",
+                "channel not found",
+            ),
+            colmenis_db::DbError::AccessDenied(reason)
+                if reason == "channel is archived" || reason.contains("direct message") =>
+            {
+                coded_api_error(StatusCode::CONFLICT, "channel_refused", &reason)
+            }
+            // The community's deletion fence landed after the lookup.
+            colmenis_db::DbError::AccessDenied(_) => community_not_found(),
+            error => internal_error(&format!("channel-member upsert: {error}")),
+        })?;
+    let (status, previous_role) = match outcome {
+        OperatorChannelPut::LastOwner => {
+            return Err(coded_api_error(
+                StatusCode::CONFLICT,
+                "last_owner",
+                "cannot demote the channel's last owner",
+            ));
+        }
+        OperatorChannelPut::Unchanged => ("unchanged", None),
+        OperatorChannelPut::Added => ("added", None),
+        OperatorChannelPut::Updated { previous_role } => ("updated", Some(previous_role)),
+    };
+    if status != "unchanged" {
+        audit_roster_change(
+            &state,
+            &tenant,
+            AuditAction::MemberAdded,
+            &operator,
+            &pubkey_hex,
+            serde_json::json!({
+                "scope": "channel",
+                "channel_id": request.channel_id.to_string(),
+                "role": role.as_str(),
+                "previous_role": previous_role,
+                "actor": actor.to_string(),
+            }),
+        )
+        .await;
+        apply_channel_put_effects(
+            &state,
+            &tenant,
+            request.channel_id,
+            &pubkey,
+            status == "added",
+        )
+        .await;
+    }
+    let mut response = serde_json::json!({
+        "status": status,
+        "community_host": tenant.host(),
+        "channel_id": request.channel_id.to_string(),
+        "pubkey": pubkey_hex,
+        "role": role.as_str(),
+    });
+    if let Some(previous_role) = previous_role {
+        response["previous_role"] = previous_role.into();
+    }
+    Ok(Json(response))
 }
 
 /// The active, served community at `community_host`, entered into the access
@@ -468,6 +667,7 @@ pub async fn upsert_roster_member(
             colmenis_db::DbError::AccessDenied(_) => community_not_found(),
             error => internal_error(&format!("operator roster upsert: {error}")),
         })?;
+    crate::community_guest::forget_has_guests(tenant.community());
     crate::handlers::side_effects::fan_out_nip43_membership_list(&tenant, &state, write.snapshot)
         .await;
     let (status, previous_role) = match write.outcome {
@@ -573,6 +773,7 @@ pub async fn remove_roster_member(
             colmenis_db::DbError::AccessDenied(_) => community_not_found(),
             error => internal_error(&format!("operator roster removal: {error}")),
         })?;
+    crate::community_guest::forget_has_guests(tenant.community());
     let status = match write.outcome {
         RemoveResult::IsOwner => return Err(owner_role()),
         RemoveResult::Removed => "removed",

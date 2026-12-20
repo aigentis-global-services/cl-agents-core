@@ -704,6 +704,29 @@ impl Db {
         requires_nip_fi: bool,
         relay_keypair: &nostr::Keys,
     ) -> Result<relay_members::MembershipWrite<CreateCommunityWithOwnerResult>> {
+        self.create_community_with_owner_and_nip_fi_policy_as(
+            normalized_host,
+            owner_pubkey,
+            nip_fi_issuers,
+            requires_nip_fi,
+            relay_members::OwnerQuotaPolicy::Enforce,
+            relay_keypair,
+        )
+        .await
+    }
+
+    /// [`Self::create_community_with_owner_and_nip_fi_policy`] under
+    /// `owner_quota` (Colmenis addition: the operator may exempt an
+    /// organization steward key from the owner quota).
+    pub async fn create_community_with_owner_and_nip_fi_policy_as(
+        &self,
+        normalized_host: &str,
+        owner_pubkey: &str,
+        nip_fi_issuers: &[String],
+        requires_nip_fi: bool,
+        owner_quota: relay_members::OwnerQuotaPolicy,
+        relay_keypair: &nostr::Keys,
+    ) -> Result<relay_members::MembershipWrite<CreateCommunityWithOwnerResult>> {
         use relay_members::MembershipWrite;
         let owner_pubkey = owner_pubkey.to_ascii_lowercase();
         let connection = crate::observability::acquire_writer(
@@ -744,9 +767,8 @@ impl Db {
             let host: String = row.try_get("host")?;
 
             // Enforce the limit before inserting the new owner row.
-            if !relay_members::owner_quota_in_transaction(&mut tx, &owner_pubkey)
-                .await?
-                .admits()
+            if !owner_quota
+                .admits(relay_members::owner_quota_in_transaction(&mut tx, &owner_pubkey).await?)
             {
                 tx.rollback().await?;
                 return Ok(MembershipWrite::unchanged(
