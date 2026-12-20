@@ -18,15 +18,16 @@ not carried over; see NOTICE for the project's origin.
 
 - The legacy desktop and mobile clients, the upstream benchmarks and the
   upstream-only release and CI workflows.
+- The `BUZZ_*` environment variable fallback (crate `colmenis-env-compat`) and
+  the former binary names in images (`buzz-acp`, `buzz-agent`, `buzz-dev-mcp`,
+  `buzz`, `buzz-relay`, `buzz-admin`, `buzz-pair-relay`, `buzz-acceptance`) and
+  in the developer MCP's utility shim (`buzz`).
 
 ### Compatibility
 
-- `BUZZ_*` environment variables are still read, with a deprecation warning,
-  when the `COLMENIS_*` name is unset.
 - The `buzz://` scheme, the `/buzz/v1` paths, the `buzz_v1` NIP-11 key, the
   `Buzz-Credential-Provider` header, the `~/.buzz-foundation` advertisements,
   the `buzz-cli` keychain entry, the `buzz_*` PNG snapshot keywords and the
   `buzz` persona runtime key keep working.
-- Images keep the former binary names as links.
 - Nostr tag names, Redis keys, database names and other stored wire values are
   unchanged.

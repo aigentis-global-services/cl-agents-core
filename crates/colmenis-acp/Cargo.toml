@@ -16,7 +16,6 @@ name = "colmenis-acp"
 path = "src/main.rs"
 
 [dependencies]
-colmenis-env-compat = { workspace = true }
 # Internal
 colmenis-core = { workspace = true }
 colmenis-sdk = { workspace = true }

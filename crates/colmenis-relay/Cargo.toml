@@ -15,7 +15,6 @@ name = "colmenis-relay"
 path = "src/main.rs"
 
 [dependencies]
-colmenis-env-compat = { workspace = true }
 colmenis-core = { workspace = true }
 colmenis-conformance = { workspace = true }
 colmenis-db = { workspace = true }

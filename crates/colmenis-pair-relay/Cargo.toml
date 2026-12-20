@@ -16,7 +16,6 @@ name = "colmenis-pair-relay"
 path = "src/main.rs"
 
 [dependencies]
-colmenis-env-compat = { workspace = true }
 tokio            = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
 tokio-tungstenite = { workspace = true }
 serde_json       = { workspace = true }

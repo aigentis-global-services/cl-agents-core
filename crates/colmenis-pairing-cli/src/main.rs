@@ -101,7 +101,6 @@ enum CliError {
 
 #[tokio::main]
 async fn main() {
-    colmenis_env_compat::promote_legacy_env_and_warn();
     // Install ring as the process-level rustls CryptoProvider before any WSS
     // connection. The documented default relay is `wss://relay.damus.io`, and a
     // multi-package release build unifies both ring and aws-lc-rs across the

@@ -34,13 +34,9 @@ RUN apk add --no-cache bash ca-certificates curl git \
 
 COPY --from=builder --chmod=0755 /build/target/sprig/sprig /usr/local/bin/sprig
 COPY --chmod=0755 scripts/sprig-entrypoint.sh /usr/local/bin/sprig-entrypoint
-# The legacy names buzz-acp, buzz-agent, buzz-dev-mcp and buzz stay as links:
-# deployments exec them by those names until they move to the colmenis-* names.
-# TODO(rename-cleanup): drop the legacy links.
 RUN for name in \
       colmenis-acp colmenis-agent colmenis-dev-mcp rg tree colmenis \
-      git-credential-nostr git-sign-nostr agent-worker agent-launch agent-knowledge agent-mcp \
-      buzz-acp buzz-agent buzz-dev-mcp buzz; do \
+      git-credential-nostr git-sign-nostr agent-worker agent-launch agent-knowledge agent-mcp; do \
         ln -s sprig "/usr/local/bin/$name"; \
     done
 

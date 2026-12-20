@@ -9,7 +9,8 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
 
 - Renamed to Colmenis (#15): crates `buzz-*` are `colmenis-*` (the relay reports
   itself as "Colmenis Relay"), binaries, images, environment variables
-  (`COLMENIS_*`, with the old `BUZZ_*` names still read during the transition)
+  (`COLMENIS_*`; the old `BUZZ_*` names were read during the transition and
+  no longer are)
   and documentation. Nostr wire tags (`buzz-channel` and similar) and database
   names are kept so existing data and clients keep working.
 - Removed the legacy `desktop/` and `mobile/` clients; the Colmenis clients live in

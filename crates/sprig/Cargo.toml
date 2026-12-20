@@ -14,7 +14,6 @@ name = "sprig"
 path = "src/main.rs"
 
 [dependencies]
-colmenis-env-compat = { workspace = true }
 colmenis-acp = { path = "../colmenis-acp" }
 agent-boundary = { path = "../agent-boundary" }
 colmenis-agent = { path = "../colmenis-agent" }

@@ -14,9 +14,7 @@ impl Shim {
             .tempdir()?;
         set_owner_only(dir.path())?;
         let self_exe = std::env::current_exe()?;
-        // `buzz` keeps instructions written before the rename working.
-        // TODO(rename-cleanup): drop the `buzz` alias.
-        for name in ["rg", "tree", "colmenis", "buzz"] {
+        for name in ["rg", "tree", "colmenis"] {
             symlink(&self_exe, &dir.path().join(name))?;
         }
         let original = std::env::var_os("PATH").unwrap_or_default();
@@ -63,4 +61,22 @@ pub fn artifact_dir(session_root: &Path) -> PathBuf {
     let p = session_root.join("artifacts");
     let _ = std::fs::create_dir_all(&p);
     p
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// The shim offers the current utility names only; `buzz`, the CLI's name before the
+    /// Colmenis rename, is gone.
+    #[test]
+    fn the_shim_offers_only_the_current_names() {
+        let shim = Shim::install().unwrap();
+        let mut names: Vec<String> = std::fs::read_dir(shim._dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["colmenis", "rg", "tree"]);
+    }
 }

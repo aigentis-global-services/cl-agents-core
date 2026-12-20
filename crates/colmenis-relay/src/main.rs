@@ -217,7 +217,6 @@ impl PartitionAuditSchedule {
 }
 
 fn main() -> anyhow::Result<()> {
-    colmenis_env_compat::promote_legacy_env_and_warn();
     let (runtime, boot) = BootTracker::start_before_runtime(|| {
         tokio::runtime::Builder::new_multi_thread()
             .enable_all()

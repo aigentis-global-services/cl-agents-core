@@ -12,7 +12,6 @@ name = "colmenis-admin"
 path = "src/main.rs"
 
 [dependencies]
-colmenis-env-compat = { workspace = true }
 colmenis-db = { workspace = true }
 colmenis-deletion = { workspace = true }
 colmenis-core = { workspace = true }
