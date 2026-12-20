@@ -27,6 +27,12 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   never the member list; `POST /operator/channel-members/upsert`; community
   admins remove and change guests (kinds 9031/9032); `exempt_owner_quota` for
   organization steward keys (COL-311).
+- Relay: community guests read only their own public memberships;
+  `/.well-known/nostr.json` answers names only with `COLMENIS_NIP05_PUBLIC=true`;
+  `COLMENIS_REQUIRE_OPERATOR_ACTOR` makes `x-colmenis-actor` required on
+  `/operator/channel-members/remove` (COL-311).
+- Agent (ACP): the planned replacement of the relay connection before its
+  assertion expires is logged as such, not as a reconnect.
 - Agent runtime pieces (`sprig`, agent boundary, ACP):
   - a `sprig-claude` image target with Claude Code (#4);
   - an agent presents its federated identity from its grant (#5);

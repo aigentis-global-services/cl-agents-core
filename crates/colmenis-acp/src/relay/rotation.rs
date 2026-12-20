@@ -87,6 +87,9 @@ pub(super) async fn switch(
     agent_pubkey_hex: &str,
     auth_tag: Option<&nostr::Tag>,
 ) -> ReconnectOutcome {
+    // A planned replacement, not a lost connection: without this line the
+    // resubscribe below reads like an outage every half assertion lifetime.
+    info!("replacing the relay connection before its assertion expires");
     let (new_ws, buffer) = next;
     let mut old = std::mem::replace(ws, new_ws);
     state.connection_generation = state.connection_generation.saturating_add(1);
@@ -149,7 +152,7 @@ pub(super) async fn switch(
             }
         }
     }
-    debug!("relay connection replaced before its assertion expired");
+    debug!("previous relay connection drained and closed");
     outcome
 }
 

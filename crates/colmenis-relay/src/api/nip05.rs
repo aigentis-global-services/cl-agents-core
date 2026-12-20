@@ -21,6 +21,10 @@ pub struct Nip05Query {
 
 /// `GET /.well-known/nostr.json` — NIP-05 identity verification.
 /// No authentication required — public discovery endpoint.
+///
+/// Colmenis modification: answers names only with `COLMENIS_NIP05_PUBLIC=true`;
+/// otherwise every lookup gets no names, so the route confirms no member's
+/// handle to anyone (community guests and non-members included).
 pub async fn nostr_nip05(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -35,7 +39,7 @@ pub async fn nostr_nip05(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let json = match (
-        params.name,
+        params.name.filter(|_| state.config.nip05_public),
         crate::tenant::bind_community(&*state, raw_host).await,
     ) {
         (Some(n), Ok(tenant)) => {
@@ -150,5 +154,66 @@ mod tests {
             relay_url_for_tenant_host("ws://config.example", "localhost:3100"),
             "ws://localhost:3100"
         );
+    }
+
+    /// Colmenis addition: with `COLMENIS_NIP05_PUBLIC` off (the default) the
+    /// unauthenticated lookup never confirms a member's handle.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn a_handle_resolves_only_when_nip05_is_public() {
+        let host = format!("nip05-{}.example.org", uuid::Uuid::new_v4().simple());
+        let lookup = |public: bool| {
+            let host = host.clone();
+            async move {
+                let state =
+                    crate::state::tests::test_state_configured(|c| c.nip05_public = public).await;
+                let community = state
+                    .db
+                    .ensure_configured_community(&host)
+                    .await
+                    .expect("community")
+                    .id;
+                let pubkey = [7u8; 32];
+                state
+                    .db
+                    .ensure_user(community, &pubkey)
+                    .await
+                    .expect("user");
+                state
+                    .db
+                    .update_user_profile(
+                        community,
+                        &pubkey,
+                        None,
+                        None,
+                        None,
+                        Some(&format!("alice@{host}")),
+                    )
+                    .await
+                    .expect("handle");
+                let mut headers = HeaderMap::new();
+                headers.insert(
+                    axum::http::header::HOST,
+                    HeaderValue::from_str(&host).unwrap(),
+                );
+                let response = nostr_nip05(
+                    State(state),
+                    headers,
+                    Query(Nip05Query {
+                        name: Some("alice".to_string()),
+                    }),
+                )
+                .await;
+                let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+                    .await
+                    .unwrap();
+                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+            }
+        };
+        assert_eq!(
+            lookup(false).await,
+            serde_json::json!({ "names": {}, "relays": {} })
+        );
+        assert_eq!(lookup(true).await["names"]["alice"], hex::encode([7u8; 32]));
     }
 }

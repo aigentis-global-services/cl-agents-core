@@ -2824,7 +2824,7 @@ async fn resubscribe_after_reconnect(
     let channels: Vec<Uuid> = state.active_subscriptions.keys().copied().collect();
     if !channels.is_empty() {
         info!(
-            "resubscribing to {} channel(s) after reconnect",
+            "resubscribing to {} channel(s) on the new connection",
             channels.len()
         );
         for channel_id in channels {

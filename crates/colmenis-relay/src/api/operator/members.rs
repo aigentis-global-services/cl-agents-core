@@ -218,9 +218,10 @@ async fn apply_removal_effects(
 /// notice. Returns `{"status": "removed" | "not_member"}`. A repeated request
 /// for a key the relay removed re-applies the live effects, so a retry after
 /// `propagation_pending` converges. Errors carry a stable `code`:
-/// `not_operator`, `invalid_request`, `community_not_found`,
-/// `community_not_served`, `channel_not_found`, `last_owner` or
-/// `propagation_pending`.
+/// `not_operator`, `invalid_request`, `actor_required` (only with
+/// `COLMENIS_REQUIRE_OPERATOR_ACTOR=true`), `invalid_actor`,
+/// `community_not_found`, `community_not_served`, `channel_not_found`,
+/// `last_owner` or `propagation_pending`.
 pub async fn remove_channel_member(
     State(state): State<Arc<AppState>>,
     slot: AccessSlot,
@@ -228,8 +229,9 @@ pub async fn remove_channel_member(
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, Error> {
     let operator = authorize(&state, &slot, &headers, REMOVE_PATH, &body).await?;
-    // Optional here: the route predates the header (Colmenis addition).
-    let actor = colmenis_actor(&headers, false)?;
+    // Colmenis addition: optional unless COLMENIS_REQUIRE_OPERATOR_ACTOR,
+    // because the route predates the header and BuilderLab calls it without one.
+    let actor = colmenis_actor(&headers, state.config.require_operator_actor)?;
     let request: RemoveRequest = serde_json::from_slice(&body)
         .map_err(|e| invalid_request(&format!("invalid channel-member removal JSON: {e}")))?;
     let pubkey = validate_pubkey_hex(&request.pubkey)

@@ -340,6 +340,21 @@ pub struct Config {
     /// Default: `false`. Set via `COLMENIS_COMMUNITY_GUESTS=true`.
     pub community_guests: bool,
 
+    /// Colmenis addition: answer `/.well-known/nostr.json` name lookups.
+    /// The route needs no authentication, so a lookup confirms to anyone
+    /// that a handle belongs to a community member. Off, it answers every
+    /// lookup with no names.
+    ///
+    /// Default: `false`. Set via `COLMENIS_NIP05_PUBLIC=true`.
+    pub nip05_public: bool,
+
+    /// Colmenis addition: require `x-colmenis-actor` on
+    /// `/operator/channel-members/remove`. Optional until BuilderLab sends it
+    /// on every call; the other operator roster routes always require it.
+    ///
+    /// Default: `false`. Set via `COLMENIS_REQUIRE_OPERATOR_ACTOR=true`.
+    pub require_operator_actor: bool,
+
     /// Relay-owned KLIPY integration. Unset means GIF search is not advertised
     /// and its proxy routes return 404.
     pub klipy: Option<KlipyConfig>,
@@ -929,6 +944,14 @@ impl Config {
             .unwrap_or(false);
 
         let community_guests = std::env::var("COLMENIS_COMMUNITY_GUESTS")
+            .map(|v| v == "true" || v == "1")
+            .unwrap_or(false);
+
+        let nip05_public = std::env::var("COLMENIS_NIP05_PUBLIC")
+            .map(|v| v == "true" || v == "1")
+            .unwrap_or(false);
+
+        let require_operator_actor = std::env::var("COLMENIS_REQUIRE_OPERATOR_ACTOR")
             .map(|v| v == "true" || v == "1")
             .unwrap_or(false);
 
@@ -1638,6 +1661,8 @@ impl Config {
             search_indexer_workers,
             allow_nip_oa_auth,
             community_guests,
+            nip05_public,
+            require_operator_actor,
             klipy,
             media,
             media_read_mode,
@@ -2159,6 +2184,11 @@ mod tests {
         assert!(
             !config.community_guests,
             "community_guests should default to false"
+        );
+        assert!(!config.nip05_public, "nip05_public should default to false");
+        assert!(
+            !config.require_operator_actor,
+            "require_operator_actor should default to false"
         );
         assert!(
             !config.serve_git_web_gui,
