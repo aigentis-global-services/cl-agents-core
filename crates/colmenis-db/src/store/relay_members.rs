@@ -679,6 +679,27 @@ pub enum TransferResult {
     LimitReached,
 }
 
+/// Whether an ownership grant counts against the recipient's owner quota
+/// ([`max_communities_per_owner`] and [`MAX_LIFETIME_COMMUNITIES_PER_OWNER`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OwnerQuotaPolicy {
+    /// The quota applies. The default for every path.
+    #[default]
+    Enforce,
+    /// The quota does not apply (Colmenis addition). Only the deployment
+    /// operator may ask for it, for an organization steward key that owns
+    /// every community of its organization: the quota bounds host squatting
+    /// by end users, which a key the operator provisions is not.
+    Exempt,
+}
+
+impl OwnerQuotaPolicy {
+    /// Whether `quota` admits one more community under this policy.
+    pub(crate) fn admits(self, quota: OwnerQuota) -> bool {
+        self == Self::Exempt || quota.admits()
+    }
+}
+
 /// The role a transfer leaves the previous owner(s) with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PreviousOwnerRole {
@@ -859,6 +880,7 @@ pub async fn transfer_ownership(
         expected_owner_pubkey,
         PreviousOwnerRole::Member,
         None,
+        OwnerQuotaPolicy::Enforce,
         relay_keypair,
     )
     .await
@@ -868,6 +890,7 @@ pub async fn transfer_ownership(
 /// `previous_owner_role` and records `actor` (a Keycloak subject) as
 /// `updated_by` on every row it changes, and as `created_by` when the new
 /// owner was not on the roster (Colmenis addition).
+#[allow(clippy::too_many_arguments)]
 pub async fn transfer_ownership_as(
     pool: &PgPool,
     community: CommunityId,
@@ -875,6 +898,7 @@ pub async fn transfer_ownership_as(
     expected_owner_pubkey: &str,
     previous_owner_role: PreviousOwnerRole,
     actor: Option<Uuid>,
+    owner_quota: OwnerQuotaPolicy,
     relay_keypair: &nostr::Keys,
 ) -> Result<MembershipWrite<TransferResult>> {
     let pubkey = new_owner_pubkey.to_ascii_lowercase();
@@ -966,7 +990,7 @@ pub async fn transfer_ownership_as(
     // 4. Enforce the transferee's community ownership limit inside the same
     //    transaction that holds the advisory lock. This is the authoritative
     //    check — kgoose's preflight count is advisory only.
-    if !owner_quota_in_transaction(&mut tx, &pubkey).await?.admits() {
+    if !owner_quota.admits(owner_quota_in_transaction(&mut tx, &pubkey).await?) {
         tx.rollback().await?;
         return Ok(MembershipWrite::unchanged(TransferResult::LimitReached));
     }
@@ -1648,6 +1672,7 @@ impl Db {
 
     /// [`Db::transfer_ownership`] with the previous owner's role and the
     /// Keycloak actor. See [`transfer_ownership_as`].
+    #[allow(clippy::too_many_arguments)]
     #[datastore_span(name = "transfer_ownership", system = "postgresql")]
     pub async fn transfer_ownership_as(
         &self,
@@ -1656,6 +1681,7 @@ impl Db {
         expected_owner_pubkey: &str,
         previous_owner_role: PreviousOwnerRole,
         actor: Option<Uuid>,
+        owner_quota: OwnerQuotaPolicy,
         relay_keypair: &nostr::Keys,
     ) -> Result<MembershipWrite<TransferResult>> {
         transfer_ownership_as(
@@ -1665,6 +1691,7 @@ impl Db {
             expected_owner_pubkey,
             previous_owner_role,
             actor,
+            owner_quota,
             relay_keypair,
         )
         .await

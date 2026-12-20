@@ -108,6 +108,10 @@ pub async fn handle_count(
     if let Some(allowed) = token_channel_ids.as_deref() {
         accessible_channels.retain(|channel_id| allowed.contains(channel_id));
     }
+    let guest_counts_channels_only =
+        crate::community_guest::guest_global_scope(&state, conn.tenant.community(), &pubkey_bytes)
+            .await
+            .is_some();
     // Named-only channels (system, and types added later) are outside
     // `accessible_channels`; a filter that names one counts it in its own
     // scope only, as in the WS REQ handler.
@@ -327,6 +331,11 @@ pub async fn handle_count(
                 )
                 .into_owned(),
             );
+            // Colmenis addition: a community guest's count leaves global
+            // events out; a count cannot hide the ones it may not read.
+            if guest_counts_channels_only {
+                query.channel_ids_include_global = false;
+            }
             // Shared-gated visibility pushdown for the fallback query_events path.
             if needs_shared_gate_filtering {
                 query.shared_gated_reader = Some(pubkey_bytes.clone());

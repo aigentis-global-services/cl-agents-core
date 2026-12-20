@@ -23,6 +23,10 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   `/operator/communities/transfer`, the `x-colmenis-actor` header, and the
   `created_by`/`updated_by` columns on `relay_members` (migration 0112). See
   `docs/operator-community-guests.md`.
+- Relay: community guests read only their channel peers' global events and
+  never the member list; `POST /operator/channel-members/upsert`; community
+  admins remove and change guests (kinds 9031/9032); `exempt_owner_quota` for
+  organization steward keys (COL-311).
 - Agent runtime pieces (`sprig`, agent boundary, ACP):
   - a `sprig-claude` image target with Claude Code (#4);
   - an agent presents its federated identity from its grant (#5);

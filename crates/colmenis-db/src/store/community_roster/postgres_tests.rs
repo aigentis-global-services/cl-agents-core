@@ -1,7 +1,7 @@
 //! Colmenis addition: operator roster writes and community-guest reads.
 
-use super::{OperatorRosterRole, OperatorUpsert};
-use crate::relay_members::{PreviousOwnerRole, TransferResult};
+use super::{OperatorRosterRole, OperatorUpsert, RoleChange};
+use crate::relay_members::{OwnerQuotaPolicy, PreviousOwnerRole, TransferResult};
 use crate::Db;
 use colmenis_core::channel::{ChannelType, ChannelVisibility};
 use colmenis_core::CommunityId;
@@ -352,6 +352,7 @@ async fn transfer_can_keep_the_former_owner_as_admin_and_records_the_actor() {
             &f.owner.public_key().to_hex(),
             PreviousOwnerRole::Admin,
             Some(actor),
+            OwnerQuotaPolicy::Enforce,
             &f.relay,
         )
         .await
@@ -391,4 +392,214 @@ async fn transfer_still_demotes_the_former_owner_to_member_by_default() {
     assert!(matches!(write.outcome, TransferResult::Transferred { .. }));
     let former = f.row(&f.owner).await.expect("former owner row");
     assert_eq!((former.0.as_str(), former.2), ("member", None));
+}
+
+/// Make `owner` the owner of `count` other communities.
+async fn own_communities(f: &Fixture, owner: &Keys, count: usize) {
+    for _ in 0..count {
+        let community = Uuid::new_v4();
+        sqlx::query("INSERT INTO communities(id, host) VALUES ($1, $2)")
+            .bind(community)
+            .bind(format!("owned-{}.example", community.simple()))
+            .execute(&f.pool)
+            .await
+            .expect("insert community");
+        sqlx::query(
+            "INSERT INTO relay_members (community_id, pubkey, role) VALUES ($1, $2, 'owner')",
+        )
+        .bind(community)
+        .bind(owner.public_key().to_hex())
+        .execute(&f.pool)
+        .await
+        .expect("insert owner row");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn an_exempt_transfer_ignores_the_owner_quota_and_the_default_keeps_it() {
+    let f = Fixture::new().await;
+    let steward = Keys::generate();
+    own_communities(
+        &f,
+        &steward,
+        crate::relay_members::MAX_LIFETIME_COMMUNITIES_PER_OWNER as usize,
+    )
+    .await;
+    let transfer = |policy| {
+        let db = f.db.clone();
+        let steward = steward.public_key().to_hex();
+        let owner = f.owner.public_key().to_hex();
+        let relay = f.relay.clone();
+        let community = f.community;
+        async move {
+            db.transfer_ownership_as(
+                community,
+                &steward,
+                &owner,
+                PreviousOwnerRole::Admin,
+                None,
+                policy,
+                &relay,
+            )
+            .await
+            .expect("transfer")
+            .outcome
+        }
+    };
+
+    assert_eq!(
+        transfer(OwnerQuotaPolicy::Enforce).await,
+        TransferResult::LimitReached
+    );
+    assert!(matches!(
+        transfer(OwnerQuotaPolicy::Exempt).await,
+        TransferResult::Transferred { .. }
+    ));
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn an_exempt_create_ignores_the_owner_quota_and_the_default_keeps_it() {
+    let f = Fixture::new().await;
+    let steward = Keys::generate();
+    own_communities(
+        &f,
+        &steward,
+        crate::relay_members::MAX_LIFETIME_COMMUNITIES_PER_OWNER as usize,
+    )
+    .await;
+    let create = |policy| {
+        let db = f.db.clone();
+        let steward = steward.public_key().to_hex();
+        let relay = f.relay.clone();
+        async move {
+            db.create_community_with_owner_and_nip_fi_policy_as(
+                &format!("steward-{}.example", Uuid::new_v4().simple()),
+                &steward,
+                &[],
+                false,
+                policy,
+                &relay,
+            )
+            .await
+            .expect("create")
+            .outcome
+        }
+    };
+
+    assert!(matches!(
+        create(OwnerQuotaPolicy::Enforce).await,
+        crate::CreateCommunityWithOwnerResult::LimitReached
+    ));
+    assert!(matches!(
+        create(OwnerQuotaPolicy::Exempt).await,
+        crate::CreateCommunityWithOwnerResult::Created(_)
+    ));
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn a_community_guest_peers_are_the_members_of_its_channels() {
+    let f = Fixture::new().await;
+    let guest = Keys::generate();
+    let peer = Keys::generate();
+    let stranger = Keys::generate();
+    let _ = f
+        .upsert(&guest, OperatorRosterRole::Guest, Uuid::new_v4())
+        .await;
+    let shared = f.open_channel("shared").await;
+    let other = f.open_channel("other").await;
+    f.join(shared, &guest).await;
+    f.join(shared, &peer).await;
+    f.join(other, &stranger).await;
+    // A removed membership shares nothing.
+    let gone = Keys::generate();
+    f.join(shared, &gone).await;
+    sqlx::query(
+        "UPDATE channel_members SET removed_at = now() \
+         WHERE community_id = $1 AND channel_id = $2 AND pubkey = $3",
+    )
+    .bind(f.community.as_uuid())
+    .bind(shared)
+    .bind(gone.public_key().to_bytes().as_slice())
+    .execute(&f.pool)
+    .await
+    .expect("remove");
+
+    let mut peers =
+        f.db.community_guest_peers(f.community, &guest.public_key().to_bytes())
+            .await
+            .expect("peers");
+    peers.sort();
+    let mut expected = vec![
+        guest.public_key().to_bytes().to_vec(),
+        peer.public_key().to_bytes().to_vec(),
+        // The channel creator is its owner member.
+        f.owner.public_key().to_bytes().to_vec(),
+    ];
+    expected.sort();
+    assert_eq!(peers, expected);
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn a_role_change_applies_only_from_the_allowed_roles() {
+    let f = Fixture::new().await;
+    let member = Keys::generate();
+    let admin = Keys::generate();
+    let _ = f
+        .upsert(&member, OperatorRosterRole::Member, Uuid::new_v4())
+        .await;
+    let _ = f
+        .upsert(&admin, OperatorRosterRole::Admin, Uuid::new_v4())
+        .await;
+    let change = |keys: &Keys, role: &'static str, from: &'static [&'static str]| {
+        let db = f.db.clone();
+        let pubkey = keys.public_key().to_hex();
+        let relay = f.relay.clone();
+        let community = f.community;
+        async move {
+            db.update_relay_member_role_from(community, &pubkey, role, from, &relay)
+                .await
+                .expect("role change")
+                .outcome
+        }
+    };
+    const ADMIN_MAY_CHANGE: &[&str] = &["member", "guest"];
+
+    assert_eq!(
+        change(&member, "guest", ADMIN_MAY_CHANGE).await,
+        RoleChange::Updated {
+            previous_role: "member".into()
+        }
+    );
+    let row = f.row(&member).await.expect("row");
+    assert_eq!((row.0.as_str(), row.2, row.3), ("guest", None, false));
+    assert_eq!(
+        change(&member, "member", ADMIN_MAY_CHANGE).await,
+        RoleChange::Updated {
+            previous_role: "guest".into()
+        }
+    );
+    assert_eq!(
+        change(&member, "member", ADMIN_MAY_CHANGE).await,
+        RoleChange::Unchanged
+    );
+    assert_eq!(
+        change(&admin, "guest", ADMIN_MAY_CHANGE).await,
+        RoleChange::NotAllowed {
+            current_role: "admin".into()
+        }
+    );
+    assert_eq!(
+        change(&f.owner, "guest", &["admin", "member", "guest"]).await,
+        RoleChange::NotAllowed {
+            current_role: "owner".into()
+        }
+    );
+    assert_eq!(
+        change(&Keys::generate(), "guest", ADMIN_MAY_CHANGE).await,
+        RoleChange::NotFound
+    );
 }

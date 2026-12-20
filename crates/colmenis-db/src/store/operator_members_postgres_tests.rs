@@ -1,6 +1,6 @@
 //! Colmenis addition: operator member activity and operator channel removal.
 
-use super::{MemberActivity, OperatorChannelRemoval};
+use super::{MemberActivity, OperatorChannelPut, OperatorChannelRemoval};
 use crate::{Db, DbError};
 use colmenis_core::channel::{ChannelType, ChannelVisibility, MemberRole};
 use colmenis_core::CommunityId;
@@ -312,6 +312,122 @@ async fn operator_removal_kicks_members_but_keeps_the_last_owner() {
         .await
         .expect("delete channel");
     let result = remove(&co_owner).await;
+    assert!(
+        matches!(result, Err(DbError::ChannelNotFound(_))),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn operator_put_adds_private_channel_members_idempotently() {
+    let fx = Fixture::new().await;
+    let relay = Keys::generate();
+    let relay_key = relay.public_key().to_bytes().to_vec();
+    let (community, _) = fx.community().await;
+    let channel = fx
+        .db
+        .create_channel(
+            community,
+            "private",
+            ChannelType::Stream,
+            ChannelVisibility::Private,
+            None,
+            &fx.owner.public_key().to_bytes(),
+            None,
+        )
+        .await
+        .expect("create private channel")
+        .id;
+    let guest = Keys::generate();
+    let guest_key = guest.public_key().to_bytes().to_vec();
+    let put = |pubkey: Vec<u8>, role: MemberRole| {
+        let relay_key = relay_key.clone();
+        let db = fx.db.clone();
+        async move {
+            db.put_channel_member_as_operator(community, channel, &pubkey, role, &relay_key)
+                .await
+        }
+    };
+
+    // The relay key is no channel member, yet the operator adds to a
+    // private channel.
+    assert_eq!(
+        put(guest_key.clone(), MemberRole::Member)
+            .await
+            .expect("add"),
+        OperatorChannelPut::Added
+    );
+    assert!(fx
+        .db
+        .is_member(community, channel, &guest_key)
+        .await
+        .expect("is member"));
+    assert_eq!(
+        put(guest_key.clone(), MemberRole::Member)
+            .await
+            .expect("again"),
+        OperatorChannelPut::Unchanged
+    );
+    assert_eq!(
+        put(guest_key.clone(), MemberRole::Guest)
+            .await
+            .expect("role"),
+        OperatorChannelPut::Updated {
+            previous_role: "member".into()
+        }
+    );
+    // A removed membership comes back.
+    fx.db
+        .remove_channel_member_as_operator(community, channel, &guest_key, &relay_key)
+        .await
+        .expect("remove");
+    assert_eq!(
+        put(guest_key.clone(), MemberRole::Member)
+            .await
+            .expect("re-add"),
+        OperatorChannelPut::Added
+    );
+
+    // The last owner keeps its role; the operator never grants owner.
+    assert_eq!(
+        put(
+            fx.owner.public_key().to_bytes().to_vec(),
+            MemberRole::Member
+        )
+        .await
+        .expect("demote owner"),
+        OperatorChannelPut::LastOwner
+    );
+    let result = put(guest_key.clone(), MemberRole::Owner).await;
+    assert!(matches!(result, Err(DbError::InvalidData(_))), "{result:?}");
+
+    // Archived channels take no new members; unknown channels are refused.
+    sqlx::query("UPDATE channels SET archived_at = now() WHERE community_id = $1 AND id = $2")
+        .bind(community.as_uuid())
+        .bind(channel)
+        .execute(&fx.pool)
+        .await
+        .expect("archive");
+    let result = put(
+        Keys::generate().public_key().to_bytes().to_vec(),
+        MemberRole::Member,
+    )
+    .await;
+    assert!(
+        matches!(result, Err(DbError::AccessDenied(_))),
+        "{result:?}"
+    );
+    let result = fx
+        .db
+        .put_channel_member_as_operator(
+            community,
+            Uuid::new_v4(),
+            &guest_key,
+            MemberRole::Member,
+            &relay_key,
+        )
+        .await;
     assert!(
         matches!(result, Err(DbError::ChannelNotFound(_))),
         "{result:?}"

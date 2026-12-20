@@ -10,7 +10,8 @@ mod members;
 pub use community_policy::{community_nip_fi_policy_status, set_community_nip_fi_policy};
 pub use invites::mint_community_invite;
 pub use members::{
-    member_activity, remove_channel_member, remove_roster_member, upsert_roster_member,
+    member_activity, remove_channel_member, remove_roster_member, upsert_channel_member,
+    upsert_roster_member,
 };
 
 use crate::access::{AccessSlot, AuthMethod, AuthResult};
@@ -71,6 +72,10 @@ struct TransferCommunityRequest {
     /// Colmenis addition: `member` (default) or `admin`.
     #[serde(default)]
     previous_owner_role: Option<String>,
+    /// Colmenis addition: `true` exempts the new owner from the owner quota
+    /// (an organization steward key). Default `false`.
+    #[serde(default)]
+    exempt_owner_quota: Option<Value>,
 }
 
 #[derive(Debug, Serialize)]
@@ -83,6 +88,20 @@ struct TransferCommunityResponse {
 }
 
 const OPERATOR_REPLAY_SCOPE: &str = "operator-management";
+
+/// The owner-quota policy an operator request asks for with
+/// `exempt_owner_quota` (Colmenis addition): absent or `false` enforces the
+/// quota, `true` exempts an organization steward key from it.
+pub(crate) fn owner_quota_policy(
+    value: Option<&Value>,
+) -> Result<colmenis_db::relay_members::OwnerQuotaPolicy, &'static str> {
+    use colmenis_db::relay_members::OwnerQuotaPolicy;
+    match value {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(OwnerQuotaPolicy::Enforce),
+        Some(Value::Bool(true)) => Ok(OwnerQuotaPolicy::Exempt),
+        Some(_) => Err("invalid exempt_owner_quota: expected a boolean"),
+    }
+}
 
 #[derive(Debug, Deserialize)]
 struct ListenerPubkeysRequest {
@@ -914,6 +933,8 @@ pub async fn transfer_community(
         }
     };
     let actor = members::colmenis_actor(&headers, false)?;
+    let owner_quota = owner_quota_policy(request.exempt_owner_quota.as_ref())
+        .map_err(|message| api_error(StatusCode::BAD_REQUEST, message))?;
 
     let community = CommunityId::from_uuid(community_uuid);
 
@@ -925,6 +946,7 @@ pub async fn transfer_community(
             &expected_owner_pubkey,
             previous_owner_role,
             actor,
+            owner_quota,
             &state.relay_keypair,
         )
         .await
@@ -1285,6 +1307,7 @@ pub async fn no_store_policy_response(
 
 #[cfg(test)]
 mod postgres_tests {
+    mod channel_roster_postgres_tests;
     mod creation_policy_postgres_tests;
     mod initial_policy_postgres_tests;
     mod invite_postgres_tests;

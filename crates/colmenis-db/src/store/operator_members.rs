@@ -81,6 +81,22 @@ pub enum OperatorChannelRemoval {
     LastOwner,
 }
 
+/// Outcome of [`Db::put_channel_member_as_operator`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OperatorChannelPut {
+    /// The key had no active membership and now has one.
+    Added,
+    /// The key's active role changed from `previous_role`.
+    Updated {
+        /// The role it held before.
+        previous_role: String,
+    },
+    /// The key already held the role; nothing changed.
+    Unchanged,
+    /// The key is the channel's only owner; nothing changed.
+    LastOwner,
+}
+
 const MEMBER_CHANNELS_SQL: &str = r#"
 WITH keys AS (
     SELECT DISTINCT unnest($1::bytea[]) AS pubkey
@@ -314,7 +330,145 @@ pub async fn remove_channel_member_as_operator(
     Ok(OperatorChannelRemoval::Removed)
 }
 
+/// See [`Db::put_channel_member_as_operator`].
+pub async fn put_channel_member_as_operator(
+    pool: &PgPool,
+    community_id: CommunityId,
+    channel_id: Uuid,
+    pubkey: &[u8],
+    role: colmenis_core::channel::MemberRole,
+    invited_by: &[u8],
+) -> Result<OperatorChannelPut> {
+    use colmenis_core::channel::MemberRole;
+    if !matches!(
+        role,
+        MemberRole::Admin | MemberRole::Member | MemberRole::Guest
+    ) {
+        return Err(DbError::InvalidData(format!(
+            "operator channel role must be admin, member or guest, got {role}"
+        )));
+    }
+    if pubkey.len() != 32 {
+        return Err(DbError::InvalidData(format!(
+            "pubkey must be 32 bytes, got {}",
+            pubkey.len()
+        )));
+    }
+    let mut tx = crate::begin_community_write_transaction(
+        pool,
+        community_id,
+        crate::observability::WriterOperation::EventWrite,
+    )
+    .await?;
+    // First statement: serialize with every other membership writer on this
+    // channel, as the member-put and kick paths do.
+    crate::channel_members::acquire_channel_membership_lock(tx.conn(), community_id, channel_id)
+        .await?;
+
+    let channel = sqlx::query(
+        "SELECT channel_type::text AS channel_type, archived_at FROM channels \
+         WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL",
+    )
+    .bind(community_id.as_uuid())
+    .bind(channel_id)
+    .fetch_optional(tx.conn())
+    .await?
+    .ok_or(DbError::ChannelNotFound(channel_id))?;
+    let channel_type: String = channel.try_get("channel_type")?;
+    if channel_type == "dm" {
+        return Err(DbError::AccessDenied(
+            "direct message membership is fixed".to_string(),
+        ));
+    }
+    let archived: Option<DateTime<Utc>> = channel.try_get("archived_at")?;
+
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT role::text FROM channel_members \
+         WHERE community_id = $1 AND channel_id = $2 AND pubkey = $3 AND removed_at IS NULL",
+    )
+    .bind(community_id.as_uuid())
+    .bind(channel_id)
+    .bind(pubkey)
+    .fetch_optional(tx.conn())
+    .await?;
+    let outcome = match current.as_deref() {
+        Some(current) if current == role.as_str() => return Ok(OperatorChannelPut::Unchanged),
+        Some("owner") => {
+            let owners: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM channel_members \
+                 WHERE community_id = $1 AND channel_id = $2 AND role = 'owner' \
+                   AND removed_at IS NULL",
+            )
+            .bind(community_id.as_uuid())
+            .bind(channel_id)
+            .fetch_one(tx.conn())
+            .await?;
+            if owners <= 1 {
+                return Ok(OperatorChannelPut::LastOwner);
+            }
+            OperatorChannelPut::Updated {
+                previous_role: "owner".to_string(),
+            }
+        }
+        Some(previous) => OperatorChannelPut::Updated {
+            previous_role: previous.to_string(),
+        },
+        None if archived.is_some() => {
+            return Err(DbError::AccessDenied("channel is archived".to_string()));
+        }
+        None => OperatorChannelPut::Added,
+    };
+    // Same upsert as the member-put path: a removed row comes back active.
+    sqlx::query(
+        "INSERT INTO channel_members (community_id, channel_id, pubkey, role, invited_by) \
+         VALUES ($1, $2, $3, $4::member_role, $5) \
+         ON CONFLICT (community_id, channel_id, pubkey) DO UPDATE SET \
+             sync_modified_at = CASE WHEN channel_members.removed_at IS NOT NULL \
+                 THEN clock_timestamp() ELSE channel_members.sync_modified_at END, \
+             removed_at = NULL, \
+             removed_by = NULL, \
+             role = EXCLUDED.role",
+    )
+    .bind(community_id.as_uuid())
+    .bind(channel_id)
+    .bind(pubkey)
+    .bind(role.as_str())
+    .bind(invited_by)
+    .execute(tx.conn())
+    .await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
 impl Db {
+    /// Add `pubkey` to a channel with `role` (admin, member or guest), or
+    /// change its role, on the deployment operator's authority: no actor role
+    /// check and any visibility, but never a DM, never a new member of an
+    /// archived channel, and never the demotion of the channel's last owner.
+    /// `invited_by` (the relay key) is recorded on a new row.
+    ///
+    /// Returns `Err(DbError::ChannelNotFound)` when the channel does not
+    /// exist or is deleted.
+    #[datastore_span(name = "put_channel_member_as_operator", system = "postgresql")]
+    pub async fn put_channel_member_as_operator(
+        &self,
+        community_id: CommunityId,
+        channel_id: Uuid,
+        pubkey: &[u8],
+        role: colmenis_core::channel::MemberRole,
+        invited_by: &[u8],
+    ) -> Result<OperatorChannelPut> {
+        put_channel_member_as_operator(
+            &self.pool,
+            community_id,
+            channel_id,
+            pubkey,
+            role,
+            invited_by,
+        )
+        .await
+    }
+
     /// Activity of each key in `pubkeys`, one entry per key in input order:
     /// its active channel memberships across active communities (at most
     /// `max_channels`, most recent message first), its message counts, its
