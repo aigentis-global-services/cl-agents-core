@@ -61,6 +61,7 @@ pub(super) async fn query(
     viewer: &nostr::PublicKey,
     request_id: [u8; 32],
     filters: &[Value],
+    viewer_is_guest: bool,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let public = filters.iter().any(|f| f.get("membership_public").is_some());
     if public
@@ -131,6 +132,14 @@ pub(super) async fn query(
     } else {
         *viewer
     };
+    // Colmenis addition: another key's public memberships would tell a
+    // community guest who is in the community and which open channels exist.
+    if viewer_is_guest && subject != *viewer {
+        return Err(api_error(
+            StatusCode::FORBIDDEN,
+            "community guests may read only their own public memberships",
+        ));
+    }
     let types = types(filters, &subject, public)
         .map_err(|reason| api_error(StatusCode::BAD_REQUEST, reason))?;
     let snapshot = tokio::time::timeout(std::time::Duration::from_secs(10), async {

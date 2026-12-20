@@ -601,3 +601,65 @@ async fn public_memberships_share_requester_quota_across_subjects_and_fail_close
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(error.get("event").is_none());
 }
+
+/// Colmenis addition: a community guest may not use `membership_public` to
+/// learn which keys are in the community or which open channels they hold;
+/// it may ask only about itself. `/query` passes whether the reader is a
+/// community guest (`community_guest::guest_global_scope`).
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn a_community_guest_reads_only_its_own_public_memberships() {
+    let (state, host, community, guest) = setup().await;
+    let member = Keys::generate();
+    state
+        .db
+        .create_channel(
+            community,
+            "public",
+            colmenis_db::channel::ChannelType::Stream,
+            colmenis_db::channel::ChannelVisibility::Open,
+            None,
+            &member.public_key().to_bytes(),
+            None,
+        )
+        .await
+        .unwrap();
+    let mut enabled = (*state).clone();
+    Arc::make_mut(&mut enabled.config).membership_public_enabled = true;
+    let state = Arc::new(enabled);
+    let tenant = TenantContext::resolved(community, host);
+    let body = |subject: &Keys| json!([{"kinds":[39009],"#p":[subject.public_key().to_hex()],"#t":["stream"],"membership_public":1}]);
+    let ask = |viewer: Keys, subject: Keys, guest: bool| {
+        let (state, tenant, filters) = (state.clone(), tenant.clone(), body(&subject));
+        async move {
+            let request_id = *nostr::EventId::all_zeros().as_bytes();
+            let mut request_id = request_id;
+            request_id[0] = 1;
+            match query(
+                &state,
+                &tenant,
+                &viewer.public_key(),
+                request_id,
+                filters.as_array().unwrap(),
+                guest,
+            )
+            .await
+            {
+                Ok(json) => (StatusCode::OK, json.0),
+                Err((status, json)) => (status, json.0),
+            }
+        }
+    };
+
+    let (status, error) = ask(guest.clone(), member.clone(), true).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{error}");
+    assert_eq!(
+        error,
+        json!({"error":"community guests may read only their own public memberships"})
+    );
+    let (status, response) = ask(guest.clone(), guest.clone(), true).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    // Anyone else still reads another key's public memberships.
+    let (status, response) = ask(guest.clone(), member.clone(), false).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+}

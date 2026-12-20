@@ -289,6 +289,43 @@ mod postgres_tests {
         .await;
     }
 
+    /// `COLMENIS_REQUIRE_OPERATOR_ACTOR=true` makes the actor required on
+    /// channel-member removal; off (the default) it stays optional.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn channel_removal_requires_the_actor_only_when_configured() {
+        let operator = Keys::generate();
+        for required in [false, true] {
+            let Some(state) = operator_test_state_configured(
+                std::slice::from_ref(&operator),
+                None,
+                "redis://127.0.0.1:1",
+                |config| {
+                    config.community_guests = true;
+                    config.require_operator_actor = required;
+                },
+            )
+            .await
+            else {
+                return;
+            };
+            let owner = Keys::generate();
+            let (community, host) = community(&state, &operator, &owner).await;
+            let channel = private_channel(&state, community, &owner).await;
+            let member = Keys::generate();
+            let remove = || body(&host, channel, &member);
+            let response = post_as(&state, &operator, REMOVE, remove(), &[]).await;
+            if required {
+                error(response, StatusCode::BAD_REQUEST, "actor_required").await;
+            } else {
+                assert_eq!(ok(response).await["status"], "not_member");
+            }
+            let with_actor =
+                ok(post(&state, &operator, REMOVE, remove(), Uuid::new_v4()).await).await;
+            assert_eq!(with_actor["status"], "not_member", "{with_actor}");
+        }
+    }
+
     #[tokio::test]
     #[ignore = "requires Postgres"]
     async fn an_exempt_transfer_gives_a_steward_key_more_communities_than_the_owner_quota() {

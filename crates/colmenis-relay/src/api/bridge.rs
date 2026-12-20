@@ -1767,6 +1767,7 @@ async fn query_member_events(
             &pubkey,
             caller.event_id_bytes,
             &raw_filters,
+            guest_scope.is_some(),
         )
         .await;
     }

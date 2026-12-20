@@ -37,6 +37,8 @@ community role is always called "community guest" (`is_community_guest`,
 | Admit its agents through owner delegation (NIP-OA, agent assertion `nostr_owner_pubkey`) | Refused: its agents need their own roster row | Allowed |
 | Read the member list (NIP-43 kind:13534) and member added/removed announcements (kind:8000/8001) | Never | Allowed |
 | Read other community-global events (profiles kind:0 and the like) | Only those written by itself or by a *peer* (a key that shares at least one active channel with it), and relay-signed ones whose `p`/`d` subjects are all peers. Counts (COUNT, `/count`) leave global events out | All |
+| Another key's public memberships (`/query` with `membership_public`, when `COLMENIS_MEMBERSHIP_PUBLIC_ENABLED=true`) | Refused (`403`): only its own | Allowed |
+| Resolve a handle through `/.well-known/nostr.json` | Like anyone: no names unless `COLMENIS_NIP05_PUBLIC=true` (see below) | Same |
 | Be removed (kind:9031) or have its role changed (kind:9032) | By the owner or a community admin | Admins only by the owner |
 
 The relay always enforces the role on a row that holds it. The
@@ -47,6 +49,13 @@ A guest's peer set is read per request and reused for up to 10 seconds; a
 channel change for the guest itself clears it on the pod that made it. A
 community with no guests at all skips the check (its "no guests" answer is
 reused for up to 5 seconds), so communities without guests pay nothing.
+
+### NIP-05 lookups
+
+`/.well-known/nostr.json` needs no authentication, so a lookup would confirm
+to anyone that a handle belongs to a member. The relay answers names only with
+`COLMENIS_NIP05_PUBLIC=true` (default `false`); otherwise every lookup returns
+`{"names": {}, "relays": {}}`. The relay does not advertise NIP-05 in NIP-11.
 
 ### Managing guests from the app
 
@@ -71,7 +80,9 @@ The Keycloak subject (a UUID) of the person or service account the caller acts
 for. Exactly one value. Required on `/operator/members/upsert`,
 `/operator/members/remove` and `/operator/channel-members/upsert`
 (`400 actor_required`, `400 invalid_actor`); optional on
-`/operator/channel-members/remove` and `/operator/communities/transfer`. The relay stores it in
+`/operator/communities/transfer`, and on `/operator/channel-members/remove`
+unless `COLMENIS_REQUIRE_OPERATOR_ACTOR=true` (default `false`, to turn on once
+BuilderLab sends the header on every removal). The relay stores it in
 `relay_members.created_by`/`updated_by` and in the community audit chain
 (`audit_log.detail.actor`); `audit_log.actor_pubkey` is the operator key that
 signed the request. A request body never sets it.
@@ -139,9 +150,10 @@ the channel's only owner).
 
 Unchanged body and behaviour (an operator kick: membership removed, the key's
 subscriptions to that channel evicted, its workflows there disabled). It now
-reads `x-colmenis-actor` when present (optional, since BuilderLab already
-calls the route without it) and records the removal in the community audit
-chain.
+reads `x-colmenis-actor` when present and records the removal in the
+community audit chain. The header is optional, since BuilderLab already calls
+the route without it, unless `COLMENIS_REQUIRE_OPERATOR_ACTOR=true`
+(`400 actor_required`).
 
 ### `POST /operator/communities/transfer` (extended)
 
