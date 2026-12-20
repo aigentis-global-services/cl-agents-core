@@ -1,0 +1,18 @@
+{{- include "colmenis.validate" . -}}
+{{- if and .Values.podDisruptionBudget.enabled (gt (include "colmenis.minimumReplicas" . | int) 1) -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "colmenis.fullname" . }}
+  labels:
+    {{- include "colmenis.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "colmenis.relaySelectorLabels" . | nindent 6 }}
+  {{- if .Values.podDisruptionBudget.minAvailable }}
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  {{- else if .Values.podDisruptionBudget.maxUnavailable }}
+  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
+  {{- end }}
+{{- end }}

@@ -2,7 +2,7 @@
 //! `docs/local-credential-provider.md`; nobody is there to approve sensitive
 //! kinds, so they are signed and logged like the rest.
 
-use buzz_cli::desktop_provider::provider_relay_url;
+use colmenis_cli::desktop_provider::provider_relay_url;
 use nostr::UnsignedEvent;
 use url::Url;
 
@@ -58,7 +58,8 @@ fn bound(event: &UnsignedEvent, relay: &str) -> Option<bool> {
         }
         24242 => {
             matches!(text("t"), Some("upload" | "get"))
-                && text("server") == Some(buzz_core::tenant::relay_url_authority(relay).as_str())
+                && text("server")
+                    == Some(colmenis_core::tenant::relay_url_authority(relay).as_str())
                 && text("expiration")
                     .and_then(|at| at.parse::<u64>().ok())
                     .is_some_and(|at| at <= event.created_at.as_secs() + FRESH_SECS)

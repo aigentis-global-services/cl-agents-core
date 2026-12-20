@@ -1,6 +1,6 @@
 # Invite preview media
 
-A 16-second silent Buzz animation and wordmark-only PNG fallback, with a browser tool for reviewing motion and choosing poster frames. The animation uses the onboarding wordmark and fuzzy shader, pale-blue/lime bees, diagonal paired flights and a solo loop-de-loop.
+A 16-second silent Colmenis animation and wordmark-only PNG fallback, with a browser tool for reviewing motion and choosing poster frames. The animation uses the onboarding wordmark and fuzzy shader, pale-blue/lime bees, diagonal paired flights and a solo loop-de-loop.
 
 ## Preview
 
@@ -14,9 +14,9 @@ Open http://127.0.0.1:4319. Scrub or choose a suggested frame, then select **Use
 
 ## Media
 
-- `buzz-invite-loop.mp4`: 960 × 540, 30 fps, H.264/yuv420p, fast-start, no audio.
-- `buzz-invite-poster.png`: 960 × 540, wordmark only.
-- `buzz-wordmark.png` and `wordmark.frag`: onboarding artwork and 400 ms grain/displacement shader, from the Buzz desktop onboarding implementation; bee silhouette matches the mobile welcome artwork.
+- `colmenis-invite-loop.mp4`: 960 × 540, 30 fps, H.264/yuv420p, fast-start, no audio.
+- `colmenis-invite-poster.png`: 960 × 540, wordmark only.
+- `colmenis-wordmark.png` and `wordmark.frag`: onboarding artwork and 400 ms grain/displacement shader, from the Colmenis desktop onboarding implementation; bee silhouette matches the mobile welcome artwork.
 - Background: `#D7D72E`; bees: `#D7E7F5` and `#DBFA52`.
 
 ## Verify or regenerate
@@ -35,8 +35,8 @@ Verification starts an isolated localhost server and checks poster selection, PN
 ## Production invite previews
 
 The production web build includes the approved MP4 and wordmark-only poster at
-`/assets/invite-preview/buzz-invite-loop-v1.mp4` and
-`/assets/invite-preview/buzz-invite-poster-v1.png`. The relay adds Open Graph
+`/assets/invite-preview/colmenis-invite-loop-v1.mp4` and
+`/assets/invite-preview/colmenis-invite-poster-v1.png`. The relay adds Open Graph
 metadata to the initial HTML for `/invite/<code>` only. Previews are generic and
 do not validate or redeem the invite.
 
@@ -54,7 +54,7 @@ requests. Share a fresh invite link in Messages to test actual playback; receivi
 apps decide whether to play video or use the poster, and may cache previews.
 
 When replacing approved media, bump the versioned filenames in both
-`web/vite.config.ts` and `crates/buzz-relay/src/invite_preview.rs` to avoid stale
+`web/vite.config.ts` and `crates/colmenis-relay/src/invite_preview.rs` to avoid stale
 cached media.
 
 The receiving app chooses playback behavior. The 16-second duration is an animation choice, not an asserted platform limit.

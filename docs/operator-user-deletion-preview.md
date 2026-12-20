@@ -54,8 +54,8 @@ To spot-check a storage version, configure the AWS CLI for the same bucket, cred
 ```bash
 version=$(jq -cn 'first(inputs | select(.stage == "purge_media" and .version != null) | .version)' "$OUT/preview.ndjson")
 if [[ -n "$version" ]]; then
-  aws --endpoint-url "$BUZZ_S3_ENDPOINT" s3api list-object-versions \
-    --bucket "$BUZZ_S3_BUCKET" --prefix "$(jq -r '.key' <<< "$version")" --output json |
+  aws --endpoint-url "$COLMENIS_S3_ENDPOINT" s3api list-object-versions \
+    --bucket "$COLMENIS_S3_BUCKET" --prefix "$(jq -r '.key' <<< "$version")" --output json |
     jq -e --argjson v "$version" '
       (if $v.kind == "delete_marker" then .DeleteMarkers else .Versions end) |
       any(.[]?; .Key == $v.key and .VersionId == $v.version_id and

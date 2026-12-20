@@ -1,9 +1,9 @@
 # Database: target architecture and schema-change rules
 
-This document states where the Buzz PostgreSQL database is going and the rules
+This document states where the Colmenis PostgreSQL database is going and the rules
 every schema or data change must follow on the way there. Read it before
 changing anything under `migrations/`, `schema/`,
-`scripts/reconcile-schema-after-pgschema.sql`, or a `buzz-db` query whose
+`scripts/reconcile-schema-after-pgschema.sql`, or a `colmenis-db` query whose
 behavior depends on schema shape.
 
 The key words **MUST**, **MUST NOT**, **SHOULD**, and **MAY** are to be
@@ -16,7 +16,7 @@ PostgreSQL stores data. The application owns behavior.
 | Concern | Today | Target |
 |---|---|---|
 | Schema source of truth | Two parallel sources: ordered sqlx migrations in `migrations/` and the desired-state manifest in `schema/` | The declarative desired state in `schema/tables/public/` is the source of truth. Deployments that apply schema out of band plan each change from it, with the tool of their choice. `migrations/` stays, because auto-migration stays supported (next row). Each app owns its own migrations and declarative schema: the relay's copies of the push gateway's tables are debt to remove (Rule 4). |
-| Who applies DDL | Startup migrations when `BUZZ_AUTO_MIGRATE` is on (binary default off, Helm chart default on), `buzz-admin migrate`, the push gateway's pre-upgrade Helm Job, and partition creation at relay startup and on a schedule | Both modes stay supported. Deployments at scale, including Block's hosted deployment, apply schema changes out of band through a reviewed workflow before deploying, and their serving relay runs no DDL. Smaller and self-hosted deployments MAY keep auto-migration on. Still open: how the two modes share one schema source, how auto-migration orders a release whose expand, backfill, and contract steps arrive in one upgrade, and how an operator recovers after a contract migration fails at boot (Rule 5). Monthly partition creation is planned to move out of the relay. Changes to partitioned tables (`events`, `delivery_log`) are outside the out-of-band envelope (Rule 6): attaching a partition to a live parent and building an index on a partitioned parent need their own reviewed procedure. |
+| Who applies DDL | Startup migrations when `COLMENIS_AUTO_MIGRATE` is on (binary default off, Helm chart default on), `colmenis-admin migrate`, the push gateway's pre-upgrade Helm Job, and partition creation at relay startup and on a schedule | Both modes stay supported. Deployments at scale, including Block's hosted deployment, apply schema changes out of band through a reviewed workflow before deploying, and their serving relay runs no DDL. Smaller and self-hosted deployments MAY keep auto-migration on. Still open: how the two modes share one schema source, how auto-migration orders a release whose expand, backfill, and contract steps arrive in one upgrade, and how an operator recovers after a contract migration fails at boot (Rule 5). Monthly partition creation is planned to move out of the relay. Changes to partitioned tables (`events`, `delivery_log`) are outside the out-of-band envelope (Rule 6): attaching a partition to a live parent and building an index on a partitioned parent need their own reviewed procedure. |
 | Integrity between tables | None in the database (migrations `0102`-`0104` dropped the last foreign keys) | None in the database. The owning application transaction checks references and performs deletes explicitly. |
 | Guards and follow-up writes | None in the database. Earlier migrations dropped the last triggers and functions | None in the database. Guards run in the owning writer's transaction; follow-up work is recorded in the same transaction and processed as durable, retryable application work. |
 | Data repair | Some historical repair embedded in migrations | Backfill definitions in application code, run by the durable framework in [data-backfills.md](data-backfills.md). |
@@ -75,7 +75,7 @@ Dropping or narrowing an existing trigger or function is welcome. Follow the
 retirement sequence below.
 
 **Enforcement.** `migrations_after_retirement_add_no_triggers_functions_or_foreign_keys`
-in `crates/buzz-db/src/runtime/migration.rs` fails CI when a migration numbered
+in `crates/colmenis-db/src/runtime/migration.rs` fails CI when a migration numbered
 after `0104` contains `CREATE FUNCTION`, `CREATE PROCEDURE`, `CREATE TRIGGER`,
 `CREATE RULE` (each with or without `OR REPLACE`), `CREATE CONSTRAINT TRIGGER`,
 `CREATE EVENT TRIGGER`, `REFERENCES`, or `FOREIGN KEY`. It names the file and
@@ -93,8 +93,8 @@ including fleet sweeps (one community at a time), is admitted by
 `DeletionStore::guard_transaction`, which takes the shared community deletion
 lock and refuses a community that is not `active`. Most writers open their
 transaction with `begin_community_write_transaction` or one of its variants
-(`crates/buzz-db/src/runtime/mod.rs`), which returns an `AdmittedTx`
-(`crates/buzz-db/src/runtime/admitted_tx.rs`). One exception is deliberate:
+(`crates/colmenis-db/src/runtime/mod.rs`), which returns an `AdmittedTx`
+(`crates/colmenis-db/src/runtime/admitted_tx.rs`). One exception is deliberate:
 a write that finishes under an already-admitted serving lease
 (`insert_event_with_serving_write_guard`, through
 `AdmittedTx::admit_with_serving_lease`) is checked by
@@ -109,7 +109,7 @@ of a tenant table goes through admission.
 **New tenant-owned tables use application admission.** Startup and deletion validation
 no longer require a fence on any table; they pass with every universal fence
 object dropped (`migration_schema_fence_objects_are_optional_for_serving_and_deletion`
-in `crates/buzz-db/src/store/deletion.rs`). Deletion's catalog check is an
+in `crates/colmenis-db/src/store/deletion.rs`). Deletion's catalog check is an
 exact set: a `community_id` table missing from `EXPECTED_SCOPED_TABLES` fails it
 (`community deletion catalog drift (missing=…, unknown=…)`), and deletion fails
 closed for every community, not only the new table's. Listing the table passes
@@ -118,7 +118,7 @@ table in `PENDING_SCOPED_TABLES` (see the checklist).
 
 A feature may add a tenant-owned `community_id` table when it follows the
 checklist below. Do not add a trigger, or an entry in `EXCLUDED_SCOPED_TABLES`
-(`crates/buzz-db/src/store/deletion.rs`) for a table the community owns.
+(`crates/colmenis-db/src/store/deletion.rs`) for a table the community owns.
 
 #### Checklist: adding a tenant-owned `community_id` table
 
@@ -135,7 +135,7 @@ Then, all in the same PR:
       (`begin_community_write_transaction` or another constructor that returns
       `AdmittedTx`). Nothing writes the table outside it.
 - [ ] No fence trigger in the migration.
-- [ ] The table in `EXPECTED_SCOPED_TABLES` (`crates/buzz-db/src/store/deletion.rs`).
+- [ ] The table in `EXPECTED_SCOPED_TABLES` (`crates/colmenis-db/src/store/deletion.rs`).
 - [ ] The table in `PURGE_SCOPED_TABLES` in the same file, ordered child
       before parent. A table missing here keeps its rows after the purge, and
       deletion verification fails closed.
@@ -144,7 +144,7 @@ Then, all in the same PR:
       deletion of its community has started, and that the purge removes its
       rows.
 - [ ] A run of the Postgres-gated migration-mode tests (see
-      [crates/buzz-db/TESTING.md](../crates/buzz-db/TESTING.md)). Most tests
+      [crates/colmenis-db/TESTING.md](../crates/colmenis-db/TESTING.md)). Most tests
       use desired state, which builds the catalog differently.
 
 An approved deletion binds the structural catalog frozen in its inventory. The
@@ -163,7 +163,7 @@ on the list is not covered by an older approval, even when it is in
 Before a contract migration drops a table with a `community_id` column, ship a
 release that removes every reader and writer of it and moves it from
 `EXPECTED_SCOPED_TABLES` and `PURGE_SCOPED_TABLES` to
-`RETIRING_SCOPED_TABLES` (`crates/buzz-db/src/store/deletion.rs`), and deploy it
+`RETIRING_SCOPED_TABLES` (`crates/colmenis-db/src/store/deletion.rs`), and deploy it
 to every relay, deletion executor and operator CLI. The catalog then accepts
 the table present or absent, the purge deletes its rows only while it exists,
 and an approval that froze it still executes after the drop
@@ -189,11 +189,11 @@ PR follows this checklist. All in the same PR:
 - [ ] Register it as operator-global in all three places: the
       `_operator_global_tables` seed row in the migration, `schema/seeds/`, and
       the hard-coded name list in `operator_global_tables()`
-      (`crates/buzz-db/src/runtime/migration.rs`). The lint ignores a registry
+      (`crates/colmenis-db/src/runtime/migration.rs`). The lint ignores a registry
       row whose name is not on that list, and without registration the
       `community_id NOT NULL` and key-leads-with-`community_id` lints fail.
 - [ ] Choose and implement its community-deletion disposition in
-      `crates/buzz-db/src/store/deletion.rs`:
+      `crates/colmenis-db/src/store/deletion.rs`:
   - **sever:** set the provenance column to `NULL` in the `purge_postgres`
     transaction, as `product_feedback` and `rate_limit_violations` are;
   - **delete and verify:** add it to `RELAY_ADMIN_TABLES` with a row source,
@@ -292,11 +292,11 @@ apply:
 | `schema/schema.sql` | An `\i` line for each new file, after the tables it depends on. |
 | `schema/types/`, `schema/sequences/`, `schema/partitions/`, `schema/seeds/` | The matching non-table objects. The layout test permits nothing else here. `schema/` has no `functions/` or `triggers/` directory, and Rule 1 forbids adding one. |
 | `scripts/reconcile-schema-after-pgschema.sql` | Idempotent convergence, plus a live assertion, for anything `pgschema` does not preserve: seed rows, some storage parameters, partition attachment, and the shapes listed in AGENTS.md *Common Gotchas* #7. |
-| `crates/buzz-push-gateway/migrations/`, `crates/buzz-push-gateway/schema/`, **and** the relay copies | The six `push_gateway_*` tables have two homes. The gateway applies its own migration history to its own database, through a pre-install/pre-upgrade Helm Job ([push-gateway-deployment.md](push-gateway-deployment.md)). `crates/buzz-push-gateway/schema/tables/public/` holds the gateway's declarative end state, one table per file; its parity test fails when it drifts from the gateway migrations. The relay schema also defines them: `migrations/` (`0015`, `0043`, `0045`, `0060`), `schema/tables/public/push_gateway_*.sql`, and `schema/seeds/push_gateway_*.sql`. Until the duplication is removed, a gateway schema change goes in both, as relay `0060` mirrors gateway `0006`. Every rule here applies to both. The target is for the gateway to own its tables alone, in its own migrations and declarative schema; do not add new gateway tables to the relay schema. |
+| `crates/colmenis-push-gateway/migrations/`, `crates/colmenis-push-gateway/schema/`, **and** the relay copies | The six `push_gateway_*` tables have two homes. The gateway applies its own migration history to its own database, through a pre-install/pre-upgrade Helm Job ([push-gateway-deployment.md](push-gateway-deployment.md)). `crates/colmenis-push-gateway/schema/tables/public/` holds the gateway's declarative end state, one table per file; its parity test fails when it drifts from the gateway migrations. The relay schema also defines them: `migrations/` (`0015`, `0043`, `0045`, `0060`), `schema/tables/public/push_gateway_*.sql`, and `schema/seeds/push_gateway_*.sql`. Until the duplication is removed, a gateway schema change goes in both, as relay `0060` mirrors gateway `0006`. Every rule here applies to both. The target is for the gateway to own its tables alone, in its own migrations and declarative schema; do not add new gateway tables to the relay schema. |
 
 A fresh desired-state database and a migrated database MUST converge on the
 same live catalog. The desired-state layout test in
-`crates/buzz-db/src/runtime/migration.rs` checks file structure only. Parity
+`crates/colmenis-db/src/runtime/migration.rs` checks file structure only. Parity
 tests cover selected surfaces, and the full drift gate does not exist yet. For
 tables and indexes you touch, add or extend a parity assertion that compares
 the live catalog from both bootstrap paths, following
@@ -310,10 +310,10 @@ provenance-only checklist under Rule 1.
 
 ### 5. Every schema change is backward compatible with the running app
 
-Buzz supports two ways of applying migrations, and every change MUST be safe
+Colmenis supports two ways of applying migrations, and every change MUST be safe
 under both:
 
-- **Auto-migration.** The relay binary defaults `BUZZ_AUTO_MIGRATE` to off,
+- **Auto-migration.** The relay binary defaults `COLMENIS_AUTO_MIGRATE` to off,
   but the Helm chart defaults `migrate.autoMigrate` to `true`. With it on, the
   first new pod migrates at boot while old pods are still serving.
 - **Out of band.** An operator applies the migrations while the current relay
@@ -328,7 +328,7 @@ write against.
 The relay has no general schema-version compatibility check. It verifies only
 specific catalog surfaces, such as the deletion serving fence, so the ordering
 below is the main protection. When
-`BUZZ_AUTO_MIGRATE` is on, an older binary refuses a database that has
+`COLMENIS_AUTO_MIGRATE` is on, an older binary refuses a database that has
 migrations it does not know (sqlx `VersionMissing`), so `helm rollback` with
 auto-migration on fails at startup, and so does any old pod that restarts
 mid-rollout after a new pod has migrated. A rollback therefore depends on the
@@ -450,7 +450,7 @@ foreign keys on `events` and `delivery_log`, apply `0104`.
   `SET LOCAL statement_timeout` when a statement can scan. A migration that
   cannot get its lock fails and is retried. It MUST NOT queue behind
   traffic on a hot table.
-- With `BUZZ_AUTO_MIGRATE` on, migrations are the whole upgrade procedure, so
+- With `COLMENIS_AUTO_MIGRATE` on, migrations are the whole upgrade procedure, so
   every migration MUST apply its own change on a database that holds data. A
   migration MUST NOT refuse to run because a table has rows: every
   auto-migrating relay with data would crash-loop on that version until
@@ -465,7 +465,7 @@ foreign keys on `events` and `delivery_log`, apply `0104`.
   [thread-window-deployment.md](thread-window-deployment.md)) before applying
   the migration, which then verifies it. Frozen migrations `0076`, `0078` and
   `0081` predate this rule; the startup runner builds their indexes first
-  (`INLINE_INDEX_BUILDS` in `crates/buzz-db/src/runtime/migration.rs`). A
+  (`INLINE_INDEX_BUILDS` in `crates/colmenis-db/src/runtime/migration.rs`). A
   source test rejects any other migration that raises `'prebuild …'`; it
   matches that wording only, so review must catch other refusals.
   Partitioned parents need per-partition concurrent builds attached to an
@@ -515,12 +515,12 @@ description:
 ## Related documents
 
 - [ARCHITECTURE.md](../ARCHITECTURE.md): *Supported Writer Contract* and the
-  `buzz-db` crate.
+  `colmenis-db` crate.
 - [data-backfills.md](data-backfills.md): the backfill specification.
 - [multi-tenant-conformance.md](multi-tenant-conformance.md): tenant-scoping
   obligations.
 - [thread-window-deployment.md](thread-window-deployment.md): the brownfield
   concurrent-index procedure.
-- [crates/buzz-db/TESTING.md](../crates/buzz-db/TESTING.md): desired-state
+- [crates/colmenis-db/TESTING.md](../crates/colmenis-db/TESTING.md): desired-state
   and migration-mode tests.
 - `schema/schema.sql` header: the desired-state layout.

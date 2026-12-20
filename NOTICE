@@ -1,0 +1,10 @@
+Colmenis
+Copyright 2026 aiGentis - Gentis Global Services
+
+Derived from Block, Inc.'s Buzz (Apache-2.0); renamed and modified by aiGentis.
+Copyright 2026 Block, Inc.
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+crates/colmenis-voice/tests/fixtures/eve.wav is a Kyutai voice sample
+derived from the VCTK corpus (CC BY 4.0); see the NOTICE.md beside it.

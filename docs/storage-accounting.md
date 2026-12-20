@@ -1,6 +1,6 @@
 # Storage accounting
 
-`buzz-admin storage-snapshot` lists S3, calculates physical and per-community
+`colmenis-admin storage-snapshot` lists S3, calculates physical and per-community
 logical usage, and atomically replaces the completed snapshot in PostgreSQL.
 The relay reads that snapshot and exposes the existing storage gauges on its
 metrics endpoint for collection by Datadog or another metrics collector.
@@ -19,7 +19,7 @@ that the worker is absent. Snapshot reads have a five-second budget, including
 connection acquisition, and retry on the next usage tick. They do not run on
 the relay startup path and never fall back to an S3 scan.
 
-`BUZZ_STORAGE_METRICS` accepts:
+`COLMENIS_STORAGE_METRICS` accepts:
 
 | Value | Behavior |
 |---|---|
@@ -31,16 +31,16 @@ the relay startup path and never fall back to an S3 scan.
 Relay-local scans have been removed. Existing chart values that set `inline`
 need no coordinated configuration change. Environments without a worker will
 stop producing storage totals when this relay version arrives. The former
-`BUZZ_STORAGE_SWEEP_*` settings no longer apply; size and bound the worker
+`COLMENIS_STORAGE_SWEEP_*` settings no longer apply; size and bound the worker
 instead. An intentional `off` override still requires an operator to enable it.
 
 ## Freshness and failures
 
 The reader publishes the last completed totals together with
-`buzz_storage_snapshot_age_seconds`. Re-reading an old row never resets its
+`colmenis_storage_snapshot_age_seconds`. Re-reading an old row never resets its
 completion time. Alert on age using a threshold appropriate for the worker's
 schedule and allowed run time; for a daily worker, allow more than 24 hours.
-`buzz_storage_snapshot_load_ok=1` means the row was read and decoded, not that
+`colmenis_storage_snapshot_load_ok=1` means the row was read and decoded, not that
 the worker's most recent attempt succeeded. Check Job failures separately.
 
 A failed or invalid read logs an error, sets load health to zero, and retains
@@ -56,8 +56,8 @@ needs that permission and its database configuration.
 
 ## Usage delivery
 
-Set `BUZZ_STORAGE_USAGE_URL` to push each new snapshot's per-community totals
-to an operator endpoint. kgoose's `POST {prefix}/v1/buzz/storage-usage/record`
+Set `COLMENIS_STORAGE_USAGE_URL` to push each new snapshot's per-community totals
+to an operator endpoint. kgoose's `POST {prefix}/v1/colmenis/storage-usage/record`
 receives them and bills sponsored communities in Orb. Unset, nothing is sent.
 Every five minutes, one relay pod (elected by a PostgreSQL session advisory
 lock) compares the stored snapshot's `completed_at` with the last one it
@@ -69,7 +69,7 @@ at most 50:
   "measured_at": "2026-10-30T03:04:12Z",
   "communities": [
     {
-      "community_host": "acme.communities.buzz.xyz",
+      "community_host": "acme.communities.colmenis.example",
       "storage_bytes": 123456789,
       "storage_objects": 412
     }
@@ -81,7 +81,7 @@ at most 50:
   every batch of a snapshot. Each batch is an independent request.
 - Each request carries a NIP-98 `Authorization` header signed by the relay
   key, binding the URL and body, as operator-listener mention notifications
-  do. kgoose authenticates the relay by its `buzz` mesh service identity
+  do. kgoose authenticates the relay by its `colmenis` mesh service identity
   instead, so the relay needs mesh egress to kgoose-builderbot.
 - `storage_bytes` and `storage_objects` are the logical per-community values
   described above: a blob bound to several communities counts in full for
@@ -99,8 +99,8 @@ at most 50:
   `measured_at` as already recorded; kgoose bills only a community's first
   report for each UTC day.
 - A snapshot replaced before it was delivered is never sent. Alert on
-  `time() - buzz_storage_usage_delivered_snapshot_timestamp_seconds` alongside
-  snapshot age; `buzz_storage_usage_deliveries_total{outcome}` counts
+  `time() - colmenis_storage_usage_delivered_snapshot_timestamp_seconds` alongside
+  snapshot age; `colmenis_storage_usage_deliveries_total{outcome}` counts
   `accepted`, `retry`, and `rejected` checks. The leader re-publishes the
   delivered timestamp on every check, so it survives the gauge idle timeout
   between daily snapshots. After a restart or leader change it has no sample

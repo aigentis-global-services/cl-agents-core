@@ -1,4 +1,5 @@
 fn main() {
+    colmenis_env_compat::promote_legacy_env_and_warn();
     if let Err(e) = dispatch() {
         eprintln!("{e}");
         std::process::exit(1);
@@ -13,11 +14,11 @@ fn dispatch() -> Result<(), String> {
         .unwrap_or("")
         .to_ascii_lowercase();
 
-    match cmd.as_str() {
-        "buzz-acp" | "git-credential-nostr" | "git-sign-nostr" => {
-            buzz_acp::run().map_err(|e| e.to_string())
+    match colmenis_env_compat::current_command_name(&cmd) {
+        "colmenis-acp" | "git-credential-nostr" | "git-sign-nostr" => {
+            colmenis_acp::run().map_err(|e| e.to_string())
         }
-        "buzz-agent" => buzz_agent::run().map_err(|e| e.to_string()),
+        "colmenis-agent" => colmenis_agent::run().map_err(|e| e.to_string()),
         "sprig" => match std::env::args().nth(1).as_deref() {
             Some("-V") | Some("--version") => {
                 println!("sprig {}", env!("CARGO_PKG_VERSION"));
@@ -47,17 +48,18 @@ fn dispatch() -> Result<(), String> {
         "agent-knowledge" => std::process::exit(agent_boundary::search::run()),
         #[cfg(unix)]
         "agent-mcp" => std::process::exit(agent_boundary::bridge::run()),
-        // buzz-dev-mcp handles its utility multicall names: rg, tree, buzz.
-        _ => buzz_dev_mcp::run().map_err(|e| e.to_string()),
+        // colmenis-dev-mcp handles its utility multicall names: rg, tree, colmenis.
+        _ => colmenis_dev_mcp::run().map_err(|e| e.to_string()),
     }
 }
 
 fn print_usage() {
     println!(
-        "Sprig — all-in-one Buzz ACP harness, agent, and developer MCP\n\n\
+        "Sprig — all-in-one Colmenis ACP harness, agent, and developer MCP\n\n\
 Sprig is a multicall binary. Invoke it through one of the personality names:\n\n\
-  buzz-acp       ACP harness\n  buzz-agent     ACP-compliant agent\n  buzz-dev-mcp   Developer MCP server\n\n\
-Helper names are also supported: rg, tree, buzz, git-credential-nostr, git-sign-nostr.\n\n\
-Installers can create links with:\n  ln -s sprig buzz-acp\n  ln -s sprig buzz-agent\n  ln -s sprig buzz-dev-mcp"
+  colmenis-acp       ACP harness\n  colmenis-agent     ACP-compliant agent\n  colmenis-dev-mcp   Developer MCP server\n\n\
+Helper names are also supported: rg, tree, colmenis, git-credential-nostr, git-sign-nostr.\n\
+The names buzz-acp, buzz-agent, buzz-dev-mcp and buzz still work as aliases.\n\n\
+Installers can create links with:\n  ln -s sprig colmenis-acp\n  ln -s sprig colmenis-agent\n  ln -s sprig colmenis-dev-mcp"
     );
 }

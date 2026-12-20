@@ -47,7 +47,7 @@ meaning under a committed UUID returns 409 `idempotency_conflict`. Identical
 committed replay recovers history before mutable preflight and never writes policy.
 
 Enable requires a single deployment-selected authorized issuer in
-`BUZZ_NIP_FI_PROVISION_BINDING`, an applicable registry policy and exact existing
+`COLMENIS_NIP_FI_PROVISION_BINDING`, an applicable registry policy and exact existing
 community binding. It locks the binding against unbind and adds no trust.
 Disable does not depend on issuer availability and does not alter bindings.
 Every optional→required transition, including re-enable, excludes new host leases
@@ -98,8 +98,8 @@ for the [policy client contract](operator-nip-fi-policy-client.md) before this
 relay version reaches their fleet, with their mutations paused until rollout ends.
 No client may guess CAS fields or refresh a saved request during recovery.
 
-Before rolling, close `BUZZ_NIP_FI_UPGRADES_ENABLED` on every old relay and keep
-`BUZZ_NIP_FI_CHANGES=false` on new relays. Apply schema first, roll the whole
+Before rolling, close `COLMENIS_NIP_FI_UPGRADES_ENABLED` on every old relay and keep
+`COLMENIS_NIP_FI_CHANGES=false` on new relays. Apply schema first, roll the whole
 fleet to the supported policy writer, then explicitly enable the new gate and
 resume migrated clients. Old binaries with their old gate open can still accept
 unfenced enables and reverse a disable; a new-name setting alone cannot close
@@ -111,7 +111,7 @@ policy operation. This removal does not erase receipts or rewrite schema.
 ## Request enforcement and discovery
 
 `off` ignores stored requirements; `shadow` enforces stored true and communities inside the
-`BUZZ_NIP_FI_ENFORCE_PERCENT` cohort; `enforce` is a
+`COLMENIS_NIP_FI_ENFORCE_PERCENT` cohort; `enforce` is a
 global requirement floor; `deny_protected` denies protected traffic. Report
 `effective_required` alongside stored state so disable under enforce and enable
 under off cannot be mistaken for effective changes. Evaluating policy lookups
@@ -129,7 +129,7 @@ The periodic revalidator reads stored policy without row-locking transactions.
 When disable makes the effective policy optional, it stops requesting
 required-policy closes; a concurrent sweep may request one last non-FI close from
 its earlier snapshot. That client reconnects under optional policy. A community
-inside the `BUZZ_NIP_FI_ENFORCE_PERCENT` cohort, or any community under global
+inside the `COLMENIS_NIP_FI_ENFORCE_PERCENT` cohort, or any community under global
 `enforce`, stays required: its non-FI sockets keep closing on revalidation, and
 reconnects still need FI. FI-admitted sockets retain their finite lifetime and then
 reconnect under current policy. Disable does not reopen or force-logout sessions.

@@ -1,0 +1,34 @@
+[package]
+name = "colmenis-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Community-scoped message search for Colmenis: Postgres full-text search and OpenSearch"
+
+[dependencies]
+colmenis-core   = { workspace = true }
+colmenis-db     = { workspace = true }
+colmenis-feature-flags = { workspace = true }
+colmenis-datastore-tracing = { workspace = true }
+sqlx        = { workspace = true }
+uuid        = { workspace = true }
+thiserror   = { workspace = true }
+tracing     = { workspace = true }
+metrics     = { workspace = true }
+tokio       = { workspace = true }
+opensearch  = { workspace = true }
+aws-config  = { workspace = true }
+aws-credential-types = { workspace = true }
+serde_json  = { workspace = true }
+hex         = { workspace = true }
+chrono      = { workspace = true }
+rand        = { workspace = true }
+
+[dev-dependencies]
+tokio       = { workspace = true, features = ["test-util"] }
+nostr       = { workspace = true }
+axum        = { workspace = true }
+reqwest     = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }

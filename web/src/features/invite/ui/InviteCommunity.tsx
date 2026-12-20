@@ -6,12 +6,12 @@ export function communityName(name: unknown, host: string): string {
   if (
     typeof name === "string" &&
     name.trim() &&
-    name !== "Buzz Relay" &&
+    name !== "Colmenis Relay" &&
     name !== host
   )
     return name;
   for (const suffix of [
-    ".communities.buzz.xyz",
+    ".communities.colmenis.example",
     ".communities.public.builderlabstaging.xyz",
   ]) {
     if (host.endsWith(suffix) && host.length > suffix.length)

@@ -1,7 +1,7 @@
 # Agents that work in turns, as an agent harness does, against a local
 # relay (`just relay`). Each human owns two agents; agents do not poll.
-#   cargo run -p buzz-test-client --bin buzz-loadgen -- seed perf/scenarios/local-agent-turns.toml
-#   cargo run -p buzz-test-client --bin buzz-loadgen -- run perf/scenarios/local-agent-turns.toml
+#   cargo run -p colmenis-test-client --bin colmenis-loadgen -- seed perf/scenarios/local-agent-turns.toml
+#   cargo run -p colmenis-test-client --bin colmenis-loadgen -- run perf/scenarios/local-agent-turns.toml
 run_id = "local-agent-turns"
 
 [target]

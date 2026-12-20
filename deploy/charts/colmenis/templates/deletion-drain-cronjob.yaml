@@ -1,0 +1,4 @@
+{{- include "colmenis.validate" . -}}
+{{- if .Values.operatorJobs.deletionDrain.enabled }}
+{{- include "colmenis.operatorCronJob" (dict "root" . "type" "deletionDrain") }}
+{{- end }}

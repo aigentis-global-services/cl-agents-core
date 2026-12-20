@@ -11,8 +11,8 @@ publish = false
 [target.'cfg(unix)'.dependencies]
 axum = { workspace = true }
 base64 = "0.22"
-buzz-cli = { path = "../buzz-cli" }
-buzz-core = { workspace = true }
+colmenis-cli = { path = "../colmenis-cli" }
+colmenis-core = { workspace = true }
 git-sign-nostr = { path = "../git-sign-nostr" }
 nix = { version = "0.31", default-features = false, features = ["signal"] }
 nostr = { workspace = true }

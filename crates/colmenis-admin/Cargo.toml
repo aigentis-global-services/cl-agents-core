@@ -1,0 +1,48 @@
+[package]
+name = "colmenis-admin"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Operator CLI for Colmenis relay administration"
+
+[[bin]]
+name = "colmenis-admin"
+path = "src/main.rs"
+
+[dependencies]
+colmenis-env-compat = { workspace = true }
+colmenis-db = { workspace = true }
+colmenis-deletion = { workspace = true }
+colmenis-core = { workspace = true }
+colmenis-auth = { workspace = true }
+colmenis-pubsub = { workspace = true }
+colmenis-search = { workspace = true }
+colmenis-audit = { workspace = true }
+colmenis-workflow = { workspace = true }
+colmenis-media = { workspace = true }
+nostr = { workspace = true }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+serde = { workspace = true }
+anyhow = { workspace = true }
+hex = { workspace = true }
+base64 = { workspace = true }
+reqwest = { workspace = true }
+sha2 = { workspace = true }
+# Redis TLS (rediss://, e.g. ElastiCache) uses rustls, which needs a process
+# CryptoProvider installed at startup. The workspace redis TLS feature compiles
+# both aws-lc-rs and ring in transitively, so rustls can't auto-select one — we
+# install ring explicitly in main(). Mirrors colmenis-relay's setup.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+tracing = { workspace = true }
+sqlx = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+
+[dev-dependencies]
+axum = { workspace = true }
+tempfile = "3"
+tokio = { workspace = true, features = ["test-util"] }

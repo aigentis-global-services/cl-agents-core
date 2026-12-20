@@ -31,10 +31,10 @@ test -n "$OUT" && printf 'Operator reports in %s\n' "$OUT"
 
 If directory creation fails, fix the path or permissions and repeat setup before continuing. Run each numbered step after the previous one succeeds.
 
-**Configured shell.** Load the intended `DATABASE_URL`, `BUZZ_S3_ENDPOINT`, `BUZZ_S3_BUCKET`, region, storage credentials and trusted relay signer. The preview writes workflow history and reads source data. Use the same signer during verification and deletion.
+**Configured shell.** Load the intended `DATABASE_URL`, `COLMENIS_S3_ENDPOINT`, `COLMENIS_S3_BUCKET`, region, storage credentials and trusted relay signer. The preview writes workflow history and reads source data. Use the same signer during verification and deletion.
 
 ```bash
-ud() { buzz-admin user-deletions "$@"; }
+ud() { colmenis-admin user-deletions "$@"; }
 ROW_DIR=$OUT
 ```
 
@@ -46,7 +46,7 @@ k() { kubectl --context "$CTX" --namespace "$NS" "$@"; }
 k get pods -l "app.kubernetes.io/component=relay,app.kubernetes.io/instance=$RELEASE"
 read -rp 'Ready relay pod name: ' POD
 relay() { k exec "$POD" -c relay -- "$@"; }
-ud() { relay /usr/local/bin/buzz-admin user-deletions "$@"; }
+ud() { relay /usr/local/bin/colmenis-admin user-deletions "$@"; }
 ud run --help
 ROW_DIR=$(relay mktemp -d /tmp/user-deletion.XXXXXXXX)
 printf 'Pod %s, remote report directory %s\n' "$POD" "$ROW_DIR"

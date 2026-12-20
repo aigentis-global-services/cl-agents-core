@@ -1,18 +1,18 @@
 # OpenSearch message index deployment
 
-With `BUZZ_OPENSEARCH_URL` set, the relay keeps an OpenSearch index of
+With `COLMENIS_OPENSEARCH_URL` set, the relay keeps an OpenSearch index of
 messages up to date through the `search_outbox` table, and backfills the
 messages stored before it was set. Searches run on Postgres unless the
 `search.backend` flag says otherwise.
 
 | Variable | Meaning |
 | --- | --- |
-| `BUZZ_OPENSEARCH_URL` | HTTP(S) cluster URL without credentials, query or fragment. Unset turns indexing off. |
-| `BUZZ_OPENSEARCH_USERNAME`, `BUZZ_OPENSEARCH_PASSWORD` | Optional basic auth. Set both or neither. |
-| `BUZZ_OPENSEARCH_AWS_SIGV4_SERVICE` | Optional AWS SigV4 request signing, for Amazon OpenSearch Service: `es` for a managed domain, `aoss` for a Serverless collection. Unset turns signing off. Not combined with basic auth. |
-| `BUZZ_OPENSEARCH_AWS_REGION` | Region to sign for. Defaults to `AWS_REGION`, then `AWS_DEFAULT_REGION`. Signing needs one of them. |
-| `BUZZ_SEARCH_INDEXER_WORKERS` | Indexer workers on the relay that holds the lease: 1 to 32, default 1. Each holds one connection from `BUZZ_DB_POOL_SIZE`, in an open transaction, for the length of a bulk request, so the relay refuses to start with more workers than half the pool. |
-| `BUZZ_OPENSEARCH_PREVIEW` | Required with the URL while OpenSearch indexing is in preview (see known gaps below for late writes and Postgres failover). |
+| `COLMENIS_OPENSEARCH_URL` | HTTP(S) cluster URL without credentials, query or fragment. Unset turns indexing off. |
+| `COLMENIS_OPENSEARCH_USERNAME`, `COLMENIS_OPENSEARCH_PASSWORD` | Optional basic auth. Set both or neither. |
+| `COLMENIS_OPENSEARCH_AWS_SIGV4_SERVICE` | Optional AWS SigV4 request signing, for Amazon OpenSearch Service: `es` for a managed domain, `aoss` for a Serverless collection. Unset turns signing off. Not combined with basic auth. |
+| `COLMENIS_OPENSEARCH_AWS_REGION` | Region to sign for. Defaults to `AWS_REGION`, then `AWS_DEFAULT_REGION`. Signing needs one of them. |
+| `COLMENIS_SEARCH_INDEXER_WORKERS` | Indexer workers on the relay that holds the lease: 1 to 32, default 1. Each holds one connection from `COLMENIS_DB_POOL_SIZE`, in an open transaction, for the length of a bulk request, so the relay refuses to start with more workers than half the pool. |
+| `COLMENIS_OPENSEARCH_PREVIEW` | Required with the URL while OpenSearch indexing is in preview (see known gaps below for late writes and Postgres failover). |
 
 ## AWS request signing
 
@@ -22,7 +22,7 @@ container or instance role. It reloads them before they expire, and static
 keys every 15 minutes, so role credentials and a key changed in the shared
 profile are picked up without a restart. The identity needs HTTP access to
 the domain or, for Serverless, a data access policy on the collection and its
-`buzz-*` indexes plus `aoss:APIAccessAll`.
+`colmenis-*` indexes plus `aoss:APIAccessAll`.
 
 When a load fails, the relay logs only the kind of error. For the cause, add
 `aws_config=warn` to `RUST_LOG`. That output can include what a
@@ -34,12 +34,12 @@ load that takes too long but does not stop a helper that hangs.
 
 1. Deploy a release that lists `search_outbox` and `search_backfill` as
    pending deletion-scoped tables
-   ([block/buzz#9871](https://github.com/block/buzz/pull/9871)). Deletion
+   ([upstream #9871](https://github.com/aigentis-global-services/cl-agents-core/pull/9871)). Deletion
    code that predates it rejects the catalog once migration `0106` runs,
    which stops community deletion.
 2. Deploy the release with migrations `0106` to `0110`. Nothing is queued
    until the setting is on.
-3. Set `BUZZ_OPENSEARCH_URL` and `BUZZ_OPENSEARCH_PREVIEW=true` on every
+3. Set `COLMENIS_OPENSEARCH_URL` and `COLMENIS_OPENSEARCH_PREVIEW=true` on every
    relay in one deploy. A relay queues only its own writes, so one without
    the settings leaves the index without the messages it stores and with the
    ones it deletes. A relay with them refuses to start before the migrations
@@ -55,11 +55,11 @@ not enough: the backfill reads only live messages, so it would leave the
 documents of messages deleted in the meantime. Deleting one community's row
 backfills that community again.
 
-To pause indexing, unset `BUZZ_OPENSEARCH_URL` and restart the relays. Queued
-rows stay until it is back on. Keep `BUZZ_OPENSEARCH_URL` (and its auth or
-SigV4 settings) configured on `buzz-admin deletions` while the index still
+To pause indexing, unset `COLMENIS_OPENSEARCH_URL` and restart the relays. Queued
+rows stay until it is back on. Keep `COLMENIS_OPENSEARCH_URL` (and its auth or
+SigV4 settings) configured on `colmenis-admin deletions` while the index still
 exists: once indexing has ever run, the database marks the index as maintained
-and community deletion fails closed if `BUZZ_OPENSEARCH_URL` is unset.
+and community deletion fails closed if `COLMENIS_OPENSEARCH_URL` is unset.
 
 To permanently decommission OpenSearch after stopping every indexing relay and
 deleting the cluster or index, clear the queues and mark the version sequence
@@ -78,7 +78,7 @@ psql -c 'SELECT count(*) FILTER (WHERE parked_at IS NULL) AS queued, count(*) FI
 ```
 
 A batch's index write ends within 60 seconds, or within three quarters of
-the database's `idle_in_transaction_session_timeout` (`BUZZ_DB_IDLE_TXN_TIMEOUT_MS`,
+the database's `idle_in_transaction_session_timeout` (`COLMENIS_DB_IDLE_TXN_TIMEOUT_MS`,
 60 seconds by default) when that is shorter: 45 seconds by default. Postgres
 ends a transaction that idles longer, which would lose the batch while its
 request is still in flight. A lower timeout than a slow cluster needs for
@@ -94,7 +94,7 @@ short-lived queue entries and progress markers.
 After a point-in-time restore, or a cut-over to a cluster built by logical
 replication (which copies no sequence values), the version sequence can be
 far below the versions the index holds. The index then refuses changes to the
-messages it holds: `buzz_search_index_version_conflicts_total` rises and their
+messages it holds: `colmenis_search_index_version_conflicts_total` rises and their
 rows stay in `search_outbox`. Rebuild the index (above), or move the sequence
 past any version handed out before. The indexer takes far fewer than a
 million values a second, so a value tied to the clock works after every
@@ -108,18 +108,18 @@ psql -c "SELECT setval('search_index_version', GREATEST((SELECT last_value FROM 
 
 | Metric | Act when |
 | --- | --- |
-| `buzz_search_index_lag_seconds` | It keeps growing: the indexer is failing or too slow. Measures active (`parked_at IS NULL`) rows only. After an outage it stays up for up to a minute. |
-| `buzz_search_outbox_depth` | It keeps growing, as with the lag. Active (`parked_at IS NULL`) rows counted up to 100,000. |
-| `buzz_search_outbox_parked` | Above `0` for a community: OpenSearch refused those documents for good and the indexer parked their outbox rows. |
-| `buzz_search_index_rejected_total` | It rises steadily: the cluster refuses those documents for good (including rate-limited retries of parked rows). |
-| `buzz_search_index_version_conflicts_total` | It is not zero: the version sequence handed out values again (below). |
-| `buzz_search_backfill_complete` | `1` means every stored message of the community is queued, not yet indexed. Move searches to OpenSearch once it is `1` for every community, active `search_outbox` rows (`parked_at IS NULL`) have emptied, and `buzz_search_outbox_parked` is `0` (or any parked rows are understood). |
-| `buzz_search_shadow_overlap_ratio` | In shadow mode: the share of the top 10 hits both backends returned. |
-| `buzz_search_requests_total{backend="opensearch", outcome="error"}` | It rises: at `2` each one is a failed search. `outcome="timeout"` counts the searches that ran out of time apart. |
-| `buzz_search_opensearch_skipped_total` | Searches at `1` or `2` that ran on Postgres anyway, by `reason`. `unindexed_kinds` is a search naming a kind the index does not hold (people search) or no kinds, and `unsupported_syntax` a full-text search with a `"phrase"`, a `-word` exclusion or `or`, which the index does not parse yet. `shadow_busy` rising means shadows are being dropped because 32 are already in flight. |
-| `buzz_search_backend_flag_invalid_total` | It is not zero: `search.backend` holds a value other than `0`, `1` or `2`, which means `0`. |
+| `colmenis_search_index_lag_seconds` | It keeps growing: the indexer is failing or too slow. Measures active (`parked_at IS NULL`) rows only. After an outage it stays up for up to a minute. |
+| `colmenis_search_outbox_depth` | It keeps growing, as with the lag. Active (`parked_at IS NULL`) rows counted up to 100,000. |
+| `colmenis_search_outbox_parked` | Above `0` for a community: OpenSearch refused those documents for good and the indexer parked their outbox rows. |
+| `colmenis_search_index_rejected_total` | It rises steadily: the cluster refuses those documents for good (including rate-limited retries of parked rows). |
+| `colmenis_search_index_version_conflicts_total` | It is not zero: the version sequence handed out values again (below). |
+| `colmenis_search_backfill_complete` | `1` means every stored message of the community is queued, not yet indexed. Move searches to OpenSearch once it is `1` for every community, active `search_outbox` rows (`parked_at IS NULL`) have emptied, and `colmenis_search_outbox_parked` is `0` (or any parked rows are understood). |
+| `colmenis_search_shadow_overlap_ratio` | In shadow mode: the share of the top 10 hits both backends returned. |
+| `colmenis_search_requests_total{backend="opensearch", outcome="error"}` | It rises: at `2` each one is a failed search. `outcome="timeout"` counts the searches that ran out of time apart. |
+| `colmenis_search_opensearch_skipped_total` | Searches at `1` or `2` that ran on Postgres anyway, by `reason`. `unindexed_kinds` is a search naming a kind the index does not hold (people search) or no kinds, and `unsupported_syntax` a full-text search with a `"phrase"`, a `-word` exclusion or `or`, which the index does not parse yet. `shadow_busy` rising means shadows are being dropped because 32 are already in flight. |
+| `colmenis_search_backend_flag_invalid_total` | It is not zero: `search.backend` holds a value other than `0`, `1` or `2`, which means `0`. |
 
-Only the relay that holds the indexer lease samples the lag and depth, every 15 seconds. The exporter drops a gauge that stops updating after `BUZZ_USAGE_METRICS_IDLE_TIMEOUT_SECS`, so a relay that lost the lease stops reporting them, and so does the lease holder while its sample query fails. A missing series is not an empty queue.
+Only the relay that holds the indexer lease samples the lag and depth, every 15 seconds. The exporter drops a gauge that stops updating after `COLMENIS_USAGE_METRICS_IDLE_TIMEOUT_SECS`, so a relay that lost the lease stops reporting them, and so does the lease holder while its sample query fails. A missing series is not an empty queue.
 
 When OpenSearch refuses individual documents for good (a mapping error, or a
 document that is still too large on its own after splitting an HTTP 413 bulk
@@ -131,10 +131,10 @@ they do not delay newer messages or pause backfill. A separate rate-limited
 pass probes up to 50 parked rows every 60 seconds, re-reading each message's
 current state from Postgres; once a retry clears rows, later passes continue
 draining parked rows in full batches (500) immediately without waiting a full
-interval. If `buzz_search_outbox_parked` or `buzz_search_index_rejected_total`
+interval. If `colmenis_search_outbox_parked` or `colmenis_search_index_rejected_total`
 rises, investigate the rejection and fix the cause: once fixed (or once the
 message is edited or deleted), the relay indexes the row on its own and
-`buzz_search_outbox_parked` returns to `0`.
+`colmenis_search_outbox_parked` returns to `0`.
 
 ## Choosing the search backend
 
@@ -153,7 +153,7 @@ Move a relay `0` → `1` → `2`, and back to `0` to roll back. With LaunchDarkl
 provider is read at startup, so a change there takes a restart:
 
 ```sh
-BUZZ_FEATURE_FLAGS_PROVIDER=environment BUZZ_FEATURE_FLAG_SEARCH_BACKEND=1 just relay
+COLMENIS_FEATURE_FLAGS_PROVIDER=environment COLMENIS_FEATURE_FLAG_SEARCH_BACKEND=1 just relay
 ```
 
 Searches that name a kind other than a message kind (people search) or no
@@ -177,8 +177,8 @@ Serverless. Postgres finds it as soon as it is stored.
 
 ## Changing the mapping
 
-The index name carries its mapping version (`buzz-messages-v2`), and a relay
-never writes into an index of another version: if the alias `buzz-messages`
+The index name carries its mapping version (`colmenis-messages-v2`), and a relay
+never writes into an index of another version: if the alias `colmenis-messages`
 points elsewhere, every indexing pass fails, searches through OpenSearch
 fail, and the outbox grows. To move to a new version:
 
@@ -190,7 +190,7 @@ fail, and the outbox grows. To move to a new version:
    a deploy or relay restart, so an in-flight lease handoff cannot race with
    rebuilding the index. The relay creates the new index, clears the backfill
    progress and backfills every community again.
-4. Wait until `buzz_search_backfill_complete` is `1` for every community and
+4. Wait until `colmenis_search_backfill_complete` is `1` for every community and
    `search_outbox` is empty, then move to `1` and later `2`.
 
 ## Known gaps
@@ -223,10 +223,10 @@ shown.
 
 ## Community deletion
 
-When OpenSearch indexing is enabled, pass the same `BUZZ_OPENSEARCH_URL`
-(and basic-auth or AWS SigV4) environment variables to `buzz-admin deletions
+When OpenSearch indexing is enabled, pass the same `COLMENIS_OPENSEARCH_URL`
+(and basic-auth or AWS SigV4) environment variables to `colmenis-admin deletions
 drain` / `run`. Community deletion fails closed if the database has a
-maintained search index and `BUZZ_OPENSEARCH_URL` is unset. During deletion,
+maintained search index and `COLMENIS_OPENSEARCH_URL` is unset. During deletion,
 the executor scans and bulk-deletes the community's documents with monotonic
 versions, then verifies that zero documents remain after a 90-second settle
 window and a second purge pass so late in-flight bulk writes become
@@ -236,21 +236,21 @@ warning, records the error on the deletion request, and retries.
 ## Local run
 
 Start the relay with local OpenSearch in one command (auto-starts the
-`buzz-opensearch` container, waits for health, and sets
-`BUZZ_OPENSEARCH_URL=http://localhost:9200` and `BUZZ_OPENSEARCH_PREVIEW=true`):
+`colmenis-opensearch` container, waits for health, and sets
+`COLMENIS_OPENSEARCH_URL=http://localhost:9200` and `COLMENIS_OPENSEARCH_PREVIEW=true`):
 
 ```sh
 just search=1 relay           # or `just search=1 dev` with the desktop app
 ```
 
-Or uncomment `BUZZ_OPENSEARCH_URL=http://localhost:9200` and
-`BUZZ_OPENSEARCH_PREVIEW=true` in `.env` — `just relay` and `just dev` will
-then start `buzz-opensearch` automatically.
+Or uncomment `COLMENIS_OPENSEARCH_URL=http://localhost:9200` and
+`COLMENIS_OPENSEARCH_PREVIEW=true` in `.env` — `just relay` and `just dev` will
+then start `colmenis-opensearch` automatically.
 
 Inspect the index or run the full Postgres + OpenSearch search test suite:
 
 ```sh
-curl -s 'localhost:9200/buzz-messages/_search?pretty'
+curl -s 'localhost:9200/colmenis-messages/_search?pretty'
 just test-search              # runs Postgres FTS + OpenSearch tests
 just test-search -E 'binary(postgres_opensearch_search)'
 ```

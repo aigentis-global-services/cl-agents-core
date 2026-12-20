@@ -1,10 +1,10 @@
-# Using Third-Party Nostr Clients with Buzz
+# Using Third-Party Nostr Clients with Colmenis
 
-Buzz is a Nostr relay that speaks NIP-29 (relay-based groups) natively. Third-party Nostr clients connect directly to `buzz-relay` using NIP-29 and NIP-42 authentication. The old NIP-28 compatibility proxy has been removed.
+Colmenis is a Nostr relay that speaks NIP-29 (relay-based groups) natively. Third-party Nostr clients connect directly to `colmenis-relay` using NIP-29 and NIP-42 authentication. The old NIP-28 compatibility proxy has been removed.
 
 ## Community scope
 
-Buzz treats the relay URL/domain as authoritative for the community. Today's
+Colmenis treats the relay URL/domain as authoritative for the community. Today's
 single-relay deployment has exactly one community behind that URL, so existing
 NIP-29 clients keep using the same WebSocket URL, event kinds, tags, and
 HTTP/media/git paths. In a multi-community deployment, each community is reached
@@ -29,14 +29,14 @@ Connect any NIP-29 client straight to the relay.
 
 ```bash
 # 1. (Optional) Enable pubkey allowlist — must be set BEFORE relay startup
-export BUZZ_PUBKEY_ALLOWLIST=true
+export COLMENIS_PUBKEY_ALLOWLIST=true
 
 # 2. Start the relay (auto-starts Docker services and runs migrations)
 just relay &                         # relay on :3000
 
 # 3. Add a pubkey to the allowlist (if enabled)
 #    Insert directly — there is no CLI command for this yet.
-PGPASSWORD=buzz_dev psql -h localhost -U buzz -d buzz -c \
+PGPASSWORD=colmenis_dev psql -h localhost -U colmenis -d colmenis -c \
   "INSERT INTO pubkey_allowlist (pubkey) VALUES (decode('<64-char-hex-pubkey>', 'hex'))"
 
 # 4. Connect any NIP-29 + NIP-42 client to ws://localhost:3000
@@ -53,7 +53,7 @@ PGPASSWORD=buzz_dev psql -h localhost -U buzz -d buzz -c \
 | **Group creation (kind:9007)** | ✅ | NIP-29; include an `h` tag with the new channel id and a `name` tag, optional `visibility`, `channel_type`, label `t` and `unlisted` tags. The relay refuses a 9007 without `h`. It refuses a listed channel (open, not unlisted, stream or forum) whose name another listed channel already has, ignoring case and including archived ones: `invalid: an open channel named "<name>" already exists`. |
 | **Add user (kind:9000)** | ✅ | Open: any user, subject to target's `channel_add_policy` (`owner_only`/`nobody` can block). Private: owner/admin only. Self-add bypasses agent policy but not private-channel auth. A guest cannot add anyone. A new member with no role tag gets the channel's `join_role`; a non-member adding themselves may ask for `join_role` or a lower role. One event may name up to 100 people: one `p` tag each, with an optional role as the `p` tag's third element (NIP-29), falling back to the event's `role` tag. Each person is checked and added on their own. When the event names several people, the OK message is `members: ` followed by JSON listing the non-empty `added`, `updated` (role changed), `already_member` and `rejected` (`[{"reason", "pubkeys"}]`) results. The event is refused only when it is malformed or nobody it names may be added; then one person keeps the single-add error, and several get `invalid: members: {…}`. The event and its membership changes are stored together, so an `error:` rejection stores nothing and the same event can be resent; a resent stored event returns `duplicate:` without results. Re-adding someone at their current role posts no second `member_joined` notice. |
 | **Remove user (kind:9001)** | ✅ | Self-remove allowed (with last-owner guard). Removing others: owner/admin, or an active member removing their own agent. Only a channel owner may remove another channel owner. |
-| **Edit group metadata (kind:9002)** | ✅ | `name`/`about`/label `t`/`visibility`/`ttl`/`archived`/`join_role`/`unlisted` tags: owner/admin. `topic`/`purpose` tags: any member except a guest. `auto_join` tag: relay owner/admin (see [Default channels](#default-channels)). A relay operator may also send a 9002 that changes only `name` on a listed channel, archived ones included, whatever its channel role, so that duplicate names can be repaired; the channel stays archived. The relay refuses a `name`, `visibility` or `unlisted` change that leaves a listed channel with a name another listed channel already has: `invalid: an open channel named "<name>" already exists`. The relay refuses a private-to-open `visibility` change while the channel has, or once had, a member who is neither the sender nor an agent the sender owns (NIP-OA); removed members count, because their posts stay in its history: `invalid: a private channel with other members cannot be made open; create a new open channel instead`. Buzz applies 9002 as a partial update: an absent tag leaves that setting unchanged. |
+| **Edit group metadata (kind:9002)** | ✅ | `name`/`about`/label `t`/`visibility`/`ttl`/`archived`/`join_role`/`unlisted` tags: owner/admin. `topic`/`purpose` tags: any member except a guest. `auto_join` tag: relay owner/admin (see [Default channels](#default-channels)). A relay operator may also send a 9002 that changes only `name` on a listed channel, archived ones included, whatever its channel role, so that duplicate names can be repaired; the channel stays archived. The relay refuses a `name`, `visibility` or `unlisted` change that leaves a listed channel with a name another listed channel already has: `invalid: an open channel named "<name>" already exists`. The relay refuses a private-to-open `visibility` change while the channel has, or once had, a member who is neither the sender nor an agent the sender owns (NIP-OA); removed members count, because their posts stay in its history: `invalid: a private channel with other members cannot be made open; create a new open channel instead`. Colmenis applies 9002 as a partial update: an absent tag leaves that setting unchanged. |
 | **Admin delete event (kind:9005)** | ✅ | Event author can always delete own. Otherwise owner/admin required. Target must be in same channel. |
 | **Group deletion (kind:9008)** | ✅ | Owner only. |
 | **Leave group (kind:9022)** | ✅ | Any member. Last-owner guard prevents orphaned groups. |
@@ -73,8 +73,8 @@ PGPASSWORD=buzz_dev psql -h localhost -U buzz -d buzz -c \
 | **NIP-17 DMs (gift wrap)** | ✅ | kind:1059 accepted with ephemeral signing keys. Stored community-globally (`channel_id=None` inside the connected community). Delivered via `#p`-filtered subscriptions. Not indexed in search. |
 | **DM discovery** | ✅ | DM creation emits kind:39000 (with `hidden` tag) + kind:44100 membership notifications. NIP-29 clients discover DMs via standard group discovery flow. |
 | **Join request (kind:9021)** | ✅ | Open channels only. Adds the joiner with the channel's `join_role` (`member` by default), emits system message + group discovery events + kind:44100 membership notification. Private channels rejected at ingest. The same body joins new community members to [default channels](#default-channels). |
-| **Edits (kind:40003)** | ⚠️ | Works on the wire but Buzz-only — no standard NIP-29 client renders these |
-| **Rich content (kind:40002)** | ⚠️ | Works on the wire but Buzz-only — no standard NIP-29 client renders these |
+| **Edits (kind:40003)** | ⚠️ | Works on the wire but Colmenis-only — no standard NIP-29 client renders these |
+| **Rich content (kind:40002)** | ⚠️ | Works on the wire but Colmenis-only — no standard NIP-29 client renders these |
 
 ### What Doesn't Work
 
@@ -86,7 +86,7 @@ PGPASSWORD=buzz_dev psql -h localhost -U buzz -d buzz -c \
 
 ### Pubkey Allowlist
 
-When `BUZZ_PUBKEY_ALLOWLIST=true`, NIP-42 connections that authenticate with only a pubkey
+When `COLMENIS_PUBKEY_ALLOWLIST=true`, NIP-42 connections that authenticate with only a pubkey
 (no API token) are checked against the `pubkey_allowlist` table. This lets you open the
 relay to specific external Nostr identities without granting full access.
 
@@ -218,7 +218,7 @@ one the relay joins every new community member into. The setting is
   effective: set, open and unarchived. What the event says is what the relay
   does, so a client never has to combine the flag with the access flags.
 - Nothing is a default channel until someone asks for it: new channels and
-  existing channels start with `auto_join` off. `buzz channels update
+  existing channels start with `auto_join` off. `colmenis channels update
   --channel <uuid> --auto-join true` sets it.
 
 Every change is announced by one kind:40099 `auto_join_changed` system
@@ -238,11 +238,11 @@ as it would to that actor's kind:9000: if it refuses them, no default channel
 is joined. The claim response waits for the joins, and a claimer who
 disconnects before it arrives does not cut them short. A channel that fails
 to join, or an add the member's policy refuses, is logged and counted
-(`buzz_auto_join_failures_total`), not retried: the kind:39000 tag is the
+(`colmenis_auto_join_failures_total`), not retried: the kind:39000 tag is the
 record a client reconciles against. That includes a channel archived or made
 private while the join runs: the membership write decides both again under
 the channel's locks, so the member is not added and nothing is announced.
-`buzz-admin add-member` writes the roster row only and
+`colmenis-admin add-member` writes the roster row only and
 does not join default channels.
 
 A community that does not require relay membership has no roster insert to
@@ -317,7 +317,7 @@ out unless they ask for it:
 Push notifications use the same rule: a lease filter pushes events from a
 system channel only when its `#h` names that channel. Push also requires
 membership, except that a message in a listed channel wakes a non-member it
-`p`-tags (see `docs/buzz-push.md`). Every kind:44100/44101
+`p`-tags (see `docs/colmenis-push.md`). Every kind:44100/44101
 membership notification carries its channel type as `t`, and a filter without
 `#t` sees only the legacy types, so system channel notices reach only a filter
 with `#t:["system"]` (see NIP-CL).
@@ -379,7 +379,7 @@ workflow that mentions its owner also carries a plain `["p", <owner>]`, which
 `#p` matches as usual. To find a workflow's messages by owner, read the tags
 of the channel's messages: `buzz:workflow-owner` also names the owner. A
 marked `p` tag on any other event, for example a kind:39002 member list role,
-matches `#p` normally. See `docs/buzz-push.md` for the push rules.
+matches `#p` normally. See `docs/colmenis-push.md` for the push rules.
 
 ### Workflow Mentions
 
@@ -409,7 +409,7 @@ it. A relay's NIP-11 document MUST carry `workflow_agent_mentions`: `"any"`
 when every run may carry the tags, or `"owner"` when only runs the workflow's
 owner or a timer started, on a definition of only `send_message` and `delay`
 steps, carry them; a client MUST treat a missing field as an older relay whose
-policy is unknown. For Buzz's owner-only agent mentions, see
+policy is unknown. For Colmenis's owner-only agent mentions, see
 [docs/operator-workflow-agent-mentions.md](docs/operator-workflow-agent-mentions.md).
 
 ### Sending Messages
@@ -465,7 +465,7 @@ nak req -k 1059 --tag "p=<your-hex-pubkey>" \
 
 | Client | Platform | Evidence | Notes |
 |--------|----------|:--------:|-------|
-| **BuzzTestClient** | Rust (repo) | Automated E2E | Full NIP-29 flow: discovery (39000/39001/39002), kind:9 send/receive, reactions, deletions, h-tag enforcement |
+| **ColmenisTestClient** | Rust (repo) | Automated E2E | Full NIP-29 flow: discovery (39000/39001/39002), kind:9 send/receive, reactions, deletions, h-tag enforcement |
 | **E2E nostr interop** | Rust (repo) | Automated E2E | NIP-50 search (3 tests), NIP-10 threads (3 tests), NIP-17 gift wraps (3 tests), DM discovery (1 test) |
 | **nak** | CLI | Manual (verified) | kind:9 send/recv, NIP-50 search, NIP-10 thread replies, group discovery |
 
@@ -477,13 +477,13 @@ nak req -k 1059 --tag "p=<your-hex-pubkey>" \
 
 ## Relay Membership (NIP-43)
 
-When `BUZZ_REQUIRE_RELAY_MEMBERSHIP=true`, every authenticated connection is checked against the
+When `COLMENIS_REQUIRE_RELAY_MEMBERSHIP=true`, every authenticated connection is checked against the
 `relay_members` table. In today's single-community deployment this is the relay-wide member list; in multi-community mode the same rule is scoped to the host-derived community. Only pubkeys with a row for that community may use that community. The relay owner
 is bootstrapped automatically from `RELAY_OWNER_PUBKEY` on startup.
 
 ### CLI: Managing Members
 
-Use `buzz-admin` — the operator CLI shipped in the relay image — to manage relay membership.
+Use `colmenis-admin` — the operator CLI shipped in the relay image — to manage relay membership.
 In a Docker Compose deployment, use `run.sh`:
 
 ```bash
@@ -500,16 +500,16 @@ In a Docker Compose deployment, use `run.sh`:
 ./run.sh list-members
 ```
 
-Or invoke `buzz-admin` directly inside the container:
+Or invoke `colmenis-admin` directly inside the container:
 
 ```bash
-docker compose exec relay buzz-admin add-member --pubkey npub1abc...
-docker compose exec relay buzz-admin add-member --pubkey npub1abc... --role admin
-docker compose exec relay buzz-admin remove-member --pubkey npub1abc...
-docker compose exec relay buzz-admin list-members
+docker compose exec relay colmenis-admin add-member --pubkey npub1abc...
+docker compose exec relay colmenis-admin add-member --pubkey npub1abc... --role admin
+docker compose exec relay colmenis-admin remove-member --pubkey npub1abc...
+docker compose exec relay colmenis-admin list-members
 # Rewrite the kind:13534 member list from the stored members (repairs a missing or stale list)
 # Repairs only the community RELAY_URL maps to; on a multi-community relay, run it once per community host
-docker compose exec relay buzz-admin republish-members
+docker compose exec relay colmenis-admin republish-members
 ```
 
 **Exit codes:**
@@ -529,7 +529,7 @@ docker compose exec relay buzz-admin republish-members
 |----------|-------|
 | `DATABASE_URL` | Postgres connection string |
 | `REDIS_URL` | Redis connection string |
-| `BUZZ_RELAY_PRIVATE_KEY` | Hex private key — required to sign kind:13534 events |
+| `COLMENIS_RELAY_PRIVATE_KEY` | Hex private key — required to sign kind:13534 events |
 
 ### NIP-43 Admin Events (WebSocket)
 
@@ -601,9 +601,9 @@ but only admins/owners can set it. Full spec:
 
 | Variable | Required | Default | Description |
 |----------|:--------:|---------|-------------|
-| `BUZZ_PUBKEY_ALLOWLIST` | ❌ | `false` | Enable pubkey allowlist for NIP-42 pubkey-only auth |
-| `BUZZ_RELAY_PRIVATE_KEY` | ❌ | random | Hex secret key for relay signing (discovery events, system messages) |
-| `BUZZ_REQUIRE_AUTH_TOKEN` | ❌ | `false` | Require authenticated NIP-42 for all connections |
+| `COLMENIS_PUBKEY_ALLOWLIST` | ❌ | `false` | Enable pubkey allowlist for NIP-42 pubkey-only auth |
+| `COLMENIS_RELAY_PRIVATE_KEY` | ❌ | random | Hex secret key for relay signing (discovery events, system messages) |
+| `COLMENIS_REQUIRE_AUTH_TOKEN` | ❌ | `false` | Require authenticated NIP-42 for all connections |
 
 ---
 
@@ -635,5 +635,5 @@ but only admins/owners can set it. Full spec:
 ## Further Reading
 
 - [nostr-protocol/nips](https://github.com/nostr-protocol/nips) — the upstream NIP specifications (NIP-01, NIP-29, NIP-42, and the other NIPs referenced throughout this guide).
-- [`docs/nips/`](docs/nips/) — Buzz's own NIP extension documents.
+- [`docs/nips/`](docs/nips/) — Colmenis's own NIP extension documents.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) — event kinds, wire protocol, and relay internals.

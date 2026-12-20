@@ -1,16 +1,16 @@
 # Account cleanup
 
-`buzz-admin user-deletions account-batches` previews or deletes supported account
+`colmenis-admin user-deletions account-batches` previews or deletes supported account
 records. Preview is the default. Never stop or restart a relay for user deletion, including rehearsals and production.
 Use an isolated test database for destructive rehearsals.
 
 ## Select communities and preview current agents
 
 ```sh
-buzz-admin user-deletions account-scope --pubkey "$USER_PUBKEY" > account-scope.json
-buzz-admin user-deletions account-batches --scope-file account-scope.json \
+colmenis-admin user-deletions account-scope --pubkey "$USER_PUBKEY" > account-scope.json
+colmenis-admin user-deletions account-batches --scope-file account-scope.json \
   --actor "$OPERATOR_PUBKEY" --read-only
-buzz-admin user-deletions account-batches --scope-file account-scope.json \
+colmenis-admin user-deletions account-batches --scope-file account-scope.json \
   --actor "$OPERATOR_PUBKEY" --delete
 ```
 
@@ -39,11 +39,11 @@ without returning a partial scope. The scope file is limited to 4 MiB.
 
 ```sh
 # One human and their current direct agents in one community; no global work.
-buzz-admin user-deletions account-batches --pubkey "$SUBJECT_PUBKEY" \
+colmenis-admin user-deletions account-batches --pubkey "$SUBJECT_PUBKEY" \
   --community "$COMMUNITY_ID" --read-only
 
 # Explicit deployment-wide authority; --actor identifies the audit actor.
-buzz-admin user-deletions account-batches --pubkey "$SUBJECT_PUBKEY" \
+colmenis-admin user-deletions account-batches --pubkey "$SUBJECT_PUBKEY" \
   --global --actor "$OPERATOR_PUBKEY" --read-only
 ```
 
@@ -69,7 +69,7 @@ Other principals' `added_by` attribution and prior audit history remain intact.
 
 ## Saved channel lists
 
-Deletion with channel memberships requires `BUZZ_RELAY_PRIVATE_KEY`, set to the
+Deletion with channel memberships requires `COLMENIS_RELAY_PRIVATE_KEY`, set to the
 existing serving relay's signing key. Preview requires no key. A missing key or
 one that disagrees with current affected channel lists fails before cleanup
 starts, including before the global pass of a saved scope.

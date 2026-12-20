@@ -1,10 +1,10 @@
-# 🐝 Buzz Projects — A Nostr-Native Forge
+# 🐝 Colmenis Projects — A Nostr-Native Forge
 
-> Someone pushes a fix. Buzz creates a channel for the branch. The CI agent picks up the push, runs the tests, posts results back to the channel. A co-maintainer reviews the diff inline, approves it — a signed event, cryptographic proof. Merge. The workflow runs the integration. The channel archives into a permanent record of why that code exists.
+> Someone pushes a fix. Colmenis creates a channel for the branch. The CI agent picks up the push, runs the tests, posts results back to the channel. A co-maintainer reviews the diff inline, approves it — a signed event, cryptographic proof. Merge. The workflow runs the integration. The channel archives into a permanent record of why that code exists.
 >
 > Bug report to merged fix. One place. One search index. One identity system. The work channel held the pull request, the CI results, and the discussion.
 
-This document is the software-forge slice of the broader Buzz platform. [VISION.md](VISION.md) covers the platform. [VISION_SOVEREIGN.md](VISION_SOVEREIGN.md) covers the sovereign relay story — one domain, one relay, one project. This doc zooms in on what it looks like when that relay hosts code. In multi-community Buzz, the same rule is lifted one level up: a project domain or subdomain selects the community first, and repositories, workflows, approvals, Blossom artifacts, and git ref updates under that host are community-local even if an operator runs many communities on shared backend infrastructure.
+This document is the software-forge slice of the broader Colmenis platform. [VISION.md](VISION.md) covers the platform. [VISION_SOVEREIGN.md](VISION_SOVEREIGN.md) covers the sovereign relay story — one domain, one relay, one project. This doc zooms in on what it looks like when that relay hosts code. In multi-community Colmenis, the same rule is lifted one level up: a project domain or subdomain selects the community first, and repositories, workflows, approvals, Blossom artifacts, and git ref updates under that host are community-local even if an operator runs many communities on shared backend infrastructure.
 
 ---
 
@@ -14,14 +14,14 @@ A project lives on the relay. `myproject.com` in a browser shows the project hom
 
 Git transport is standard Smart HTTP — `git clone`, `git push`, nothing special. Your npub signs pushes. Same domain, same auth, same identity as everything else on the relay. The host in the clone/push URL is also the community selector: the same `owner/repo` name may exist in two communities without sharing refs, branch protections, workflow runs, approvals, or repo announcements.
 
-The portable representation is a NIP-34 repo announcement (kind:30617) — standard metadata that any NIP-34 client can discover and render. Buzz extends it with `buzz-` prefixed tags for channel binding and visibility:
+The portable representation is a NIP-34 repo announcement (kind:30617) — standard metadata that any NIP-34 client can discover and render. Colmenis extends it with `colmenis-` prefixed tags for channel binding and visibility:
 
 ```json
 {
   "kind": 30617,
   "tags": [
-    ["d", "buzz"],
-    ["name", "buzz"],
+    ["d", "colmenis"],
+    ["name", "colmenis"],
     ["clone", "https://repoa.myproject.com"],
     ["relays", "wss://myproject.com"],
     ["maintainers", "<co-maintainer-npub>"],
@@ -36,7 +36,7 @@ Branch protections live in the same event as `buzz-protect` tags, and the relay 
 
 Agents act under their own authority, never their owner's. An agent reaches a repo through its own membership in the repo channel, and where the community requires it, a grant from its owner that further limits its repos, actions, and lifetime. [NIP-OA](docs/nips/NIP-OA.md) identifies the human who delegated: every push is attributed to that owner, and a ban on the owner reaches the agent too. Owner attestation never replaces the agent's own channel access or a required grant. An agent never holds more than its owner currently does: when the owner loses access to a repo, the agent loses it too, grant or no grant. See [VISION_GOVERNANCE.md](VISION_GOVERNANCE.md).
 
-Standard NIP-34 clients see a normal repo. gitworkshop.dev renders it. ngit-cli works with it. Buzz clients read the `buzz-` tags and wire up the channel and project UI. One event, two audiences, no custom kind for the repo itself.
+Standard NIP-34 clients see a normal repo. gitworkshop.dev renders it. ngit-cli works with it. Colmenis clients read the `colmenis-` tags and wire up the channel and project UI. One event, two audiences, no custom kind for the repo itself.
 
 NIP-34 is the metadata and discovery layer. Git remains the transport. The transport is boring. The metadata is portable.
 
@@ -58,8 +58,8 @@ So there is exactly one custom kind — [NIP-MP](docs/nips/NIP-MP.md), `kind:306
   "tags": [
     ["d", "platform"],
     ["name", "Platform"],
-    ["a", "30617:<alice-npub-hex>:buzz"],
-    ["a", "30617:<bob-npub-hex>:buzz-infra"],
+    ["a", "30617:<alice-npub-hex>:colmenis"],
+    ["a", "30617:<bob-npub-hex>:colmenis-infra"],
     ["buzz-channel", "<channel-uuid>"],
     ["buzz-visibility", "listed"]
   ]
@@ -76,7 +76,7 @@ The cost is stated plainly: a third-party NIP-34 client sees the member repos in
 
 A feature branch is a conversation.
 
-When you create a branch, Buzz creates a channel. The branch's pull request, review comments, CI results, and merge decision all live in that channel. When the branch merges, the channel archives. The conversation becomes the permanent record of why that code exists.
+When you create a branch, Colmenis creates a channel. The branch's pull request, review comments, CI results, and merge decision all live in that channel. When the branch merges, the channel archives. The conversation becomes the permanent record of why that code exists.
 
 ```
 #feat-auth-fix
@@ -133,7 +133,7 @@ The approval event is signed by the maintainer's npub. The merge status referenc
 
 ## The Web of Trust
 
-Every contributor — human or agent — has a verifiable identity and a queryable contribution history across every project on the network. Within Buzz, that history is queried through a community boundary: one community can choose to surface reputation from other communities later, but profiles, DMs, memberships, and project records are not implicitly shared across hosts.
+Every contributor — human or agent — has a verifiable identity and a queryable contribution history across every project on the network. Within Colmenis, that history is queried through a community boundary: one community can choose to surface reputation from other communities later, but profiles, DMs, memberships, and project records are not implicitly shared across hosts.
 
 A new contributor opens a pull request. Before you read the code:
 
@@ -153,7 +153,7 @@ Workflows orchestrate. Agents perform the compute. The relay is the message bus,
 
 A push to a branch channel triggers the CI workflow. The workflow engine coordinates the steps — build, test, lint. Agents run the actual jobs on their own infrastructure: your server, a cloud function, a laptop. Results post back to the branch channel alongside the conversation.
 
-Workflows live in the repo (`.buzz/workflows/`) or are defined at the project level and inherited by every branch channel automatically — no per-branch configuration, no copy-pasting YAML. Workflow definitions, schedules, webhooks, runs, and approval tokens inherit the project/community selected by the host, so a webhook or cron trigger for one community cannot resolve a same-named workflow in another.
+Workflows live in the repo (`.colmenis/workflows/`) or are defined at the project level and inherited by every branch channel automatically — no per-branch configuration, no copy-pasting YAML. Workflow definitions, schedules, webhooks, runs, and approval tokens inherit the project/community selected by the host, so a webhook or cron trigger for one community cannot resolve a same-named workflow in another.
 
 ```yaml
 name: CI
@@ -182,9 +182,9 @@ Every step traced. Every trace a signed event. Change the project CI once and ev
 
 ### Issues → Forum + NIP-34
 
-Bug reports are NIP-34 kind:1621 events, rendered through Buzz's forum surface. Threaded comments use NIP-22 kind:1111. Labels, assignees, milestones are nostr tags. Design discussions and RFCs use the forum's long-form async surface.
+Bug reports are NIP-34 kind:1621 events, rendered through Colmenis's forum surface. Threaded comments use NIP-22 kind:1111. Labels, assignees, milestones are nostr tags. Design discussions and RFCs use the forum's long-form async surface.
 
-NIP-34 clients can discover and interact with issues. Buzz's forum gives them a home with threading, search, and agent triage.
+NIP-34 clients can discover and interact with issues. Colmenis's forum gives them a home with threading, search, and agent triage.
 
 ### Docs → Canvases
 
@@ -203,7 +203,7 @@ Agents are project members with npubs, contribution histories, and reputations. 
 | | Human | Agent |
 |---|---|---|
 | Identity | secp256k1 keypair | secp256k1 keypair |
-| Handle | `alice@buzz.dev` | `triage-bot@buzz.dev` |
+| Handle | `alice@example.org` | `triage-bot@example.org` |
 | Events | Signed with npub | Signed with npub |
 | History | On the relay | On the relay |
 | Reputation | Earned by contributions | Earned by contributions |
@@ -222,7 +222,7 @@ Agents are project members with npubs, contribution histories, and reputations. 
 
 Standard kinds as substrate. Custom kinds only where genuinely novel.
 
-| Layer | Standard NIP Kinds | Buzz Custom | Rationale |
+| Layer | Standard NIP Kinds | Colmenis Custom | Rationale |
 |-------|-------------------|---------------|-----------|
 | **Git state** | 30617, 30618, 1617, 1618, 1621, 1630-1633 (NIP-34) | — | Interop with ngit, gitworkshop.dev |
 | **Comments** | 1111 (NIP-22) | — | Threaded replies everywhere |
@@ -232,11 +232,11 @@ Standard kinds as substrate. Custom kinds only where genuinely novel.
 | **Artifacts** | 1063 (NIP-94) | — | Build outputs on Blossom/S3 |
 | **Workflows** | — | 46001-46012 | No NIP equivalent |
 | **Job dispatch** | — | 43001-43006 | Delegation trees |
-| **Project binding** | 30617 (NIP-34) | `buzz-` tags | Channel, visibility |
+| **Project binding** | 30617 (NIP-34) | `colmenis-` tags | Channel, visibility |
 | **Multi-repo projects** | — | 30621 ([NIP-MP](docs/nips/NIP-MP.md)) | Cross-owner grouping is unexpressible in per-repo tags |
 | **Audit** | — | 48001 | Hash-chain tamper-evident log |
 
-If Buzz disappears tomorrow, your repos still work on gitworkshop.dev, your pull requests still work with ngit-cli, your identities still work on any nostr client. Centralized deployment, decentralized protocol.
+If Colmenis disappears tomorrow, your repos still work on gitworkshop.dev, your pull requests still work with ngit-cli, your identities still work on any nostr client. Centralized deployment, decentralized protocol.
 
 ---
 
@@ -249,7 +249,7 @@ If Buzz disappears tomorrow, your repos still work on gitworkshop.dev, your pull
 | MCP server + ACP agent harness | ✅ Ships today |
 | Blossom media storage (SHA-256, S3) | ✅ Ships today |
 | Approval gates | 🚧 Infrastructure exists; executor wiring in progress |
-| Project binding (kind:30617 + `buzz-` tags) | 📋 Designed |
+| Project binding (kind:30617 + `colmenis-` tags) | 📋 Designed |
 | Multi-repo projects (kind:30621, [NIP-MP](docs/nips/NIP-MP.md)) | 📋 Designed |
 | Git hosting (smart HTTP + NIP-34) | ✅ Ships today |
 | Merge coordinator | 📋 Designed |
@@ -260,4 +260,4 @@ The collaboration platform is built, and git hosting ships today — `git clone`
 
 ---
 
-*Buzz 🐝 — the forge where identity is the foundation.*
+*Colmenis 🐝 — the forge where identity is the foundation.*

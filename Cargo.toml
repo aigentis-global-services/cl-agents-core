@@ -1,43 +1,43 @@
 [workspace]
 members = [
-    "crates/buzz-relay",
-    "crates/buzz-core",
+    "crates/colmenis-relay",
+    "crates/colmenis-core",
     "crates/ifc-core",
-    "crates/buzz-conformance",
-    "crates/buzz-push-gateway",
-    "crates/buzz-db",
-    "crates/buzz-pubsub",
-    "crates/buzz-auth",
-    "crates/buzz-search",
-    "crates/buzz-audit",
-    "crates/buzz-acp",
-    "crates/buzz-agent",
+    "crates/colmenis-conformance",
+    "crates/colmenis-push-gateway",
+    "crates/colmenis-db",
+    "crates/colmenis-pubsub",
+    "crates/colmenis-auth",
+    "crates/colmenis-search",
+    "crates/colmenis-audit",
+    "crates/colmenis-acp",
+    "crates/colmenis-agent",
     "crates/sprig",
-    "crates/buzz-test-client",
-    "crates/buzz-ws-client",
-    "crates/buzz-admin",
-    "crates/buzz-deletion",
-    "crates/buzz-feature-flags",
-    "crates/buzz-workflow",
-    "crates/buzz-media",
-    "crates/buzz-cli",
-    "crates/buzz-pairing-cli",
-    "crates/buzz-sdk",
-    "crates/buzz-persona",
+    "crates/colmenis-test-client",
+    "crates/colmenis-ws-client",
+    "crates/colmenis-admin",
+    "crates/colmenis-deletion",
+    "crates/colmenis-feature-flags",
+    "crates/colmenis-workflow",
+    "crates/colmenis-media",
+    "crates/colmenis-cli",
+    "crates/colmenis-pairing-cli",
+    "crates/colmenis-sdk",
+    "crates/colmenis-persona",
     "crates/git-credential-nostr",
     "crates/git-sign-nostr",
     "crates/agent-boundary",
-    "crates/buzz-pair-relay",
-    "crates/buzz-relay-mesh",
-    "crates/buzz-mesh-smoke",
-    "crates/buzz-dev-mcp",
-    "crates/buzz-voice",
-    "crates/buzz-audio-client",
-    "crates/buzz-backend-kubernetes",
-    "crates/buzz-datastore-tracing",
+    "crates/colmenis-pair-relay",
+    "crates/colmenis-relay-mesh",
+    "crates/colmenis-mesh-smoke",
+    "crates/colmenis-dev-mcp",
+    "crates/colmenis-voice",
+    "crates/colmenis-audio-client",
+    "crates/colmenis-backend-kubernetes",
+    "crates/colmenis-datastore-tracing",
+    "crates/colmenis-env-compat",
     "examples/countdown-bot",
 ]
-exclude = ["desktop/src-tauri"]
 resolver = "2"
 
 [workspace.package]
@@ -45,7 +45,7 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.88.0"
 license = "Apache-2.0"
-repository = "https://github.com/block/sprout"
+repository = "https://github.com/aigentis-global-services/cl-agents-core"
 
 [workspace.dependencies]
 # Runtime
@@ -65,9 +65,9 @@ sqlx = { version = "=0.9.0", features = [
 # Redis
 redis        = { version = "1.0", features = ["tokio-comp", "tokio-rustls-comp"] }
 
-# Kubernetes (buzz-backend-kubernetes provider). No `ring` feature here: the
+# Kubernetes (colmenis-backend-kubernetes provider). No `ring` feature here: the
 # process-level CryptoProvider is installed explicitly at startup, matching
-# buzz-cli/buzz-acp/buzz-admin/buzz-relay/buzz-dev-mcp — see the comment on the
+# colmenis-cli/colmenis-acp/colmenis-admin/colmenis-relay/colmenis-dev-mcp — see the comment on the
 # crate's own rustls dependency.
 kube = { version = "2.0", default-features = false, features = ["client", "rustls-tls"] }
 k8s-openapi = { version = "0.26", features = ["v1_31"] }
@@ -79,7 +79,7 @@ nostr = { version = "0.44", features = ["nip44", "nip98"] }
 serde       = { version = "1", features = ["derive"] }
 postcard    = { version = "1", default-features = false, features = ["use-std"] }
 
-# Inter-relay mesh transport (buzz-relay-mesh)
+# Inter-relay mesh transport (colmenis-relay-mesh)
 iroh = { version = "1.0.0-rc.0", default-features = false, features = ["tls-ring"] }
 serde_json  = { version = "1", features = ["raw_value"] }
 serde_yaml  = "0.9"
@@ -142,26 +142,27 @@ url = "2"
 # Property-based testing (dev-only)
 proptest = "1"
 
-# MCP SDK (used by buzz-dev-mcp and buzz-agent)
+# MCP SDK (used by colmenis-dev-mcp and colmenis-agent)
 rmcp = { version = "1.1.0", features = ["server", "transport-io", "macros"] }
 schemars = { version = "1", default-features = false }
 
 # Internal crates
-buzz-core = { path = "crates/buzz-core" }
-buzz-conformance = { path = "crates/buzz-conformance" }
-buzz-db = { path = "crates/buzz-db" }
-buzz-deletion = { path = "crates/buzz-deletion" }
-buzz-feature-flags = { path = "crates/buzz-feature-flags" }
-buzz-auth = { path = "crates/buzz-auth" }
-buzz-pubsub = { path = "crates/buzz-pubsub" }
-buzz-search = { path = "crates/buzz-search" }
-buzz-audit = { path = "crates/buzz-audit" }
-buzz-workflow = { path = "crates/buzz-workflow" }
-buzz-media = { path = "crates/buzz-media" }
-buzz-sdk = { path = "crates/buzz-sdk" }
-buzz-ws-client = { path = "crates/buzz-ws-client" }
-buzz-relay-mesh = { path = "crates/buzz-relay-mesh" }
-buzz-datastore-tracing = { path = "crates/buzz-datastore-tracing" }
+colmenis-core = { path = "crates/colmenis-core" }
+colmenis-env-compat = { path = "crates/colmenis-env-compat" }
+colmenis-conformance = { path = "crates/colmenis-conformance" }
+colmenis-db = { path = "crates/colmenis-db" }
+colmenis-deletion = { path = "crates/colmenis-deletion" }
+colmenis-feature-flags = { path = "crates/colmenis-feature-flags" }
+colmenis-auth = { path = "crates/colmenis-auth" }
+colmenis-pubsub = { path = "crates/colmenis-pubsub" }
+colmenis-search = { path = "crates/colmenis-search" }
+colmenis-audit = { path = "crates/colmenis-audit" }
+colmenis-workflow = { path = "crates/colmenis-workflow" }
+colmenis-media = { path = "crates/colmenis-media" }
+colmenis-sdk = { path = "crates/colmenis-sdk" }
+colmenis-ws-client = { path = "crates/colmenis-ws-client" }
+colmenis-relay-mesh = { path = "crates/colmenis-relay-mesh" }
+colmenis-datastore-tracing = { path = "crates/colmenis-datastore-tracing" }
 
 [profile.release]
 lto = "thin"
@@ -185,7 +186,7 @@ opt-level = 3
 # Sprig profile — optimized for deploy-anywhere Sprig release artifacts.
 # Sprig is distributed over the network and installed on fresh hosts, so binary
 # size matters more than compile speed here. Keep this separate from the normal
-# `release` profile so desktop/dev release builds do not inherit the slower
+# `release` profile so dev release builds do not inherit the slower
 # size-focused settings unless they opt in explicitly.
 [profile.sprig]
 inherits = "release"
@@ -217,7 +218,7 @@ aws-creds = { git = "https://github.com/tlongwell-block/rust-s3", rev = "c9fce36
 #   once a statement in it fails).
 # - https://github.com/transact-rs/sqlx/pull/4402: MeshLLM 0.76 uses
 #   libsqlite3-sys 0.38, which 0.9.0's optional SQLite driver rejects; Cargo
-#   resolves it even though Buzz only enables PostgreSQL.
+#   resolves it even though Colmenis only enables PostgreSQL.
 # The exact version prevents lockfile updates from selecting a newer unpatched
 # release. Renovate updates are disabled for these crates; CI checks this pin
 # with scripts/check-sqlx-pin.py. Update that policy only after verifying all

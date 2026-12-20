@@ -1,0 +1,70 @@
+{{- include "colmenis.validate" . -}}
+{{- if .Values.pairingRelay.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "colmenis.fullname" . }}-pairing
+  labels:
+    {{- include "colmenis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pairing-relay
+spec:
+  replicas: {{ .Values.pairingRelay.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "colmenis.pairingRelaySelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "colmenis.pairingRelaySelectorLabels" . | nindent 8 }}
+        {{- include "colmenis.podLabelsWithVersion" (dict "root" . "labels" .Values.pairingRelay.podLabels) | nindent 8 }}
+      {{- with .Values.pairingRelay.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      securityContext:
+        {{- toYaml .Values.relay.securityContext | nindent 8 }}
+      containers:
+        - name: pairing-relay
+          image: {{ include "colmenis.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/usr/local/bin/colmenis-pair-relay"]
+          securityContext:
+            {{- toYaml .Values.relay.containerSecurityContext | nindent 12 }}
+          env:
+            - name: COLMENIS_PAIR_RELAY_BIND_ADDR
+              value: "0.0.0.0:{{ .Values.pairingRelay.service.port }}"
+          ports:
+            - name: websocket
+              containerPort: {{ .Values.pairingRelay.service.port }}
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: websocket
+          livenessProbe:
+            tcpSocket:
+              port: websocket
+          resources:
+            {{- toYaml .Values.pairingRelay.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "colmenis.fullname" . }}-pairing
+  labels:
+    {{- include "colmenis.labels" . | nindent 4 }}
+    app.kubernetes.io/component: pairing-relay
+  {{- with .Values.pairingRelay.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.pairingRelay.service.type }}
+  selector:
+    {{- include "colmenis.pairingRelaySelectorLabels" . | nindent 4 }}
+  ports:
+    - name: websocket
+      port: {{ .Values.pairingRelay.service.port }}
+      targetPort: websocket
+      protocol: TCP
+{{- end }}

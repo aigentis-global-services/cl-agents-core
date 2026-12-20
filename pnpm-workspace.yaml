@@ -1,5 +1,4 @@
 packages:
-  - "desktop"
   - "web"
   - "admin-web"
 allowBuilds:
@@ -20,4 +19,3 @@ overrides:
   linkify-it: "^5.0.2"
 patchedDependencies:
   isomorphic-git: patches/isomorphic-git.patch
-  virtua@0.49.3: patches/virtua@0.49.3.patch

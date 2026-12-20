@@ -1,5 +1,5 @@
 //! `agent-worker`: the main process of the container without credentials. It
-//! gives the harness's socket a loopback address, because the `buzz` CLI and
+//! gives the harness's socket a loopback address, because the `colmenis` CLI and
 //! model clients speak TCP and the CLI sends its token only to a process of its
 //! own user, and starts agents for `agent-launch`.
 

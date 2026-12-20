@@ -1,0 +1,37 @@
+[package]
+name = "colmenis-deletion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Durable whole-community deletion engine for Colmenis"
+
+[dependencies]
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+colmenis-core = { workspace = true }
+colmenis-db = { workspace = true }
+colmenis-media = { workspace = true }
+colmenis-pubsub = { workspace = true }
+colmenis-search = { workspace = true }
+chrono = { workspace = true }
+clap = { version = "4", features = ["derive"] }
+hex = { workspace = true }
+nostr = { workspace = true }
+redis = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sqlx = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+
+fs2 = "0.4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+url = { workspace = true }

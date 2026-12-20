@@ -4,7 +4,7 @@ The push gateway's enrollment endpoints are public and have no other authenticat
 
 ## Considered options
 
-- **Play Integrity.** It would send Google a request for every enrollment, which works against Buzz's privacy goals, and it adds Google's server API and its quotas as a dependency.
+- **Play Integrity.** It would send Google a request for every enrollment, which works against Colmenis's privacy goals, and it adds Google's server API and its quotas as a dependency.
 - **Accept any locked SelfSigned phone.** Anyone can install a self-built OS with their own boot key and relock the bootloader, and that OS can claim to be our app. Attestation carries no stable device id and each enrollment makes a fresh key, so one such phone could script unlimited enrollments, bounded only by the deployment-wide challenge quota, whose exhaustion stops everyone else enrolling.
-- **Stock Android only.** Simpler, with no list to maintain, but it excludes GrapheneOS, which Buzz's privacy goals make worth supporting.
+- **Stock Android only.** Simpler, with no list to maintain, but it excludes GrapheneOS, which Colmenis's privacy goals make worth supporting.
 - **Accept any boot state.** It would let more phones enroll, but a rooted phone could then claim to be any app, which leaves the endpoints open to the abuse attestation is meant to stop.

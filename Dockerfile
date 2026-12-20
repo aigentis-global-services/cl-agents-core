@@ -1,14 +1,14 @@
 # syntax=docker/dockerfile:1.7
 #
-# Public Buzz relay image — published as ghcr.io/block/buzz:<tag>.
+# Colmenis relay image — published to Amazon ECR by .github/workflows/colmenis-images.yml.
 #
-# Builds the `buzz-relay` binary (Rust 1.98) and the `buzz-web` static bundle
+# Builds the `colmenis-relay` binary (Rust 1.98) and the `colmenis-web` static bundle
 # (pnpm + vite), then assembles them into a small debian-slim runtime with
 # `git` available (the relay shells out to git for repo hydrate / receive-pack
-# / upload-pack — see crates/buzz-relay/src/api/git).
+# / upload-pack — see crates/colmenis-relay/src/api/git).
 #
 # Multi-arch is handled by running this same Dockerfile on native amd64 and
-# native arm64 runners (see .github/workflows/docker.yml). The Dockerfile
+# native arm64 runners. The Dockerfile
 # itself is platform-agnostic; do not add --platform pins.
 
 ARG RUST_VERSION=1.98
@@ -65,31 +65,31 @@ RUN apt-get update \
 ENV CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
 COPY --from=planner /build/recipe.json recipe.json
 # Cook the full workspace recipe — relay deps include workspace siblings, so
-# scoping to -p buzz-relay misses transitive deps and re-builds them later.
+# scoping to -p colmenis-relay misses transitive deps and re-builds them later.
 RUN cargo chef cook --release --recipe-path recipe.json
 COPY . .
 # Compile immutable artifact identity into the relay. Defaults preserve local
 # and third-party builds that do not run in provenance-aware CI.
-ARG BUZZ_SOURCE_SHA=unknown
-ARG BUZZ_BUILD_ID=local
-ARG BUZZ_BUILD_URL=unknown
-ENV BUZZ_SOURCE_SHA=${BUZZ_SOURCE_SHA} \
-    BUZZ_BUILD_ID=${BUZZ_BUILD_ID} \
-    BUZZ_BUILD_URL=${BUZZ_BUILD_URL}
-# buzz-acceptance ships in the relay image, so a deployment can run the probe
+ARG COLMENIS_SOURCE_SHA=unknown
+ARG COLMENIS_BUILD_ID=local
+ARG COLMENIS_BUILD_URL=unknown
+ENV COLMENIS_SOURCE_SHA=${COLMENIS_SOURCE_SHA} \
+    COLMENIS_BUILD_ID=${COLMENIS_BUILD_ID} \
+    COLMENIS_BUILD_URL=${COLMENIS_BUILD_URL}
+# colmenis-acceptance ships in the relay image, so a deployment can run the probe
 # without a second image. The probe can still reach a relay of another build.
-RUN cargo build --release --locked -p buzz-relay --bin buzz-relay \
-                                   -p buzz-admin --bin buzz-admin \
-                                   -p buzz-pair-relay --bin buzz-pair-relay \
-                                   -p buzz-test-client --bin buzz-acceptance
+RUN cargo build --release --locked -p colmenis-relay --bin colmenis-relay \
+                                   -p colmenis-admin --bin colmenis-admin \
+                                   -p colmenis-pair-relay --bin colmenis-pair-relay \
+                                   -p colmenis-test-client --bin colmenis-acceptance
 
 # Derive the normal release binaries from the same optimized ELF files as the
 # debug image so the two variants cannot drift at code-generation time.
 FROM builder AS stripped-binaries
-RUN strip target/release/buzz-relay \
-    && strip target/release/buzz-admin \
-    && strip target/release/buzz-pair-relay \
-    && strip target/release/buzz-acceptance
+RUN strip target/release/colmenis-relay \
+    && strip target/release/colmenis-admin \
+    && strip target/release/colmenis-pair-relay \
+    && strip target/release/colmenis-acceptance
 
 # ─── Stage 4: web bundle (pnpm + vite) ──────────────────────────────────────
 # Independent of the Rust layers so a CSS change doesn't bust Rust cache and
@@ -126,23 +126,21 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches/ patches/
 COPY web/package.json web/
 COPY admin-web/package.json admin-web/
-RUN pnpm install --frozen-lockfile --filter buzz-web --filter buzz-admin-web
+RUN pnpm install --frozen-lockfile --filter colmenis-web --filter colmenis-admin-web
 COPY web/ web/
-COPY previews/invite-video/buzz-invite-loop.mp4 previews/invite-video/buzz-invite-poster.png previews/invite-video/
+COPY previews/invite-video/colmenis-invite-loop.mp4 previews/invite-video/colmenis-invite-poster.png previews/invite-video/
 COPY admin-web/ admin-web/
 RUN pnpm -C web build && pnpm -C admin-web build
 
 # ─── Stage 5: shared runtime ────────────────────────────────────────────────
 FROM debian:${DEBIAN_VERSION}-slim AS runtime-base
 
-# OCI annotations: required for GHCR to auto-link the image to this repo and
-# inherit its visibility. org.opencontainers.image.source is the load-bearing
-# one — without it GHCR keeps the image private even when the repo is public.
-LABEL org.opencontainers.image.title="Buzz" \
-      org.opencontainers.image.description="WebSocket relay server for the Buzz communications platform" \
-      org.opencontainers.image.source="https://github.com/block/buzz" \
-      org.opencontainers.image.url="https://github.com/block/buzz" \
-      org.opencontainers.image.documentation="https://github.com/block/buzz#readme" \
+# OCI annotations: link the image to its source repository and license.
+LABEL org.opencontainers.image.title="Colmenis" \
+      org.opencontainers.image.description="WebSocket relay server for the Colmenis communications platform" \
+      org.opencontainers.image.source="https://github.com/aigentis-global-services/cl-agents-core" \
+      org.opencontainers.image.url="https://github.com/aigentis-global-services/cl-agents-core" \
+      org.opencontainers.image.documentation="https://github.com/aigentis-global-services/cl-agents-core#readme" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 RUN apt-get update \
@@ -152,43 +150,50 @@ RUN apt-get update \
         git \
         openssl \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --system --gid 1000 buzz \
-    && useradd  --system --uid 1000 --gid 1000 --home-dir /var/lib/buzz \
-                --create-home --shell /usr/sbin/nologin buzz
+    && groupadd --system --gid 1000 colmenis \
+    && useradd  --system --uid 1000 --gid 1000 --home-dir /var/lib/colmenis \
+                --create-home --shell /usr/sbin/nologin colmenis
 
-COPY --from=web-builder /build/web/dist                 /srv/buzz/web
-COPY --from=web-builder /build/admin-web/dist           /srv/buzz/admin-web
+COPY --from=web-builder /build/web/dist                 /srv/colmenis/web
+COPY --from=web-builder /build/admin-web/dist           /srv/colmenis/admin-web
 
 # The invite landing page is always served from the bundled web UI. Repository
-# browser routes require the separate BUZZ_SERVE_GIT_WEB_GUI=true opt-in. The
-# admin bundle is inert until BUZZ_ADMIN_HOST is configured.
-ENV BUZZ_WEB_DIR=/srv/buzz/web \
-    BUZZ_ADMIN_WEB_DIR=/srv/buzz/admin-web
+# browser routes require the separate COLMENIS_SERVE_GIT_WEB_GUI=true opt-in. The
+# admin bundle is inert until COLMENIS_ADMIN_HOST is configured.
+ENV COLMENIS_WEB_DIR=/srv/colmenis/web \
+    COLMENIS_ADMIN_WEB_DIR=/srv/colmenis/admin-web
 
 # 3000: app (WS + REST)  ·  8080: /_liveness, /_readiness  ·  9102: /metrics
 EXPOSE 3000 8080 9102
 
-# deploy/compose mounts a volume here; pre-created so it inherits buzz:buzz.
-RUN mkdir -p /data/git && chown buzz:buzz /data/git
+# deploy/compose mounts a volume here; pre-created so it inherits colmenis:colmenis.
+RUN mkdir -p /data/git && chown colmenis:colmenis /data/git
 
-USER buzz:buzz
-WORKDIR /var/lib/buzz
+# The legacy names stay as links for jobs and scripts that exec them by name;
+# each later stage copies the binary they point to.
+# TODO(rename-cleanup): drop the legacy links.
+RUN for name in relay admin pair-relay acceptance; do \
+        ln -s "colmenis-$name" "/usr/local/bin/buzz-$name"; \
+    done
 
-ENTRYPOINT ["/usr/local/bin/buzz-relay"]
+USER colmenis:colmenis
+WORKDIR /var/lib/colmenis
+
+ENTRYPOINT ["/usr/local/bin/colmenis-relay"]
 
 # Optimized binaries with line-table debug information for native profiling.
 # Published under debug-* tags; runtime behavior otherwise matches the normal
 # image exactly.
 FROM runtime-base AS runtime-debug
-COPY --from=builder /build/target/release/buzz-relay /usr/local/bin/buzz-relay
-COPY --from=builder /build/target/release/buzz-admin /usr/local/bin/buzz-admin
-COPY --from=builder /build/target/release/buzz-pair-relay /usr/local/bin/buzz-pair-relay
-COPY --from=builder /build/target/release/buzz-acceptance /usr/local/bin/buzz-acceptance
+COPY --from=builder /build/target/release/colmenis-relay /usr/local/bin/colmenis-relay
+COPY --from=builder /build/target/release/colmenis-admin /usr/local/bin/colmenis-admin
+COPY --from=builder /build/target/release/colmenis-pair-relay /usr/local/bin/colmenis-pair-relay
+COPY --from=builder /build/target/release/colmenis-acceptance /usr/local/bin/colmenis-acceptance
 
 # Keep the stripped runtime as the final/default Dockerfile target so existing
 # `docker build .` callers and release tags retain their current behavior.
 FROM runtime-base AS runtime
-COPY --from=stripped-binaries /build/target/release/buzz-relay /usr/local/bin/buzz-relay
-COPY --from=stripped-binaries /build/target/release/buzz-admin /usr/local/bin/buzz-admin
-COPY --from=stripped-binaries /build/target/release/buzz-pair-relay /usr/local/bin/buzz-pair-relay
-COPY --from=stripped-binaries /build/target/release/buzz-acceptance /usr/local/bin/buzz-acceptance
+COPY --from=stripped-binaries /build/target/release/colmenis-relay /usr/local/bin/colmenis-relay
+COPY --from=stripped-binaries /build/target/release/colmenis-admin /usr/local/bin/colmenis-admin
+COPY --from=stripped-binaries /build/target/release/colmenis-pair-relay /usr/local/bin/colmenis-pair-relay
+COPY --from=stripped-binaries /build/target/release/colmenis-acceptance /usr/local/bin/colmenis-acceptance

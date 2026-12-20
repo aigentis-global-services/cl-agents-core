@@ -9,7 +9,7 @@ created: 2026-11-15
 
 ## Problem Statement
 
-Buzz on iOS shows a mobile push notification when someone sends you a direct message or mentions you, even when the app isn't running. On Android, nothing arrives until you open the app, so Android users miss messages that iOS users see right away.
+Colmenis on iOS shows a mobile push notification when someone sends you a direct message or mentions you, even when the app isn't running. On Android, nothing arrives until you open the app, so Android users miss messages that iOS users see right away.
 
 ## Solution
 
@@ -24,13 +24,13 @@ Android installations get the same mobile push notifications as iOS: the same tr
 5. As an Android user, I want tapping a notification to open that conversation, so that I can respond straight away.
 6. As an Android user, I want notifications from one conversation grouped together, so that a busy DM doesn't flood my notification shade.
 7. As an Android user, I want separate "Direct messages" and "Mentions" categories in system settings, so that I can silence one without the other.
-8. As an Android user, I want Buzz to ask for notification permission at the same point the iOS app asks, so that the prompt arrives when its purpose is clear.
+8. As an Android user, I want Colmenis to ask for notification permission at the same point the iOS app asks, so that the prompt arrives when its purpose is clear.
 9. As an Android user who declined notification permission, I want the app to keep working normally, so that declining has no other cost.
 10. As an Android user, I want a notification even when the app's fetch is slow or fails, so that a message is never silently missed.
 11. As an Android user, I want the real notification to appear directly, with a generic one shown only when the fetch is slow and then replaced, so that one message never alerts twice.
 12. As an Android user using the app, I want no system notification for a message while the app is open, so that the app doesn't notify me about what I'm looking at.
 13. As an Android user whose phone was offline, I want a notification for each message I missed, grouped per conversation, so that coming back online doesn't hide all but the newest.
-14. As an Android user, I want no notification for messages I sent myself from another device, so that my own activity doesn't buzz my phone.
+14. As an Android user, I want no notification for messages I sent myself from another device, so that my own activity doesn't colmenis my phone.
 15. As an Android user, I want muted channels to stay silent, so that muting means the same thing on every platform.
 16. As an Android user, I want no notifications from hellthreads (messages tagging very many people), so that broadcast noise doesn't reach me, as on iOS.
 17. As an Android user, I want a message I already saw in the app not to notify me again, so that notifications only show new things.
@@ -40,8 +40,8 @@ Android installations get the same mobile push notifications as iOS: the same tr
 21. As an Android user whose push token rotates, I want notifications to keep arriving, so that token rotation is invisible to me.
 22. As an Android user on a custom OS with Google Play services whose boot key the gateway operator has listed, such as GrapheneOS, I want push to work, so that a privacy-focused phone isn't excluded.
 23. As an Android user whose phone can't provide hardware-backed attestation, or whose bootloader is unlocked, or that runs a custom OS whose boot key isn't listed, I want the app to work normally without push, and to see that push is unavailable, so that I understand why nothing arrives.
-24. As a Buzz member, I want my relay unable to tell which platform each of my devices runs, so that platform details can't help correlate my identities.
-25. As a Buzz member, I want push wakes to carry nothing about my messages, so that Google and Apple learn nothing beyond the fact that a wake happened.
+24. As a Colmenis member, I want my relay unable to tell which platform each of my devices runs, so that platform details can't help correlate my identities.
+25. As a Colmenis member, I want push wakes to carry nothing about my messages, so that Google and Apple learn nothing beyond the fact that a wake happened.
 26. As a relay operator, I want one push gateway per app distribution to serve both platforms, so that I configure push once per app.
 27. As a push gateway operator, I want enrollment to require hardware attestation, so that scripted clients can't abuse the public enrollment endpoints.
 28. As a push gateway operator, I want each installation's signed calls rate limited per attested key, and the enrollment challenge quota sized for both platforms, so that one installation can't flood the gateway and an Android launch can't starve iOS enrollment.
@@ -97,14 +97,14 @@ Decisions recorded as ADRs: [0004](../docs/adr/0004-push-gateway-hides-device-pl
 - The background path records which messages it has shown, so the app and later wakes don't notify for them again. A process runs one background fetch at a time: a wake that arrives mid-run sets a rerun flag instead of starting a second engine. The shown record is updated in one atomic step together with the decision to post, in a store a headless isolate can read, since the foreground app writes the same record.
 - Enrollment gains the Android attestation, and every later gateway call is signed with the attested key. The rest of the push layer (subscriptions, renewal, revocation outbox, setup recovery) is shared with iOS unchanged.
 
-Prototype evidence ([`prototype/android-push-headless-dart`](https://github.com/block/buzz/tree/prototype/android-push-headless-dart)): on an emulator, the real text was posted about 0.1 s after a cold wake, and about 0.8 s median (worst about 1 s) with the CPU slowed about 8x. Memory was about 57 MB PSS. A relay that accepts TCP and never answers held the handler until the watchdog fired. On a Pixel 9a over USB (median of 12 cold runs), the real text was posted 0.51 s after the wake (worst 0.54 s), about 45 MB PSS. Most of that time is native engine and Dart startup; the relay round trips over USB took about 0.16 s. The watchdog ended at 9.8 s on the phone, so the real one should fire at about 8 s. No run crossed a real network: the phone couldn't reach the test relay over Wi-Fi.
+Prototype evidence ([`prototype/android-push-headless-dart`](https://github.com/aigentis-global-services/cl-agents-core/tree/prototype/android-push-headless-dart)): on an emulator, the real text was posted about 0.1 s after a cold wake, and about 0.8 s median (worst about 1 s) with the CPU slowed about 8x. Memory was about 57 MB PSS. A relay that accepts TCP and never answers held the handler until the watchdog fired. On a Pixel 9a over USB (median of 12 cold runs), the real text was posted 0.51 s after the wake (worst 0.54 s), about 45 MB PSS. Most of that time is native engine and Dart startup; the relay round trips over USB took about 0.16 s. The watchdog ended at 9.8 s on the phone, so the real one should fire at about 8 s. No run crossed a real network: the phone couldn't reach the test relay over Wi-Fi.
 
 ## Testing Decisions
 
 Tests check behavior at two points, through public interfaces, with fakes only at external boundaries.
 
 - **Push gateway HTTP API.** Extend the existing HTTP delivery and attestation tests with a fake FCM sender and generated Key Attestation chains: enroll, delegate, deliver, rotate endpoint and revoke for an Android installation, and table rows for each rejected attestation (unlocked bootloader, Unverified or Failed boot state, SelfSigned with an unlisted key, SelfSigned with an empty list, a boot key supplied only in the software-enforced list, wrong package or signing digest, wrong challenge, revoked certificate, software-backed key), rows that accept Verified with any key and SelfSigned with a listed key, plus the per-key rate limit. Signed installation calls get matching rows: wrong key, altered transcript, reused challenge. Prior art: the gateway's HTTP delivery tests and App Attest assertion tests.
-- **Dart wake-to-notification function.** Run it against a fake relay as a journey: DM and mention notify; self-authored, muted and hellthread messages don't; an already shown message doesn't notify again; a message that arrives after a newer one but carries an older timestamp still notifies; several messages across two conversations after one wake; a missed wake recovered by the next one; several communities; slow and unreachable relays return a fallback inside the time budget; two overlapping wakes, and the foreground app writing the shown record during a background run, never notify twice or lose a message. The ported body formatter runs the shared notification-body fixtures. Prior art: the iOS resolver tests in BuzzPushKit.
+- **Dart wake-to-notification function.** Run it against a fake relay as a journey: DM and mention notify; self-authored, muted and hellthread messages don't; an already shown message doesn't notify again; a message that arrives after a newer one but carries an older timestamp still notifies; several messages across two conversations after one wake; a missed wake recovered by the next one; several communities; slow and unreachable relays return a fallback inside the time budget; two overlapping wakes, and the foreground app writing the shown record during a background run, never notify twice or lose a message. The ported body formatter runs the shared notification-body fixtures. Prior art: the iOS resolver tests in ColmenisPushKit.
 - **Relay.** The delivery URL setting accepts the platform-neutral route, in the existing relay configuration tests.
 - **End to end.** Before readiness, exercise the real flow on a physical Android phone and an iOS device: enroll, receive a DM and a mention with the app killed, tap through, rotate the token, and sign out.
 
@@ -135,5 +135,5 @@ Work blockers first. Each ticket is a vertical slice that can be verified on its
 3. **Gateway verifies Android Key Attestation.** Adds Google roots, the revocation list refresh, the boot-state, boot-key list and app-identity checks, and the per-key rate limit. Tested with the table of rejected attestations. Blocked by: 2.
 4. **Dart notification body formatter.** Ports the formatter to Dart, passing the shared notification-body fixtures. Blocked by: none.
 5. **Dart wake-to-notification function.** Headless and journey-tested against a fake relay, returning every eligible unshown message, including the already-shown record, several messages after one wake, overlapping wakes and the fallback inside the time budget. Blocked by: 4.
-6. **Android wake handling.** Firebase messaging service, the foreground check, background engine, the 2 s generic notification, deleted-messages handling, watchdog, categories, per-conversation grouping and tap-to-open, with wakes triggered locally, starting from the [prototype](https://github.com/block/buzz/tree/prototype/android-push-headless-dart). Verified on a physical phone. Blocked by: 5.
+6. **Android wake handling.** Firebase messaging service, the foreground check, background engine, the 2 s generic notification, deleted-messages handling, watchdog, categories, per-conversation grouping and tap-to-open, with wakes triggered locally, starting from the [prototype](https://github.com/aigentis-global-services/cl-agents-core/tree/prototype/android-push-headless-dart). Verified on a physical phone. Blocked by: 5.
 7. **Android enrollment and lease publication.** FCM token, Keystore attestation, enrollment, signed installation calls, token rotation, the permission prompt and sign-out revocation, wired into the shared push layer. End to end on a physical phone against a test gateway and relay. Blocked by: 3, 6.

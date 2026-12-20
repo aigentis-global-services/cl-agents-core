@@ -36,7 +36,7 @@ cd "$here"
 TLC_VERSION=1.7.4
 TLC_SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 jar=${TLA2TOOLS_JAR:-$here/tla2tools.jar}
-out=${TLC_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/buzz-tlc.XXXXXX")}
+out=${TLC_OUT:-$(mktemp -d "${TMPDIR:-/tmp}/colmenis-tlc.XXXXXX")}
 workers=${TLC_WORKERS:-auto}
 mkdir -p "$out"
 

@@ -17,29 +17,29 @@
 # not reach the relay. At the end the script reads the plan again and fails
 # if any rename remains; run it again. If one rename fails on every run
 # because another channel holds its new name, rename that channel by hand with
-# `buzz channels update --channel=<id> --name=<new name>`. An auth refusal
+# `colmenis channels update --channel=<id> --name=<new name>`. An auth refusal
 # (CLI exit code 3) stops the script at once, because every other rename would
 # fail the same way.
 #
 # Usage:
-#   DATABASE_URL=postgres://... BUZZ_PRIVATE_KEY=<operator key> \
+#   DATABASE_URL=postgres://... COLMENIS_PRIVATE_KEY=<operator key> \
 #     scripts/maintenance/rename_duplicate_listed_channel_names.sh [--dry-run] <community host>
 #
-# BUZZ_PRIVATE_KEY must belong to a relay operator (RELAY_OPERATOR_PUBKEYS, or
+# COLMENIS_PRIVATE_KEY must belong to a relay operator (RELAY_OPERATOR_PUBKEYS, or
 # an `operator` row in relay_operators), not a moderator. The key must also be
 # a member of the community: POST /events checks community membership before
 # it checks the operator role, so a key that is not a member gets 403
 # relay_membership_required. Add it first with
-# `RELAY_URL=wss://<community host> buzz-admin add-member --pubkey <npub>`.
+# `RELAY_URL=wss://<community host> colmenis-admin add-member --pubkey <npub>`.
 # The relay serves only an active, unarchived community, so the script checks
 # the community first. For an archived one, it stops (or, with --dry-run, warns):
-# unarchive it with `buzz-admin communities unarchive`, then add the member
+# unarchive it with `colmenis-admin communities unarchive`, then add the member
 # (add-member also finds only an unarchived community), run this script, and
 # archive it again. For one being deleted, it stops: no rename can land there,
 # and its duplicates go when its deletion completes.
-# BUZZ_RELAY_URL defaults to wss://<community host>. It also gives the
-# clients' starter channel ids unless BUZZ_STARTER_ORIGIN is set (below), so
-# it must be the URL clients use. BUZZ_CLI defaults to `buzz`. The script
+# COLMENIS_RELAY_URL defaults to wss://<community host>. It also gives the
+# clients' starter channel ids unless COLMENIS_STARTER_ORIGIN is set (below), so
+# it must be the URL clients use. COLMENIS_CLI defaults to `colmenis`. The script
 # needs psql and python3.
 set -euo pipefail
 
@@ -57,17 +57,17 @@ fi
 host=$1
 : "${DATABASE_URL:?set DATABASE_URL}"
 if ! $dry_run; then
-    : "${BUZZ_PRIVATE_KEY:?set BUZZ_PRIVATE_KEY to a relay operator key}"
+    : "${COLMENIS_PRIVATE_KEY:?set COLMENIS_PRIVATE_KEY to a relay operator key}"
 fi
-relay_url=${BUZZ_RELAY_URL:-wss://$host}
-buzz=${BUZZ_CLI:-buzz}
+relay_url=${COLMENIS_RELAY_URL:-wss://$host}
+colmenis=${COLMENIS_CLI:-colmenis}
 plan_sql="$(cd "$(dirname "$0")" && pwd)/plan_duplicate_listed_channel_renames.sql"
 
 # The ids released desktop and mobile apps create their starter channels at:
 # UUIDv5 of "starter-channel:v1:<origin>:<slug>" (starter_channel_uuid in
 # desktop/src-tauri/src/commands/channels.rs). The origin is the clients'
-# relay HTTP origin: BUZZ_STARTER_ORIGIN when set (for a desktop build with
-# its own BUZZ_RELAY_HTTP), else the relay URL with wss:// as https:// and
+# relay HTTP origin: COLMENIS_STARTER_ORIGIN when set (for a desktop build with
+# its own COLMENIS_RELAY_HTTP), else the relay URL with wss:// as https:// and
 # ws:// as http://, trimmed of whitespace and trailing "/" as desktop does.
 # The script prints the ids so they can be checked against a client.
 starter=$(python3 -I -c '
@@ -83,7 +83,7 @@ ids = [str(uuid.uuid5(ns, "starter-channel:v1:%s:%s" % (origin.strip(), slug)))
        for slug in ("general", "welcome-everyone")]
 print(origin)
 print("{" + ",".join(ids) + "}")
-' "${BUZZ_STARTER_ORIGIN:-$relay_url}" "${BUZZ_STARTER_ORIGIN:-}")
+' "${COLMENIS_STARTER_ORIGIN:-$relay_url}" "${COLMENIS_STARTER_ORIGIN:-}")
 starter_origin=${starter%%$'\n'*}
 starter_ids=${starter#*$'\n'}
 echo "starter channel ids for $starter_origin (general, welcome-everyone): $starter_ids" >&2
@@ -112,7 +112,7 @@ case $community_state in
 active) ;;
 archived)
     echo "$host is archived, and the relay applies no rename there. Unarchive it" \
-        "with \`buzz-admin communities unarchive\`, add this key as a member," \
+        "with \`colmenis-admin communities unarchive\`, add this key as a member," \
         "run this script, then archive it again." >&2
     $dry_run || exit 1
     ;;
@@ -139,7 +139,7 @@ while IFS= read -r -d '' channel && IFS= read -r -d '' name &&
         continue
     fi
     status=0
-    BUZZ_RELAY_URL=$relay_url "$buzz" channels update \
+    COLMENIS_RELAY_URL=$relay_url "$colmenis" channels update \
         --channel="$channel" --name="$new_name" </dev/null >/dev/null || status=$?
     if [[ $status -eq 0 ]]; then
         printf 'renamed %s from %q to %q\n' "$channel" "$name" "$new_name"

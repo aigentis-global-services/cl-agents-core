@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect, useId, useRef, useState } from "react";
 import { type Bee, spawnBees, stepBees } from "./bees";
 
-// Two-tone bee palette, matching the design: ink + buzz-blue. Bees are tinted
+// Two-tone bee palette, matching the design: ink + colmenis-blue. Bees are tinted
 // by masking the bee silhouette (bee.svg's alpha) over a solid background-color,
 // so a single asset yields any number of colors.
 const DEFAULT_PALETTE = ["#231e1e", "#D7E7F5"];
@@ -84,7 +84,7 @@ export function BeeField({
   bleed?: number;
   // Stacking order of the field. Sections pass a value to place the swarm above
   // or below the wordmark — the hero runs two fields (behind + in front of the
-  // "Buzz" text) for depth.
+  // "Colmenis" text) for depth.
   zIndex?: number;
   // When false, the field doesn't clip its bees at its own bounds — paired with a
   // non-clipping parent section, bees drift past the edge (up to `bleed`px) so the

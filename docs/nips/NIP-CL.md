@@ -200,7 +200,7 @@ a system channel stays an ordinary NIP-29 group.
 The relay decides this for each filter. A filter that names a channel does
 not add it to another filter in the same request.
 
-An **unlisted** open channel (Buzz's `unlisted` setting, see NOSTR.md) is
+An **unlisted** open channel (Colmenis's `unlisted` setting, see NOSTR.md) is
 named-only in the same way for readers who are not members, whatever its
 type. Its members read it like any other channel. The system-channel opt-in
 never adds it.
@@ -242,7 +242,7 @@ A client that knows every current type sends one filter:
 {"kinds": [44100, 44101], "#p": ["<me>"], "#t": ["stream", "forum", "dm", "workflow", "system"]}
 ```
 
-When Buzz adds a type, a client adds its value to `#t` when it supports that
+When Colmenis adds a type, a client adds its value to `#t` when it supports that
 type.
 
 The `#p` rule for 44100/44101 still applies: it must be the reader's own

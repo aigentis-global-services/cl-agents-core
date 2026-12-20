@@ -227,11 +227,11 @@ So one request can return all of an author's instructions in a community: at mos
 
 ## Support
 
-Until this draft has an upstream NIP number, relays MUST NOT list it in [NIP-11](11.md) `supported_nips`. A relay advertises send later for the community that a NIP-11 request resolves to, with `"buzz-send-later"` in `supported_extensions` and this descriptor:
+Until this draft has an upstream NIP number, relays MUST NOT list it in [NIP-11](11.md) `supported_nips`. A relay advertises send later for the community that a NIP-11 request resolves to, with `"colmenis-send-later"` in `supported_extensions` and this descriptor:
 
 ```jsonc
 {
-  "supported_extensions": ["buzz-send-later"],
+  "supported_extensions": ["colmenis-send-later"],
   "send_later": {
     "v": 1,
     "accepting": true,
@@ -259,7 +259,7 @@ A relay MUST NOT serve the descriptor without a NIP-11 `self` key, and MUST NOT 
 
 A client MUST treat the descriptor as absent in any of these cases:
 
-- `supported_extensions` does not contain `"buzz-send-later"`.
+- `supported_extensions` does not contain `"colmenis-send-later"`.
 - The NIP-11 document has no `self`, or `self` is not 64 lowercase hex characters.
 - `v` is not `1`.
 - `v`, `accepting`, `kinds`, `limitation` or a limit in [Limits summary](#limits-summary) is missing or has the wrong type.

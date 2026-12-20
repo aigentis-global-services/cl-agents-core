@@ -29,7 +29,7 @@ def edit_rules(text, edit):
 
 class SqlxPinTests(unittest.TestCase):
     def run_guard(self, filename=None, change=None):
-        with tempfile.TemporaryDirectory(prefix="buzz-sqlx-pin-") as directory:
+        with tempfile.TemporaryDirectory(prefix="colmenis-sqlx-pin-") as directory:
             root = Path(directory)
             for name, text in INPUTS.items():
                 (root / name).write_text(change(text) if name == filename else text)

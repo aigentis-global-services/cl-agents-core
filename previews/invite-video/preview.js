@@ -6,7 +6,7 @@ const path =
   "M128 70.3 A91.7 91.7 0 1 0 128 238.7 Z M338 70.3 A91.7 91.7 0 1 1 338 238.7 Z M162 0 H304 A34 34 0 0 1 338 34 V275 A34 34 0 0 1 304 309 H162 A34 34 0 0 1 128 275 V34 A34 34 0 0 1 162 0 Z M220.3 84.4 A27 27 0 1 1 166.3 84.4 A27 27 0 1 1 220.3 84.4 Z M303 84.4 A27 27 0 1 1 249 84.4 A27 27 0 1 1 303 84.4 Z M171.3 157.2 H298.2 A5 5 0 0 1 303.2 162.2 V190.5 A5 5 0 0 1 298.2 195.5 H171.3 A5 5 0 0 1 166.3 190.5 V162.2 A5 5 0 0 1 171.3 157.2 Z M171.9 235.1 H298.1 A5 5 0 0 1 303.1 240.1 V267.7 A5 5 0 0 1 298.1 272.7 H171.9 A5 5 0 0 1 166.9 267.7 V240.1 A5 5 0 0 1 171.9 235.1 Z";
 const bee = new Path2D(path),
   mark = new Image();
-mark.src = "buzz-wordmark.png";
+mark.src = "colmenis-wordmark.png";
 const logo = document.createElement("canvas");
 logo.width = 640;
 logo.height = Math.round((640 * 326) / 777);
@@ -77,7 +77,7 @@ async function setupLogo() {
   phase = gl.getUniformLocation(program, "uPhase");
 }
 
-let posterTime = Number(localStorage.getItem("buzz-invite-poster-time") ?? "0");
+let posterTime = Number(localStorage.getItem("colmenis-invite-poster-time") ?? "0");
 if (!Number.isFinite(posterTime) || posterTime < 0 || posterTime >= 16)
   posterTime = 0;
 let t = 0,
@@ -186,7 +186,7 @@ function savePoster(time) {
   document.querySelector("#download-poster").href = data;
   document.querySelector("#poster-status").textContent =
     `Saved poster: ${posterTime.toFixed(2)}s · 960 × 540`;
-  localStorage.setItem("buzz-invite-poster-time", String(posterTime));
+  localStorage.setItem("colmenis-invite-poster-time", String(posterTime));
 }
 document.querySelector("#save-poster").onclick = () => {
   playing = false;

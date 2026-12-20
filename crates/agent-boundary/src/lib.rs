@@ -1,7 +1,7 @@
-//! Colmenis addition (not part of upstream block/buzz): an agent that runs in
+//! Colmenis addition (not part of upstream aigentis-global-services/cl-agents-core): an agent that runs in
 //! another container than its credentials.
 //!
-//! The harness (`buzz-acp`) holds the agent's Nostr key, server grant and model
+//! The harness (`colmenis-acp`) holds the agent's Nostr key, server grant and model
 //! key. The agent and every command its model runs live in a second container of
 //! the same pod, which shares the network and one read-only directory with the
 //! harness. Three pieces connect them:
@@ -34,25 +34,25 @@ pub mod service;
 pub mod worker;
 
 /// The directory both containers see. Setting it turns the boundary on.
-pub const DIR_ENV: &str = "BUZZ_BOUNDARY_DIR";
+pub const DIR_ENV: &str = "COLMENIS_BOUNDARY_DIR";
 /// `127.0.0.1:<port>` where the worker offers the harness's service.
-pub const SERVICE_ADDRESS_ENV: &str = "BUZZ_BOUNDARY_SERVICE";
+pub const SERVICE_ADDRESS_ENV: &str = "COLMENIS_BOUNDARY_SERVICE";
 /// `127.0.0.1:<port>` where the worker takes launches.
-pub const LAUNCH_ADDRESS_ENV: &str = "BUZZ_BOUNDARY_LAUNCH";
+pub const LAUNCH_ADDRESS_ENV: &str = "COLMENIS_BOUNDARY_LAUNCH";
 /// The model gateway, without `/v1`. Harness only.
-pub const MODEL_URL_ENV: &str = "BUZZ_BOUNDARY_MODEL_URL";
+pub const MODEL_URL_ENV: &str = "COLMENIS_BOUNDARY_MODEL_URL";
 /// The model gateway's key. Harness only.
-pub const MODEL_KEY_ENV: &str = "BUZZ_BOUNDARY_MODEL_KEY";
+pub const MODEL_KEY_ENV: &str = "COLMENIS_BOUNDARY_MODEL_KEY";
 /// The knowledge bases the agent may search, see [`service::Bases`]. Harness only.
-pub const KNOWLEDGE_ENV: &str = "BUZZ_BOUNDARY_KNOWLEDGE";
+pub const KNOWLEDGE_ENV: &str = "COLMENIS_BOUNDARY_KNOWLEDGE";
 /// The gateway's MCP servers the agent may use, see [`service::Bridges`]. Harness only.
-pub const MCP_ENV: &str = "BUZZ_BOUNDARY_MCP";
+pub const MCP_ENV: &str = "COLMENIS_BOUNDARY_MCP";
 
 /// Variables that carry a credential. The worker refuses to start with one.
 const CREDENTIAL_ENV: [&str; 4] = [
-    "BUZZ_PRIVATE_KEY",
+    "COLMENIS_PRIVATE_KEY",
     "NOSTR_PRIVATE_KEY",
-    "BUZZ_AGENT_GRANT_FILE",
+    "COLMENIS_AGENT_GRANT_FILE",
     MODEL_KEY_ENV,
 ];
 

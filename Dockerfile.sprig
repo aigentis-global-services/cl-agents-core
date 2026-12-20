@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Modified by aiGentis - Gentis Global Services, 2026: adds the sprig-claude target
 # (Claude Code) at the end of the file, and the names agent-worker, agent-launch,
-# agent-knowledge and agent-mcp.
+# agent-knowledge and agent-mcp; renamed to Colmenis.
 # Multi-arch is produced by building this file on native amd64 and arm64 runners.
 # Keep both bases pinned to manifest-list digests so either architecture resolves
 # to immutable source bytes.
@@ -34,22 +34,26 @@ RUN apk add --no-cache bash ca-certificates curl git \
 
 COPY --from=builder --chmod=0755 /build/target/sprig/sprig /usr/local/bin/sprig
 COPY --chmod=0755 scripts/sprig-entrypoint.sh /usr/local/bin/sprig-entrypoint
+# The legacy names buzz-acp, buzz-agent, buzz-dev-mcp and buzz stay as links:
+# deployments exec them by those names until they move to the colmenis-* names.
+# TODO(rename-cleanup): drop the legacy links.
 RUN for name in \
-      buzz-acp buzz-agent buzz-dev-mcp rg tree buzz \
-      git-credential-nostr git-sign-nostr agent-worker agent-launch agent-knowledge agent-mcp; do \
+      colmenis-acp colmenis-agent colmenis-dev-mcp rg tree colmenis \
+      git-credential-nostr git-sign-nostr agent-worker agent-launch agent-knowledge agent-mcp \
+      buzz-acp buzz-agent buzz-dev-mcp buzz; do \
         ln -s sprig "/usr/local/bin/$name"; \
     done
 
-# aiGentis: buzz-agent asks for 65536 output tokens by default, and a provider refuses the whole
+# aiGentis: colmenis-agent asks for 65536 output tokens by default, and a provider refuses the whole
 # call above the model's limit (Claude Haiku 4.5: 64000). 32000 fits every model Colmenis offers.
-ENV BUZZ_AGENT_MAX_OUTPUT_TOKENS=32000
+ENV COLMENIS_AGENT_MAX_OUTPUT_TOKENS=32000
 ENV HOME=/home/agent \
     PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 WORKDIR /home/agent
 USER agent
 ENTRYPOINT ["/usr/local/bin/sprig-entrypoint"]
 
-# aiGentis addition (not part of upstream block/buzz).
+# aiGentis addition (not part of upstream aigentis-global-services/cl-agents-core).
 #
 # `sprig-claude`: the sprig runtime plus Claude Code through claude-agent-acp
 # (`docker build -f Dockerfile.sprig --target sprig-claude .`). It is a separate
@@ -82,7 +86,7 @@ RUN ln -s /opt/claude-agent-acp/node_modules/.bin/claude-agent-acp /usr/local/bi
     && test -x /usr/local/bin/claude
 
 # Non-secret defaults for shared server pods. CLAUDE_CODE_EXECUTABLE points the
-# adapter and buzz-acp at the image's own CLI; the rest keeps the pod off
+# adapter and colmenis-acp at the image's own CLI; the rest keeps the pod off
 # self-updates, telemetry, error reporting and other non-essential traffic.
 ENV CLAUDE_CODE_EXECUTABLE=/usr/local/bin/claude \
     DISABLE_AUTOUPDATER=1 \

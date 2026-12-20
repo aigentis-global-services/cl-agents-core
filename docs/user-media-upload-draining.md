@@ -1,7 +1,7 @@
 # Inspect active upload tickets
 
 ```sh
-buzz-admin user-deletions wait-for-draining --pubkey <hex-or-npub>
+colmenis-admin user-deletions wait-for-draining --pubkey <hex-or-npub>
 ```
 
 The command reads the primary database once and prints ticket counts by

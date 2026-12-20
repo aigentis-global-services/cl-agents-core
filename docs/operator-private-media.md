@@ -1,6 +1,6 @@
 # Private-channel media revocation
 
-`BUZZ_MEDIA_READ_MODE` is a startup setting: `off` (default), `shadow`, or
+`COLMENIS_MEDIA_READ_MODE` is a startup setting: `off` (default), `shadow`, or
 `enforce`. Unknown values fail startup. Channel revocation is effective only
 in `enforce`. Blossom authentication, tenant binding, and community admission
 remain mandatory in every mode.
@@ -83,20 +83,20 @@ media access through the ordinary media endpoint.
    triggers, foreign keys or data rewrite.
 2. Deploy the new binary on every writer with mode `off`.
 3. Restart all writers in `shadow`; inspect
-   `buzz_media_read_access_total{mode="shadow",reason="no_ref"}`,
+   `colmenis_media_read_access_total{mode="shadow",reason="no_ref"}`,
    `reason="not_member"`, and `reason="lookup_error"`, plus
-   `buzz_media_publication_access_total`. Exercise avatars, icons, emoji,
+   `colmenis_media_publication_access_total`. Exercise avatars, icons, emoji,
    uploads, private messages and old attachments during a staging soak.
 4. Repair unsupported/historical URLs or republish them through an authorized
    uploader before restarting every serving pod in `enforce`.
 
 **Enforce prerequisite: upgrade every edit producer.** The updated
-`buzz messages edit` resolves the latest live attachment state on the primary and
+`colmenis messages edit` resolves the latest live attachment state on the primary and
 carries its complete imeta set for kinds 9/40002/40008/45001/45003. For those kinds,
 `--clear-attachments` explicitly removes all attachments; later text edits
 preserve that empty set. Other channel-tagged kinds keep their original media references after edits,
 and the CLI rejects `--clear-attachments` for them. SDK
-integrations must use `buzz_sdk::build_edit_with_media` with the latest
+integrations must use `colmenis_sdk::build_edit_with_media` with the latest
 effective metadata. The compatibility `build_edit` helper still emits an empty
 attachment set and therefore removes attachments on kinds 9/40002/40008/45001/45003. A URL in the
 body does not retain access.
@@ -107,14 +107,14 @@ kinds 9/40002/40008/45001/45003, a new CLI against an older relay aborts without
 old CLI against a new relay emits empty imeta and revokes attachments on all
 five kinds, including diff/forum attachments that previously remained readable.
 Other kinds use plain edits without a lookup or a relay-version dependency. The
-`buzz-dev-mcp` multicall named `buzz` delegates to the same CLI entrypoint. The
+`colmenis-dev-mcp` multicall named `colmenis` delegates to the same CLI entrypoint. The
 PostgreSQL regression `cli_successive_edits_preserve_and_revoke_attachments`
 exercises that entrypoint through HTTP and checks GET/HEAD, removal, and
 mixed-case edit targets.
 
-**Remaining enforce blockers include the separate `block/buzz-app` MCP edit producer
+**Remaining enforce blockers include the separate `aigentis-global-services/cl-agents-desktop` MCP edit producer
 and the active producers listed below.**
-Its direct publisher at `src/buzz-mcp/tools.ts` copies the original event's
+Its direct publisher at `src/colmenis-mcp/tools.ts` copies the original event's
 imeta rather than resolving successive edits. It must adopt effective state
 and pass the same removal regression before enabling enforce for its users.
 Audit other third-party SDK/direct publishers too; upgrading the CLI alone
@@ -129,7 +129,7 @@ coordinate writers when attachment changes overlap. There is no compare-and-swap
 precondition on message edits.
 
 This client change has no feature flag. Observe
-`buzz_media_publication_access_total{mode="shadow",reason="denied"}` before
+`colmenis_media_publication_access_total{mode="shadow",reason="denied"}` before
 enforcement. Roll back the CLI by reverting its release; retain the additive
 relay lookup. Rolling the relay back first causes new CLI/MCP edits on all five kinds to
 abort without publishing. Already-published imeta edits remain valid; rollback
@@ -199,7 +199,7 @@ profiles with another must transfer the actual poster/animation bytes to an
 upload signed by the profile key. Owner relationships never inherit possession.
 Validate this in each supported client during shadow; upgrading only this
 repository's desktop does not migrate other clients. This includes the new
-desktop/web app in `block/buzz-app`, mobile, and CLI/plugin integrations that
+desktop/web app in `aigentis-global-services/cl-agents-desktop`, mobile, and CLI/plugin integrations that
 publish agent profiles: verify their signer and upload flow before enabling
 enforce for their users.
 
@@ -265,9 +265,9 @@ claimed by this PR.
 | App UI | `fold.ts` selects the latest edit having imeta, falling back to the original. The UI editor can restore older files after an empty removal; it remains an uncorrected producer blocker. |
 | ACP | Edit routing consumes events; generic publication forwards already-built signed events. It does not resolve attachments for producers. |
 
-Source paths are relative to this repository, or to `block/buzz-app` for app
+Source paths are relative to this repository, or to `aigentis-global-services/cl-agents-desktop` for app
 entries. App audit snapshot: `cae3922574`; paired MCP implementation is tracked
-in [the counterpart PR](https://github.com/block/buzz-app/pull/2937). This audit
+in [the counterpart PR](https://github.com/aigentis-global-services/cl-agents-desktop/pull/2937). This audit
 identifies source behavior, not installed versions.
 
 Mode effects are precise: `off` skips reference checks for media reads and

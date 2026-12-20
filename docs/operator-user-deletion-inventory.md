@@ -6,7 +6,7 @@ Inventory and submission select the subject’s current community and channel me
 
 ```bash
 . ./bin/activate-hermit
-cargo build -p buzz-admin
+cargo build -p colmenis-admin
 ```
 
 Set `DATABASE_URL` explicitly. Preview needs SELECT on the source tables used by community discovery. The complete workflow also needs write
@@ -16,15 +16,15 @@ submit, approve, or checkpoint a run.
 For a fresh, disposable local database:
 
 ```bash
-docker run --detach --name buzz-user-inventory \
+docker run --detach --name colmenis-user-inventory \
   --publish 127.0.0.1:55435:5432 \
-  --env POSTGRES_USER=buzz --env POSTGRES_PASSWORD=local-fixture \
-  --env POSTGRES_DB=buzz postgres:17-alpine
+  --env POSTGRES_USER=colmenis --env POSTGRES_PASSWORD=local-fixture \
+  --env POSTGRES_DB=colmenis postgres:17-alpine
 export PGPASSWORD=local-fixture
-export DATABASE_URL=postgres://buzz@127.0.0.1:55435/buzz
+export DATABASE_URL=postgres://colmenis@127.0.0.1:55435/colmenis
 # Wait until pg_isready reports accepting connections.
-docker exec buzz-user-inventory pg_isready -U buzz -d buzz
-./target/debug/buzz-admin migrate
+docker exec colmenis-user-inventory pg_isready -U colmenis -d colmenis
+./target/debug/colmenis-admin migrate
 ```
 
 Use a different container name and port if those are occupied. A full workflow also needs a configured versioned media store. The examples use Bash and jq.
@@ -42,7 +42,7 @@ Supply a hex key here (the CLI itself also accepts npub).
 
 ```bash
 HEX_KEY=<your-64-character-hex-public-key>
-docker exec -i buzz-user-inventory psql -X -U buzz -d buzz \
+docker exec -i colmenis-user-inventory psql -X -U colmenis -d colmenis \
   -v ON_ERROR_STOP=1 -v subject="$HEX_KEY" <<'SQL'
 BEGIN;
 INSERT INTO communities (id, host)

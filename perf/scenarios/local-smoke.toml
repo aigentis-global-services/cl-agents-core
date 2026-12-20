@@ -1,6 +1,6 @@
 # Two-minute smoke run against a local relay (`just relay`).
-#   cargo run -p buzz-test-client --bin buzz-loadgen -- seed perf/scenarios/local-smoke.toml
-#   cargo run -p buzz-test-client --bin buzz-loadgen -- run perf/scenarios/local-smoke.toml
+#   cargo run -p colmenis-test-client --bin colmenis-loadgen -- seed perf/scenarios/local-smoke.toml
+#   cargo run -p colmenis-test-client --bin colmenis-loadgen -- run perf/scenarios/local-smoke.toml
 run_id = "local-smoke"
 
 [target]
