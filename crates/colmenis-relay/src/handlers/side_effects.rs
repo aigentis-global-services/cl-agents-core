@@ -2955,6 +2955,17 @@ pub(crate) async fn join_channel_as_self(
     channel_id: Uuid,
     pubkey: &[u8],
 ) -> anyhow::Result<SelfJoinOutcome> {
+    // A community guest joins channels only when someone adds it (Colmenis
+    // addition), and so is never auto-joined to default channels either.
+    if state
+        .is_community_guest(tenant.community(), pubkey)
+        .await
+        .map_err(|e| anyhow::anyhow!("database error: {e}"))?
+    {
+        return Err(anyhow::anyhow!(
+            "restricted: community guests join channels only by invitation"
+        ));
+    }
     // Only open channels allow self-join via kind:9021.
     let channel = state
         .db

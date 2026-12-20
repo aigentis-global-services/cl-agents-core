@@ -2789,6 +2789,15 @@ impl AppState {
                 self.db.get_member_channels_read_at(community_id, pubkey),
             )
             .await?;
+        // A community guest reads only its member channels: no open half
+        // (Colmenis addition, see `colmenis_db::community_roster`).
+        if member.community_guest {
+            return Ok(ChannelAccess {
+                implicit: member.implicit.clone(),
+                member,
+                open: None,
+            });
+        }
         let open = self
             .open_channels(
                 community_id,
@@ -2802,6 +2811,26 @@ impl AppState {
             member,
             open: Some(open),
         })
+    }
+
+    /// Whether `pubkey` is a community guest of `community_id`: a key that
+    /// reads and writes only the channels it is an explicit member of, cannot
+    /// create, join or discover others, and cannot open DMs (Colmenis
+    /// addition). Answered from the member-channels cache, which a roster
+    /// change invalidates on every pod, so it costs no extra read when the
+    /// reader's access is already cached.
+    pub async fn is_community_guest(
+        &self,
+        community_id: CommunityId,
+        pubkey: &[u8],
+    ) -> Result<bool, colmenis_db::DbError> {
+        Ok(self
+            .member_channels(
+                (community_id, pubkey.to_vec()),
+                self.db.get_member_channels_read_at(community_id, pubkey),
+            )
+            .await?
+            .community_guest)
     }
 
     /// The member half for `key` from [`Self::member_channels_cache`] while it
@@ -2942,6 +2971,7 @@ impl AppState {
             colmenis_db::channel_members::ChannelSet {
                 implicit: channels,
                 named_only: Vec::new(),
+                ..Default::default()
             },
         );
         self.open_channels_cache.insert(
@@ -4853,6 +4883,7 @@ pub(crate) mod tests {
         let first = ChannelSet {
             implicit: Vec::new(),
             named_only: vec![(Uuid::from_u128(1), "system".to_owned())],
+            ..Default::default()
         };
         let (release_a, held_a) = tokio::sync::oneshot::channel::<()>();
         let a = {
@@ -4919,6 +4950,7 @@ pub(crate) mod tests {
         let old = ChannelSet {
             implicit: vec![Uuid::from_u128(1)],
             named_only: Vec::new(),
+            ..Default::default()
         };
         let aged = colmenis_db::ReadAt {
             value: old.clone(),
@@ -4965,6 +4997,7 @@ pub(crate) mod tests {
         let stale = ChannelSet {
             implicit: vec![revoked],
             named_only: vec![(Uuid::from_u128(2), "system".to_owned())],
+            ..Default::default()
         };
         let (release, held) = tokio::sync::oneshot::channel::<()>();
         let task = {
@@ -4997,6 +5030,7 @@ pub(crate) mod tests {
                 Ok(read_now(ChannelSet {
                     implicit: vec![revoked],
                     named_only: Vec::new(),
+                    ..Default::default()
                 }))
             })
             .await

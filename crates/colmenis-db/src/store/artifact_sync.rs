@@ -168,7 +168,10 @@ WITH readable AS NOT MATERIALIZED (
     WHERE c.community_id=$1 AND c.deleted_at IS NULL AND c.ttl_seconds IS NULL
       AND (NOT $12::boolean OR c.id=ANY($9))
       AND (c.channel_type::text=ANY($11) OR c.id=ANY($9))
-      AND ((c.visibility='open' AND (NOT c.unlisted OR c.id=ANY($9))) OR EXISTS (
+      AND ((c.visibility='open' AND (NOT c.unlisted OR c.id=ANY($9))
+            -- Colmenis: a community guest has no open-channel access.
+            AND NOT EXISTS (SELECT 1 FROM relay_members rm WHERE rm.community_id=c.community_id
+                AND rm.role='guest' AND rm.pubkey=encode($2,'hex'))) OR EXISTS (
         SELECT 1 FROM channel_members m WHERE m.community_id=c.community_id
         AND m.channel_id=c.id AND m.pubkey=$2 AND m.removed_at IS NULL))
 ), changes AS (

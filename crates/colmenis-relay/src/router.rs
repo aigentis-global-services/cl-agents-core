@@ -543,6 +543,15 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/operator/channel-members/remove",
             post(api::operator::remove_channel_member),
         )
+        // Colmenis addition: BuilderLab keeps community rosters in step.
+        .route(
+            "/operator/members/upsert",
+            post(api::operator::upsert_roster_member),
+        )
+        .route(
+            "/operator/members/remove",
+            post(api::operator::remove_roster_member),
+        )
         // Relay invites: mint/list (owner/admin), revoke (admin or creator) + claim (membership-gate exempt)
         .route(
             "/api/invites",

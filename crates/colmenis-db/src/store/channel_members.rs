@@ -1676,7 +1676,9 @@ pub async fn get_members_bulk(
 /// Get all channel IDs accessible to a pubkey.
 ///
 /// Includes channels where the pubkey is an active member AND all listed open
-/// channels. Open channels must be included in REQ filter resolution.
+/// channels. Open channels must be included in REQ filter resolution, except
+/// for a community guest ([`crate::community_roster`]), who has only its member
+/// channels.
 ///
 /// Only legacy channel types are in either half
 /// ([`colmenis_core::channel::LEGACY_CHANNEL_TYPES`]): this is the implicit scope
@@ -1690,9 +1692,15 @@ pub async fn get_accessible_channel_ids(
     community_id: CommunityId,
     pubkey: &[u8],
 ) -> Result<Vec<Uuid>> {
-    let mut ids = get_member_channel_ids(pool, community_id, pubkey).await?;
-    let open = get_listed_open_channel_ids(pool, community_id).await?;
-    merge_channel_ids(&mut ids, &open);
+    let member = get_member_channels_read_at(pool, community_id, pubkey)
+        .await?
+        .value;
+    let mut ids = member.implicit;
+    // A community guest has no open half (Colmenis addition).
+    if !member.community_guest {
+        let open = get_listed_open_channel_ids(pool, community_id).await?;
+        merge_channel_ids(&mut ids, &open);
+    }
     Ok(ids)
 }
 
@@ -1705,6 +1713,11 @@ pub struct ChannelSet {
     pub implicit: Vec<Uuid>,
     /// Channels of every other type, with the type as text.
     pub named_only: Vec<(Uuid, String)>,
+    /// Colmenis addition: whether the reader is a community guest
+    /// ([`crate::community_roster`]), who reads no open channel it is not a
+    /// member of. Set only by [`get_member_channels_read_at`]; always false
+    /// for the open half.
+    pub community_guest: bool,
 }
 
 impl FromIterator<(Uuid, String)> for ChannelSet {
@@ -1761,8 +1774,14 @@ pub async fn get_member_channels_read_at(
     .bind(pubkey)
     .fetch_all(&mut *connection)
     .await?;
+    let community_guest =
+        crate::community_roster::is_community_guest_on(&mut connection, community_id, pubkey)
+            .await?;
     Ok(ReadAt {
-        value: rows.into_iter().collect(),
+        value: ChannelSet {
+            community_guest,
+            ..rows.into_iter().collect()
+        },
         read_at,
     })
 }
@@ -1828,7 +1847,7 @@ pub struct ReadableNamedOnlyChannel {
 }
 
 /// The channels that a pubkey can read but that [`get_accessible_channel_ids`]
-/// leaves out:
+/// leaves out (for a community guest, only those it is a member of):
 /// - channels of non-legacy types (system channels, and any type added later)
 ///   where it is an active member, and every open one that is listed or among
 ///   `named`, the channels the request names;
@@ -1865,13 +1884,15 @@ pub async fn get_readable_named_only_channels(
             (
               NOT {legacy_types}
               AND (
-                (c.visibility = 'open' AND (NOT c.unlisted OR c.id = ANY($3)))
+                (c.visibility = 'open' AND (NOT c.unlisted OR c.id = ANY($3)) AND NOT {is_guest})
                 OR {is_member}
               )
             )
-            OR ({legacy_types} AND c.visibility = 'open' AND c.unlisted AND c.id = ANY($3))
+            OR ({legacy_types} AND c.visibility = 'open' AND c.unlisted AND c.id = ANY($3)
+                AND NOT {is_guest})
           )
         "#,
+        is_guest = crate::community_roster::is_community_guest_sql("c.community_id", "$2"),
         legacy_types = crate::store::channel::legacy_channel_type_sql("c.channel_type"),
         is_member = "EXISTS (
                   SELECT 1 FROM channel_members cm
@@ -2182,8 +2203,12 @@ pub async fn get_accessible_channels(
     let membership_clause = if member_only == Some(true) {
         "AND cm.channel_id IS NOT NULL"
     } else {
-        // Unlisted open channels are listed to their members only.
-        "AND ((c.visibility = 'open' AND NOT c.unlisted) OR cm.channel_id IS NOT NULL)"
+        // Unlisted open channels are listed to their members only, and a
+        // community guest lists only its member channels (Colmenis addition).
+        "AND ((c.visibility = 'open' AND NOT c.unlisted AND NOT EXISTS ( \
+             SELECT 1 FROM relay_members rm WHERE rm.community_id = c.community_id \
+               AND rm.role = 'guest' AND rm.pubkey = encode($2, 'hex'))) \
+             OR cm.channel_id IS NOT NULL)"
     };
 
     let base = format!(

@@ -3346,7 +3346,14 @@ async fn check_membership_for_admission(
         });
     }
 
-    if channel.visibility == "open" {
+    // A community guest has no open-channel access: only the parent
+    // membership path below can admit it (Colmenis addition).
+    if channel.visibility == "open"
+        && !state
+            .is_community_guest(tenant.community(), pubkey_bytes)
+            .await
+            .map_err(AdmissionRefusal::Dependency)?
+    {
         return Ok(MembershipAdmission::Existing {
             parent_channel_id: lifecycle_parent_id,
         });

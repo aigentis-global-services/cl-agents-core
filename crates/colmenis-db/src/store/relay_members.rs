@@ -20,7 +20,8 @@ use crate::{observability, replaceable, CommunityId, Db, RouteDecision, RoutePre
 pub struct RelayMember {
     /// 64-char lowercase hex pubkey.
     pub pubkey: String,
-    /// Role: `"owner"`, `"admin"`, or `"member"`.
+    /// Role: `"owner"`, `"admin"`, `"member"`, or `"guest"` (a community
+    /// guest, see [`crate::community_roster`]).
     pub role: String,
     /// Hex pubkey of who added this member, or `None` for bootstrap entries.
     pub added_by: Option<String>,
@@ -429,7 +430,7 @@ pub async fn update_relay_member_role(
     )
     .await?;
     let result = sqlx::query(
-        "UPDATE relay_members SET role = $1, updated_at = now() \
+        "UPDATE relay_members SET role = $1, updated_at = now(), updated_by = NULL \
          WHERE community_id = $2 AND pubkey = $3 AND role <> 'owner'",
     )
     .bind(new_role)
@@ -627,7 +628,7 @@ async fn bootstrap_owner_with_operation(
 
     // 2. Demote any other owners in this community to admin.
     let demoted = sqlx::query(
-        "UPDATE relay_members SET role = 'admin', updated_at = now() \
+        "UPDATE relay_members SET role = 'admin', updated_at = now(), updated_by = NULL \
          WHERE community_id = $1 AND role = 'owner' AND pubkey <> $2",
     )
     .bind(community.as_uuid())
@@ -676,6 +677,27 @@ pub enum TransferResult {
     /// Enforced atomically inside the transfer transaction so concurrent
     /// transfers to the same recipient cannot both pass the limit.
     LimitReached,
+}
+
+/// The role a transfer leaves the previous owner(s) with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PreviousOwnerRole {
+    /// `member`: no management capabilities. The default.
+    #[default]
+    Member,
+    /// `admin` (Colmenis addition): an organization steward key takes over a
+    /// community and its former owner keeps administering it.
+    Admin,
+}
+
+impl PreviousOwnerRole {
+    /// The `relay_members.role` value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Member => "member",
+            Self::Admin => "admin",
+        }
+    }
 }
 
 /// Result of converging an owner through deployment-root provisioning.
@@ -820,7 +842,7 @@ pub(crate) async fn owner_quota_in_transaction(
 /// 5. Upserts `new_owner_pubkey` as `owner` (insert or promote).
 /// 6. Demotes every other owner in this community to `member` — **not**
 ///    `admin`, per product decision: the former owner retains no management
-///    capabilities.
+///    capabilities. [`transfer_ownership_as`] can keep them as `admin`.
 ///
 /// Scoped to one community — an ownership transfer in A never touches B.
 pub async fn transfer_ownership(
@@ -828,6 +850,31 @@ pub async fn transfer_ownership(
     community: CommunityId,
     new_owner_pubkey: &str,
     expected_owner_pubkey: &str,
+    relay_keypair: &nostr::Keys,
+) -> Result<MembershipWrite<TransferResult>> {
+    transfer_ownership_as(
+        pool,
+        community,
+        new_owner_pubkey,
+        expected_owner_pubkey,
+        PreviousOwnerRole::Member,
+        None,
+        relay_keypair,
+    )
+    .await
+}
+
+/// [`transfer_ownership`] that leaves the previous owner(s) with
+/// `previous_owner_role` and records `actor` (a Keycloak subject) as
+/// `updated_by` on every row it changes, and as `created_by` when the new
+/// owner was not on the roster (Colmenis addition).
+pub async fn transfer_ownership_as(
+    pool: &PgPool,
+    community: CommunityId,
+    new_owner_pubkey: &str,
+    expected_owner_pubkey: &str,
+    previous_owner_role: PreviousOwnerRole,
+    actor: Option<Uuid>,
     relay_keypair: &nostr::Keys,
 ) -> Result<MembershipWrite<TransferResult>> {
     let pubkey = new_owner_pubkey.to_ascii_lowercase();
@@ -926,22 +973,28 @@ pub async fn transfer_ownership(
 
     // 5. Upsert the new owner.
     sqlx::query(
-        "INSERT INTO relay_members (community_id, pubkey, role, added_by) \
-         VALUES ($1, $2, 'owner', NULL) \
-         ON CONFLICT (community_id, pubkey) DO UPDATE SET role = 'owner', updated_at = now()",
+        "INSERT INTO relay_members (community_id, pubkey, role, added_by, created_by, updated_by) \
+         VALUES ($1, $2, 'owner', NULL, $3, $3) \
+         ON CONFLICT (community_id, pubkey) DO UPDATE SET role = 'owner', updated_at = now(), \
+         updated_by = $3",
     )
     .bind(community.as_uuid())
     .bind(&pubkey)
+    .bind(actor)
     .execute(&mut *tx)
     .await?;
 
-    // 6. Demote all other owners to member (not admin).
+    // 6. Demote all other owners to `previous_owner_role` (member unless the
+    //    caller asked for admin).
     sqlx::query(
-        "UPDATE relay_members SET role = 'member', updated_at = now() \
+        "UPDATE relay_members SET role = $3, updated_at = now(), \
+         updated_by = $4 \
          WHERE community_id = $1 AND role = 'owner' AND pubkey <> $2",
     )
     .bind(community.as_uuid())
     .bind(&pubkey)
+    .bind(previous_owner_role.as_str())
+    .bind(actor)
     .execute(&mut *tx)
     .await?;
 
@@ -1588,6 +1641,30 @@ impl Db {
             community,
             new_owner_pubkey,
             expected_owner_pubkey,
+            relay_keypair,
+        )
+        .await
+    }
+
+    /// [`Db::transfer_ownership`] with the previous owner's role and the
+    /// Keycloak actor. See [`transfer_ownership_as`].
+    #[datastore_span(name = "transfer_ownership", system = "postgresql")]
+    pub async fn transfer_ownership_as(
+        &self,
+        community: CommunityId,
+        new_owner_pubkey: &str,
+        expected_owner_pubkey: &str,
+        previous_owner_role: PreviousOwnerRole,
+        actor: Option<Uuid>,
+        relay_keypair: &nostr::Keys,
+    ) -> Result<MembershipWrite<TransferResult>> {
+        transfer_ownership_as(
+            &self.pool,
+            community,
+            new_owner_pubkey,
+            expected_owner_pubkey,
+            previous_owner_role,
+            actor,
             relay_keypair,
         )
         .await
