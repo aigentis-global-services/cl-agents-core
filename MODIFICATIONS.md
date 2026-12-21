@@ -44,6 +44,9 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   - the ACP relay client reconnects forever with capped exponential backoff
     and full jitter instead of giving up after a fixed number of attempts.
 - CI publishes the relay and push gateway images to Amazon ECR (#1, #3).
+- Rust CI (`.github/workflows/ci.yml`, Linux only) replaces the upstream CI removed with the
+  legacy clients: lanes are selected per change by `scripts/ci_changes.py`, and `CI required`
+  is the single required check.
 
 The complete list of changes is the commit history after the fork point
 (`git log --author` of the aiGentis contributors, or the pull requests of

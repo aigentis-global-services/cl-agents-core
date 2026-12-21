@@ -162,6 +162,14 @@ See CONTRIBUTING.md for full setup details and dependency requirements.
 
 ## Quality Gates
 
+Colmenis (aiGentis): GitHub Actions is the only place this workspace is built
+and tested; do not compile or run test suites on a developer Mac. Push a
+complete change to a pull request and let `.github/workflows/ci.yml` verify it:
+`scripts/ci_changes.py` selects the lanes (Rust lint, unit tests, cargo-deny,
+the PostgreSQL lane, relay integration with Postgres, Redis and MinIO) and
+`CI required` is the check that gates `main`. The local gates below remain for
+environments where building is allowed.
+
 Run `just ci` before every PR — it runs repository-wide formatting, lint,
 and static checks, Rust tests, and the web builds. Clippy passing does not
 mean fmt passes; run both.
