@@ -1752,22 +1752,27 @@ async fn query_member_events(
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
     let pubkey = caller.pubkey;
     let pubkey_bytes = pubkey.to_bytes().to_vec();
-    // Colmenis addition: a community guest's view of global events.
-    let guest_scope =
-        crate::community_guest::guest_global_scope(state, tenant.community(), &pubkey_bytes).await;
     // Two-pass parse: preserve raw JSON for custom extension fields (before_id,
     // depth_limit, feed_types) that nostr::Filter silently drops.
     let raw_filters: Vec<Value> = serde_json::from_slice(body)
         .map_err(|e| api_error(StatusCode::BAD_REQUEST, &format!("invalid filters: {e}")))?;
     if membership_snapshot::requested(&raw_filters) {
         caller.read_artifact(&raw_filters);
+        // Colmenis addition: only `membership_public` can name another
+        // subject, so only it asks whether the reader is a community guest.
+        // The guest check reads (and caches) the reader's member channels,
+        // which a compact snapshot or a rejected filter must not do.
+        let viewer_is_guest = membership_snapshot::public_requested(&raw_filters)
+            && crate::community_guest::guest_global_scope(state, tenant.community(), &pubkey_bytes)
+                .await
+                .is_some();
         return membership_snapshot::query(
             state,
             tenant,
             &pubkey,
             caller.event_id_bytes,
             &raw_filters,
-            guest_scope.is_some(),
+            viewer_is_guest,
         )
         .await;
     }
@@ -1841,6 +1846,11 @@ async fn query_member_events(
         .get_channel_access_cached(tenant.community(), &pubkey_bytes)
         .await
         .map_err(|e| internal_error(&format!("channel access lookup: {e}")))?;
+    // Colmenis addition: a community guest's view of global events. Resolved
+    // after the access lookup above, whose cached member channels it reuses,
+    // so a request rejected earlier reads nothing about the reader.
+    let guest_scope =
+        crate::community_guest::guest_global_scope(state, tenant.community(), &pubkey_bytes).await;
     let mut accessible_channels = std::mem::take(&mut access.implicit);
     // Named-only channels (system, and types added later) are outside
     // `accessible_channels`; a filter that names one reads it in its own

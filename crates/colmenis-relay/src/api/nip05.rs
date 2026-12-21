@@ -156,64 +156,71 @@ mod tests {
         );
     }
 
-    /// Colmenis addition: with `COLMENIS_NIP05_PUBLIC` off (the default) the
-    /// unauthenticated lookup never confirms a member's handle.
-    #[tokio::test]
-    #[ignore = "requires Postgres"]
-    async fn a_handle_resolves_only_when_nip05_is_public() {
-        let host = format!("nip05-{}.example.org", uuid::Uuid::new_v4().simple());
-        let lookup = |public: bool| {
-            let host = host.clone();
-            async move {
-                let state =
-                    crate::state::tests::test_state_configured(|c| c.nip05_public = public).await;
-                let community = state
-                    .db
-                    .ensure_configured_community(&host)
-                    .await
-                    .expect("community")
-                    .id;
-                let pubkey = [7u8; 32];
-                state
-                    .db
-                    .ensure_user(community, &pubkey)
-                    .await
-                    .expect("user");
-                state
-                    .db
-                    .update_user_profile(
-                        community,
-                        &pubkey,
-                        None,
-                        None,
-                        None,
-                        Some(&format!("alice@{host}")),
+    // Needs a seeded database, so it lives in the isolated PostgreSQL lane
+    // (scripts/check-postgres-test-discovery.py finds it by this module name).
+    mod postgres_tests {
+        use super::*;
+
+        /// Colmenis addition: with `COLMENIS_NIP05_PUBLIC` off (the default) the
+        /// unauthenticated lookup never confirms a member's handle.
+        #[tokio::test]
+        #[ignore = "requires Postgres — runs in postgres-ci nextest lane"]
+        async fn a_handle_resolves_only_when_nip05_is_public() {
+            let host = format!("nip05-{}.example.org", uuid::Uuid::new_v4().simple());
+            let lookup = |public: bool| {
+                let host = host.clone();
+                async move {
+                    let state =
+                        crate::state::tests::test_state_configured(|c| c.nip05_public = public)
+                            .await;
+                    let community = state
+                        .db
+                        .ensure_configured_community(&host)
+                        .await
+                        .expect("community")
+                        .id;
+                    let pubkey = [7u8; 32];
+                    state
+                        .db
+                        .ensure_user(community, &pubkey)
+                        .await
+                        .expect("user");
+                    state
+                        .db
+                        .update_user_profile(
+                            community,
+                            &pubkey,
+                            None,
+                            None,
+                            None,
+                            Some(&format!("alice@{host}")),
+                        )
+                        .await
+                        .expect("handle");
+                    let mut headers = HeaderMap::new();
+                    headers.insert(
+                        axum::http::header::HOST,
+                        HeaderValue::from_str(&host).unwrap(),
+                    );
+                    let response = nostr_nip05(
+                        State(state),
+                        headers,
+                        Query(Nip05Query {
+                            name: Some("alice".to_string()),
+                        }),
                     )
-                    .await
-                    .expect("handle");
-                let mut headers = HeaderMap::new();
-                headers.insert(
-                    axum::http::header::HOST,
-                    HeaderValue::from_str(&host).unwrap(),
-                );
-                let response = nostr_nip05(
-                    State(state),
-                    headers,
-                    Query(Nip05Query {
-                        name: Some("alice".to_string()),
-                    }),
-                )
-                .await;
-                let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
-                    .await
-                    .unwrap();
-                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
-            }
-        };
-        assert_eq!(
-            lookup(false).await,
-            serde_json::json!({ "names": {}, "relays": {} })
-        );
-        assert_eq!(lookup(true).await["names"]["alice"], hex::encode([7u8; 32]));
+                    .await;
+                    let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+                        .await
+                        .unwrap();
+                    serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
+                }
+            };
+            assert_eq!(
+                lookup(false).await,
+                serde_json::json!({ "names": {}, "relays": {} })
+            );
+            assert_eq!(lookup(true).await["names"]["alice"], hex::encode([7u8; 32]));
+        }
     }
 }

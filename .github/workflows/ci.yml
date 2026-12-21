@@ -1,0 +1,460 @@
+# Rust CI for the Colmenis relay workspace. The upstream CI was removed with the
+# legacy clients (#15); this restores the Rust lanes on Linux only.
+#
+# Lanes (scripts/ci_changes.py selects them from the diff; the merge queue and
+# manual runs select all of them):
+#   Rust lint          cargo fmt --check, clippy -D warnings, the selector's tests
+#   Unit tests         `just test-unit` (infra-free, cargo-nextest)
+#   Dependency policy  cargo-deny, when manifests, Cargo.lock or deny.toml change
+#   PostgreSQL tests   the isolated PostgreSQL lane (scripts/postgres-test-run.sh):
+#                      PostgreSQL and Redis service containers plus OpenSearch,
+#                      one desired-state database per test
+#   Relay integration  Postgres, Redis and MinIO from docker-compose.yml (MinIO
+#                      needs a command, which service containers cannot pass):
+#                      the ignored external-infra tests, then a running relay
+#                      and the relay end-to-end suites
+#   CI required        the one check the main ruleset requires. A lane may be
+#                      skipped only because the selector turned it off.
+#
+# Pushes to main run the lint, unit and cargo-deny lanes their diff selects
+# (they also write the caches pull requests read). The two integration lanes
+# run on pull requests and in the merge queue when selected, and nightly when
+# main moved in the last 26 hours, never on every push.
+#
+# Not here: mesh-lifecycle.yml (relay-driven mesh smoke), colmenis-images.yml
+# (image builds and the sprig-claude contract test), spec.yml (formal specs).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  merge_group:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  changes:
+    name: Select CI lanes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.lanes.outputs.rust }}
+      deps: ${{ steps.lanes.outputs.deps }}
+      postgres: ${{ steps.lanes.outputs.postgres }}
+      relay: ${{ steps.lanes.outputs.relay }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          # The merge commit's first parent is the base branch tip (pull
+          # requests) or the previous main commit (squash merges).
+          fetch-depth: 2
+      - name: Check whether main moved
+        id: moved
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          since=$(date -u -d '26 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          count=$(gh api "repos/$GH_REPO/commits?sha=main&since=$since&per_page=1" --jq length)
+          if [ "$count" -gt 0 ]; then echo "idle=false" >> "$GITHUB_OUTPUT"; else echo "idle=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Classify the change
+        id: lanes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MAIN_IDLE: ${{ steps.moved.outputs.idle }}
+        run: python3 scripts/ci_changes.py HEAD^1 HEAD
+
+  lint:
+    name: Rust lint
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Test the CI lane selector
+        run: python3 -m unittest scripts/test_ci_changes.py
+      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2.9.1
+        with:
+          shared-key: clippy
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  unit:
+    name: Unit tests
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      - uses: rui314/setup-mold@7e4f20ad28a2e8ca6fd0892ccf72e2abb706b9c3 # v1
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2.9.1
+        with:
+          shared-key: unit-tests
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@0fd46367812ee04360509b4169d9f659d6892bb2 # v2.79.15
+        with:
+          tool: cargo-nextest@0.9.136
+      - name: Unit tests
+        run: just test-unit
+
+  deny:
+    name: Dependency policy
+    needs: changes
+    if: needs.changes.outputs.deps == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      - name: cargo-deny
+        run: cargo-deny check
+
+  postgres:
+    name: PostgreSQL tests
+    needs: changes
+    if: needs.changes.outputs.postgres == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: colmenis
+          POSTGRES_PASSWORD: colmenis_dev
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U colmenis -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: colmenis
+      PGPASSWORD: colmenis_dev
+      # The runner's PostgreSQL client tools (psql, createdb, dropdb).
+      PG_BIN_DIR: /usr/bin
+      REDIS_URL: redis://localhost:6379
+      PGSCHEMA_PLAN_HOST: localhost
+      PGSCHEMA_PLAN_PORT: "5432"
+      PGSCHEMA_PLAN_USER: colmenis
+      PGSCHEMA_PLAN_PASSWORD: colmenis_dev
+      COLMENIS_POSTGRES_ADMIN_URL: postgres://colmenis:colmenis_dev@localhost:5432/postgres
+      COLMENIS_TEST_OPENSEARCH_URL: http://localhost:9200
+    steps:
+      # Started without waiting, so its boot overlaps the build. Not a service
+      # container: those block the job until they are healthy.
+      - name: Start OpenSearch
+        run: |
+          docker run --detach --name opensearch --publish 9200:9200 \
+            --env discovery.type=single-node \
+            --env DISABLE_SECURITY_PLUGIN=true \
+            --env DISABLE_INSTALL_DEMO_CONFIG=true \
+            --env OPENSEARCH_JAVA_OPTS="-Xms512m -Xmx512m" \
+            opensearchproject/opensearch:2.19.3@sha256:e96cc6ae1500a073d973c0906f30f7cf4d9c461f32f855f9242a2da933660cdd
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      # pgschema has no --version; --help exits 0 once Hermit has fetched it.
+      - name: Fetch pgschema
+        run: ./bin/pgschema --help > /dev/null
+      - name: Validate PostgreSQL test discovery
+        run: |
+          python3 scripts/check-postgres-test-discovery.py crates
+          scripts/test-postgres-test-discovery.sh
+          scripts/test-postgres-test-wrapper.sh
+      # Database-per-test cloning forces checkpoints. Durability is redundant
+      # for this disposable service and makes runtime depend on runner disk I/O.
+      - name: Tune disposable PostgreSQL
+        run: |
+          psql --dbname postgres --set ON_ERROR_STOP=1 <<'SQL'
+          ALTER SYSTEM SET fsync = off;
+          ALTER SYSTEM SET full_page_writes = off;
+          ALTER SYSTEM SET synchronous_commit = off;
+          SELECT pg_reload_conf();
+          SQL
+      - uses: rui314/setup-mold@7e4f20ad28a2e8ca6fd0892ccf72e2abb706b9c3 # v1
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2.9.1
+        with:
+          shared-key: postgres-tests-ci
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@0fd46367812ee04360509b4169d9f659d6892bb2 # v2.79.15
+        with:
+          tool: cargo-nextest@0.9.136
+      # The `ci` cargo profile (release dependencies, opt-level 1 workspace
+      # crates), as upstream built this lane: debug builds overflow the test
+      # thread stack in the pinned-list test.
+      - name: Build the PostgreSQL tests
+        run: |
+          packages=()
+          while IFS= read -r package; do packages+=(-p "$package"); done < <(scripts/postgres-test-packages.sh)
+          echo "PACKAGES=${packages[*]}" >> "$GITHUB_ENV"
+          cargo nextest list --cargo-profile ci --profile postgres-ci --run-ignored ignored-only "${packages[@]}" --lib --tests > /dev/null
+      - name: Wait for OpenSearch
+        run: |
+          for _ in $(seq 1 60); do
+            if curl -fsS "$COLMENIS_TEST_OPENSEARCH_URL/_cluster/health?wait_for_status=yellow&timeout=1s" >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs opensearch | tail -50
+          exit 1
+      - name: PostgreSQL-backed tests
+        # PACKAGES holds `-p <package>` pairs; word splitting is intended.
+        run: scripts/postgres-test-run.sh --cargo-profile ci $PACKAGES --lib --tests
+
+  relay:
+    name: Relay integration
+    needs: changes
+    if: needs.changes.outputs.relay == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      # Relay binaries and every test below share the `ci` profile (release
+      # dependencies, opt-level 1 workspace crates), so dependencies compile once.
+      CARGO_PROFILE: ci
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      # Pulled and started now so they are healthy by the time the build ends.
+      - name: Start Postgres, Redis and MinIO
+        run: |
+          for attempt in 1 2 3; do
+            if docker compose up -d postgres redis minio minio-init; then
+              exit 0
+            fi
+            echo "docker compose up failed (attempt $attempt)" >&2
+            sleep $((attempt * 5))
+          done
+          exit 1
+      - uses: cashapp/activate-hermit@cea9af7913204a965fd488637a8d1811bba2e616 # v1
+      - name: Fetch pgschema
+        run: ./bin/pgschema --help > /dev/null
+      - uses: rui314/setup-mold@7e4f20ad28a2e8ca6fd0892ccf72e2abb706b9c3 # v1
+      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2.9.1
+        with:
+          shared-key: relay-integration
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@0fd46367812ee04360509b4169d9f659d6892bb2 # v2.79.15
+        with:
+          tool: cargo-nextest@0.9.136
+      - name: Build the relay and the integration tests
+        run: |
+          cargo build --profile ci -p colmenis-relay -p git-credential-nostr
+          cargo nextest list --cargo-profile ci --run-ignored all \
+            -p colmenis-pubsub -p colmenis-relay -p colmenis-relay-mesh \
+            -p colmenis-test-client --lib --tests > /dev/null
+      # The reminder scheduler binds the deployment community once at boot, so
+      # 'localhost:3000' must exist before the relay starts; the external-infra
+      # tests below also expect the desired schema. Same steps as
+      # scripts/start-relay-for-tests.sh, which runs again (idempotent) to start
+      # the relay after them.
+      - name: Apply the schema and seed the deployment community
+        env:
+          PGHOST: localhost
+          PGPORT: "5432"
+          PGUSER: colmenis
+          PGPASSWORD: colmenis_dev
+          PGDATABASE: colmenis
+          PGSCHEMA_PLAN_HOST: localhost
+          PGSCHEMA_PLAN_PORT: "5432"
+          PGSCHEMA_PLAN_DB: colmenis
+          PGSCHEMA_PLAN_USER: colmenis
+          PGSCHEMA_PLAN_PASSWORD: colmenis_dev
+        run: |
+          for service in postgres redis minio; do
+            for _ in $(seq 1 60); do
+              status=$(docker inspect --format='{{.State.Health.Status}}' "colmenis-$service" 2>/dev/null || echo missing)
+              [ "$status" = healthy ] && break
+              sleep 2
+            done
+            [ "$status" = healthy ] || { docker logs "colmenis-$service"; exit 1; }
+          done
+          psql_exec() { docker exec -i -e PGPASSWORD=colmenis_dev colmenis-postgres psql -U colmenis -d colmenis -v ON_ERROR_STOP=1 "$@"; }
+          psql_exec < scripts/repair-events-pkey.sql
+          psql_exec < scripts/drop-partitioned-foreign-keys.sql
+          ./bin/pgschema apply --file schema/schema.sql --auto-approve
+          psql_exec < scripts/reconcile-schema-after-pgschema.sql
+          psql_exec -qtA -c "INSERT INTO communities (id, host) VALUES ('00000000-0000-4000-8000-00000000c0de', 'localhost:3000') ON CONFLICT (lower(host)) DO NOTHING;"
+      - name: Git default-branch route and clone regressions
+        env:
+          COLMENIS_TEST_SCHEMA_MODE: desired
+          COLMENIS_TEST_DATABASE_URL: postgres://colmenis:colmenis_dev@localhost:5432/colmenis
+          COLMENIS_TEST_REDIS_URL: redis://localhost:6379
+          COLMENIS_TEST_S3_ENDPOINT: http://localhost:9000
+          COLMENIS_TEST_S3_BUCKET: colmenis-media
+        run: |
+          cargo nextest run --cargo-profile ci -p colmenis-relay --lib \
+            -E 'test(/api::git::settings::tests::external_infra::/)' --run-ignored ignored-only
+      - name: Admin attachment access-log regression
+        env:
+          # Config::for_test() reads the relay's own DATABASE_URL and COLMENIS_S3_* variables.
+          DATABASE_URL: postgres://colmenis:colmenis_dev@localhost:5432/colmenis
+          COLMENIS_S3_ENDPOINT: http://localhost:9000
+          COLMENIS_S3_BUCKET: colmenis-media
+        run: |
+          cargo nextest run --cargo-profile ci -p colmenis-relay --lib \
+            -E 'test(/api::admin::postgres_tests::external_infra_minio_tests::/)' --run-ignored ignored-only
+      # The tests share one fixture image's storage keys, and nextest gives each
+      # its own process, so their in-process lock cannot order them.
+      - name: Media thumbnail regeneration regressions
+        env:
+          COLMENIS_TEST_DATABASE_URL: postgres://colmenis:colmenis_dev@localhost:5432/colmenis
+          COLMENIS_S3_ENDPOINT: http://localhost:9000
+          COLMENIS_S3_BUCKET: colmenis-media
+        run: |
+          cargo nextest run --cargo-profile ci -p colmenis-relay --lib \
+            -E 'test(/^api::media::tests::postgres_tests::external_infra_minio_tests::/)' \
+            --run-ignored ignored-only --test-threads 1
+      - name: Relay quota accounting and rejection regressions
+        env:
+          COLMENIS_TEST_REDIS_URL: redis://localhost:6379
+        run: |
+          cargo nextest run --cargo-profile ci -p colmenis-relay --lib \
+            -E 'test(/^rejection::/) or test(/^admission::/)' --run-ignored all
+      - name: NIP-FI cross-pod command replay regressions
+        env:
+          COLMENIS_TEST_REDIS_URL: redis://localhost:6379
+        run: |
+          cargo nextest run --cargo-profile ci -p colmenis-relay --lib \
+            -E 'test(/^api::nip_fi::route_integration_tests::external_infra_redis::/)' --run-ignored ignored-only
+      - name: Mesh ready-registry index regressions
+        env:
+          COLMENIS_TEST_REDIS_URL: redis://localhost:6379
+        run: |
+          cargo nextest run --cargo-profile ci -p colmenis-relay-mesh \
+            -E 'test(/^registry::tests::external_infra_redis::/)' --run-ignored ignored-only
+      # Runs the live Redis subscriber; the test dials redis://127.0.0.1:6379.
+      - name: Pubsub subscriber reconciliation regression
+        run: |
+          cargo nextest run --cargo-profile ci -p colmenis-pubsub --lib \
+            -E 'test(=tests::live_subscriber_recovers_a_dropped_subscribe_hint)' --run-ignored ignored-only
+      # Not selected by the infra-free unit lane; its database cases run in the
+      # PostgreSQL lane.
+      - name: Workflow message provenance unit tests
+        run: cargo nextest run --cargo-profile ci -p colmenis-relay --lib -E 'test(/workflow_sink/)'
+      - name: Start the relay
+        env:
+          COLMENIS_MEDIA_READ_MODE: enforce
+        run: ./scripts/start-relay-for-tests.sh --no-build
+      - name: Relay event end-to-end tests
+        env:
+          RELAY_URL: ws://localhost:3000
+          # schema/schema.sql indexes kind:5 content.
+          COLMENIS_TEST_SEARCH_INDEXES_DELETIONS: "1"
+        run: |
+          cargo nextest run --cargo-profile ci -p colmenis-test-client \
+            -E 'binary(e2e_event_reminder) | binary(e2e_author_only_deletion) | binary(e2e_existence_oracle) | binary(e2e_channel_pins)' \
+            --run-ignored ignored-only
+      - name: Relay end-to-end tests
+        env:
+          RELAY_URL: ws://localhost:3000
+          GIT_CREDENTIAL_NOSTR_BIN: ${{ github.workspace }}/target/ci/git-credential-nostr
+        run: |
+          t() { cargo test --profile ci -p colmenis-test-client "$@" -- --ignored --nocapture; }
+          t --test e2e_persona --test e2e_team_catalog --test e2e_nostr_interop --test e2e_thread_roots --test e2e_project --test e2e_acceptance
+          for filter in invite nip43_membership_snapshots_are_rejected nip_ia_archive_snapshots_are_rejected \
+            nip29_departure_wire nip29_batch_put_user_wire nip29_announce_channel_wire nip29_unlisted_channel_wire \
+            nip29_solo_share_and_convert_wire nip29_member_raises_guest_agent nip29_guest_is_read_only_in_normal_channel \
+            nip29_relay_rejects_role_change_by_unprivileged_actor; do
+            cargo test --profile ci -p colmenis-test-client --test e2e_relay "$filter" -- --ignored --nocapture
+          done
+      # Reads require kind:24242 `t=get` auth: the only coverage that a real
+      # relay rejects bare reads and honours host- and hash-scoped tokens.
+      - name: Media read-auth end-to-end tests
+        env:
+          RELAY_URL: ws://localhost:3000
+          RELAY_HTTP_URL: http://localhost:3000
+        run: |
+          cargo test --profile ci -p colmenis-test-client --no-fail-fast \
+            --test e2e_media --test e2e_media_extended --test e2e_media_video -- --ignored --nocapture
+      - name: Upload the relay log
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: relay-integration-log
+          path: /tmp/colmenis-relay.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  required:
+    name: CI required
+    if: always()
+    needs: [changes, lint, unit, deny, postgres, relay]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      # A lane must succeed when the selector turned it on and may be skipped
+      # only when it turned it off, so a lane skipped because an earlier job
+      # failed still fails this check.
+      - name: Require every lane the change selected
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUST: ${{ needs.changes.outputs.rust }}
+          DEPS: ${{ needs.changes.outputs.deps }}
+          POSTGRES: ${{ needs.changes.outputs.postgres }}
+          RELAY: ${{ needs.changes.outputs.relay }}
+          LINT_RESULT: ${{ needs.lint.result }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+          DENY_RESULT: ${{ needs.deny.result }}
+          POSTGRES_RESULT: ${{ needs.postgres.result }}
+          RELAY_RESULT: ${{ needs.relay.result }}
+        run: |
+          test "$CHANGES" = success || { echo "Select CI lanes: $CHANGES"; exit 1; }
+          lane() {
+            if [ "$3" = true ]; then want=success; else want=skipped; fi
+            if [ "$2" != "$want" ]; then echo "$1: $2 (expected $want)"; return 1; fi
+            echo "$1: $2"
+          }
+          ok=true
+          lane "Rust lint" "$LINT_RESULT" "$RUST" || ok=false
+          lane "Unit tests" "$UNIT_RESULT" "$RUST" || ok=false
+          lane "Dependency policy" "$DENY_RESULT" "$DEPS" || ok=false
+          lane "PostgreSQL tests" "$POSTGRES_RESULT" "$POSTGRES" || ok=false
+          lane "Relay integration" "$RELAY_RESULT" "$RELAY" || ok=false
+          [ "$ok" = true ]
