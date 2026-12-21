@@ -217,17 +217,21 @@ jobs:
       - uses: rui314/setup-mold@7e4f20ad28a2e8ca6fd0892ccf72e2abb706b9c3 # v1
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2.9.1
         with:
-          shared-key: postgres-tests
+          shared-key: postgres-tests-ci
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install cargo-nextest
         uses: taiki-e/install-action@0fd46367812ee04360509b4169d9f659d6892bb2 # v2.79.15
         with:
           tool: cargo-nextest@0.9.136
+      # The `ci` cargo profile (release dependencies, opt-level 1 workspace
+      # crates), as upstream built this lane: debug builds overflow the test
+      # thread stack in the pinned-list test and miss the lock-timing windows.
       - name: Build the PostgreSQL tests
         run: |
           packages=()
           while IFS= read -r package; do packages+=(-p "$package"); done < <(scripts/postgres-test-packages.sh)
-          cargo nextest list --profile postgres-ci --run-ignored ignored-only "${packages[@]}" --lib --tests > /dev/null
+          echo "PACKAGES=${packages[*]}" >> "$GITHUB_ENV"
+          cargo nextest list --cargo-profile ci --profile postgres-ci --run-ignored ignored-only "${packages[@]}" --lib --tests > /dev/null
       - name: Wait for OpenSearch
         run: |
           for _ in $(seq 1 60); do
@@ -239,7 +243,8 @@ jobs:
           docker logs opensearch | tail -50
           exit 1
       - name: PostgreSQL-backed tests
-        run: scripts/postgres-test-run.sh
+        # PACKAGES holds `-p <package>` pairs; word splitting is intended.
+        run: scripts/postgres-test-run.sh --cargo-profile ci $PACKAGES --lib --tests
 
   relay:
     name: Relay integration
