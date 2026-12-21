@@ -225,7 +225,7 @@ jobs:
           tool: cargo-nextest@0.9.136
       # The `ci` cargo profile (release dependencies, opt-level 1 workspace
       # crates), as upstream built this lane: debug builds overflow the test
-      # thread stack in the pinned-list test and miss the lock-timing windows.
+      # thread stack in the pinned-list test.
       - name: Build the PostgreSQL tests
         run: |
           packages=()

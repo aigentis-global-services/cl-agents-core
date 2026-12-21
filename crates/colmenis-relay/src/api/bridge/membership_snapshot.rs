@@ -17,6 +17,12 @@ pub(super) fn requested(filters: &[Value]) -> bool {
         .any(|f| f.get("membership_snapshot").is_some() || f.get("membership_public").is_some())
 }
 
+/// Whether `filters` ask for public memberships, the only compact mode that
+/// can name a subject other than the viewer.
+pub(super) fn public_requested(filters: &[Value]) -> bool {
+    filters.iter().any(|f| f.get("membership_public").is_some())
+}
+
 fn types(
     filters: &[Value],
     viewer: &nostr::PublicKey,
@@ -63,7 +69,7 @@ pub(super) async fn query(
     filters: &[Value],
     viewer_is_guest: bool,
 ) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
-    let public = filters.iter().any(|f| f.get("membership_public").is_some());
+    let public = public_requested(filters);
     if public
         && filters
             .iter()
