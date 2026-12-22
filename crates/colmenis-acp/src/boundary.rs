@@ -17,15 +17,34 @@ pub(crate) fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
 mod enabled {
     use crate::config::Config;
     pub(crate) use agent_boundary::service::Guard;
-    use agent_boundary::service::{self, Bases, Bridges, Identity, Model};
+    use agent_boundary::service::{self, Bases, Bridges, Identity, Model, Turn, Turns};
     use anyhow::Context;
     use colmenis_cli::desktop_provider::{discover, Provider, PROVIDER_ENV};
     use std::path::PathBuf;
-    use std::sync::Arc;
+    use std::sync::{Arc, OnceLock};
+
+    /// Which channel each agent process answers, once the service runs.
+    static TURNS: OnceLock<Arc<Turns>> = OnceLock::new();
 
     /// The directory shared with the agent's container, when there is one.
     pub(crate) fn dir() -> Option<PathBuf> {
         std::env::var_os(agent_boundary::DIR_ENV).map(PathBuf::from)
+    }
+
+    /// `env` and the token of agent process `slot`, which its commands send to
+    /// the service to search the channel of its turn.
+    pub(crate) fn slot_env(env: &[(String, String)], slot: usize) -> Vec<(String, String)> {
+        let mut env = env.to_vec();
+        if let Some(turns) = TURNS.get() {
+            env.push((agent_boundary::TURN_ENV.into(), turns.token(slot)));
+        }
+        env
+    }
+
+    /// Agent process `slot` answers `channel` (`None`: a DM, a heartbeat, or a
+    /// channel the harness could not resolve) until the result is dropped.
+    pub(crate) fn turn(slot: usize, channel: Option<uuid::Uuid>) -> Option<Turn> {
+        TURNS.get().map(|turns| turns.begin(slot, channel))
     }
 
     /// Offer the agent's identity and model to its container, and tell its
@@ -58,8 +77,9 @@ mod enabled {
         let bases = Bases::from_env()?;
         let bridges = Bridges::from_env()?;
         config.mcp_bridges = bridges.names().map(str::to_owned).collect();
-        let guard =
-            service::start(&dir, identity, model, bases, bridges).context("credential service")?;
+        let turns = TURNS.get_or_init(Arc::default).clone();
+        let guard = service::start(&dir, identity, model, bases, bridges, turns)
+            .context("credential service")?;
         config.persona_env_vars.extend([
             (PROVIDER_ENV.into(), guard.provider_env(&address)),
             // colmenis-agent starts its MCP server without the worker's variables.
@@ -130,6 +150,12 @@ mod disabled {
     }
     pub(crate) fn start(_: &mut crate::config::Config) -> anyhow::Result<Option<Guard>> {
         Ok(None)
+    }
+    pub(crate) fn slot_env(env: &[(String, String)], _: usize) -> Vec<(String, String)> {
+        env.to_vec()
+    }
+    pub(crate) fn turn(_: usize, _: Option<uuid::Uuid>) -> Option<()> {
+        None
     }
     pub(crate) fn git_credential() -> i32 {
         git_credential_nostr::run()

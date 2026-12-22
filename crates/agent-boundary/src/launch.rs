@@ -32,6 +32,7 @@ fn passes(name: &str) -> bool {
                 | "COLMENIS_GIT_IDENTITY"
                 | "COLMENIS_OUTPUT_FORMAT"
                 | "COLMENIS_RELAY_URL"
+                | crate::TURN_ENV
                 | "GIT_TERMINAL_PROMPT"
         )
 }
@@ -112,5 +113,6 @@ mod tests {
         }
         assert!(passes("GIT_CONFIG_KEY_0"));
         assert!(passes("COLMENIS_CREDENTIAL_PROVIDER"));
+        assert!(passes(crate::TURN_ENV));
     }
 }

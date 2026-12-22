@@ -1,21 +1,32 @@
 //! Knowledge searches: the worker names a base and asks a question; the
 //! harness knows which bases the agent has and calls the gateway with its key.
+//!
+//! One name is not in the list: [`CHANNEL_BASE`], the files of the channel whose
+//! message started the caller's turn. The harness resolves it from what it
+//! dispatched to the caller's agent process ([`Turns`]), never from what the
+//! caller sends, so a command cannot name another channel's index.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{post, Router};
+use axum::routing::{get, post, Router};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use uuid::Uuid;
 
 use crate::model::Gateway;
 use crate::service::Calls;
 use crate::KNOWLEDGE_ENV;
+
+/// The base that is the channel of the current turn, when there is one.
+pub const CHANNEL_BASE: &str = "channel";
+/// The header in which a command names its agent process, see [`Turns`].
+pub(crate) const TURN_HEADER: &str = "colmenis-turn";
 
 /// "User query size" of Bedrock Knowledge Bases, a quota AWS does not raise
 /// (<https://docs.aws.amazon.com/general/latest/gr/bedrock.html>). The API
@@ -55,6 +66,9 @@ impl Bases {
             if !crate::is_name(&name) {
                 return Err(format!("{name:?} is not a name"));
             }
+            if name == CHANNEL_BASE {
+                return Err(format!("{CHANNEL_BASE} is the channel of the turn"));
+            }
             // It becomes part of a URL.
             if id.len() != 10
                 || !id
@@ -71,8 +85,119 @@ impl Bases {
     }
 }
 
+/// The channel each of the harness's agent processes is answering now.
+///
+/// Every process gets its own random token ([`Turns::token`], in
+/// [`crate::TURN_ENV`]) and its commands send it back ([`TURN_HEADER`]). The
+/// harness says which channel a process works for at the start of each turn
+/// ([`Turns::begin`]); DMs, scheduled tasks and other turns without a channel
+/// have none. A token is not a credential: at most it names a channel the agent
+/// is answering in at that moment, and the gateway lists only the agent's
+/// channels on its key.
+#[derive(Default)]
+pub struct Turns(Mutex<HashMap<usize, Slot>>);
+
+#[derive(Default)]
+struct Slot {
+    token: String,
+    channel: Option<Uuid>,
+    /// Which turn set `channel`, so the end of an earlier turn keeps the next.
+    turn: u64,
+}
+
+impl Turns {
+    fn slots(&self) -> std::sync::MutexGuard<'_, HashMap<usize, Slot>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The token of agent process `slot`; the same for every process the
+    /// harness starts in that slot.
+    pub fn token(&self, slot: usize) -> String {
+        let mut slots = self.slots();
+        let slot = slots.entry(slot).or_default();
+        if slot.token.is_empty() {
+            slot.token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        }
+        slot.token.clone()
+    }
+
+    /// Process `slot` starts a turn for `channel`, until the returned value is
+    /// dropped or the next turn of that process begins.
+    pub fn begin(self: &Arc<Self>, slot: usize, channel: Option<Uuid>) -> Turn {
+        let mut slots = self.slots();
+        let entry = slots.entry(slot).or_default();
+        entry.turn += 1;
+        entry.channel = channel;
+        Turn {
+            turns: self.clone(),
+            slot,
+            turn: entry.turn,
+        }
+    }
+
+    /// The channel of the turn of the process that holds `token`.
+    fn channel(&self, token: &str) -> Option<Uuid> {
+        if token.is_empty() {
+            return None;
+        }
+        let slots = self.slots();
+        let slot = slots.values().find(|slot| slot.token == token)?;
+        slot.channel
+    }
+}
+
+/// A turn in progress; see [`Turns::begin`].
+pub struct Turn {
+    turns: Arc<Turns>,
+    slot: usize,
+    turn: u64,
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        let mut slots = self.turns.slots();
+        if let Some(slot) = slots.get_mut(&self.slot) {
+            if slot.turn == self.turn {
+                slot.channel = None;
+            }
+        }
+    }
+}
+
+/// What a search is for: a base of the list, or the channel of the turn.
+enum Store {
+    /// A Bedrock knowledge base by its ID.
+    Bedrock(String),
+    /// The index of a channel, `ch_<uuid>` in the gateway.
+    Channel(Uuid),
+}
+
+impl Store {
+    fn path(&self) -> String {
+        match self {
+            Self::Bedrock(id) => format!("/v1/vector_stores/{id}/search"),
+            Self::Channel(channel) => format!("/v1/vector_stores/ch_{channel}/search"),
+        }
+    }
+
+    fn request(&self, query: &str) -> Value {
+        match self {
+            Self::Bedrock(_) => json!({
+                "query": query,
+                "max_num_results": MAX_PASSAGES,
+                "custom_llm_provider": "bedrock",
+            }),
+            // The gateway knows where a channel's index is.
+            Self::Channel(_) => json!({"query": query, "max_num_results": MAX_PASSAGES}),
+        }
+    }
+}
+
 /// Where Bedrock puts the page of a passage, counted from 1.
 const PAGE_ATTRIBUTE: &str = "x-amz-bedrock-kb-document-page-number";
+/// Where a channel's index puts the path of a file and its page.
+const PATH_ATTRIBUTE: &str = "path";
+const CHANNEL_PAGE_ATTRIBUTE: &str = "page";
 
 /// What the worker gets: no score, no bucket, no other metadata.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -90,21 +215,52 @@ pub(crate) struct Passage {
     pub(crate) text: String,
 }
 
+/// The bases a caller may search now.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Listed {
+    /// The names of the list, sorted.
+    pub(crate) bases: Vec<String>,
+    /// Whether [`CHANNEL_BASE`] is there in this turn.
+    pub(crate) channel: bool,
+}
+
 struct Knowledge {
     gateway: Arc<Gateway>,
     bases: Bases,
+    turns: Arc<Turns>,
     calls: Calls,
 }
 
-pub(crate) fn router(gateway: Arc<Gateway>, bases: Bases) -> Router {
+impl Knowledge {
+    fn turn_channel(&self, headers: &HeaderMap) -> Option<Uuid> {
+        let token = headers.get(TURN_HEADER)?.to_str().ok()?;
+        self.turns.channel(token)
+    }
+}
+
+pub(crate) fn router(gateway: Arc<Gateway>, bases: Bases, turns: Arc<Turns>) -> Router {
     Router::new()
+        .route("/knowledge", get(list))
         .route("/knowledge/{name}/search", post(search))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(Arc::new(Knowledge {
             gateway,
             bases,
+            turns,
             calls: Calls::default(),
         }))
+}
+
+async fn list(State(knowledge): State<Arc<Knowledge>>, headers: HeaderMap) -> Response {
+    if !knowledge.calls.admit("knowledge_list") {
+        let why = "too many calls; wait ten seconds";
+        return (StatusCode::TOO_MANY_REQUESTS, why).into_response();
+    }
+    Json(Listed {
+        bases: knowledge.bases.0.keys().cloned().collect(),
+        channel: knowledge.turn_channel(&headers).is_some(),
+    })
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -117,6 +273,7 @@ struct Question {
 async fn search(
     State(knowledge): State<Arc<Knowledge>>,
     Path(name): Path<String>,
+    headers: HeaderMap,
     Json(Question { query }): Json<Question>,
 ) -> Response {
     if !knowledge.calls.admit("knowledge_search") {
@@ -124,24 +281,40 @@ async fn search(
         return (StatusCode::TOO_MANY_REQUESTS, why).into_response();
     }
     // From here on the name is one of ours and safe to log.
-    let Some((name, id)) = knowledge.bases.0.get_key_value(&name) else {
-        tracing::warn!("audit: refused to search a knowledge base the agent does not have");
-        let why = "this agent has no knowledge base with that name";
-        return (StatusCode::NOT_FOUND, why).into_response();
+    let (name, store) = if name == CHANNEL_BASE {
+        let Some(channel) = knowledge.turn_channel(&headers) else {
+            tracing::warn!("audit: refused to search a channel outside a channel's turn");
+            let why = "there is no channel knowledge base in this turn: it exists only while \
+                       you answer a message in a channel, not in direct messages or scheduled \
+                       tasks";
+            return (StatusCode::NOT_FOUND, why).into_response();
+        };
+        (CHANNEL_BASE, Store::Channel(channel))
+    } else {
+        let Some((name, id)) = knowledge.bases.0.get_key_value(&name) else {
+            tracing::warn!("audit: refused to search a knowledge base the agent does not have");
+            let why = "this agent has no knowledge base with that name";
+            return (StatusCode::NOT_FOUND, why).into_response();
+        };
+        (name.as_str(), Store::Bedrock(id.clone()))
+    };
+    let channel = match &store {
+        Store::Channel(channel) => Some(channel.to_string()),
+        Store::Bedrock(_) => None,
     };
     let query = query.trim();
     if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
         let why = format!("the question must have 1 to {MAX_QUERY_CHARS} characters");
         return (StatusCode::BAD_REQUEST, why).into_response();
     }
-    match ask(&knowledge.gateway, id, query).await {
+    match ask(&knowledge.gateway, &store, query).await {
         Ok(passages) => {
             let count = passages.len();
-            tracing::info!(%name, passages = count, "audit: searched a knowledge base for the agent");
+            tracing::info!(%name, ?channel, passages = count, "audit: searched a knowledge base for the agent");
             Json(Passages { passages }).into_response()
         }
         Err(why) => {
-            tracing::warn!(%name, "audit: a knowledge search failed: {why}");
+            tracing::warn!(%name, ?channel, "audit: a knowledge search failed: {why}");
             (StatusCode::BAD_GATEWAY, why).into_response()
         }
     }
@@ -162,13 +335,26 @@ fn file_name(name: &Value) -> &str {
 }
 
 fn page_number(attributes: &Value) -> Option<u32> {
-    let page = attributes.get(PAGE_ATTRIBUTE)?.as_f64()?;
+    page_in(attributes, PAGE_ATTRIBUTE)
+}
+
+fn page_in(attributes: &Value, attribute: &str) -> Option<u32> {
+    let page = attributes.get(attribute)?.as_f64()?;
     let valid = page.fract() == 0.0 && (1.0..=f64::from(u32::MAX)).contains(&page);
     valid.then_some(page as u32)
 }
 
+/// A channel's file is known by its path in the channel; without one, as any
+/// other source.
+fn channel_source(filename: &Value, attributes: &Value) -> String {
+    match attributes.get(PATH_ATTRIBUTE).and_then(Value::as_str) {
+        Some(path) if path.starts_with('/') && path.len() > 1 => path.to_owned(),
+        _ => file_name(filename).to_owned(),
+    }
+}
+
 /// The error text is ours: the gateway's may hold the key or AWS details.
-async fn ask(gateway: &Gateway, id: &str, query: &str) -> Result<Vec<Passage>, String> {
+async fn ask(gateway: &Gateway, store: &Store, query: &str) -> Result<Vec<Passage>, String> {
     #[derive(Deserialize)]
     struct Answer {
         data: Vec<Found>,
@@ -187,13 +373,9 @@ async fn ask(gateway: &Gateway, id: &str, query: &str) -> Result<Vec<Passage>, S
         text: String,
     }
     let request = gateway
-        .post(&format!("/v1/vector_stores/{id}/search"))
+        .post(&store.path())
         .timeout(TIMEOUT)
-        .json(&json!({
-            "query": query,
-            "max_num_results": MAX_PASSAGES,
-            "custom_llm_provider": "bedrock",
-        }));
+        .json(&store.request(query));
     let silent = |_| "the model gateway did not answer".to_owned();
     let mut answer = request.send().await.map_err(silent)?;
     if !answer.status().is_success() {
@@ -212,9 +394,19 @@ async fn ask(gateway: &Gateway, id: &str, query: &str) -> Result<Vec<Passage>, S
         .map_err(|_| "the model gateway's answer is not a search result".to_owned())?;
     let passages = answer.data.into_iter().take(MAX_PASSAGES).map(|found| {
         let texts: Vec<String> = found.content.into_iter().map(|part| part.text).collect();
+        let (source, page) = match store {
+            Store::Bedrock(_) => (
+                file_name(&found.filename).to_owned(),
+                page_number(&found.attributes),
+            ),
+            Store::Channel(_) => (
+                channel_source(&found.filename, &found.attributes),
+                page_in(&found.attributes, CHANNEL_PAGE_ATTRIBUTE),
+            ),
+        };
         Passage {
-            source: file_name(&found.filename).to_owned(),
-            page: page_number(&found.attributes),
+            source,
+            page,
             text: texts.join("\n"),
         }
     });
@@ -240,6 +432,12 @@ mod tests {
 
     /// The service with one base, before a gateway that gives one answer.
     async fn service(status: u16, answer: &'static str) -> (String, Seen) {
+        let (service, seen, _) = with_turns(status, answer).await;
+        (service, seen)
+    }
+
+    /// The same, with the turns the harness would mark.
+    async fn with_turns(status: u16, answer: &'static str) -> (String, Seen, Arc<Turns>) {
         let seen = Seen::default();
         let log = seen.clone();
         let gateway = Router::new().fallback(
@@ -254,14 +452,158 @@ mod tests {
         };
         let bases = Bases::parse(r#"[{"name":"hr","id":"ABCDEFGHIJ"}]"#).unwrap();
         let gateway = Arc::new(Gateway::new(model).unwrap());
-        (serve(router(gateway, bases)).await, seen)
+        let turns = Arc::new(Turns::default());
+        let service = serve(router(gateway, bases, turns.clone())).await;
+        (service, seen, turns)
     }
 
     async fn ask(service: &str, name: &str, body: Value) -> (u16, String) {
+        ask_as(service, None, name, body).await
+    }
+
+    /// A search by a command of the agent process that holds `token`.
+    async fn ask_as(service: &str, token: Option<&str>, name: &str, body: Value) -> (u16, String) {
         let url = format!("{service}/knowledge/{name}/search");
-        let request = reqwest::Client::new().post(url).json(&body);
+        let mut request = reqwest::Client::new().post(url).json(&body);
+        if let Some(token) = token {
+            request = request.header(TURN_HEADER, token);
+        }
         let answer = request.send().await.unwrap();
         (answer.status().as_u16(), answer.text().await.unwrap())
+    }
+
+    async fn listed(service: &str, token: Option<&str>) -> Listed {
+        let mut request = reqwest::Client::new().get(format!("{service}/knowledge"));
+        if let Some(token) = token {
+            request = request.header(TURN_HEADER, token);
+        }
+        request.send().await.unwrap().json().await.unwrap()
+    }
+
+    const CHANNEL_ANSWER: &str = r#"{"data":[
+        {"filename":"acme.pdf","score":0.9,
+         "attributes":{"path":"/contratos/2026/acme.pdf","page":2,"channel_id":"x"},
+         "content":[{"type":"text","text":"Net 30."}]},
+        {"filename":"s3://bucket/notes.md","attributes":{"path":"relative"},
+         "content":[{"type":"text","text":"Other."}]}]}"#;
+
+    #[tokio::test]
+    async fn the_channel_base_is_the_channel_of_the_callers_turn() {
+        let (service, seen, turns) = with_turns(200, CHANNEL_ANSWER).await;
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        let (first, second) = (turns.token(0), turns.token(1));
+        assert_ne!(first, second);
+        assert_eq!(turns.token(0), first, "a slot keeps its token");
+        let _in_a = turns.begin(0, Some(a));
+        let _in_b = turns.begin(1, Some(b));
+        let question = || json!({"query": "payment terms?"});
+
+        let (status, body) = ask_as(&service, Some(first.as_str()), CHANNEL_BASE, question()).await;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({"passages": [
+                {"source": "/contratos/2026/acme.pdf", "page": 2, "text": "Net 30."},
+                {"source": "notes.md", "text": "Other."},
+            ]})
+        );
+        assert_eq!(
+            ask_as(&service, Some(second.as_str()), CHANNEL_BASE, question())
+                .await
+                .0,
+            200
+        );
+        let paths: Vec<(String, Value)> = seen
+            .lock()
+            .unwrap()
+            .drain(..)
+            .map(|(path, _, body)| (path, body))
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                (
+                    format!("/v1/vector_stores/ch_{a}/search"),
+                    json!({"query": "payment terms?", "max_num_results": 5})
+                ),
+                (
+                    format!("/v1/vector_stores/ch_{b}/search"),
+                    json!({"query": "payment terms?", "max_num_results": 5})
+                ),
+            ]
+        );
+
+        // No turn, or one the caller cannot name, has no channel.
+        for token in [None, Some(""), Some("guess"), Some(a.to_string().as_str())] {
+            let (status, why) = ask_as(&service, token, CHANNEL_BASE, question()).await;
+            assert_eq!(status, 404, "{token:?}");
+            assert!(
+                why.contains("only while you answer a message in a channel"),
+                "{why}"
+            );
+        }
+        for name in [format!("ch_{a}"), a.to_string(), format!("channel%2F{b}")] {
+            let status = ask_as(&service, Some(first.as_str()), &name, question())
+                .await
+                .0;
+            assert_eq!(status, 404, "{name}");
+        }
+        assert!(seen.lock().unwrap().is_empty(), "a refused call went out");
+    }
+
+    #[tokio::test]
+    async fn a_turn_without_a_channel_or_that_ended_has_no_channel_base() {
+        let (service, seen, turns) = with_turns(200, CHANNEL_ANSWER).await;
+        let token = turns.token(0);
+        let search = || {
+            ask_as(
+                &service,
+                Some(token.as_str()),
+                CHANNEL_BASE,
+                json!({"query": "a"}),
+            )
+        };
+
+        let dm_or_task = turns.begin(0, None);
+        assert_eq!(search().await.0, 404);
+        assert!(!listed(&service, Some(token.as_str())).await.channel);
+        drop(dm_or_task);
+
+        let channel = turns.begin(0, Some(Uuid::new_v4()));
+        assert_eq!(search().await.0, 200);
+        assert!(listed(&service, Some(token.as_str())).await.channel);
+        drop(channel);
+        assert_eq!(search().await.0, 404);
+
+        // The end of a turn does not end the next one of the same process.
+        let earlier = turns.begin(0, Some(Uuid::new_v4()));
+        let next = turns.begin(0, Some(Uuid::new_v4()));
+        drop(earlier);
+        assert_eq!(search().await.0, 200);
+        drop(next);
+        assert_eq!(search().await.0, 404);
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn the_list_has_the_bases_and_the_channel_only_in_its_turn() {
+        let (service, _, turns) = with_turns(200, CHANNEL_ANSWER).await;
+        let token = turns.token(3);
+        let without = Listed {
+            bases: vec!["hr".to_owned()],
+            channel: false,
+        };
+        assert_eq!(listed(&service, None).await, without);
+        assert_eq!(listed(&service, Some(token.as_str())).await, without);
+        let _turn = turns.begin(3, Some(Uuid::new_v4()));
+        assert_eq!(listed(&service, None).await, without);
+        assert_eq!(
+            listed(&service, Some(token.as_str())).await,
+            Listed {
+                bases: vec!["hr".to_owned()],
+                channel: true,
+            }
+        );
     }
 
     #[test]
@@ -283,6 +625,7 @@ mod tests {
             r#"[{"name":"a","id":"ABCDEFGHI"}]"#,
             r#"[{"name":"a","id":"../../keys"}]"#,
             r#"[{"name":"a","id":"ABCDEFGHIJ"},{"name":"a","id":"ABCDEFGHIK"}]"#,
+            r#"[{"name":"channel","id":"ABCDEFGHIJ"}]"#,
         ] {
             assert_eq!(parse(list), None, "{list}");
         }

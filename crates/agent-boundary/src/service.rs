@@ -20,7 +20,7 @@ use nostr::{JsonUtil, Keys, Kind, PublicKey, Tag, Timestamp, UnsignedEvent};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-pub use crate::knowledge::Bases;
+pub use crate::knowledge::{Bases, Turn, Turns, CHANNEL_BASE};
 pub use crate::mcp::Bridges;
 use crate::model::Gateway;
 pub use crate::model::Model;
@@ -114,13 +114,15 @@ impl Drop for Guard {
 }
 
 /// Serve `identity`, `model`, the knowledge `bases` and the MCP `bridges` on
-/// the socket in `dir`.
+/// the socket in `dir`. The harness marks in `turns` which channel each of its
+/// agent processes answers.
 pub fn start(
     dir: &Path,
     identity: Identity,
     model: Model,
     bases: Bases,
     bridges: Bridges,
+    turns: Arc<Turns>,
 ) -> std::io::Result<Guard> {
     let path = crate::socket(dir);
     // Left by a harness that was killed.
@@ -149,7 +151,7 @@ pub fn start(
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(provider)
         .nest(MODEL_PATH, crate::model::router(gateway.clone()))
-        .merge(crate::knowledge::router(gateway.clone(), bases))
+        .merge(crate::knowledge::router(gateway.clone(), bases, turns))
         .merge(crate::mcp::router(gateway, bridges));
     let task = tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {

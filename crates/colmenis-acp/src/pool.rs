@@ -424,6 +424,16 @@ impl PromptSource {
         }
     }
 
+    /// Colmenis: the channel whose files the turn may search as the knowledge
+    /// base `channel` (`agent-boundary`). Only a channel prompt in a channel the
+    /// harness resolved as a stream or a private channel has one: never a
+    /// heartbeat, a DM or a channel of unknown type.
+    pub(crate) fn knowledge_channel(&self, info: Option<&PromptChannelInfo>) -> Option<Uuid> {
+        let channel = self.channel_id()?;
+        let info = info?;
+        matches!(info.channel_type.as_str(), "stream" | "private").then_some(channel)
+    }
+
     /// The exact session scope this prompt belongs to, or `None` for
     /// heartbeats. Callers that must target the precise thread (e.g. clearing a
     /// typing indicator on completion) use this rather than [`channel_id`], so a
@@ -1626,12 +1636,22 @@ async fn create_session_and_apply_model(
             channel.scope.and_then(SessionScope::root_event_id),
         )
     });
-    let mcp_servers = mcp_servers_with_git_origin(
+    let mut mcp_servers = mcp_servers_with_git_origin(
         &ctx.mcp_servers,
         channel.scope.map(SessionScope::channel_id),
         channel.channel_type,
         ctx.session_title.as_deref(),
     );
+    // Colmenis: commands run below an MCP server search, as `channel`, the
+    // channel of this process's turn (`agent-boundary`).
+    for (name, value) in crate::boundary::slot_env(&[], agent.index) {
+        for server in &mut mcp_servers {
+            server.env.push(EnvVar {
+                name: name.clone(),
+                value: value.clone(),
+            });
+        }
+    }
 
     let resp = agent
         .acp
@@ -2550,6 +2570,12 @@ pub async fn run_prompt_task(
     let prompt_is_dm = resolved_channel_info
         .as_ref()
         .is_some_and(|info| info.channel_type == "dm");
+    // Colmenis: until this turn ends, the commands of this agent process search
+    // this channel's files as the knowledge base `channel`, and no other's.
+    let _knowledge_turn = crate::boundary::turn(
+        agent.index,
+        source.knowledge_channel(resolved_channel_info.as_ref()),
+    );
     let initial_message_pending = ctx.initial_message.is_some()
         && matches!(&source, PromptSource::Channel(scope) if !agent.state.sessions.contains_key(scope));
     if !initial_message_pending {
@@ -12470,3 +12496,40 @@ done"#
 #[cfg(all(test, unix))]
 #[path = "pool/pi_prompt_tests.rs"]
 mod pi_prompt_tests;
+
+#[cfg(test)]
+mod knowledge_channel_tests {
+    use super::*;
+
+    fn info(channel_type: &str) -> PromptChannelInfo {
+        PromptChannelInfo {
+            name: "general".into(),
+            channel_type: channel_type.into(),
+            description: None,
+            project: None,
+        }
+    }
+
+    #[test]
+    fn only_a_resolved_channel_that_is_not_a_dm_has_a_knowledge_base() {
+        let channel_id = Uuid::new_v4();
+        let conversation = PromptSource::Channel(SessionScope::Conversation { channel_id });
+        let thread = PromptSource::Channel(SessionScope::Thread {
+            channel_id,
+            root_event_id: "a".repeat(64),
+        });
+        for source in [&conversation, &thread] {
+            for channel_type in ["stream", "private"] {
+                let found = source.knowledge_channel(Some(&info(channel_type)));
+                assert_eq!(found, Some(channel_id), "{channel_type}");
+            }
+            for channel_type in ["dm", "unknown", ""] {
+                let found = source.knowledge_channel(Some(&info(channel_type)));
+                assert_eq!(found, None, "{channel_type}");
+            }
+            assert_eq!(source.knowledge_channel(None), None);
+        }
+        let heartbeat = PromptSource::Heartbeat;
+        assert_eq!(heartbeat.knowledge_channel(Some(&info("stream"))), None);
+    }
+}

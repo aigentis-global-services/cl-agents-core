@@ -360,10 +360,12 @@ header > ../assertion
 curl -s -X POST http://{service}/model/v1/messages -d '{{}}' > ../refused
 curl -s -o /dev/null -w '%{{http_code}}' http://{service}/model/key/info > ../key-info
 curl -s -o /dev/null -w '%{{http_code}}' -X POST http://{service}/model/key/generate -d '{{}}' > ../key-generate
-for base in hr-policies empty refused finance; do
+for base in hr-policies empty refused finance channel; do
   agent-knowledge search $base 'How many vacation days?' > ../search-$base 2> ../search-$base-error
   echo "exit $?" >> ../search-$base
 done
+agent-knowledge list > ../list 2>&1
+echo "exit $?" >> ../list
 url=$(printf %s "$COLMENIS_CREDENTIAL_PROVIDER" | sed 's/.*"url":"\([^"]*\)".*/\1/')
 token=$(printf %s "$COLMENIS_CREDENTIAL_PROVIDER" | sed 's/.*"token":"\([^"]*\)".*/\1/')
 ask() {{ curl -s "$url" -H 'Content-Type: application/json' -H 'Colmenis-Credential-Provider: 1' -H "Authorization: Bearer $1" -d "$2"; }}
@@ -511,6 +513,31 @@ echo done > ../done
         assert!(error.contains("the search failed"), "{error}");
         assert!(!error.contains("Bearer"), "{error}");
         assert_eq!(self.read("home/search-finance"), "exit 2\n");
+        // A task answers no channel, so it has no channel base, whatever it asks.
+        assert_eq!(self.read("home/search-channel"), "exit 2\n");
+        let error = self.read("home/search-channel-error");
+        assert!(
+            error.contains("only while you answer a message in a channel"),
+            "{error}"
+        );
+        let list = self.read("home/list");
+        assert!(
+            list.starts_with(
+                "Knowledge bases you may search in this turn:\n\
+                 - \"empty\"\n- \"hr-policies\"\n- \"refused\"\n\
+                 There is no \"channel\" base in this turn"
+            ),
+            "{list}"
+        );
+        assert!(list.ends_with("\nexit 0\n"), "{list}");
+        let seen = self.world.seen.lock().unwrap();
+        assert!(
+            !seen
+                .iter()
+                .any(|(path, ..)| path.contains("/vector_stores/ch_")),
+            "a channel's index was searched"
+        );
+        drop(seen);
         let searched = |id: &str| {
             let path = format!("/gateway/v1/vector_stores/{id}/search");
             self.world.requests(&path)

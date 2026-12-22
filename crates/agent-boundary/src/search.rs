@@ -1,26 +1,33 @@
 //! `agent-knowledge search <name> <question>`: what the model runs to search
-//! one of the agent's knowledge bases. It holds no credential; the harness's
-//! service decides what it may search.
+//! one of the agent's knowledge bases, or `channel`, the files of the channel it
+//! is answering in. `agent-knowledge list` says which it may search now. It
+//! holds no credential; the harness's service decides what it may search.
 
 use std::io::Write;
 use std::time::Duration;
 
 use serde_json::json;
 
-use crate::knowledge::{Passage, Passages};
-use crate::{required, SERVICE_ADDRESS_ENV};
+use crate::knowledge::{Listed, Passage, Passages, CHANNEL_BASE, TURN_HEADER};
+use crate::{required, SERVICE_ADDRESS_ENV, TURN_ENV};
 
 const USAGE: &str = "usage: agent-knowledge search <name> \"<question>\"
+       agent-knowledge list
 
-Searches one of this agent's knowledge bases and prints the passages found.
-Exit status: 0 the search worked, also when it found nothing; 1 the search
-failed and says nothing about the documents; 2 the call itself is wrong.";
+search: searches one of this agent's knowledge bases and prints the passages
+found. The name `channel` is the files of the channel whose message you are
+answering, when that channel's knowledge is on; there is no such base in direct
+messages or scheduled tasks.
+list: prints the bases you may search in this turn.
+Exit status: 0 it worked, also when a search found nothing; 1 it failed and
+says nothing about the documents; 2 the call itself is wrong.";
 /// Agents' shells cut longer output in the middle.
 const MAX_OUTPUT_BYTES: usize = 24_000;
 const MAX_SOURCE_CHARS: usize = 200;
 /// Longer than the service waits for the gateway.
 const TIMEOUT: Duration = Duration::from_secs(75);
 
+#[derive(Debug)]
 enum Failure {
     /// Trying again later may work.
     Failed(String),
@@ -43,6 +50,7 @@ pub fn run() -> i32 {
         [command, name, question @ ..] if command == "search" && !question.is_empty() => {
             search(name, &question.join(" "))
         }
+        [command] if command == "list" => list(),
         _ => Err(Failure::Wrong(USAGE.to_owned())),
     };
     let result = result.and_then(|text| {
@@ -62,32 +70,93 @@ pub fn run() -> i32 {
     }
 }
 
-fn search(name: &str, question: &str) -> Result<String, Failure> {
+/// Where the service is and which turn this process is in.
+struct Service {
+    address: String,
+    /// Empty outside the harness's agent processes: then there is no channel.
+    turn: String,
+    runtime: tokio::runtime::Runtime,
+}
+
+fn service() -> Result<Service, Failure> {
     let failed = |e: std::io::Error| Failure::Failed(e.to_string());
-    let address = required(SERVICE_ADDRESS_ENV).map_err(failed)?;
-    let found = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(failed)?
-        .block_on(ask(&address, name, question))?;
+    Ok(Service {
+        address: required(SERVICE_ADDRESS_ENV).map_err(failed)?,
+        turn: std::env::var(TURN_ENV).unwrap_or_default(),
+        runtime: tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(failed)?,
+    })
+}
+
+fn search(name: &str, question: &str) -> Result<String, Failure> {
+    let Service {
+        address,
+        turn,
+        runtime,
+    } = service()?;
+    let found = runtime.block_on(ask(&address, &turn, name, question))?;
     Ok(render(name, &found))
 }
 
-async fn ask(address: &str, name: &str, question: &str) -> Result<Vec<Passage>, Failure> {
-    let unreachable =
-        |_| Failure::Failed("the agent's knowledge service did not answer".to_owned());
-    let mut url = url::Url::parse(&format!("http://{address}"))
-        .map_err(|_| Failure::Failed(format!("{SERVICE_ADDRESS_ENV} is not an address")))?;
-    if let Ok(mut path) = url.path_segments_mut() {
-        path.extend(["knowledge", name, "search"]);
-    }
-    let answer = reqwest::Client::builder()
+fn list() -> Result<String, Failure> {
+    let Service {
+        address,
+        turn,
+        runtime,
+    } = service()?;
+    let listed = runtime.block_on(bases(&address, &turn))?;
+    Ok(render_list(&listed))
+}
+
+fn unreachable<E>(_: E) -> Failure {
+    Failure::Failed("the agent's knowledge service did not answer".to_owned())
+}
+
+fn client() -> Result<reqwest::Client, Failure> {
+    reqwest::Client::builder()
         // The service is on loopback, whatever proxy the container uses.
         .no_proxy()
         .timeout(TIMEOUT)
         .build()
-        .map_err(unreachable)?
+        .map_err(unreachable)
+}
+
+fn service_url(address: &str, segments: &[&str]) -> Result<url::Url, Failure> {
+    let mut url = url::Url::parse(&format!("http://{address}"))
+        .map_err(|_| Failure::Failed(format!("{SERVICE_ADDRESS_ENV} is not an address")))?;
+    if let Ok(mut path) = url.path_segments_mut() {
+        path.extend(segments);
+    }
+    Ok(url)
+}
+
+async fn bases(address: &str, turn: &str) -> Result<Listed, Failure> {
+    let url = service_url(address, &["knowledge"])?;
+    let answer = client()?
+        .get(url)
+        .header(TURN_HEADER, turn)
+        .send()
+        .await
+        .map_err(unreachable)?;
+    if !answer.status().is_success() {
+        let status = answer.status();
+        return Err(Failure::Failed(format!("status {status}")));
+    }
+    answer.json().await.map_err(unreachable)
+}
+
+async fn ask(
+    address: &str,
+    turn: &str,
+    name: &str,
+    question: &str,
+) -> Result<Vec<Passage>, Failure> {
+    let url = service_url(address, &["knowledge", name, "search"])?;
+    let answer = client()?
         .post(url)
+        .header(TURN_HEADER, turn)
         .json(&json!({"query": question}))
         .send()
         .await
@@ -107,6 +176,31 @@ async fn ask(address: &str, name: &str, question: &str) -> Result<Vec<Passage>, 
         return Err(Failure::Wrong(why));
     }
     Err(Failure::Failed(why))
+}
+
+/// The bases of this turn, in words.
+fn render_list(listed: &Listed) -> String {
+    let mut out = String::from("Knowledge bases you may search in this turn:\n");
+    for name in &listed.bases {
+        out.push_str(&format!("- {name:?}\n"));
+    }
+    if listed.channel {
+        out.push_str(&format!(
+            "- {CHANNEL_BASE:?}: the files of the channel whose message you are answering. \
+             It finds something only when that channel's knowledge is on.\n"
+        ));
+    } else {
+        out.push_str(&format!(
+            "There is no {CHANNEL_BASE:?} base in this turn: it exists only while you answer \
+             a message in a channel, not in direct messages or scheduled tasks.\n"
+        ));
+    }
+    if listed.bases.is_empty() && !listed.channel {
+        out.push_str("You may search none now.\n");
+    } else {
+        out.push_str("Search one with: agent-knowledge search <name> \"<question>\"\n");
+    }
+    out
 }
 
 /// Every line of a document starts with `| ` and every other line is ours, so a
@@ -241,7 +335,71 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap().to_string();
         drop(listener);
-        let result = ask(&address, "hr", "a").await;
+        let result = ask(&address, "", "hr", "a").await;
         assert!(matches!(result, Err(Failure::Failed(_))));
+        assert!(matches!(bases(&address, "").await, Err(Failure::Failed(_))));
+    }
+
+    #[test]
+    fn the_list_names_the_channel_base_only_in_its_turn() {
+        let listed = |bases: &[&str], channel| Listed {
+            bases: bases.iter().map(|name| (*name).to_owned()).collect(),
+            channel,
+        };
+        let with = render_list(&listed(&["hr", "it"], true));
+        assert!(with.contains("- \"hr\"\n- \"it\"\n"), "{with}");
+        assert!(
+            with.contains(
+                "- \"channel\": the files of the channel whose message you are answering."
+            ),
+            "{with}"
+        );
+        assert!(
+            with.ends_with("agent-knowledge search <name> \"<question>\"\n"),
+            "{with}"
+        );
+
+        let without = render_list(&listed(&["hr"], false));
+        assert!(!without.contains("- \"channel\""), "{without}");
+        assert!(
+            without.contains("There is no \"channel\" base in this turn"),
+            "{without}"
+        );
+        assert!(without.contains("agent-knowledge search"), "{without}");
+
+        let none = render_list(&listed(&[], false));
+        assert!(none.ends_with("You may search none now.\n"), "{none}");
+        let only_channel = render_list(&listed(&[], true));
+        assert!(
+            only_channel.contains("agent-knowledge search <name>"),
+            "{only_channel}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_command_sends_its_turn_and_nothing_it_was_told() {
+        use axum::http::HeaderMap;
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        let service = axum::Router::new().fallback(move |headers: HeaderMap| {
+            let turn = headers
+                .get(TURN_HEADER)
+                .map(|v| v.to_str().unwrap().to_owned());
+            log.lock().unwrap().push(turn);
+            async { axum::Json(json!({"passages": [], "bases": [], "channel": false})) }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap().to_string();
+        tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
+        assert!(ask(&address, "t0", "channel", "a")
+            .await
+            .unwrap()
+            .is_empty());
+        assert!(!bases(&address, "t0").await.unwrap().channel);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            [Some("t0".to_owned()), Some("t0".to_owned())]
+        );
     }
 }

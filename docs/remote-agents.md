@@ -1947,6 +1947,7 @@ alternatives and what a command can still do are in cl-agents-runtime,
 | `COLMENIS_BOUNDARY_MODEL_URL`, `COLMENIS_BOUNDARY_MODEL_KEY` | the gateway without `/v1`, and its key | |
 | `COLMENIS_BOUNDARY_KNOWLEDGE` | the agent's knowledge bases, if it has any | |
 | `COLMENIS_BOUNDARY_MCP` | the gateway's MCP servers the agent may use, if any | |
+| `COLMENIS_BOUNDARY_TURN` | set by the harness per agent process | passed to the agent and its MCP servers |
 | Key, grant file, adapter | as without the boundary | never: `agent-worker` refuses to start |
 | Model settings | | base URL `http://<COLMENIS_BOUNDARY_SERVICE>/model` (`/model/v1` for colmenis-agent), any key |
 | `COLMENIS_AUTH_TAG` | yes | yes (public; the Git helpers read it) |
@@ -1985,6 +1986,28 @@ each search, never the question.
   is wrong, for example the agent does not have that base.
 - Marking passages as data lowers the risk of instructions hidden in a document.
   It does not remove it.
+
+**The channel's files.** One more name is not in the list: `channel`, the
+files of the channel whose message started the current turn, as the deployment's
+ingestion service indexed them. The harness resolves it to the gateway's vector
+store `ch_<channel uuid>`; nothing the command sends can name another channel.
+
+- The harness gives each agent process a random token in
+  `COLMENIS_BOUNDARY_TURN` (also in the environment of its MCP servers), and its
+  commands send it to the service. At the start of each turn the harness records
+  the channel of the event the process answers, and clears it when the turn ends.
+- Only a turn started by a message in a stream or private channel has one. A
+  direct message, a heartbeat, a task (`colmenis-acp run --task`) or a channel the
+  harness could not resolve has no `channel` base: the search exits with `2`.
+- The search goes to `/v1/vector_stores/ch_<uuid>/search` without a provider:
+  the gateway knows where each channel index is. The source of a passage is the
+  file's path in the channel (`attributes.path`) and its page (`attributes.page`).
+- The gateway is the second barrier: the agent's key lists only the indexes of
+  the channels the agent is a member of and whose knowledge is on. A token read
+  from another process of the same agent can at most reach the channel that
+  process is answering at that moment.
+- `agent-knowledge list` prints the bases of the current turn, and says whether
+  `channel` is one of them. A list with a base named `channel` does not start.
 
 **MCP servers of the gateway.** `COLMENIS_BOUNDARY_MCP` is a JSON list such as
 `[{"name":"odoo","server":"odoo_<connection id>"}]`: the name the agent uses
