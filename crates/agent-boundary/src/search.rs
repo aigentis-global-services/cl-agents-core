@@ -27,6 +27,7 @@ const MAX_SOURCE_CHARS: usize = 200;
 /// Longer than the service waits for the gateway.
 const TIMEOUT: Duration = Duration::from_secs(75);
 
+#[derive(Debug)]
 enum Failure {
     /// Trying again later may work.
     Failed(String),
