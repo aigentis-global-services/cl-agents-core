@@ -31,6 +31,11 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   `/.well-known/nostr.json` answers names only with `COLMENIS_NIP05_PUBLIC=true`;
   `COLMENIS_REQUIRE_OPERATOR_ACTOR` makes `x-colmenis-actor` required on
   `/operator/channel-members/remove` (COL-311).
+- Relay: channel files (migration 0113): a file tree per channel over the
+  media store, `/api/channels/{channel_id}/files|folders|file-settings`,
+  per-channel `files_write` and `knowledge` settings, live kind 30624 events
+  to channel members, and the operator change feed, index-state and
+  channel-member routes for a knowledge service. See `docs/channel-files.md`.
 - Agent (ACP): the planned replacement of the relay connection before its
   assertion expires is logged as such, not as a reconnect.
 - Agent runtime pieces (`sprig`, agent boundary, ACP):

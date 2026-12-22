@@ -4,9 +4,11 @@
 //! request signing and replay protection, but they do not run through event
 //! ingest, relay membership, channel scoping, storage, or fan-out.
 
+mod channel_files;
 mod community_policy;
 mod invites;
 mod members;
+pub use channel_files::{channel_file_changes, channel_file_members, set_channel_file_state};
 pub use community_policy::{community_nip_fi_policy_status, set_community_nip_fi_policy};
 pub use invites::mint_community_invite;
 pub use members::{
@@ -1307,6 +1309,7 @@ pub async fn no_store_policy_response(
 
 #[cfg(test)]
 mod postgres_tests {
+    mod channel_files_postgres_tests;
     mod channel_roster_postgres_tests;
     mod creation_policy_postgres_tests;
     mod initial_policy_postgres_tests;

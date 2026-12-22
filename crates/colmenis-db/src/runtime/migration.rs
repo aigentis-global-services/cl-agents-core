@@ -51,8 +51,9 @@ pub(crate) async fn run_migrations_through(pool: &PgPool, target: i64) -> Result
 /// the historical fence objects. These fixtures never migrate further.
 #[cfg(test)]
 pub(crate) async fn add_catalog_schema_after_fence_retirement(pool: &PgPool) -> Result<()> {
-    // Tenant tables (0106, 0107) and upload lease attribution (0111).
-    for version in [106, 107, 111] {
+    // Tenant tables (0106, 0107, 0113 channel files) and upload lease
+    // attribution (0111).
+    for version in [106, 107, 111, 113] {
         let migration = MIGRATOR
             .iter()
             .find(|migration| migration.version == version)
@@ -1057,7 +1058,19 @@ mod postgres_tests {
         let mut migrations: Vec<_> = MIGRATOR.iter().collect();
         migrations.sort_by_key(|migration| migration.version);
 
-        assert_eq!(migrations.len(), 112);
+        assert_eq!(migrations.len(), 113);
+        assert_eq!(migrations[112].version, 113);
+        let channel_files = strip_sql_comments(migrations[112].sql.as_str());
+        for table in [
+            "CREATE TABLE channel_files",
+            "CREATE TABLE channel_file_settings",
+            "CREATE TABLE channel_file_changes",
+        ] {
+            assert!(channel_files.contains(table), "0113 must contain {table}");
+        }
+        assert!(channel_files
+            .trim_start()
+            .starts_with("SET LOCAL lock_timeout = '5s';"));
         assert_eq!(migrations[111].version, 112);
         assert!(strip_sql_comments(migrations[111].sql.as_str())
             .contains("CHECK (role IN ('owner', 'admin', 'member', 'guest')) NOT VALID"));
@@ -1753,6 +1766,9 @@ mod postgres_tests {
             "media_publications",
             "search_outbox",
             "search_backfill",
+            "channel_files",
+            "channel_file_settings",
+            "channel_file_changes",
         ];
         for table in crate::deletion::EXPECTED_SCOPED_TABLES
             .iter()
@@ -3571,6 +3587,9 @@ mod postgres_tests {
             "push_gateway_installations",
             "search_outbox",
             "search_backfill",
+            "channel_files",
+            "channel_file_settings",
+            "channel_file_changes",
         ] {
             assert_eq!(
                 columns(&desired, table).await,
@@ -4551,7 +4570,10 @@ mod postgres_tests {
             .expect_err("deletion refuses a catalog missing later tenant tables")
             .to_string();
         assert!(
-            drift.contains("(missing=search_backfill,search_outbox, unknown=)"),
+            drift.contains(
+                "(missing=channel_file_changes,channel_file_settings,channel_files,\
+                 search_backfill,search_outbox, unknown=)"
+            ),
             "deletion must accept the pre-retirement fences: {drift}"
         );
         run_migrations(&pool).await.expect("apply all migrations");
@@ -4640,7 +4662,10 @@ mod postgres_tests {
             .expect_err("deletion refuses a catalog missing later tenant tables")
             .to_string();
         assert!(
-            drift.contains("(missing=search_backfill,search_outbox, unknown=)"),
+            drift.contains(
+                "(missing=channel_file_changes,channel_file_settings,channel_files,\
+                 search_backfill,search_outbox, unknown=)"
+            ),
             "deletion must accept the catalog before the drop: {drift}"
         );
         run_migrations(&pool).await.expect("apply all migrations");

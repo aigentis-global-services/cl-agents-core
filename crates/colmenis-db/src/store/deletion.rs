@@ -100,6 +100,9 @@ pub const EXPECTED_SCOPED_TABLES: &[&str] = &[
     "artifact_heads",
     "artifact_revisions",
     "audit_log",
+    "channel_file_changes",
+    "channel_file_settings",
+    "channel_files",
     "channel_members",
     "channels",
     "community_bans",
@@ -180,6 +183,9 @@ pub const PENDING_SCOPED_TABLES: &[&str] = &[
 /// `PENDING_SCOPED_TABLES`, so a request approved before its migration still
 /// runs on the release that requires it.
 pub const APPROVAL_FORWARD_TABLES: &[&str] = &[
+    "channel_file_changes",
+    "channel_file_settings",
+    "channel_files",
     "channel_heads",
     "identity_retirement_actions",
     "identity_retirement_holds",
@@ -219,6 +225,9 @@ pub const PURGE_SCOPED_TABLES: &[&str] = &[
     "media_publications",
     "moderation_reports",
     "api_tokens",
+    "channel_file_changes",
+    "channel_file_settings",
+    "channel_files",
     "channel_members",
     "thread_metadata",
     "moderation_actions",
@@ -9890,6 +9899,96 @@ DROP FUNCTION protect_community_deletion_manifest_keys();
         assert_eq!(queued(community).await, 0);
         assert_eq!(backfill(community).await, 0);
         assert_eq!(backfill(bystander).await, 1);
+    }
+
+    /// Colmenis addition: once a community is fenced for deletion, admission
+    /// refuses channel file writes, and the purge removes its file entries,
+    /// file settings and change-feed rows.
+    #[tokio::test]
+    #[ignore = "requires Postgres"]
+    async fn channel_files_are_fenced_and_purged() {
+        use crate::channel_files::{FileActor, FileLimits, NewFile};
+        use colmenis_core::channel::{ChannelType, ChannelVisibility};
+
+        let (db, store) = store().await;
+        let (request, inventory) = inventoried_request(&db, &store).await;
+        let community = request.community_id;
+        let owner = [7_u8; 32];
+        let actor = FileActor {
+            pubkey: &owner,
+            agent: false,
+        };
+        let channel = db
+            .create_channel(
+                community,
+                &format!("files-{}", Uuid::new_v4().simple()),
+                ChannelType::Stream,
+                ChannelVisibility::Open,
+                None,
+                &owner,
+                None,
+            )
+            .await
+            .expect("channel")
+            .id;
+        let sha256 = "ef".repeat(32);
+        sqlx::query(
+            "INSERT INTO media_uploaders (community_id, sha256, pubkey) VALUES ($1, $2, $3)",
+        )
+        .bind(community.as_uuid())
+        .bind(&sha256)
+        .bind(owner.as_slice())
+        .execute(&db.pool)
+        .await
+        .expect("record uploader");
+        let limits = FileLimits {
+            max_file_bytes: 1 << 20,
+            max_channel_bytes: 1 << 30,
+        };
+        let file = |path: &'static str| NewFile {
+            path,
+            name: "a.pdf",
+            sha256: &sha256,
+            size: 1,
+            mime: "application/pdf",
+        };
+        db.put_channel_file(community, channel, actor, file("/a.pdf"), limits)
+            .await
+            .expect("put")
+            .expect("allowed");
+        db.update_channel_file_settings(community, channel, actor, None, Some(true))
+            .await
+            .expect("settings")
+            .expect("allowed");
+
+        let token = fence_and_drain(&store, &request, &inventory).await;
+        let refused = db
+            .put_channel_file(community, channel, actor, file("/b.pdf"), limits)
+            .await;
+        assert!(
+            matches!(refused, Err(DbError::AccessDenied(_))),
+            "a fenced community admits no file writes: {refused:?}"
+        );
+
+        let deleted = store.purge_postgres(&token).await.expect("purge postgres");
+        assert_eq!(deleted.get("channel_files"), Some(&1));
+        assert_eq!(deleted.get("channel_file_settings"), Some(&1));
+        // knowledge_on, then the file's upsert.
+        assert_eq!(deleted.get("channel_file_changes"), Some(&2));
+        for table in [
+            "channel_files",
+            "channel_file_settings",
+            "channel_file_changes",
+        ] {
+            let left: i64 = sqlx::query_scalar(AssertSqlSafe(format!(
+                "SELECT count(*) FROM {table} WHERE community_id = $1"
+            )))
+            .bind(community.as_uuid())
+            .fetch_one(&db.pool)
+            .await
+            .expect("count rows");
+            assert_eq!(left, 0, "{table}");
+        }
     }
 
     /// Approve, claim, fence, drain and remove bindings, leaving the request

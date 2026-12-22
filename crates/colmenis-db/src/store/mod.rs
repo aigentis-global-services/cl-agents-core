@@ -10,6 +10,8 @@ pub mod api_token;
 pub mod archived_identities;
 /// Channel lifecycle and metadata persistence.
 pub mod channel;
+/// Colmenis addition: channel file trees, settings and change feed.
+pub mod channel_files;
 /// Channel membership and roster persistence.
 pub mod channel_members;
 /// Community lifecycle and host-map persistence.

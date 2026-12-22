@@ -269,7 +269,11 @@ async fn check_fanout_access(
         }
     };
     match visibility {
-        Ok(v) if v != "private" => return verified(matches),
+        // Colmenis addition: channel file events reach only channel members,
+        // even in an open channel.
+        Ok(v) if v != "private" && !colmenis_core::kind::is_channel_member_only_kind(kind) => {
+            return verified(matches)
+        }
         Ok(_) => {}
         // A deleted channel grants no one access. That is an answer, not a
         // failed check, so its recipients are not unverified.
