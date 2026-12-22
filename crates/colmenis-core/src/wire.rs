@@ -41,3 +41,5 @@ pub const UNLISTED_CHANNELS_EXTENSION: &str = "buzz-unlisted-channels";
 pub const SEARCH_SORT_EXTENSION: &str = "buzz-search-sort";
 /// NIP-11 extension: editing a Solo member's role.
 pub const SOLO_MEMBER_ROLE_EXTENSION: &str = "buzz-solo-member-role";
+/// NIP-11 extension: channel files (relay file tree and its HTTP routes).
+pub const CHANNEL_FILES_EXTENSION: &str = "colmenis-channel-files";
