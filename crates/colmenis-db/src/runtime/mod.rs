@@ -267,6 +267,9 @@ pub struct Db {
     /// Shared across clones; media authorization may use at most a quarter of
     /// the writer pool (capped at eight), leaving capacity for ordinary writes.
     pub(crate) media_authorization_slots: std::sync::Arc<tokio::sync::Semaphore>,
+    /// Shared across clones; bounds media authorizations admitted at once
+    /// (running plus queued for a slot). Requests beyond it are shed at once.
+    pub(crate) media_authorization_admission: std::sync::Arc<tokio::sync::Semaphore>,
     /// Optional bounded post-commit producer, shared across handle clones.
     pub(crate) push_enqueue: Option<push_enqueue::PushEnqueue>,
     /// Maximum connections configured for this pool (from [`DbConfig::max_connections`]).
@@ -844,6 +847,7 @@ impl Db {
             .then(|| push_enqueue::PushEnqueue::new(&pool));
         Ok(Self {
             media_authorization_slots: media_authorization_slots(&pool),
+            media_authorization_admission: media_authorization_admission(&pool),
             push_enqueue,
             pool,
             max_connections: config.max_connections,
@@ -1392,6 +1396,7 @@ impl Db {
     pub fn from_pool(pool: PgPool) -> Self {
         Self {
             media_authorization_slots: media_authorization_slots(&pool),
+            media_authorization_admission: media_authorization_admission(&pool),
             push_enqueue: None,
             max_connections: pool.options().get_max_connections(),
             read_max_connections: pool.options().get_max_connections(),
@@ -1415,6 +1420,7 @@ impl Db {
     pub fn from_pools(pool: PgPool, read_pool: PgPool) -> Self {
         Self {
             media_authorization_slots: media_authorization_slots(&pool),
+            media_authorization_admission: media_authorization_admission(&pool),
             push_enqueue: None,
             max_connections: pool.options().get_max_connections(),
             read_max_connections: read_pool.options().get_max_connections(),
@@ -2209,9 +2215,24 @@ mod pool_role_tests {
 #[path = "tests.rs"]
 mod postgres_tests;
 
+/// Media authorizations queued per slot before new requests are shed. A
+/// channel view requests every attachment and avatar at once; the queue must
+/// hold such a burst even when a small writer pool leaves one or two slots.
+const MEDIA_AUTHORIZATION_QUEUE_PER_SLOT: usize = 32;
+
+fn media_authorization_slot_count(pool: &PgPool) -> usize {
+    (pool.options().get_max_connections() as usize / 4).clamp(1, 8)
+}
+
 fn media_authorization_slots(pool: &PgPool) -> std::sync::Arc<tokio::sync::Semaphore> {
+    std::sync::Arc::new(tokio::sync::Semaphore::new(media_authorization_slot_count(
+        pool,
+    )))
+}
+
+fn media_authorization_admission(pool: &PgPool) -> std::sync::Arc<tokio::sync::Semaphore> {
     std::sync::Arc::new(tokio::sync::Semaphore::new(
-        (pool.options().get_max_connections() as usize / 4).clamp(1, 8),
+        media_authorization_slot_count(pool) * MEDIA_AUTHORIZATION_QUEUE_PER_SLOT,
     ))
 }
 

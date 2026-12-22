@@ -5,7 +5,8 @@ use thiserror::Error;
 /// Errors produced by database operations.
 #[derive(Debug, Error)]
 pub enum DbError {
-    /// Media authorization could not reserve capacity within its bounded wait.
+    /// Media authorization was shed: its bounded queue was full, or no slot
+    /// freed up within its bounded wait.
     #[error("media authorization capacity exceeded")]
     MediaAuthorizationCapacity,
 

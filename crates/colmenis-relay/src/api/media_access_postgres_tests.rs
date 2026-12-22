@@ -360,6 +360,8 @@ async fn private_media_revocation_http_journey() {
         .await
         .unwrap();
     // A normal channel view can request attachments and avatars in parallel.
+    // The fixture's default 10-connection pool leaves two authorization slots,
+    // so this burst must queue rather than be refused while it drains.
     let requests = (0..32)
         .map(|_| router(state.clone()).oneshot(get(&member, &host, &hash, &hash, "GET", None)));
     for response in futures_util::future::join_all(requests).await {
