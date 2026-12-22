@@ -272,6 +272,8 @@ impl RelayInfo {
             colmenis_core::wire::UNLISTED_CHANNELS_EXTENSION.to_string(),
             // kind:9050 edits an existing Solo member's access.
             colmenis_core::wire::SOLO_MEMBER_ROLE_EXTENSION.to_string(),
+            // Channel files: the `/channels/{id}/files` routes and kind 30624.
+            colmenis_core::wire::CHANNEL_FILES_EXTENSION.to_string(),
         ];
         let gif = gif_provider.map(|provider| {
             supported_extensions.push(colmenis_core::wire::GIF_EXTENSION.to_string());
@@ -857,7 +859,7 @@ mod tests {
     }
 
     /// Clients refuse NIP-CL labels and system channels, newest-first
-    /// search, unlisted channels, and Solo role edits unless the relay says it
+    /// search, unlisted channels, Solo role edits and channel files unless the relay says it
     /// supports them, so every document must advertise these extensions.
     #[test]
     fn advertises_channel_and_search_extensions() {
@@ -875,6 +877,7 @@ mod tests {
         assert!(extensions.contains(&colmenis_core::wire::SEARCH_SORT_EXTENSION.to_string()));
         assert!(extensions.contains(&colmenis_core::wire::UNLISTED_CHANNELS_EXTENSION.to_string()));
         assert!(extensions.contains(&colmenis_core::wire::SOLO_MEMBER_ROLE_EXTENSION.to_string()));
+        assert!(extensions.contains(&colmenis_core::wire::CHANNEL_FILES_EXTENSION.to_string()));
     }
 
     /// NIP-WP → NIP-11 mirror: a set workspace icon is served in the standard
