@@ -479,11 +479,11 @@ async fn popular_media_prefers_live_readable_references_and_bounds_work() {
         .await
         .unwrap_err();
     assert!(error.to_string().contains("work budget"), "{error}");
-    // Capacity saturation has a bounded wait before attempting to acquire a writer.
-    let permits = db.media_authorization_slots.available_permits();
-    let _held = db
-        .media_authorization_slots
-        .acquire_many(permits as u32)
+    // A full queue sheds at once, before waiting or acquiring a writer.
+    let queued = db.media_authorization_admission.available_permits();
+    let full = db
+        .media_authorization_admission
+        .acquire_many(queued as u32)
         .await
         .unwrap();
     let error = db
@@ -498,6 +498,35 @@ async fn popular_media_prefers_live_readable_references_and_bounds_work() {
         )
         .await
         .unwrap_err();
+    assert!(
+        matches!(error, crate::DbError::MediaAuthorizationCapacity),
+        "{error}"
+    );
+    drop(full);
+    // Saturated slots have a bounded wait before attempting to acquire a writer.
+    // Nothing touches the database before the slot, so paused time is exact.
+    let permits = db.media_authorization_slots.available_permits();
+    let _held = db
+        .media_authorization_slots
+        .acquire_many(permits as u32)
+        .await
+        .unwrap();
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
+    let error = db
+        .media_access(
+            community,
+            &hash,
+            "bin",
+            &base,
+            reader.public_key().as_bytes(),
+            false,
+            |_, _| true,
+        )
+        .await
+        .unwrap_err();
+    assert!(started.elapsed() >= super::media::MEDIA_AUTHORIZATION_WAIT);
+    tokio::time::resume();
     assert!(
         matches!(error, crate::DbError::MediaAuthorizationCapacity),
         "{error}"

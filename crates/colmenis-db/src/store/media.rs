@@ -15,6 +15,10 @@ pub(crate) const MEDIA_EDIT_TARGET_SQL: &str = r#"decode(lower(jsonb_path_query_
 pub(super) const MEDIA_LOOKUP_SETTINGS_SQL: &str =
     "SET LOCAL statement_timeout = '2s'; SET LOCAL jit = off";
 
+/// Longest an admitted media authorization waits for a slot before it is
+/// refused as authorization-unavailable.
+pub(crate) const MEDIA_AUTHORIZATION_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn edit_governed_kinds_sql() -> String {
     colmenis_core::media::EDIT_GOVERNED_KINDS
         .iter()
@@ -166,8 +170,16 @@ impl Db {
         for_publication: bool,
         visible: fn(&nostr::Event, &[u8]) -> bool,
     ) -> Result<MediaAccess> {
+        // Shed at once when the queue is full; otherwise wait in FIFO order.
+        // The wait cap only guards liveness when lookups stall: an ordinary
+        // burst (a channel view's attachments and avatars) must be served,
+        // not failed because it arrived faster than the slots drain it.
+        let _admitted = self
+            .media_authorization_admission
+            .try_acquire()
+            .map_err(|_| DbError::MediaAuthorizationCapacity)?;
         let _permit = tokio::time::timeout(
-            std::time::Duration::from_millis(500),
+            MEDIA_AUTHORIZATION_WAIT,
             self.media_authorization_slots.acquire(),
         )
         .await

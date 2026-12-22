@@ -168,9 +168,12 @@ readable channel or avatar. Revoking one channel cannot revoke that independent
 share. This policy does not prevent authorized recipients from copying data.
 
 Media authorization uses a shared semaphore across database-handle clones,
-limited to one quarter of the writer pool, capped at eight lookups. Saturation
-waits up to 500 ms before returning authorization-unavailable, counted with
-`reason="capacity"`, before pool acquisition. Every Range
+limited to one quarter of the writer pool, capped at eight lookups. Requests
+beyond the slots queue in FIFO order, up to 32 per slot (64 with a 10-connection
+writer pool); a request arriving at a full queue, or still queued after 5 s, is
+refused as authorization-unavailable, counted with `reason="capacity"`, before
+pool acquisition. A channel view requests all its attachments and avatars at
+once, so the queue, not a short wait, absorbs that burst. Every Range
 request reauthorizes; all events, including emoji lists and sets, have a 512-reference cap, and checks run
 sequentially within that connection bound. Missing sidecars reject publication
 in enforce mode; shadow counts failures and accepts the write, including stale
@@ -182,7 +185,7 @@ means about 80/s). A smaller writer pool reduces that bound proportionally.
 These are capacity calculations, not measured throughput targets. Measure full
 request latency and concurrent image/avatar bursts, including all probes,
 sidecars and pool acquisition. Keep sustained traffic below the measured bound;
-the 500 ms queue absorbs bursts but cannot increase throughput. Each lookup
+the queue absorbs bursts but cannot increase throughput. Each lookup
 uses a writer connection and several statements; no-store repeats that work on
 every view. The synthetic query-plan times exclude storage/network/pool costs.
 
