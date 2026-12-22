@@ -15,7 +15,8 @@
 //!   start the agent and carries its ACP stream.
 //!
 //! A fourth, [`search`], `agent-knowledge`, is what the model runs to search the
-//! agent's knowledge bases through that service, and a fifth, [`bridge`],
+//! agent's knowledge bases, and the files of the channel it is answering in,
+//! through that service, and a fifth, [`bridge`],
 //! `agent-mcp`, is the MCP server through which the agent reaches the
 //! gateway's MCP servers it was given.
 //!
@@ -47,6 +48,9 @@ pub const MODEL_KEY_ENV: &str = "COLMENIS_BOUNDARY_MODEL_KEY";
 pub const KNOWLEDGE_ENV: &str = "COLMENIS_BOUNDARY_KNOWLEDGE";
 /// The gateway's MCP servers the agent may use, see [`service::Bridges`]. Harness only.
 pub const MCP_ENV: &str = "COLMENIS_BOUNDARY_MCP";
+/// Which of the harness's agent processes a command runs under, see
+/// [`service::Turns`]. Set per process by the harness; passes to the worker.
+pub const TURN_ENV: &str = "COLMENIS_BOUNDARY_TURN";
 
 /// Variables that carry a credential. The worker refuses to start with one.
 const CREDENTIAL_ENV: [&str; 4] = [

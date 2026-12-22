@@ -6228,7 +6228,7 @@ async fn initialize_agent_pool(
         let spawn_result = AcpClient::spawn(
             &startup.command,
             &startup.args,
-            &startup.extra_env,
+            &boundary::slot_env(&startup.extra_env, i),
             startup.has_generated_codex_config,
         )
         .await;
@@ -6336,7 +6336,8 @@ async fn spawn_and_init(
     agent_index: usize,
     observer: Option<observer::ObserverHandle>,
 ) -> Result<(AcpClient, u32, String)> {
-    let mut acp = AcpClient::spawn(command, args, extra_env, has_generated_codex_config)
+    let extra_env = boundary::slot_env(extra_env, agent_index);
+    let mut acp = AcpClient::spawn(command, args, &extra_env, has_generated_codex_config)
         .await
         .map_err(|e| anyhow::anyhow!("failed to spawn agent: {e}"))?;
     acp.set_observer(observer, agent_index);
