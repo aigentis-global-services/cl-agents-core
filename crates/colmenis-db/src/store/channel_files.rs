@@ -647,7 +647,7 @@ impl Db {
             observability::WriterOperation::Authorization,
         )
         .await?;
-        let standing = read_standing(&mut *conn, community, channel, actor.pubkey, false).await?;
+        let standing = read_standing(&mut conn, community, channel, actor.pubkey, false).await?;
         let Some(standing) = standing else {
             return Ok(Err(FileRefusal::NotFound));
         };
@@ -1208,7 +1208,7 @@ impl Db {
         )
         .await?;
         let Some(standing) =
-            read_standing(&mut *conn, community, channel, &[0_u8; 32], false).await?
+            read_standing(&mut conn, community, channel, &[0_u8; 32], false).await?
         else {
             return Ok(None);
         };

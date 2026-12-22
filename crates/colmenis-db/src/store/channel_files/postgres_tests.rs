@@ -193,7 +193,7 @@ impl Fixture {
             after = last.seq;
             seen.extend(
                 page.into_iter()
-                    .filter(|change| change.community_id == self.community.as_uuid())
+                    .filter(|change| change.community_id == *self.community.as_uuid())
                     .map(|change| (change.op, change.path, change.from)),
             );
         }

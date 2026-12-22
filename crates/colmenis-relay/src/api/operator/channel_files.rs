@@ -159,7 +159,7 @@ pub async fn set_channel_file_state(
         "POST",
         STATE_PATH,
         None,
-        Some(&body),
+        Some(&body[..]),
     )
     .await
     .map_err(not_operator)?;
