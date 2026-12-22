@@ -2,6 +2,8 @@
 
 pub mod admin;
 pub mod bridge;
+/// Colmenis addition: channel file trees.
+pub mod channel_files;
 pub mod colmenis_v1;
 pub mod events;
 pub mod gifs;

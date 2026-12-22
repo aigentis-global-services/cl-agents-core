@@ -191,6 +191,28 @@ impl Db {
         if uploaded && for_publication {
             return Ok(MediaAccess::Allowed);
         }
+        // Colmenis addition: a live file of a channel where the reader is an
+        // active member, other than as an agent, grants the read (channel
+        // files, D83 and D84).
+        let channel_file: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM channel_files f \
+               JOIN channels c ON c.community_id = f.community_id AND c.id = f.channel_id \
+                 AND c.deleted_at IS NULL \
+               JOIN channel_members m ON m.community_id = f.community_id \
+                 AND m.channel_id = f.channel_id AND m.pubkey = $3 \
+                 AND m.removed_at IS NULL AND m.role <> 'bot' \
+             WHERE f.community_id = $1 AND f.sha256 = $2 AND f.deleted_at IS NULL \
+               AND NOT EXISTS (SELECT 1 FROM users u WHERE u.community_id = f.community_id \
+                 AND u.pubkey = $3 AND u.agent_owner_pubkey IS NOT NULL))",
+        )
+        .bind(community.as_uuid())
+        .bind(sha256)
+        .bind(pubkey)
+        .fetch_one(&mut *tx)
+        .await?;
+        if channel_file {
+            return Ok(MediaAccess::Allowed);
+        }
 
         let needles = media_reference_needles(sha256, ext, base);
         let mut referenced = false;

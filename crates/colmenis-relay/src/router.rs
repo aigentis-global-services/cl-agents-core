@@ -557,6 +557,41 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/operator/members/remove",
             post(api::operator::remove_roster_member),
         )
+        // Colmenis addition: channel files and the knowledge change feed.
+        .route(
+            "/operator/channel-files/changes",
+            get(api::operator::channel_file_changes),
+        )
+        .route(
+            "/operator/channel-files/state",
+            post(api::operator::set_channel_file_state),
+        )
+        .route(
+            "/operator/channel-members",
+            get(api::operator::channel_file_members),
+        )
+        .route(
+            "/api/channels/{channel_id}/files",
+            get(api::channel_files::list_files)
+                .put(api::channel_files::put_file)
+                .delete(api::channel_files::delete_files),
+        )
+        .route(
+            "/api/channels/{channel_id}/folders",
+            post(api::channel_files::create_folder),
+        )
+        .route(
+            "/api/channels/{channel_id}/files/move",
+            post(api::channel_files::move_files),
+        )
+        .route(
+            "/api/channels/{channel_id}/files/download",
+            get(api::channel_files::download_file),
+        )
+        .route(
+            "/api/channels/{channel_id}/file-settings",
+            get(api::channel_files::get_settings).patch(api::channel_files::patch_settings),
+        )
         // Relay invites: mint/list (owner/admin), revoke (admin or creator) + claim (membership-gate exempt)
         .route(
             "/api/invites",

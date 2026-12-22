@@ -516,6 +516,13 @@ pub const KIND_DM_VISIBILITY: u32 = 30622;
 /// change it only through [`KIND_PIN_MESSAGE`] and [`KIND_UNPIN_MESSAGE`].
 pub const KIND_CHANNEL_PINS: u32 = 30623;
 
+/// Colmenis addition: a channel file entry (relay-signed, parameterized
+/// replaceable, `d` = `<channel_id>:<path>`, `h` = channel id). Published live
+/// on every change to the channel's file tree and never stored: the HTTP file
+/// listing is the source of truth. Delivered only to active members of the
+/// channel, open channels included. See `docs/channel-files.md`.
+pub const KIND_CHANNEL_FILE: u32 = 30624;
+
 /// Lower bound of the NIP-33 parameterized replaceable range (30000–39999).
 pub const PARAM_REPLACEABLE_KIND_MIN: u32 = 30000;
 /// Upper bound of the NIP-33 parameterized replaceable range (30000–39999).
@@ -812,6 +819,7 @@ pub const ALL_KINDS: &[u32] = &[
     KIND_PRESENCE_SNAPSHOT,
     KIND_DM_VISIBILITY,
     KIND_CHANNEL_PINS,
+    KIND_CHANNEL_FILE,
     KIND_DM_OPEN,
     KIND_DM_ADD_MEMBER,
     KIND_DM_HIDE,
@@ -956,12 +964,20 @@ pub const fn is_relay_only_kind(kind: u32) -> bool {
             | KIND_PRESENCE_SNAPSHOT
             | KIND_DM_VISIBILITY
             | KIND_CHANNEL_PINS
+            | KIND_CHANNEL_FILE
             | KIND_THREAD_SUMMARY
             | KIND_WINDOW_BOUNDS
             | KIND_THREAD_WINDOW_BOUNDS
             | KIND_MEMBERSHIP_SNAPSHOT
             | KIND_MEMBERSHIP_PUBLIC
     )
+}
+
+/// Colmenis addition: channel-scoped kinds that only active members of the
+/// channel receive, even in an open channel that every community member may
+/// read.
+pub const fn is_channel_member_only_kind(kind: u32) -> bool {
+    kind == KIND_CHANNEL_FILE
 }
 
 /// Extract the kind from a nostr Event as u32.
@@ -988,6 +1004,7 @@ const _: () = assert!(is_parameterized_replaceable(KIND_WORKFLOW_DEF)); // 30620
 const _: () = assert!(is_parameterized_replaceable(KIND_EVENT_REMINDER)); // 30300 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_DM_VISIBILITY)); // 30622 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_CHANNEL_PINS)); // 30623 ∈ 30000–39999
+const _: () = assert!(is_parameterized_replaceable(KIND_CHANNEL_FILE)); // 30624 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_PROJECT)); // 30621 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_THREAD_SUMMARY)); // 39005 ∈ 30000–39999
 const _: () = assert!(is_parameterized_replaceable(KIND_WINDOW_BOUNDS)); // 39006 ∈ 30000–39999
@@ -1063,6 +1080,15 @@ mod tests {
     fn thread_window_bounds_is_relay_only() {
         assert_eq!(KIND_THREAD_WINDOW_BOUNDS, 39007);
         assert!(is_relay_only_kind(KIND_THREAD_WINDOW_BOUNDS));
+    }
+
+    #[test]
+    fn channel_file_is_relay_only_and_member_only() {
+        assert_eq!(KIND_CHANNEL_FILE, 30624);
+        assert!(ALL_KINDS.contains(&KIND_CHANNEL_FILE));
+        assert!(is_relay_only_kind(KIND_CHANNEL_FILE));
+        assert!(is_channel_member_only_kind(KIND_CHANNEL_FILE));
+        assert!(!is_channel_member_only_kind(KIND_CHANNEL_PINS));
     }
 
     #[test]

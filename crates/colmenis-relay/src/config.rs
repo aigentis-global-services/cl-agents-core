@@ -369,6 +369,14 @@ pub struct Config {
     pub media_max_concurrent_uploads_per_pubkey: u32,
     /// Maximum media upload starts accepted from one pubkey per minute.
     pub media_uploads_per_minute: u32,
+    /// Colmenis addition: largest file a channel's file tree accepts, in bytes.
+    ///
+    /// Default: 50 MiB. Set via `COLMENIS_CHANNEL_FILES_MAX_FILE_MIB`.
+    pub channel_files_max_file_bytes: i64,
+    /// Colmenis addition: most live file bytes in one channel's file tree.
+    ///
+    /// Default: 2 GiB. Set via `COLMENIS_CHANNEL_FILES_MAX_CHANNEL_GIB`.
+    pub channel_files_max_channel_bytes: i64,
 
     /// Whether tamper-evident event/media audit logging is enabled. Defaults to true.
     /// This does not control the separate `moderation_actions` audit trail.
@@ -741,6 +749,20 @@ const INERT_MEDIA_READ_AUTH_VARS: [&str; 2] = [
 /// `lookup` is injected rather than calling `std::env::var` directly: process
 /// env is global mutable state, so a test that set real vars would race every
 /// other test in the binary.
+/// Colmenis addition: a channel-files size limit from `name`, a positive
+/// whole number of `unit` bytes; `default` units when unset or invalid.
+fn channel_files_limit(name: &str, default: i64, unit: i64) -> i64 {
+    parse_channel_files_limit(std::env::var(name).ok().as_deref(), default, unit)
+}
+
+fn parse_channel_files_limit(value: Option<&str>, default: i64, unit: i64) -> i64 {
+    value
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(default)
+        .saturating_mul(unit)
+}
+
 fn inert_env_vars<'a>(names: &[&'a str], lookup: impl Fn(&str) -> Option<String>) -> Vec<&'a str> {
     names
         .iter()
@@ -1243,6 +1265,10 @@ impl Config {
             .and_then(|v| v.parse().ok())
             .filter(|&v| v > 0)
             .unwrap_or(30);
+        let channel_files_max_file_bytes =
+            channel_files_limit("COLMENIS_CHANNEL_FILES_MAX_FILE_MIB", 50, 1 << 20);
+        let channel_files_max_channel_bytes =
+            channel_files_limit("COLMENIS_CHANNEL_FILES_MAX_CHANNEL_GIB", 2, 1 << 30);
 
         for name in inert_env_vars(&INERT_MEDIA_READ_AUTH_VARS, |n| std::env::var(n).ok()) {
             warn!(
@@ -1669,6 +1695,8 @@ impl Config {
             media_max_concurrent_uploads,
             media_max_concurrent_uploads_per_pubkey,
             media_uploads_per_minute,
+            channel_files_max_file_bytes,
+            channel_files_max_channel_bytes,
             audit_enabled,
             workflow_agent_mentions,
             ephemeral_ttl_override,
@@ -3166,6 +3194,20 @@ mod tests {
             config.relay_operator_api_origin.is_none(),
             "origin stays unset — only the provisioning path requires it, at request time"
         );
+    }
+
+    #[test]
+    fn channel_files_limits_default_to_trial_values() {
+        let config = Config::for_test();
+        assert_eq!(config.channel_files_max_file_bytes, 50 * 1024 * 1024);
+        assert_eq!(
+            config.channel_files_max_channel_bytes,
+            2 * 1024 * 1024 * 1024
+        );
+        assert_eq!(parse_channel_files_limit(Some("10"), 50, 1 << 20), 10 << 20);
+        for invalid in [None, Some(""), Some("0"), Some("-1"), Some("x")] {
+            assert_eq!(parse_channel_files_limit(invalid, 2, 1 << 30), 2 << 30);
+        }
     }
 
     #[test]

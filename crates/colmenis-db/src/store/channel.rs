@@ -1714,6 +1714,8 @@ async fn set_archived_on(w: &mut ChannelSettingsWriter<'_>, archive: bool) -> Re
         .bind(channel_id)
         .execute(tx.conn())
         .await?;
+    // Colmenis addition: the channel's files follow its lifecycle (D90).
+    crate::channel_files::on_channel_archive_changed(tx, channel_id, archive).await?;
     Ok(())
 }
 
@@ -1980,6 +1982,8 @@ async fn soft_delete_on(w: &mut ChannelSettingsWriter<'_>) -> Result<()> {
         .bind(channel_id)
         .execute(w.tx.conn())
         .await?;
+    // Colmenis addition: the channel's files follow its lifecycle (D90).
+    crate::channel_files::on_channel_deleted(&mut *w.tx, channel_id).await?;
     sqlx::query(
         "UPDATE communities SET artifact_policy_modified_at=clock_timestamp() \
          WHERE id=$1 AND deletion_state = 'active'",
@@ -2052,6 +2056,11 @@ pub async fn reap_expired_ephemeral_channels(pool: &PgPool) -> Result<Vec<Reaped
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
+            // Colmenis addition: the channel's files follow its lifecycle (D90).
+            for channel in &parsed {
+                crate::channel_files::on_channel_archive_changed(&mut tx, channel.channel_id, true)
+                    .await?;
+            }
             tx.commit().await?;
             Ok(parsed)
         },
