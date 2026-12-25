@@ -8,6 +8,16 @@ use crate::credentials::Credentials;
 use crate::error::CliError;
 
 const AGENT_REQUEST_KIND: &str = "agent_management_request";
+/// `status` of every draft request: the owner has not approved it yet.
+pub(crate) const PENDING_OWNER_APPROVAL: &str = "pending_owner_approval";
+/// Note for the agent reading `agents draft-create` / `draft-update` output.
+pub(crate) const AGENT_DRAFT_NOTE: &str = "DRAFT ONLY: nothing was created or changed yet. \
+The draft waits for the owner to review and approve it in Colmenis, and it reaches the owner \
+only while they have Colmenis open. Tell the user exactly that, and do not send this draft again.";
+/// Note for the agent reading `projects add-channel` output.
+pub(crate) const PROJECT_CHANNEL_DRAFT_NOTE: &str = "DRAFT ONLY: the channel was not created yet. \
+The request waits for the owner to review and approve it in Colmenis, and it reaches the owner \
+only while they have Colmenis open. Tell the user exactly that, and do not send this request again.";
 const PROJECT_CHANNEL_REQUEST_KIND: &str = "project_channel_request";
 const MAX_NAME_CHARS: usize = 120;
 const MAX_PROMPT_CHARS: usize = 20_000;
@@ -81,6 +91,28 @@ pub struct BuiltDraftRequest {
     pub event: Event,
     pub request_id: String,
     pub action: &'static str,
+}
+
+/// The command output for a sent draft request. It states that nothing exists
+/// yet, so an agent reading it cannot report the draft as created; the
+/// relay's own acknowledgement (`accepted`) is left out for the same reason.
+pub(crate) fn pending_approval_output(
+    relay_response: &str,
+    request_id: &str,
+    action: &str,
+    note: &str,
+) -> Result<serde_json::Value, CliError> {
+    let relay: serde_json::Value = serde_json::from_str(relay_response)
+        .map_err(|error| CliError::Other(format!("invalid relay response: {error}")))?;
+    Ok(serde_json::json!({
+        "status": PENDING_OWNER_APPROVAL,
+        "created": false,
+        "saved": false,
+        "action": action,
+        "request_id": request_id,
+        "event_id": relay.get("event_id").cloned().unwrap_or(serde_json::Value::Null),
+        "message": note,
+    }))
 }
 
 fn required(value: String, label: &str, max: usize) -> Result<String, CliError> {
@@ -318,6 +350,44 @@ mod tests {
         );
         assert!(payload["payload"]["request"].get("runtime").is_none());
         assert!(payload["payload"]["request"].get("respondTo").is_none());
+    }
+
+    #[test]
+    fn draft_output_reports_pending_owner_approval() {
+        let relay = r#"{"event_id":"abc","accepted":true,"message":""}"#;
+        let output = pending_approval_output(relay, "req-1", "create", AGENT_DRAFT_NOTE).unwrap();
+        assert_eq!(output["status"], PENDING_OWNER_APPROVAL);
+        assert_eq!(output["created"], false);
+        assert_eq!(output["saved"], false);
+        assert_eq!(output["action"], "create");
+        assert_eq!(output["request_id"], "req-1");
+        assert_eq!(output["event_id"], "abc");
+        assert!(output.get("accepted").is_none());
+        let message = output["message"].as_str().unwrap();
+        assert!(message.starts_with("DRAFT ONLY: nothing was created"));
+        assert!(message.contains("approve it in Colmenis"));
+        assert!(message.contains("Tell the user exactly that"));
+        assert!(message.contains("do not send this draft again"));
+    }
+
+    #[test]
+    fn project_channel_output_reports_pending_owner_approval() {
+        let relay = r#"{"event_id":"abc","accepted":true,"message":""}"#;
+        let output =
+            pending_approval_output(relay, "req-2", "add-channel", PROJECT_CHANNEL_DRAFT_NOTE)
+                .unwrap();
+        assert_eq!(output["status"], PENDING_OWNER_APPROVAL);
+        assert_eq!(output["created"], false);
+        let message = output["message"].as_str().unwrap();
+        assert!(message.starts_with("DRAFT ONLY: the channel was not created"));
+        assert!(message.contains("Tell the user exactly that"));
+    }
+
+    #[test]
+    fn draft_output_rejects_invalid_relay_response() {
+        let error =
+            pending_approval_output("not json", "r", "create", AGENT_DRAFT_NOTE).unwrap_err();
+        assert!(error.to_string().contains("invalid relay response"));
     }
 
     #[tokio::test]

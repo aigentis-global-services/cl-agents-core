@@ -563,9 +563,16 @@ impl RespondToArg {
     }
 }
 
+/// Shared help for owner-reviewed agent drafts.
+const DRAFT_AFTER_HELP: &str = "This sends a DRAFT, not an agent. Output \
+`\"status\": \"pending_owner_approval\"` means nothing was created or changed: the owner \
+must review and approve the draft in Colmenis, and it reaches them only while Colmenis is open. \
+Report it as waiting for the owner's approval, and send one draft per agent.";
+
 #[derive(Subcommand)]
 pub enum AgentsCmd {
     /// Open a prefilled create-agent form in the owner's Colmenis Desktop
+    #[command(after_help = DRAFT_AFTER_HELP)]
     DraftCreate {
         /// Current channel UUID; the new agent is added here after save
         #[arg(long)]
@@ -578,6 +585,7 @@ pub enum AgentsCmd {
         system_prompt: String,
     },
     /// Open a prefilled edit-agent form in the owner's Colmenis Desktop
+    #[command(after_help = DRAFT_AFTER_HELP)]
     DraftUpdate {
         /// Current channel UUID
         #[arg(long)]
@@ -1071,12 +1079,21 @@ pub enum ChannelsCmd {
     /// Unless exactly one `--pubkey` is given, it prints a report; `unknown`
     /// lists people whose outcome is uncertain (no per-person result, or a
     /// lost receipt), so check them before retrying.
-    #[command(name = "add-member")]
+    #[command(
+        name = "add-member",
+        after_help = "Adding someone by name: look up their pubkey first, then pass it here. \
+Never ask a person for a pubkey.\n\n\
+Examples:\n  \
+colmenis users get --name \"Alice Example\"\n  \
+colmenis users get --name \"Research helper\" --owner me\n  \
+colmenis channels add-member --channel <UUID> --pubkey <PUBKEY from users get>"
+    )]
     AddMember {
         /// Channel UUID
         #[arg(long)]
         channel: String,
-        /// Member pubkey (64-char hex); repeat to add several people
+        /// Member pubkey (64-char hex); repeat to add several people. Find it
+        /// by name with `colmenis users get --name`
         #[arg(long, required_unless_present = "pubkeys_file")]
         pubkey: Vec<String>,
         /// File with one member pubkey per line (`-` reads stdin)
@@ -3347,6 +3364,34 @@ mod tests {
         }
 
         violations
+    }
+
+    fn long_help(group: &str, sub: &str) -> String {
+        let mut cmd = Cli::command();
+        cmd.find_subcommand_mut(group)
+            .and_then(|group| group.find_subcommand_mut(sub))
+            .unwrap_or_else(|| panic!("{group} {sub} not found"))
+            .render_long_help()
+            .to_string()
+    }
+
+    /// An agent adding someone by name learns the lookup from the help, so it
+    /// never has to ask a person for a pubkey.
+    #[test]
+    fn add_member_help_explains_name_lookup() {
+        let help = long_help("channels", "add-member");
+        assert!(help.contains("colmenis users get --name"));
+        assert!(help.contains("Never ask a person for a pubkey"));
+    }
+
+    /// Draft commands say that nothing exists until the owner approves.
+    #[test]
+    fn agent_draft_help_states_pending_owner_approval() {
+        for sub in ["draft-create", "draft-update"] {
+            let help = long_help("agents", sub);
+            assert!(help.contains("pending_owner_approval"), "{sub}");
+            assert!(help.contains("nothing was created or changed"), "{sub}");
+        }
     }
 
     /// Every arg whose env var name contains KEY/SECRET/TOKEN/PASSWORD/CRED/AUTH

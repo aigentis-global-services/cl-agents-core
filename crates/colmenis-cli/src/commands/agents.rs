@@ -3,7 +3,10 @@ use colmenis_sdk::builders::{build_archive_identity_request, build_unarchive_ide
 use nostr::PublicKey;
 use serde_json::json;
 
-use crate::agent_management::{build_create, build_update, CreateAgentDraft, UpdateAgentDraft};
+use crate::agent_management::{
+    build_create, build_update, pending_approval_output, CreateAgentDraft, UpdateAgentDraft,
+    AGENT_DRAFT_NOTE,
+};
 use crate::client::ColmenisClient;
 use crate::error::CliError;
 use crate::validate::{read_or_stdin, validate_hex64};
@@ -28,18 +31,12 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
             )
             .await?;
             let response = client.publish_ephemeral_event(built.event).await?;
-            let mut output: serde_json::Value = serde_json::from_str(&response)
-                .map_err(|e| CliError::Other(format!("invalid relay response: {e}")))?;
-            if let Some(obj) = output.as_object_mut() {
-                obj.insert("request_id".into(), built.request_id.into());
-                obj.insert("action".into(), built.action.into());
-                obj.insert("saved".into(), false.into());
-                obj.insert(
-                    "message".into(),
-                    "Draft sent to Colmenis Desktop for owner review. Nothing changes until the owner saves it."
-                        .into(),
-                );
-            }
+            let output = pending_approval_output(
+                &response,
+                &built.request_id,
+                built.action,
+                AGENT_DRAFT_NOTE,
+            )?;
             println!("{output}");
             Ok(())
         }
@@ -71,18 +68,12 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
             )
             .await?;
             let response = client.publish_ephemeral_event(built.event).await?;
-            let mut output: serde_json::Value = serde_json::from_str(&response)
-                .map_err(|e| CliError::Other(format!("invalid relay response: {e}")))?;
-            if let Some(obj) = output.as_object_mut() {
-                obj.insert("request_id".into(), built.request_id.into());
-                obj.insert("action".into(), built.action.into());
-                obj.insert("saved".into(), false.into());
-                obj.insert(
-                    "message".into(),
-                    "Draft sent to Colmenis Desktop for owner review. Nothing changes until the owner saves it."
-                        .into(),
-                );
-            }
+            let output = pending_approval_output(
+                &response,
+                &built.request_id,
+                built.action,
+                AGENT_DRAFT_NOTE,
+            )?;
             println!("{output}");
             Ok(())
         }

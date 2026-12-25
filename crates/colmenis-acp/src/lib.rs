@@ -13,6 +13,7 @@ mod channel_access_tests;
 mod config;
 mod edit_routing;
 mod engram_fetch;
+mod failure_notice;
 mod filter;
 mod isolated_execution;
 mod observer;
@@ -5342,6 +5343,21 @@ fn is_auth_error(error: &acp::AcpError) -> bool {
     message.contains("Re-authenticate") || message.contains("API Error: 401")
 }
 
+/// Full technical description of a failed outcome, for operator logs only.
+/// Channel members get [`failure_notice::user_notice`] instead.
+fn outcome_error_detail(outcome: &PromptOutcome) -> String {
+    match outcome {
+        PromptOutcome::Timeout(TimeoutKind::Idle) => "the turn timed out".to_string(),
+        PromptOutcome::Timeout(TimeoutKind::Hard { .. }) => {
+            "the turn exceeded the maximum duration".to_string()
+        }
+        PromptOutcome::AgentExited => "the agent process exited".to_string(),
+        PromptOutcome::Error(e) => format!("{e}"),
+        PromptOutcome::ProjectContextIndeterminate(reason) => reason.clone(),
+        _ => "repeated failures".to_string(),
+    }
+}
+
 /// Thread placement for a batch's terminal failure notice.
 ///
 /// Ordinary events keep their own thread tags. An edit follows its verified
@@ -5497,10 +5513,7 @@ fn handle_prompt_result(
                     "dead-lettering batch after hard-cap timeout (no recent activity) — discarding {} events",
                     batch.events.len(),
                 );
-                let content = format!(
-                    "⚠️ I couldn't process the last request (the turn exceeded the maximum duration ({}s)). Please re-send if it's still needed.",
-                    config.max_turn_duration_secs
-                );
+                let content = failure_notice::user_notice(failure_notice::FailureKind::Timeout);
                 spawn_failure_notice(rest_client, &batch, content);
                 hard_timeout_fate_suffix = Some(" — dead-lettered (no recent activity)");
             } else if matches!(
@@ -5515,10 +5528,7 @@ fn handle_prompt_result(
                     "hard-cap timeout with recent activity — requeueing for retry"
                 );
                 if let Some(dead) = queue.requeue(batch) {
-                    let content = format!(
-                        "⚠️ I couldn't process the last request after multiple retries (the turn exceeded the maximum duration ({}s)). Please re-send if it's still needed.",
-                        config.max_turn_duration_secs
-                    );
+                    let content = failure_notice::user_notice(failure_notice::FailureKind::Timeout);
                     spawn_failure_notice(rest_client, &dead, content);
                     hard_timeout_fate_suffix = Some(" — dead-lettered (retry budget exhausted)");
                 } else {
@@ -5526,50 +5536,43 @@ fn handle_prompt_result(
                 }
             } else if matches!(
                 &result.outcome,
-                PromptOutcome::Error(acp::AcpError::AgentError { code: -32002, message })
-                    if message.contains("model not found")
+                PromptOutcome::Error(e @ acp::AcpError::AgentError { .. })
+                    if failure_notice::classify_error(e)
+                        == failure_notice::FailureKind::ModelUnavailable
             ) {
-                // Retrying the same missing model cannot repair its configuration.
+                // Retrying a missing or denied model cannot repair its
+                // configuration. The channel gets a plain notice; operators
+                // get the provider error here.
                 tracing::warn!(
                     channel_id = %batch.channel_id,
                     events = batch.events.len(),
-                    "dead-lettering batch immediately — model not found"
+                    error = %outcome_error_detail(&result.outcome),
+                    "dead-lettering batch immediately — configured model unavailable"
                 );
-                let content = "⚠️ I couldn't process the last request: the configured model \
-                    wasn't found at the provider's endpoint. Open agent settings, select a \
-                    different model from the dropdown, and save your changes. Restart the agent \
-                    to apply the new configuration, then re-send your request."
-                    .to_string();
+                let content =
+                    failure_notice::user_notice(failure_notice::FailureKind::ModelUnavailable);
                 spawn_failure_notice(rest_client, &batch, content);
             } else if matches!(&result.outcome, PromptOutcome::Error(e) if is_auth_error(e)) {
                 // Auth errors are non-retryable: the token won't self-repair
                 // between retries, so requeueing only wastes attempt slots and
-                // delays the visible failure. Dead-letter immediately and tell
-                // the user to re-authenticate the CLI.
+                // delays the visible failure. Dead-letter immediately.
                 tracing::warn!(
                     channel_id = %batch.channel_id,
                     events = batch.events.len(),
+                    error = %outcome_error_detail(&result.outcome),
                     "dead-lettering batch immediately — non-retryable auth error"
                 );
-                let content = "⚠️ I couldn't process the last request: authentication failed. \
-                    Please re-authenticate the CLI (e.g. run `claude /login` or `codex login`) \
-                    and then re-send."
-                    .to_string();
+                let content = failure_notice::user_notice(failure_notice::FailureKind::Auth);
                 spawn_failure_notice(rest_client, &batch, content);
             } else if let Some(dead) = queue.requeue(batch) {
-                let reason = match &result.outcome {
-                    PromptOutcome::Timeout(TimeoutKind::Idle) => "the turn timed out".to_string(),
-                    PromptOutcome::Timeout(TimeoutKind::Hard { .. }) => {
-                        "the turn exceeded the maximum duration".to_string()
-                    }
-                    PromptOutcome::AgentExited => "the agent process exited".to_string(),
-                    PromptOutcome::Error(e) => format!("{e}"),
-                    PromptOutcome::ProjectContextIndeterminate(reason) => reason.clone(),
-                    _ => "repeated failures".to_string(),
-                };
-                let content = format!(
-                    "⚠️ I couldn't process the last request after multiple retries ({reason}). Please re-send if it's still needed."
+                tracing::error!(
+                    channel_id = %dead.channel_id,
+                    events = dead.events.len(),
+                    error = %outcome_error_detail(&result.outcome),
+                    "dead-lettering batch after exhausting retries"
                 );
+                let content =
+                    failure_notice::user_notice(failure_notice::classify_outcome(&result.outcome));
                 spawn_failure_notice(rest_client, &dead, content);
             }
         } else {
@@ -6039,6 +6042,26 @@ mod agent_draft_prompt_tests {
         assert!(prompt.contains("what it should do day-to-day"));
         assert!(prompt.contains("owner saves it"));
         assert!(prompt.contains("Do not ask about runtime, provider, model, credentials"));
+        assert!(prompt.contains("`\"status\": \"pending_owner_approval\"`: nothing was created"));
+        assert!(prompt.contains("send one draft per agent"));
+    }
+
+    #[test]
+    fn shared_base_prompt_sets_truthful_user_facing_rules() {
+        let prompt = include_str!("base_prompt.md");
+        assert!(prompt.contains("## Talking to People"));
+        assert!(prompt.contains(
+            "Never ask anyone for a key, pubkey, npub, token, hex id, event id, or any other internal identifier"
+        ));
+        assert!(prompt.contains("colmenis users get --name \"<name>\""));
+        assert!(prompt.contains(
+            "Never mention Nostr, relays, pubkeys, event kinds, observer frames, LiteLLM, Bedrock"
+        ));
+        assert!(prompt.contains("unless a tool result confirmed it"));
+        assert!(prompt.contains("as pending the owner's approval, never as done"));
+        assert!(prompt.contains("Files in your working directory are not visible to anyone else"));
+        assert!(prompt.contains("never say a document exists or was shared unless you wrote it"));
+        assert!(prompt.contains("say so plainly instead of inventing results"));
     }
 
     #[test]
@@ -13052,8 +13075,9 @@ mod error_outcome_emission_tests {
         assert_eq!(notice.kind, Kind::Custom(9));
         assert_eq!(
             notice.content,
-            "⚠️ I couldn't process the last request: the configured model wasn't found at the provider's endpoint. Open agent settings, select a different model from the dropdown, and save your changes. Restart the agent to apply the new configuration, then re-send your request."
+            failure_notice::user_notice(failure_notice::FailureKind::ModelUnavailable)
         );
+        assert!(!notice.content.contains("model not found"));
         let tags = serde_json::to_value(&notice.tags).unwrap();
         assert!(tags
             .as_array()

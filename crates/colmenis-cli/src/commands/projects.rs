@@ -23,7 +23,10 @@ use colmenis_sdk::{
 };
 use nostr::{Event, EventBuilder, PublicKey, Tag, Timestamp};
 
-use crate::agent_management::{build_project_channel, CreateProjectChannelDraft};
+use crate::agent_management::{
+    build_project_channel, pending_approval_output, CreateProjectChannelDraft,
+    PROJECT_CHANNEL_DRAFT_NOTE,
+};
 use crate::client::ColmenisClient;
 use crate::commands::parse_write_response;
 use crate::commands::project_channel::{
@@ -60,18 +63,12 @@ async fn cmd_add_channel_draft(
     )
     .await?;
     let response = client.publish_ephemeral_event(built.event).await?;
-    let mut output: serde_json::Value = serde_json::from_str(&response)
-        .map_err(|error| CliError::Other(format!("invalid relay response: {error}")))?;
-    if let Some(object) = output.as_object_mut() {
-        object.insert("request_id".into(), built.request_id.into());
-        object.insert("action".into(), "add-channel".into());
-        object.insert("saved".into(), false.into());
-        object.insert(
-            "message".into(),
-            "Project channel draft sent to Colmenis Desktop for owner review. The channel is not created until the owner approves it."
-                .into(),
-        );
-    }
+    let output = pending_approval_output(
+        &response,
+        &built.request_id,
+        "add-channel",
+        PROJECT_CHANNEL_DRAFT_NOTE,
+    )?;
     println!("{output}");
     Ok(())
 }

@@ -48,6 +48,11 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   - output and platform fixes (#6, #8).
   - the ACP relay client reconnects forever with capped exponential backoff
     and full jitter instead of giving up after a fixed number of attempts.
+- Agent harness truthfulness: failed turns post a short Spanish notice by failure
+  class (model unavailable, credentials, budget, rate limit, timeout, other) and
+  keep the provider error in the logs; agent and project-channel drafts report
+  `"status": "pending_owner_approval"`; `channels add-member` help shows the
+  name lookup; the shared base prompt adds rules for user-facing messages.
 - CI publishes the relay and push gateway images to Amazon ECR (#1, #3).
 - Rust CI (`.github/workflows/ci.yml`, Linux only) replaces the upstream CI removed with the
   legacy clients: lanes are selected per change by `scripts/ci_changes.py`, and `CI required`
