@@ -83,8 +83,6 @@ const TIMEOUT_MARKERS: &[&str] = &["timed out", "timeout"];
 
 /// JSON-RPC code `colmenis-agent` uses for provider auth rejections (401/403).
 const LLM_AUTH_CODE: i64 = -32001;
-/// JSON-RPC code `colmenis-agent` uses for a model the provider does not serve.
-const LLM_MODEL_NOT_FOUND_CODE: i64 = -32002;
 
 fn contains_any(haystack: &str, needles: &[&str]) -> bool {
     needles.iter().any(|needle| haystack.contains(needle))
@@ -103,9 +101,9 @@ pub(crate) fn classify_error(error: &AcpError) -> FailureKind {
             let message = message.to_ascii_lowercase();
             if contains_any(&message, BUDGET_MARKERS) {
                 FailureKind::Budget
-            } else if *code == LLM_MODEL_NOT_FOUND_CODE
-                || contains_any(&message, MODEL_UNAVAILABLE_MARKERS)
-            {
+            } else if contains_any(&message, MODEL_UNAVAILABLE_MARKERS) {
+                // The code alone is not enough: ACP agents also use -32002 for
+                // "resource not found" (for example a stale session).
                 FailureKind::ModelUnavailable
             } else if contains_any(&message, RATE_LIMIT_MARKERS) {
                 FailureKind::RateLimited
@@ -195,13 +193,17 @@ mod tests {
     }
 
     #[test]
-    fn model_not_found_code_is_model_unavailable() {
+    fn model_not_found_is_model_unavailable_but_other_resources_are_not() {
+        assert_eq!(
+            classify_error(&agent_error(-32002, "llm model not found: x")),
+            FailureKind::ModelUnavailable
+        );
         assert_eq!(
             classify_error(&agent_error(
-                LLM_MODEL_NOT_FOUND_CODE,
-                "llm model not found: x"
+                -32002,
+                "Resource not found: session no longer exists"
             )),
-            FailureKind::ModelUnavailable
+            FailureKind::Other
         );
     }
 
