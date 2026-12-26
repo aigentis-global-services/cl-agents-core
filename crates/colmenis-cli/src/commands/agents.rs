@@ -117,7 +117,7 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
             uuid::Uuid::parse_str(draft_id).map_err(|_| {
                 CliError::Usage(format!(
                     "invalid draft id: {draft_id}. Use the draft_id printed by `colmenis agents \
-                     draft-create` or `draft-update`."
+                     draft-create`, `draft-update` or `colmenis channels create`."
                 ))
             })?;
             let Some(runtime) = runtime_url()? else {
@@ -273,7 +273,11 @@ async fn deliver(
     // the person who asked, from the turn (D95); this process cannot.
     let boundary = agent_drafts::boundary_from_env();
     let route = match &boundary {
-        Some((service, token)) => Route::Boundary { service, token },
+        Some((service, token)) => Route::Boundary {
+            service,
+            token,
+            path: agent_drafts::BOUNDARY_SUBMIT_PATH,
+        },
         None => Route::Direct(&url),
     };
     match agent_drafts::submit(client, route, &body, kind, &agent_drafts::RETRY_DELAYS).await {

@@ -106,9 +106,9 @@ pub use store::{
 pub use allowlist::AllowlistEntry;
 pub use api_token::{ApiTokenRecord, TokenSummary};
 pub use community::{
-    ArchivedCommunityRecord, CommunityRecord, CreateCommunityWithOwnerResult,
-    CreatedCommunityRecord, EnsuredCommunityRecord, OwnedCommunityRecord, UnarchiveCommunityResult,
-    UnarchivedCommunityRecord,
+    AgentChannelCreation, AgentChannelCreationChange, ArchivedCommunityRecord, CommunityRecord,
+    CreateCommunityWithOwnerResult, CreatedCommunityRecord, EnsuredCommunityRecord,
+    OwnedCommunityRecord, UnarchiveCommunityResult, UnarchivedCommunityRecord,
 };
 pub use concurrency_gate::{ConcurrencyGate, GatePermit};
 pub use error::{DbError, Result};

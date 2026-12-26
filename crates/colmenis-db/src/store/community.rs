@@ -115,6 +115,48 @@ pub enum UnarchiveCommunityResult {
     NotFound,
 }
 
+/// Colmenis addition (COL-450): who may create channels with an agent key in
+/// a community (`communities.agent_channel_creation`, migration 0114).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentChannelCreation {
+    /// Agents propose channels as drafts that the person who asked creates.
+    /// The default for new and existing communities.
+    Draft,
+    /// Agents create channels as any member does.
+    Direct,
+}
+
+impl AgentChannelCreation {
+    /// The stored and wire value: `draft` or `direct`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Draft => "draft",
+            Self::Direct => "direct",
+        }
+    }
+}
+
+impl std::str::FromStr for AgentChannelCreation {
+    type Err = DbError;
+
+    fn from_str(value: &str) -> Result<Self> {
+        match value {
+            "draft" => Ok(Self::Draft),
+            "direct" => Ok(Self::Direct),
+            other => Err(DbError::InvalidData(format!(
+                "unknown agent_channel_creation {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Result of [`Db::set_community_agent_channel_creation`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AgentChannelCreationChange {
+    /// The setting before the write; equal to the new value when unchanged.
+    pub previous: AgentChannelCreation,
+}
+
 impl Db {
     /// Returns the community mapped to a normalized request host, if one exists.
     ///
@@ -448,6 +490,72 @@ impl Db {
             Ok(host)
         })
         .transpose()
+    }
+
+    /// Colmenis addition (COL-450): the community's agent channel creation
+    /// setting, read without a cache so a change applies to the next
+    /// kind:9007. `None` when the community row does not exist.
+    #[datastore_span(name = "community_agent_channel_creation", system = "postgresql")]
+    pub async fn community_agent_channel_creation(
+        &self,
+        community_id: CommunityId,
+    ) -> Result<Option<AgentChannelCreation>> {
+        let mut connection = crate::observability::acquire_writer(
+            &self.pool,
+            crate::observability::WriterOperation::Authorization,
+        )
+        .await?;
+        let value: Option<String> =
+            sqlx::query_scalar("SELECT agent_channel_creation FROM communities WHERE id = $1")
+                .bind(community_id.as_uuid())
+                .fetch_optional(&mut *connection)
+                .await?;
+        value.map(|value| value.parse()).transpose()
+    }
+
+    /// Colmenis addition (COL-450): set the community's agent channel
+    /// creation setting and return the previous one. `None` when the
+    /// community is missing, archived, deleted or being deleted. Writing the
+    /// current value again changes nothing and returns it as `previous`.
+    #[datastore_span(name = "set_community_agent_channel_creation", system = "postgresql")]
+    pub async fn set_community_agent_channel_creation(
+        &self,
+        community_id: CommunityId,
+        value: AgentChannelCreation,
+    ) -> Result<Option<AgentChannelCreationChange>> {
+        let connection = crate::observability::acquire_writer(
+            &self.pool,
+            crate::observability::WriterOperation::Authorization,
+        )
+        .await?;
+        let mut tx = sqlx::Transaction::begin(connection, None).await?;
+        let previous: Option<String> = sqlx::query_scalar(
+            "SELECT agent_channel_creation FROM communities \
+             WHERE id = $1 AND deletion_state = 'active' \
+             AND archived_at IS NULL AND deleted_at IS NULL \
+             FOR NO KEY UPDATE",
+        )
+        .bind(community_id.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(previous) = previous else {
+            tx.rollback().await?;
+            return Ok(None);
+        };
+        let previous: AgentChannelCreation = previous.parse()?;
+        if previous != value {
+            sqlx::query(
+                "UPDATE communities SET agent_channel_creation = $2 \
+                 WHERE id = $1 AND deletion_state = 'active' \
+                 AND archived_at IS NULL AND deleted_at IS NULL",
+            )
+            .bind(community_id.as_uuid())
+            .bind(value.as_str())
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(Some(AgentChannelCreationChange { previous }))
     }
 
     /// Returns the community's workspace icon (NIP-11 `icon`), if set.

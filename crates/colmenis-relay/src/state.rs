@@ -976,6 +976,15 @@ impl ConnectionManager {
         }
     }
 
+    /// Whether `conn_id` was admitted as an agent: an owner was recorded for
+    /// it (NIP-OA, a NIP-FI agent token or a stored `agent_owner_pubkey`).
+    /// Colmenis addition (COL-450).
+    pub fn has_admitted_owner(&self, conn_id: Uuid) -> bool {
+        self.connections
+            .get(&conn_id)
+            .is_some_and(|entry| entry.admitted_owner.get().is_some())
+    }
+
     /// Mark `conn_id` admitted, once AUTH has succeeded.
     pub fn mark_admitted(&self, conn_id: Uuid) {
         if let Some(entry) = self.connections.get(&conn_id) {
