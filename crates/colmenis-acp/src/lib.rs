@@ -6120,7 +6120,12 @@ mod agent_draft_prompt_tests {
         let prompt = include_str!("base_prompt.md");
         assert!(prompt.contains("--content - <<'EOF'"));
         assert!(prompt.contains("command substitution"));
-        for flag in ["--content \"", "--subject \"", "--system-prompt <"] {
+        for flag in [
+            "--content \"",
+            "--subject \"",
+            "--description \"",
+            "--system-prompt <",
+        ] {
             assert!(!prompt.contains(flag), "example still uses {flag}");
         }
     }

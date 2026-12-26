@@ -961,6 +961,56 @@ pub(crate) fn community_guest_may_not_publish(kind: u32) -> bool {
         KIND_NIP29_CREATE_GROUP | KIND_NIP29_JOIN_REQUEST | KIND_DM_OPEN | KIND_DM_ADD_MEMBER
     )
 }
+
+/// Refusal for a kind:9007 signed by an agent key in a community whose
+/// `agent_channel_creation` is `draft` (Colmenis addition, COL-450). The CLI
+/// recognizes the `restricted: agent_channel_creation` prefix and proposes the
+/// channel as a draft instead.
+pub const AGENT_CHANNEL_CREATION_DENIED: &str = "restricted: agent_channel_creation: agents propose channels as drafts; the person who asked creates the channel";
+
+/// Whether the signer of a kind:9007 may create the channel under the
+/// community's `agent_channel_creation` setting (Colmenis addition, COL-450).
+///
+/// The signer is an agent key when its session was admitted with an owner
+/// (NIP-OA, a NIP-FI agent token or a stored owner) or when
+/// `users.agent_owner_pubkey` is set; people are never affected. The setting
+/// is read without a cache, so a change applies to the next kind:9007. A
+/// failed read refuses with a database error, never admits.
+async fn enforce_agent_channel_creation(
+    state: &AppState,
+    tenant: &TenantContext,
+    auth: &IngestAuth,
+) -> Result<(), IngestError> {
+    fn database_error(e: impl std::fmt::Display) -> IngestError {
+        IngestError::Internal(format!("error: database error: {e}"))
+    }
+    let session_agent = auth
+        .conn_id()
+        .is_some_and(|conn_id| state.conn_manager.has_admitted_owner(conn_id));
+    let is_agent = session_agent
+        || state
+            .db
+            .get_agent_channel_policy(tenant.community(), auth.pubkey().as_bytes())
+            .await
+            .map_err(database_error)?
+            .is_some_and(|(_, owner)| owner.is_some());
+    if !is_agent {
+        return Ok(());
+    }
+    match state
+        .db
+        .community_agent_channel_creation(tenant.community())
+        .await
+        .map_err(database_error)?
+    {
+        Some(colmenis_db::AgentChannelCreation::Direct) => Ok(()),
+        Some(colmenis_db::AgentChannelCreation::Draft) => {
+            Err(IngestError::Rejected(AGENT_CHANNEL_CREATION_DENIED.into()))
+        }
+        None => Err(database_error("community not found")),
+    }
+}
+
 const MEMBERS_ONLY_POSTING: &str = "restricted: only members can post in this channel";
 
 /// The channel write gate: member OR open-visibility channel, plus, for
@@ -2783,6 +2833,13 @@ async fn ingest_event_inner(
             .map_err(|e| IngestError::Internal(format!("error: database error: {e}")))?
     {
         return Err(IngestError::Rejected(COMMUNITY_GUEST_DENIED.into()));
+    }
+
+    // Colmenis addition (COL-450): agents propose channels as drafts unless
+    // the community lets them create channels directly. Decided before
+    // anything is stored, after the guest gate so guests keep their message.
+    if kind_u32 == KIND_NIP29_CREATE_GROUP {
+        enforce_agent_channel_creation(state, tenant, &auth).await?;
     }
 
     super::media_access::validate_media_references(tenant, state, &event).await?;

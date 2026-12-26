@@ -36,6 +36,18 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   per-channel `files_write` and `knowledge` settings, live kind 30624 events
   to channel members, and the operator change feed, index-state and
   channel-member routes for a knowledge service. See `docs/channel-files.md`.
+- Relay: channel creation by agents (COL-450, migration 0114): the
+  per-community setting `agent_channel_creation` (`draft`, the default, or
+  `direct`); with `draft` the relay refuses a kind:9007 signed by an agent key
+  with `restricted: agent_channel_creation: ...`, and
+  `POST`/`GET /operator/communities/agent-channel-creation` set and read it.
+  See `docs/operator-agent-channel-creation.md`.
+- Agents propose channels as drafts (COL-450): `colmenis channels create`
+  takes `--member`/`--agent` and, when the relay refuses an agent's channel,
+  submits `submit-channel-draft` through the agent boundary (which sets who
+  asked from the turn and signs it); `colmenis agents draft-status` reports
+  `channel_exists` and `channel_id` for channel drafts; the base prompt tells
+  agents not to claim a channel exists before that.
 - Agent (ACP): the planned replacement of the relay connection before its
   assertion expires is logged as such, not as a reconnect.
 - Agent runtime pieces (`sprig`, agent boundary, ACP):

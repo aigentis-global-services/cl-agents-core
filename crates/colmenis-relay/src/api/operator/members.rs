@@ -502,7 +502,7 @@ pub async fn upsert_channel_member(
 
 /// The active, served community at `community_host`, entered into the access
 /// log. Archived, deleted and deleting communities do not resolve.
-async fn served_community(
+pub(super) async fn served_community(
     state: &Arc<AppState>,
     slot: &AccessSlot,
     community_host: &str,
@@ -552,7 +552,7 @@ fn roster_pubkey(value: &str) -> Result<String, Error> {
 /// Record a roster change in the community's audit chain, best effort, as
 /// every other audit entry is: `actor_pubkey` is the operator key that signed
 /// the request and `detail.actor` the Keycloak subject it acted for.
-async fn audit_roster_change(
+pub(super) async fn audit_roster_change(
     state: &Arc<AppState>,
     tenant: &TenantContext,
     action: AuditAction,

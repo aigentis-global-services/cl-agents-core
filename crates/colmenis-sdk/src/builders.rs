@@ -1076,6 +1076,61 @@ pub fn build_create_channel(
     Ok(EventBuilder::new(Kind::Custom(9007), "").tags(tags))
 }
 
+/// Most `p` tags [`build_create_channel_with_members`] takes: the relay's
+/// limit of initial members on a kind:9007.
+pub const MAX_CREATE_CHANNEL_MEMBERS: usize = 32;
+
+/// [`build_create_channel`] with one `["p", <hex pubkey>]` tag per entry of
+/// `members`, whom the relay adds to the new channel (Colmenis addition,
+/// COL-450). Keys must be 64-char lowercase hex; duplicates are dropped;
+/// at most [`MAX_CREATE_CHANNEL_MEMBERS`].
+#[allow(clippy::too_many_arguments)]
+pub fn build_create_channel_with_members(
+    channel_id: Uuid,
+    name: &str,
+    visibility: Option<Visibility>,
+    channel_type: Option<ChannelKind>,
+    about: Option<&str>,
+    ttl: Option<i32>,
+    unlisted: bool,
+    members: &[&str],
+) -> Result<EventBuilder, SdkError> {
+    let mut keys: Vec<&str> = Vec::with_capacity(members.len());
+    for member in members {
+        let valid = member.len() == 64
+            && member
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if !valid {
+            return Err(SdkError::InvalidTag(format!(
+                "member {member:?} is not a 64-char lowercase hex pubkey"
+            )));
+        }
+        if !keys.contains(member) {
+            keys.push(member);
+        }
+    }
+    if keys.len() > MAX_CREATE_CHANNEL_MEMBERS {
+        return Err(SdkError::InvalidTag(format!(
+            "a channel may start with at most {MAX_CREATE_CHANNEL_MEMBERS} members"
+        )));
+    }
+    let base = build_create_channel(
+        channel_id,
+        name,
+        visibility,
+        channel_type,
+        about,
+        ttl,
+        unlisted,
+    )?;
+    let p_tags = keys
+        .into_iter()
+        .map(|key| tag(&["p", key]))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(base.tags(p_tags))
+}
+
 /// Build a NIP-29 join-request event (kind 9021).
 pub fn build_join(channel_id: Uuid) -> Result<EventBuilder, SdkError> {
     let tags = vec![tag(&["h", &channel_id.to_string()])?];
@@ -4399,6 +4454,66 @@ mod tests {
             .tags
             .iter()
             .any(|t| t.kind().to_string() == "unlisted"));
+    }
+
+    #[test]
+    fn create_channel_with_members_adds_one_p_tag_per_key() {
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        let ev = sign(
+            build_create_channel_with_members(
+                uuid(),
+                "launch",
+                Some(Visibility::Private),
+                Some(ChannelKind::Stream),
+                Some("Plan the launch"),
+                None,
+                false,
+                &[a.as_str(), b.as_str(), a.as_str()],
+            )
+            .unwrap(),
+        );
+        assert_eq!(ev.kind.as_u16(), 9007);
+        assert!(has_tag(&ev, "name", "launch"));
+        assert!(has_tag(&ev, "visibility", "private"));
+        assert!(has_tag(&ev, "about", "Plan the launch"));
+        let p: Vec<String> = ev
+            .tags
+            .iter()
+            .filter(|t| t.kind().to_string() == "p")
+            .filter_map(|t| t.content().map(str::to_owned))
+            .collect();
+        assert_eq!(p, [a.clone(), b]);
+
+        let none = sign(
+            build_create_channel_with_members(uuid(), "solo", None, None, None, None, false, &[])
+                .unwrap(),
+        );
+        assert!(!none.tags.iter().any(|t| t.kind().to_string() == "p"));
+
+        let upper = "A".repeat(64);
+        for bad in [upper.as_str(), "abc"] {
+            assert!(matches!(
+                build_create_channel_with_members(
+                    uuid(),
+                    "x",
+                    None,
+                    None,
+                    None,
+                    None,
+                    false,
+                    &[bad]
+                ),
+                Err(SdkError::InvalidTag(_))
+            ));
+        }
+        let many: Vec<String> = (0..=MAX_CREATE_CHANNEL_MEMBERS)
+            .map(|n| format!("{n:064x}"))
+            .collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(matches!(
+            build_create_channel_with_members(uuid(), "x", None, None, None, None, false, &many),
+            Err(SdkError::InvalidTag(_))
+        ));
     }
 
     #[test]

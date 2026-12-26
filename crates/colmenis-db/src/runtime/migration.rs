@@ -51,9 +51,10 @@ pub(crate) async fn run_migrations_through(pool: &PgPool, target: i64) -> Result
 /// the historical fence objects. These fixtures never migrate further.
 #[cfg(test)]
 pub(crate) async fn add_catalog_schema_after_fence_retirement(pool: &PgPool) -> Result<()> {
-    // Tenant tables (0106, 0107, 0113 channel files) and upload lease
-    // attribution (0111).
-    for version in [106, 107, 111, 113] {
+    // Tenant tables (0106, 0107, 0113 channel files), upload lease
+    // attribution (0111) and the agent channel creation setting (0114), which
+    // ingest reads for a kind:9007 signed by an agent key.
+    for version in [106, 107, 111, 113, 114] {
         let migration = MIGRATOR
             .iter()
             .find(|migration| migration.version == version)
@@ -1058,7 +1059,16 @@ mod postgres_tests {
         let mut migrations: Vec<_> = MIGRATOR.iter().collect();
         migrations.sort_by_key(|migration| migration.version);
 
-        assert_eq!(migrations.len(), 113);
+        assert_eq!(migrations.len(), 114);
+        assert_eq!(migrations[113].version, 114);
+        let agent_channel_creation = strip_sql_comments(migrations[113].sql.as_str());
+        assert!(agent_channel_creation
+            .contains("ADD COLUMN agent_channel_creation TEXT NOT NULL DEFAULT 'draft'"));
+        assert!(agent_channel_creation
+            .contains("CHECK (agent_channel_creation IN ('draft', 'direct')) NOT VALID"));
+        assert!(agent_channel_creation
+            .trim_start()
+            .starts_with("SET LOCAL lock_timeout = '5s';"));
         assert_eq!(migrations[112].version, 113);
         let channel_files = strip_sql_comments(migrations[112].sql.as_str());
         for table in [
