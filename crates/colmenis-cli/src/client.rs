@@ -727,6 +727,46 @@ impl ColmenisClient {
         })
     }
 
+    /// A NIP-98 `Authorization` value for `method` + `url` + `body`, signed now
+    /// by this key, for a service other than the relay (agent drafts).
+    pub(crate) async fn key_proof(
+        &self,
+        method: &str,
+        url: &str,
+        body: &[u8],
+    ) -> Result<String, CliError> {
+        self.proof(&Proof::Nip98 {
+            method,
+            url,
+            body: Some(body),
+        })
+        .await
+    }
+
+    /// POST the JSON `body` to `url` with `authorization` ([`Self::key_proof`])
+    /// and nothing else of this identity: no NIP-OA tag, no NIP-FI assertion.
+    /// The status and body of any answer; an error only when none came.
+    pub(crate) async fn post_signed_json(
+        &self,
+        url: &str,
+        authorization: String,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), CliError> {
+        let response = self
+            .http
+            .post(url)
+            .header(reqwest::header::AUTHORIZATION, sensitive(authorization)?)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::USER_AGENT, USER_AGENT)
+            .body(body.to_vec())
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        let body = response.bytes().await?;
+        Ok((status, body.to_vec()))
+    }
+
     /// The WebSocket upgrade headers: the CLI's `User-Agent`, and the NIP-FI
     /// assertion when there is an evidence source.
     async fn upgrade_headers(&self) -> Result<colmenis_ws_client::HeaderMap, CliError> {

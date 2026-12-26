@@ -1,4 +1,8 @@
 //! Owner-reviewed agent draft requests published through Colmenis observer frames.
+//!
+//! Colmenis: agent drafts are also stored by the agent runtime
+//! ([`crate::agent_drafts`]); the frame is then a best-effort notice to an open
+//! Colmenis app and carries the same `requestId`.
 
 use colmenis_core::observer::{OBSERVER_FRAME_TELEMETRY, OBSERVER_MAX_PLAINTEXT_LEN};
 use nostr::{Event, PublicKey};
@@ -10,7 +14,8 @@ use crate::error::CliError;
 const AGENT_REQUEST_KIND: &str = "agent_management_request";
 /// `status` of every draft request: the owner has not approved it yet.
 pub(crate) const PENDING_OWNER_APPROVAL: &str = "pending_owner_approval";
-/// Note for the agent reading `agents draft-create` / `draft-update` output.
+/// Note for the agent reading `agents draft-create` / `draft-update` output
+/// when the draft went only to the owner's open app (no agent runtime).
 pub(crate) const AGENT_DRAFT_NOTE: &str = "DRAFT ONLY: nothing was created or changed yet. \
 The draft waits for the owner to review and approve it in Colmenis, and it reaches the owner \
 only while they have Colmenis open. Tell the user exactly that, and do not send this draft again.";
@@ -139,8 +144,8 @@ async fn build<T: Serialize>(
     request_kind: &'static str,
     action: &'static str,
     request: T,
+    request_id: String,
 ) -> Result<BuiltDraftRequest, CliError> {
-    let request_id = uuid::Uuid::new_v4().to_string();
     let payload = ObserverEvent {
         seq: 0,
         timestamp: chrono::Utc::now().to_rfc3339(),
@@ -180,10 +185,12 @@ async fn build<T: Serialize>(
     })
 }
 
+/// `request_id` is the saved draft's, when the runtime stores it too.
 pub(crate) async fn build_create(
     credentials: &Credentials,
     owner: &PublicKey,
     draft: CreateAgentDraft,
+    request_id: String,
 ) -> Result<BuiltDraftRequest, CliError> {
     let channel_id = required(draft.channel_id, "channel", 128)?;
     uuid::Uuid::parse_str(&channel_id)
@@ -200,14 +207,17 @@ pub(crate) async fn build_create(
         AGENT_REQUEST_KIND,
         "create",
         request,
+        request_id,
     )
     .await
 }
 
+/// `request_id` is the saved draft's, when the runtime stores it too.
 pub(crate) async fn build_update(
     credentials: &Credentials,
     owner: &PublicKey,
     draft: UpdateAgentDraft,
+    request_id: String,
 ) -> Result<BuiltDraftRequest, CliError> {
     let channel_id = required(draft.channel_id, "channel", 128)?;
     uuid::Uuid::parse_str(&channel_id)
@@ -252,6 +262,7 @@ pub(crate) async fn build_update(
         AGENT_REQUEST_KIND,
         "update",
         request,
+        request_id,
     )
     .await
 }
@@ -289,6 +300,7 @@ pub(crate) async fn build_project_channel(
         PROJECT_CHANNEL_REQUEST_KIND,
         "create",
         request,
+        uuid::Uuid::new_v4().to_string(),
     )
     .await
 }
@@ -315,10 +327,12 @@ mod tests {
                 display_name: "Research helper".into(),
                 system_prompt: "Find sources.".into(),
             },
+            "req-1".into(),
         )
         .await
         .unwrap();
 
+        assert_eq!(built.request_id, "req-1");
         assert_eq!(built.event.kind.as_u16(), 24_200);
         let tags: Vec<Vec<String>> = built
             .event
@@ -344,6 +358,7 @@ mod tests {
         assert_eq!(payload["channelId"], CHANNEL);
         assert_eq!(payload["payload"]["type"], AGENT_REQUEST_KIND);
         assert_eq!(payload["payload"]["action"], "create");
+        assert_eq!(payload["payload"]["requestId"], "req-1");
         assert_eq!(
             payload["payload"]["request"]["displayName"],
             "Research helper"
@@ -405,6 +420,7 @@ mod tests {
                 model: None,
                 respond_to: None,
             },
+            "req".into(),
         )
         .await
         .unwrap_err();
@@ -421,6 +437,7 @@ mod tests {
                 display_name: "Scout".into(),
                 system_prompt: "Help".into(),
             },
+            "req".into(),
         )
         .await
         .unwrap_err();

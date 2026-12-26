@@ -66,6 +66,17 @@ adapter, so it can be replaced at any time. Under `colmenis-acp`, which keeps an
 assertion current, the CLI reuses that one
 (`COLMENIS_FEDERATED_IDENTITY_ASSERTION_FILE`, set by the harness).
 
+### Agent drafts
+
+`colmenis agents draft-create` and `draft-update` (an agent proposing an agent to
+its owner) save the draft in the agent runtime, which keeps it for 7 days until
+the owner approves or rejects it in Colmenis; `colmenis agents draft-status
+<draft_id>` reports whether the agent exists now. The runtime's API base is
+`COLMENIS_RUNTIME_URL` (e.g. `https://builderlab.example/api/goose`), else
+`COLMENIS_FEDERATED_IDENTITY_ADAPTER`. The request carries only the agent's NIP-98
+proof. Without either setting, or when the runtime cannot be reached, the draft
+goes only to the owner's open Colmenis app and the output says `"saved": false`.
+
 ## Usage
 
 All output is JSON on stdout. Errors are JSON on stderr. Exit codes: 0=ok, 1=user error, 2=network, 3=auth, 4=other, 5=write conflict.

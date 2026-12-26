@@ -1951,6 +1951,7 @@ alternatives and what a command can still do are in cl-agents-runtime,
 | Key, grant file, adapter | as without the boundary | never: `agent-worker` refuses to start |
 | Model settings | | base URL `http://<COLMENIS_BOUNDARY_SERVICE>/model` (`/model/v1` for colmenis-agent), any key |
 | `COLMENIS_AUTH_TAG` | yes | yes (public; the Git helpers read it) |
+| `COLMENIS_RUNTIME_URL` | optional; else `COLMENIS_FEDERATED_IDENTITY_ADAPTER` | set by the harness to that base, for agent drafts |
 | Working directory | the same path as the worker's; the content is not needed | the agent's directory |
 
 Requirements on the pod:
@@ -1961,6 +1962,15 @@ Requirements on the pod:
   (`runAsGroup` and `fsGroup`).
 - The worker is a sidecar (`restartPolicy: Always` init container), so it is
   there before the first launch and until the harness has finished.
+
+**Agent drafts.** `colmenis agents draft-create` / `draft-update` save the draft in
+the agent runtime (`POST <base>/v3/beekeeper/submit-agent-draft`, and
+`draft-status` reads it with `get-agent-draft`), signed with the agent's own
+NIP-98 proof; the observer frame to the owner's open app is only a notice. The
+base is `COLMENIS_RUNTIME_URL`, else the identity adapter's base, where the
+Beekeeper routes are served. Besides proofs for its relay, the harness signs
+NIP-98 proofs for exactly those two URLs with `POST`, and for no other route of
+that host. Without a base, a draft goes only to the open app, as before.
 
 **Knowledge bases.** `COLMENIS_BOUNDARY_KNOWLEDGE` is a JSON list such as
 `[{"name":"hr-policies","id":"ABCDEFGHIJ"}]`: the names the agent uses and the

@@ -38,7 +38,7 @@ When someone asks to create an agent, ask for at most two things: its name and w
 
 Open an owner-reviewed draft with `colmenis agents draft-create --channel <current-channel-uuid> --display-name <name> --system-prompt <instructions>`, using the UUID from `<context>`. Never claim the agent exists until the owner saves it. For explicit changes to an existing personal agent, use `colmenis agents draft-update --help`.
 
-A draft returns `"status": "pending_owner_approval"`: nothing was created. Tell the person the draft is waiting for the owner's approval in Colmenis, and send one draft per agent; never repeat it to "make sure".
+A draft returns `"status": "pending_owner_approval"`: nothing was created. Tell the person the draft is waiting for the owner's approval in Colmenis, and send one draft per agent; never repeat it to "make sure". With a `draft_id` the draft is saved, and the owner can approve it in Colmenis any time within 7 days. Before you say an agent was created or changed, run `colmenis agents draft-status <draft_id>`, and say it only when that reports `"agent_exists": true`. A draft command's output or error has a `message`: follow it.
 
 ## Talking to People
 

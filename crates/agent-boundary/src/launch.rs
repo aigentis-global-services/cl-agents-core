@@ -32,6 +32,7 @@ fn passes(name: &str) -> bool {
                 | "COLMENIS_GIT_IDENTITY"
                 | "COLMENIS_OUTPUT_FORMAT"
                 | "COLMENIS_RELAY_URL"
+                | colmenis_cli::agent_drafts::RUNTIME_URL_ENV
                 | crate::TURN_ENV
                 | "GIT_TERMINAL_PROMPT"
         )
@@ -114,5 +115,8 @@ mod tests {
         assert!(passes("GIT_CONFIG_KEY_0"));
         assert!(passes("COLMENIS_CREDENTIAL_PROVIDER"));
         assert!(passes(crate::TURN_ENV));
+        // Not a credential: where the agent saves drafts for its owner.
+        assert!(passes("COLMENIS_RUNTIME_URL"));
+        assert!(!passes("COLMENIS_FEDERATED_IDENTITY_ADAPTER"));
     }
 }
