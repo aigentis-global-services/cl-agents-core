@@ -6,11 +6,13 @@
 
 mod agent_channel_creation;
 mod channel_files;
+mod channels;
 mod community_policy;
 mod invites;
 mod members;
 pub use agent_channel_creation::{agent_channel_creation, set_agent_channel_creation};
 pub use channel_files::{channel_file_changes, channel_file_members, set_channel_file_state};
+pub use channels::ensure_channel;
 pub use community_policy::{community_nip_fi_policy_status, set_community_nip_fi_policy};
 pub use invites::mint_community_invite;
 pub use members::{
@@ -1313,6 +1315,7 @@ pub async fn no_store_policy_response(
 mod postgres_tests {
     mod agent_channel_creation_postgres_tests;
     mod channel_files_postgres_tests;
+    mod channels_ensure_postgres_tests;
     mod channel_roster_postgres_tests;
     mod creation_policy_postgres_tests;
     mod initial_policy_postgres_tests;

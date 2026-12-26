@@ -563,6 +563,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             get(api::operator::agent_channel_creation)
                 .post(api::operator::set_agent_channel_creation),
         )
+        // Colmenis addition: a named channel BuilderLab keeps for a community.
+        .route(
+            "/operator/channels/ensure",
+            post(api::operator::ensure_channel),
+        )
         // Colmenis addition: channel files and the knowledge change feed.
         .route(
             "/operator/channel-files/changes",

@@ -56,6 +56,10 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   and answers with a fixed text while no model may run
   (`crates/colmenis-acp/src/platform_agent.rs`). The base prompt points
   community owners and administrators to Nizz for agent design.
+- Relay: `POST /operator/channels/ensure` (COL-451): BuilderLab keeps a named
+  open channel for a community (the platform agent's `bienvenida`), owned by the
+  organization steward key, and puts members in it; agent members join with the
+  channel role `bot` and the steward key as their recorded owner.
 - Agent (ACP): the planned replacement of the relay connection before its
   assertion expires is logged as such, not as a reconnect.
 - Agent runtime pieces (`sprig`, agent boundary, ACP):
