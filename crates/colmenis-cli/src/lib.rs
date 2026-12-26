@@ -571,8 +571,9 @@ who asked (`\"reviewer\": \"requester\"`) or the owner must review and accept th
 Colmenis. With `\"saved\": true` the agent runtime keeps \
 the draft for 7 days and the owner can approve it any time, also while offline; check it with \
 `colmenis agents draft-status <draft_id>` and say the agent exists only when that reports \
-`\"agent_exists\": true`. With `\"saved\": false` the draft reaches the owner only while \
-Colmenis is open. Report it as waiting for the owner's approval, and send one draft per agent.\n\n\
+`\"agent_exists\": true`. With `\"saved\": false` the proposal could not be saved: it has no \
+draft id (`request_id` is not one) and reaches the owner only while Colmenis is open. Tell the \
+user plainly that it could not be saved, and send one draft per agent.\n\n\
 Agent names: 1 to 64 characters, only letters A-Z, digits, spaces, '.', '-' and '_'.\n\n\
 The agent runtime is COLMENIS_RUNTIME_URL, else COLMENIS_FEDERATED_IDENTITY_ADAPTER (its API base, \
 e.g. https://builderlab.example/api/goose). Without either, the draft goes only to an open app.";
@@ -603,6 +604,12 @@ pub enum AgentsCmd {
         /// Another channel UUID the new agent should join (repeatable, up to 9)
         #[arg(long = "join-channel")]
         join_channel: Vec<String>,
+        /// Recommended model id from the community's catalog; needs --reasoning-effort
+        #[arg(long)]
+        model: Option<String>,
+        /// Reasoning effort of --model; give both or neither
+        #[arg(long)]
+        reasoning_effort: Option<String>,
     },
     /// Draft changes to an owner's agent for approval in Colmenis
     #[command(after_help = DRAFT_AFTER_HELP)]
@@ -3438,6 +3445,7 @@ mod tests {
             );
             assert!(help.contains("1 to 64 characters"), "{sub}");
             assert!(help.contains("COLMENIS_RUNTIME_URL"), "{sub}");
+            assert!(help.contains("could not be saved"), "{sub}");
         }
         let help = long_help("agents", "draft-status");
         assert!(help.contains("\"agent_exists\": true"));
@@ -3460,6 +3468,23 @@ mod tests {
             "m",
             "--reasoning-effort",
             "medium",
+        ])
+        .is_ok());
+        // COL-452: a create draft carries the recommended model too.
+        assert!(Cli::try_parse_from([
+            "colmenis",
+            "agents",
+            "draft-create",
+            "--channel",
+            "c",
+            "--display-name",
+            "Scout",
+            "--system-prompt",
+            "Help",
+            "--model",
+            "m",
+            "--reasoning-effort",
+            "low",
         ])
         .is_ok());
     }
