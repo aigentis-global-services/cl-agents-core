@@ -2,7 +2,11 @@
 
 Colmenis addition (not part of upstream block/buzz). Every channel except a DM
 has a file tree: folders and files whose content is a blob uploaded with the
-existing media upload (`PUT /media/upload`). A channel can turn on
+existing Blossom upload, `PUT /upload`. Clients use that route: it takes
+documents (PDF, text, Markdown, Office files, CSV) as well as images and video,
+while the legacy `PUT /media/upload` takes only images and video and answers
+415 for anything else. Every successful upload records its uploader, whatever
+`COLMENIS_MEDIA_READ_MODE` is; that record is what `PUT` below checks. A channel can turn on
 **knowledge**; an external knowledge service then indexes its files for the
 channel's agents and reports each file's index state back to the relay.
 

@@ -618,67 +618,65 @@ async fn upload_blob_result(
         // get the same NIP-FI shape as pre-body ones.
         .map_err(|e| media_denial(e, strictness))?;
 
-    if state.config.media_read_mode != super::media_access::MediaReadMode::Off {
-        let mut recording_reason = "lookup_error";
-        let recording: Result<(), MediaDenial> = async {
-            // A reupload of a legacy attachment must remember that it has been
-            // published before recording new preview authority. Otherwise purging
-            // the legacy source later could resurrect uploader preview access.
-            let base = media_base_url_for_tenant(&state.config.relay_url, auth.tenant.host());
-            let ext = descriptor
-                .url
-                .rsplit('.')
-                .next()
-                .ok_or_else(|| media_denial(MediaError::Internal, strictness))?;
-            let existing = state
-                .db
-                .media_access(
-                    auth.tenant.community(),
-                    &descriptor.sha256,
-                    ext,
-                    &base,
-                    auth.auth_event.pubkey.as_bytes(),
-                    false,
-                    crate::handlers::req::event_visible_to_reader,
-                )
-                .await
-                .map_err(|error| {
-                    if matches!(error, colmenis_db::DbError::MediaAuthorizationCapacity) {
-                        recording_reason = "capacity";
-                    }
-                    media_denial(MediaError::AuthorizationUnavailable, strictness)
-                })?;
-            if matches!(
-                existing,
-                colmenis_db::media::MediaAccess::Allowed
-                    | colmenis_db::media::MediaAccess::Restricted
-            ) {
-                state
-                    .db
-                    .record_media_publications(
-                        auth.tenant.community(),
-                        vec![descriptor.sha256.clone()],
-                    )
-                    .await
-                    .map_err(|_| media_denial(MediaError::AuthorizationUnavailable, strictness))?;
-            }
+    // Colmenis: the uploader is recorded in every read mode. The mode governs
+    // only reads; channel files (`PUT /api/channels/{id}/files`) require this
+    // record whatever the mode, so an upload in `off` must leave it too.
+    // Outside `enforce` a failure to record does not fail the upload.
+    let mut recording_reason = "lookup_error";
+    let recording: Result<(), MediaDenial> = async {
+        // A reupload of a legacy attachment must remember that it has been
+        // published before recording new preview authority. Otherwise purging
+        // the legacy source later could resurrect uploader preview access.
+        let base = media_base_url_for_tenant(&state.config.relay_url, auth.tenant.host());
+        let ext = descriptor
+            .url
+            .rsplit('.')
+            .next()
+            .ok_or_else(|| media_denial(MediaError::Internal, strictness))?;
+        let existing = state
+            .db
+            .media_access(
+                auth.tenant.community(),
+                &descriptor.sha256,
+                ext,
+                &base,
+                auth.auth_event.pubkey.as_bytes(),
+                false,
+                crate::handlers::req::event_visible_to_reader,
+            )
+            .await
+            .map_err(|error| {
+                if matches!(error, colmenis_db::DbError::MediaAuthorizationCapacity) {
+                    recording_reason = "capacity";
+                }
+                media_denial(MediaError::AuthorizationUnavailable, strictness)
+            })?;
+        if matches!(
+            existing,
+            colmenis_db::media::MediaAccess::Allowed | colmenis_db::media::MediaAccess::Restricted
+        ) {
             state
                 .db
-                .record_media_upload(
-                    auth.tenant.community(),
-                    &descriptor.sha256,
-                    auth.auth_event.pubkey.as_bytes(),
-                )
+                .record_media_publications(auth.tenant.community(), vec![descriptor.sha256.clone()])
                 .await
                 .map_err(|_| media_denial(MediaError::AuthorizationUnavailable, strictness))?;
-            Ok(())
         }
-        .await;
-        if let Err(error) = recording {
-            metrics::counter!("colmenis_media_upload_access_total", "mode" => state.config.media_read_mode.label(), "reason" => recording_reason).increment(1);
-            if state.config.media_read_mode == super::media_access::MediaReadMode::Enforce {
-                return Err(error);
-            }
+        state
+            .db
+            .record_media_upload(
+                auth.tenant.community(),
+                &descriptor.sha256,
+                auth.auth_event.pubkey.as_bytes(),
+            )
+            .await
+            .map_err(|_| media_denial(MediaError::AuthorizationUnavailable, strictness))?;
+        Ok(())
+    }
+    .await;
+    if let Err(error) = recording {
+        metrics::counter!("colmenis_media_upload_access_total", "mode" => state.config.media_read_mode.label(), "reason" => recording_reason).increment(1);
+        if state.config.media_read_mode == super::media_access::MediaReadMode::Enforce {
+            return Err(error);
         }
     }
 

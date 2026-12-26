@@ -970,3 +970,121 @@ async fn private_media_revocation_http_journey() {
     );
     server.abort();
 }
+
+/// Colmenis: a NIP-98 proof for `method` on `url` with a JSON `body`.
+fn nip98(keys: &Keys, url: &str, method: &str, body: &[u8]) -> String {
+    let event = EventBuilder::new(Kind::HttpAuth, "")
+        .tags([
+            Tag::parse(["u", url]).unwrap(),
+            Tag::parse(["method", method]).unwrap(),
+            Tag::parse(["payload", &hex::encode(Sha256::digest(body))]).unwrap(),
+        ])
+        .sign_with_keys(keys)
+        .unwrap();
+    format!(
+        "Nostr {}",
+        base64::engine::general_purpose::STANDARD.encode(event.as_json())
+    )
+}
+
+/// Colmenis: the read mode governs reads only. With it `off` (the default) an
+/// upload still records its uploader, so the uploader can name the blob in a
+/// channel's files (`PUT /api/channels/{id}/files` refuses with `invalid_blob`
+/// a blob the caller did not upload).
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn uploads_in_read_mode_off_can_become_channel_files() {
+    let bucket = Bucket::default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let service = Router::new()
+        .route("/{*key}", any(object))
+        .with_state(bucket.clone());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, service).await.unwrap();
+    });
+    let state = fixture(&endpoint, super::media_access::MediaReadMode::Off).await;
+    let host = format!("files-off-{}.example", Uuid::new_v4());
+    state.db.ensure_configured_community(&host).await.unwrap();
+    let tenant = crate::tenant::bind_community(&state.db, &host)
+        .await
+        .unwrap();
+    let owner = Keys::generate();
+    state
+        .db
+        .ensure_user(tenant.community(), owner.public_key().as_bytes())
+        .await
+        .unwrap();
+    let channel = state
+        .db
+        .create_channel(
+            tenant.community(),
+            "files-off",
+            ChannelType::Stream,
+            ChannelVisibility::Open,
+            None,
+            owner.public_key().as_bytes(),
+            None,
+        )
+        .await
+        .unwrap()
+        .id;
+
+    // A text document, which only the generic upload route takes.
+    let bytes = b"# Notes\n\nThe launch city is Example City.\n";
+    let hash = hex::encode(Sha256::digest(bytes));
+    let upload = Request::builder()
+        .method("PUT")
+        .uri("/upload")
+        .header(header::HOST, &host)
+        .header(header::AUTHORIZATION, proof(&owner, &host, &hash, "upload"))
+        .header("X-SHA-256", &hash)
+        .body(Body::from(bytes.as_slice()))
+        .unwrap();
+    let response = router(state.clone()).oneshot(upload).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 100_000).await.unwrap();
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "upload: {}",
+        String::from_utf8_lossy(&body)
+    );
+
+    let path = format!("/api/channels/{channel}/files");
+    let entry =
+        serde_json::json!({"path": "/docs/notes.md", "sha256": hash, "mime": "text/markdown"})
+            .to_string();
+    let url = super::bridge::nip98_expected_url(&state.config.relay_url, &tenant, &path);
+    let put = Request::builder()
+        .method("PUT")
+        .uri(&path)
+        .header(header::HOST, &host)
+        .header(
+            header::AUTHORIZATION,
+            nip98(&owner, &url, "PUT", entry.as_bytes()),
+        )
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(entry))
+        .unwrap();
+    let files = Router::new()
+        .route(
+            "/api/channels/{channel_id}/files",
+            axum::routing::put(super::channel_files::put_file),
+        )
+        .with_state(state.clone());
+    let response = files.oneshot(put).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), 100_000).await.unwrap();
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "channel file: {}",
+        String::from_utf8_lossy(&body)
+    );
+    let created: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(created["path"], "/docs/notes.md");
+    assert_eq!(created["sha256"], hash);
+    assert_eq!(created["uploaded_by"], owner.public_key().to_hex());
+    server.abort();
+}
