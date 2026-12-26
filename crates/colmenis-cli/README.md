@@ -82,6 +82,18 @@ goes only to the owner's open Colmenis app and the output says `"saved": false`.
 the person who asked from the turn and signs it; that person then reviews the
 draft as a form (`"reviewer": "requester"`), else the owner does.
 
+### Channel drafts
+
+`colmenis channels create` takes repeated `--member <hex pubkey>` and `--agent
+<hex pubkey>` (at most 32 together), sent as `p` tags of the kind:9007. When the
+relay refuses the create because agents only propose channels in that community
+(`restricted: agent_channel_creation`), the CLI submits the same channel as a
+`submit-channel-draft` to the agent runtime, through the boundary like
+`draft-create`, and prints `{"status": "proposed", "draft_id", "reviewer", ...}`
+with exit code 0. The person who asked accepts it in Colmenis; `colmenis agents
+draft-status <draft_id>` reports `"channel_exists": true` and the `channel_id`
+once the channel exists.
+
 ## Usage
 
 All output is JSON on stdout. Errors are JSON on stderr. Exit codes: 0=ok, 1=user error, 2=network, 3=auth, 4=other, 5=write conflict.
@@ -113,6 +125,7 @@ colmenis messages send-diff --channel <uuid> --diff - --repo https://github.com/
 colmenis channels list
 colmenis channels unread                      # unread counts from your synced read state (read-only)
 colmenis channels create --name "my-channel" --type stream --visibility open
+colmenis channels create --name "launch" --type stream --visibility private --member <hex> --agent <hex>
 colmenis channels join --channel <uuid>
 colmenis channels topic --channel <uuid> --topic "New topic"
 

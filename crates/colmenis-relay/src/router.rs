@@ -557,6 +557,12 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/operator/members/remove",
             post(api::operator::remove_roster_member),
         )
+        // Colmenis addition: whether agents create channels or propose drafts.
+        .route(
+            "/operator/communities/agent-channel-creation",
+            get(api::operator::agent_channel_creation)
+                .post(api::operator::set_agent_channel_creation),
+        )
         // Colmenis addition: channel files and the knowledge change feed.
         .route(
             "/operator/channel-files/changes",

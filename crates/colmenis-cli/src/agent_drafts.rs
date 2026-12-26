@@ -19,6 +19,12 @@
 //! the boundary sets who asked, from which event and channel
 //! ([`forwarded_body`]), signs and forwards it. The model cannot name the person
 //! a draft is for.
+//!
+//! Channel drafts (COL-450, ADR D98): a community relay refuses a kind:9007
+//! signed by an agent key unless the community lets agents create channels
+//! ([`AGENT_CHANNEL_CREATION_REFUSAL`]). `colmenis channels create` then
+//! proposes the channel with `submit-channel-draft` ([`propose_channel`]), the
+//! same way, and the person who asked creates it from Colmenis.
 
 use std::time::Duration;
 
@@ -36,6 +42,14 @@ use crate::federated_identity::FEDERATED_IDENTITY_ADAPTER_ENV;
 pub const RUNTIME_URL_ENV: &str = "COLMENIS_RUNTIME_URL";
 /// Called by the agent: stores a draft.
 pub const SUBMIT_ROUTE: &str = "submit-agent-draft";
+/// Called by the agent: stores a channel draft (COL-450, ADR D98).
+pub const SUBMIT_CHANNEL_ROUTE: &str = "submit-channel-draft";
+/// The start of the relay's refusal of a kind:9007 signed by an agent key in a
+/// community where agents propose channels as drafts (COL-450, ADR D98).
+pub const AGENT_CHANNEL_CREATION_REFUSAL: &str = "restricted: agent_channel_creation";
+/// Most keys a channel starts with besides its creator, members and agents
+/// together (the relay's limit of initial members on a kind:9007).
+pub const MAX_CHANNEL_KEYS: usize = 32;
 /// Called by the agent: reads one of its drafts.
 pub const GET_ROUTE: &str = "get-agent-draft";
 const ROUTE_PREFIX: &str = "/v3/beekeeper/";
@@ -50,6 +64,8 @@ pub const BOUNDARY_TURN_ENV: &str = "COLMENIS_BOUNDARY_TURN";
 pub const TURN_HEADER: &str = "colmenis-turn";
 /// The boundary's route that submits a draft for the agent.
 pub const BOUNDARY_SUBMIT_PATH: &str = "/drafts/submit";
+/// The boundary's route that submits a channel draft for the agent (COL-450).
+pub const BOUNDARY_SUBMIT_CHANNEL_PATH: &str = "/drafts/submit-channel";
 /// Longest `--purpose`, in characters.
 pub const MAX_PURPOSE_CHARS: usize = 200;
 /// Most channels a draft proposes for the agent to join.
@@ -101,8 +117,8 @@ pub fn route_url(base: &Url, route: &str) -> String {
 }
 
 /// The only runtime URLs an agent's processes get NIP-98 proofs for. Not
-/// [`SUBMIT_ROUTE`]: behind a boundary the boundary signs submissions itself,
-/// with the requester of the turn (D95).
+/// [`SUBMIT_ROUTE`] nor [`SUBMIT_CHANNEL_ROUTE`]: behind a boundary the
+/// boundary signs submissions itself, with the requester of the turn (D95, D98).
 pub fn agent_route_urls(base: &Url) -> Vec<Url> {
     [GET_ROUTE]
         .into_iter()
@@ -405,8 +421,14 @@ pub(crate) enum Answer {
 /// Which call a refusal answers, for its message.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Call<'a> {
-    Submit { target: Option<&'a str> },
-    Get { draft_id: &'a str },
+    Submit {
+        target: Option<&'a str>,
+    },
+    /// `submit-channel-draft` (COL-450).
+    SubmitChannel,
+    Get {
+        draft_id: &'a str,
+    },
 }
 
 /// Where a submission goes.
@@ -414,9 +436,14 @@ pub(crate) enum Call<'a> {
 pub(crate) enum Route<'a> {
     /// Straight to the runtime `url`, with this agent's own NIP-98 proof.
     Direct(&'a str),
-    /// To the boundary's service at `service` with the turn `token`; the
-    /// boundary signs and forwards it to the runtime.
-    Boundary { service: &'a str, token: &'a str },
+    /// To the boundary's `path` ([`BOUNDARY_SUBMIT_PATH`] or
+    /// [`BOUNDARY_SUBMIT_CHANNEL_PATH`]) at `service` with the turn `token`;
+    /// the boundary signs and forwards it to the runtime.
+    Boundary {
+        service: &'a str,
+        token: &'a str,
+        path: &'a str,
+    },
 }
 
 /// [`call`] for `route`.
@@ -427,11 +454,15 @@ pub(crate) async fn submit(
     kind: Call<'_>,
     delays: &[Duration],
 ) -> Answer {
-    let (service, token) = match route {
+    let (service, token, path) = match route {
         Route::Direct(url) => return call(client, url, body, kind, delays).await,
-        Route::Boundary { service, token } => (service, token),
+        Route::Boundary {
+            service,
+            token,
+            path,
+        } => (service, token, path),
     };
-    let url = format!("http://{service}{BOUNDARY_SUBMIT_PATH}");
+    let url = format!("http://{service}{path}");
     let http = reqwest::Client::new();
     let mut delays = delays.iter();
     loop {
@@ -561,9 +592,13 @@ pub(crate) fn interpret(call: Call<'_>, status: u16, bytes: &[u8]) -> Answer {
                  {nothing} Ask the user for the agent's exact name.",
                 target.unwrap_or_default()
             )),
+            Call::SubmitChannel => CliError::NotFound(format!(
+                "the agent runtime did not find what this channel proposal refers to \
+                 (not_found): {message}. {nothing} Tell the user."
+            )),
             Call::Get { draft_id } => CliError::NotFound(format!(
                 "this agent has no draft {draft_id} (not_found). Use the draft_id printed by \
-                 `colmenis agents draft-create` or `draft-update`."
+                 `colmenis agents draft-create`, `draft-update` or `colmenis channels create`."
             )),
         },
         (409, Some("idempotency_key_reused")) => CliError::Conflict(format!(
@@ -580,6 +615,13 @@ pub(crate) fn interpret(call: Call<'_>, status: u16, bytes: &[u8]) -> Answer {
             "the agent runtime refused the request ({}): {message}. {nothing}",
             code.unwrap_or("conflict")
         )),
+        (422, Some("requester_not_member")) if matches!(call, Call::SubmitChannel) => {
+            CliError::Auth(format!(
+                "only admins and members of this community can have channels proposed for them, \
+                 and the person who asked is not one (requester_not_member). {nothing} Do not \
+                 retry: tell the person to ask a community admin."
+            ))
+        }
         (422, Some("requester_not_member")) => CliError::Auth(format!(
             "only admins and members of this community can have agents created for them, and \
              the person who asked is not one (requester_not_member). {nothing} Do not retry: \
@@ -681,6 +723,9 @@ fn capitalized(text: &str) -> String {
 /// The output of `draft-status` for a `get-agent-draft` answer.
 pub(crate) fn status_output(answer: &Value) -> Value {
     let draft = answer.get("draft").unwrap_or(&Value::Null);
+    if text(draft, "kind") == Some("channel") {
+        return channel_status_output(answer);
+    }
     let agent = answer.get("agent").filter(|agent| agent.is_object());
     let draft_id = text(draft, "draft_id").unwrap_or_default();
     let status = text(draft, "status").unwrap_or("unknown");
@@ -745,6 +790,282 @@ pub(crate) fn status_output(answer: &Value) -> Value {
     })
 }
 
+// ── Channel drafts (COL-450, ADR D98) ─────────────────────────────────────────
+
+/// Whether `error` is the relay's refusal of a kind:9007 signed by an agent
+/// key ([`AGENT_CHANNEL_CREATION_REFUSAL`]): the agent proposes the channel
+/// instead. The HTTP bridge answers it as a 400 whose `error` is the message.
+pub fn is_agent_channel_creation_refusal(error: &CliError) -> bool {
+    matches!(error, CliError::Relay { body, .. } if body.contains(AGENT_CHANNEL_CREATION_REFUSAL))
+}
+
+fn channel_key(value: &str, flag: &str) -> Result<String, CliError> {
+    let key = value.trim().to_ascii_lowercase();
+    if !hex64(&key) {
+        return Err(CliError::Usage(format!(
+            "{flag} {value:?} is not a public key: give the 64-character hex key. Nothing was \
+             sent."
+        )));
+    }
+    Ok(key)
+}
+
+/// The `--member` and `--agent` keys of `channels create`: lowercase 64-hex,
+/// each once (a key given as both stays a member), at most
+/// [`MAX_CHANNEL_KEYS`] together.
+pub fn channel_keys(
+    members: &[String],
+    agents: &[String],
+) -> Result<(Vec<String>, Vec<String>), CliError> {
+    let mut member_keys: Vec<String> = Vec::new();
+    for value in members {
+        let key = channel_key(value, "--member")?;
+        if !member_keys.contains(&key) {
+            member_keys.push(key);
+        }
+    }
+    let mut agent_keys: Vec<String> = Vec::new();
+    for value in agents {
+        let key = channel_key(value, "--agent")?;
+        if !member_keys.contains(&key) && !agent_keys.contains(&key) {
+            agent_keys.push(key);
+        }
+    }
+    if member_keys.len() + agent_keys.len() > MAX_CHANNEL_KEYS {
+        return Err(CliError::Usage(format!(
+            "a channel starts with at most {MAX_CHANNEL_KEYS} people and agents besides you \
+             (--member and --agent together). Nothing was sent."
+        )));
+    }
+    Ok((member_keys, agent_keys))
+}
+
+/// A `submit-channel-draft` body.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ChannelSubmission {
+    /// Derived from the agent and the content, like an agent draft's.
+    pub request_id: String,
+    /// The channel name as the relay stores it.
+    pub channel_name: String,
+    /// One line, from `--description`; becomes the channel's `about`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    /// `open` or `private`.
+    pub visibility: String,
+    /// `stream` or `forum`.
+    pub channel_type: String,
+    /// People to add.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub member_pubkeys: Vec<String>,
+    /// Agents to add.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub agent_pubkeys: Vec<String>,
+}
+
+impl ChannelSubmission {
+    /// The proposal of `channels create` by the agent `agent_hex`. `members`
+    /// and `agents` are already checked by [`channel_keys`].
+    pub fn new(
+        agent_hex: &str,
+        name: &str,
+        description: Option<&str>,
+        visibility: &str,
+        channel_type: &str,
+        members: Vec<String>,
+        agents: Vec<String>,
+    ) -> Result<Self, CliError> {
+        let channel_name = colmenis_core::channel::canonical_channel_name(name);
+        if let Some(why) = colmenis_core::channel::channel_name_error(channel_name) {
+            return Err(CliError::Usage(format!(
+                "invalid channel name {name:?}: {why}. Nothing was sent."
+            )));
+        }
+        if channel_name.chars().any(char::is_control) {
+            return Err(CliError::Usage(format!(
+                "invalid channel name {name:?}: it has control characters. Nothing was sent."
+            )));
+        }
+        let purpose = match description.map(str::trim) {
+            None => None,
+            Some(text)
+                if (1..=MAX_PURPOSE_CHARS).contains(&text.chars().count())
+                    && !text.chars().any(char::is_control) =>
+            {
+                Some(text.to_owned())
+            }
+            Some(_) => {
+                return Err(CliError::Usage(format!(
+                    "--description must be one line of 1 to {MAX_PURPOSE_CHARS} characters to \
+                     propose the channel. Nothing was created; run the command again with a \
+                     shorter description."
+                )))
+            }
+        };
+        let mut submission = Self {
+            request_id: String::new(),
+            channel_name: channel_name.to_owned(),
+            purpose,
+            visibility: visibility.to_owned(),
+            channel_type: channel_type.to_owned(),
+            member_pubkeys: members,
+            agent_pubkeys: agents,
+        };
+        let content = serde_json::to_string(&submission).unwrap_or_default();
+        submission.request_id =
+            uuid_from(&format!("colmenis-channel-draft\n{agent_hex}\n{content}"));
+        Ok(submission)
+    }
+
+    /// The JSON body.
+    pub fn body(&self) -> Vec<u8> {
+        serde_json::to_vec(self).unwrap_or_default()
+    }
+}
+
+/// Who accepts a channel proposal, in Spanish, capitalized.
+fn reviewer_es(draft: &Value) -> &'static str {
+    if text(draft, "resolver") == Some("requester") {
+        "La persona que lo pidió"
+    } else {
+        "El dueño de este agente"
+    }
+}
+
+/// The output of `channels create` once the runtime saved the proposal.
+pub(crate) fn channel_saved_output(answer: &Value, channel_name: &str) -> Value {
+    let draft = answer.get("draft").unwrap_or(&Value::Null);
+    let draft_id = text(draft, "draft_id").unwrap_or_default();
+    let status = text(draft, "status").unwrap_or("unknown");
+    let message = if status == "pending" {
+        format!(
+            "Propuesta enviada: el canal \"{channel_name}\" todavía no existe. {} debe aceptar \
+             la propuesta en Colmenis, donde puede revisarla y editarla, dentro de 7 días, \
+             aunque ahora no esté conectada. Díselo así al usuario y no envíes la propuesta otra \
+             vez. Consulta su estado con `colmenis agents draft-status {draft_id}`: solo cuando \
+             indique \"channel_exists\": true puedes decir que el canal existe.",
+            reviewer_es(draft)
+        )
+    } else {
+        format!(
+            "Esta misma propuesta ya se había enviado y está {status}; no se guardó nada nuevo. \
+             Ejecuta `colmenis agents draft-status {draft_id}` antes de decir nada sobre el \
+             canal y no envíes la propuesta otra vez."
+        )
+    };
+    json!({
+        "status": if status == "pending" { "proposed" } else { status },
+        "created": false,
+        "channel_exists": false,
+        "saved": true,
+        "kind": "channel",
+        "draft_id": draft_id,
+        "channel_name": channel_name,
+        "reviewer": if reviewer(draft) == "the owner" { "owner" } else { "requester" },
+        "request_id": draft.get("request_id").cloned().unwrap_or(Value::Null),
+        "expires_at": draft.get("expires_at").cloned().unwrap_or(Value::Null),
+        "message": message,
+    })
+}
+
+/// The output of `draft-status` for a channel draft: `channel_exists` only once
+/// the runtime names the created channel.
+pub(crate) fn channel_status_output(answer: &Value) -> Value {
+    let draft = answer.get("draft").unwrap_or(&Value::Null);
+    let channel_id = answer
+        .get("channel")
+        .filter(|channel| channel.is_object())
+        .and_then(|channel| text(channel, "channel_id"));
+    let draft_id = text(draft, "draft_id").unwrap_or_default();
+    let status = text(draft, "status").unwrap_or("unknown");
+    let name = ["form", "payload"]
+        .iter()
+        .filter_map(|field| draft.get(*field))
+        .find_map(|fields| text(fields, "channel_name"))
+        .unwrap_or("the channel");
+    let expires_at = text(draft, "expires_at").unwrap_or("the end of its 7 days");
+    let who = reviewer(draft);
+    let message = match (status, channel_id) {
+        ("approved", Some(id)) => format!(
+            "{} accepted this proposal: the channel \"{name}\" now exists (channel_id {id}). You \
+             may tell the user it was created.",
+            capitalized(who)
+        ),
+        ("pending", _) => format!(
+            "Still waiting for {who} to accept this channel proposal (it expires at \
+             {expires_at}). The channel does not exist yet: do not say it does. Do not send the \
+             proposal again; check later with `colmenis agents draft-status {draft_id}`."
+        ),
+        ("rejected", _) => format!(
+            "{} rejected this channel proposal. The channel was not created. Tell the user; \
+             propose it again only if they ask.",
+            capitalized(who)
+        ),
+        ("expired", _) => format!(
+            "The proposal expired after 7 days without being accepted by {who}. The channel was \
+             not created. Tell the user; propose it again only if they ask."
+        ),
+        _ => format!(
+            "The proposal's status is {status:?} and the runtime names no channel. Do not say \
+             the channel exists; tell the user its state is unclear."
+        ),
+    };
+    let mut output = json!({
+        "draft_id": draft_id,
+        "kind": "channel",
+        "status": status,
+        "channel_exists": channel_id.is_some(),
+        "channel_name": name,
+        "expires_at": draft.get("expires_at").cloned().unwrap_or(Value::Null),
+        "resolved_at": draft.get("resolved_at").cloned().unwrap_or(Value::Null),
+        "message": message,
+    });
+    if let Some(id) = channel_id {
+        output["channel_id"] = json!(id);
+    }
+    output
+}
+
+/// Propose a channel the relay refused to let this agent create: save it in
+/// the agent `runtime` through the `boundary` (service, turn token) when the
+/// agent runs behind one, else with this agent's own proof. Returns the
+/// output of `channels create`.
+pub(crate) async fn propose_channel(
+    client: &ColmenisClient,
+    submission: &ChannelSubmission,
+    runtime: Option<Url>,
+    boundary: Option<(String, String)>,
+    delays: &[Duration],
+) -> Result<Value, CliError> {
+    let Some(runtime) = runtime else {
+        return Err(CliError::Usage(format!(
+            "this community does not let agents create channels: an agent proposes them and the \
+             person who asked creates them in Colmenis. This agent has no agent runtime \
+             ({RUNTIME_URL_ENV} or {FEDERATED_IDENTITY_ADAPTER_ENV}), so the proposal could not \
+             be sent. Nothing was created: do not say the channel exists; tell the user to \
+             create it in Colmenis."
+        )));
+    };
+    let url = route_url(&runtime, SUBMIT_CHANNEL_ROUTE);
+    let route = match &boundary {
+        Some((service, token)) => Route::Boundary {
+            service,
+            token,
+            path: BOUNDARY_SUBMIT_CHANNEL_PATH,
+        },
+        None => Route::Direct(&url),
+    };
+    let body = submission.body();
+    match submit(client, route, &body, Call::SubmitChannel, delays).await {
+        Answer::Ok(answer) => Ok(channel_saved_output(&answer, &submission.channel_name)),
+        Answer::Refused(error) => Err(error),
+        Answer::Unreachable(why) => Err(CliError::Unavailable(format!(
+            "{why}. This community does not let agents create channels, and the channel \
+             proposal could not be saved. Nothing was created: do not say the channel exists; \
+             tell the user and try again later."
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -782,6 +1103,10 @@ mod tests {
         assert_eq!(
             route_url(&bare, GET_ROUTE),
             "https://runtime.example/v3/beekeeper/get-agent-draft"
+        );
+        assert_eq!(
+            route_url(&base, SUBMIT_CHANNEL_ROUTE),
+            "https://builderlab.example/api/goose/v3/beekeeper/submit-channel-draft"
         );
         // Submissions are signed by the boundary, never for the agent's processes.
         let urls: Vec<String> = agent_route_urls(&base).iter().map(Url::to_string).collect();
@@ -1370,5 +1695,328 @@ mod requester_tests {
         assert_eq!(BOUNDARY_TURN_ENV, "COLMENIS_BOUNDARY_TURN");
         assert_eq!(TURN_HEADER, "colmenis-turn");
         assert_eq!(BOUNDARY_SUBMIT_PATH, "/drafts/submit");
+        assert_eq!(BOUNDARY_SUBMIT_CHANNEL_PATH, "/drafts/submit-channel");
+    }
+}
+
+#[cfg(test)]
+mod channel_draft_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    use axum::body::Bytes;
+    use axum::extract::Path;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::response::IntoResponse;
+
+    const AGENT: &str = "aa";
+    const DRAFT: &str = "0193f0b4-0000-7000-8000-000000000002";
+    const REFUSAL: &str = "restricted: agent_channel_creation: agents propose channels as drafts; \
+                           the person who asked creates the channel";
+
+    fn key(n: u8) -> String {
+        format!("{n:02x}").repeat(32)
+    }
+
+    fn submission() -> ChannelSubmission {
+        ChannelSubmission::new(
+            AGENT,
+            "  #launch-plan ",
+            Some(" Plan the launch "),
+            "private",
+            "stream",
+            vec![key(1)],
+            vec![key(2)],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn the_relay_refusal_is_recognized_by_its_prefix() {
+        assert!(REFUSAL.starts_with(AGENT_CHANNEL_CREATION_REFUSAL));
+        let refused = CliError::Relay {
+            status: 400,
+            body: REFUSAL.into(),
+        };
+        assert!(is_agent_channel_creation_refusal(&refused));
+        for other in [
+            CliError::Relay {
+                status: 400,
+                body: "restricted: community guests cannot create or join channels".into(),
+            },
+            CliError::Usage(REFUSAL.into()),
+        ] {
+            assert!(!is_agent_channel_creation_refusal(&other), "{other}");
+        }
+    }
+
+    #[test]
+    fn member_and_agent_keys_are_checked_and_deduplicated() {
+        let upper = key(0xab).to_ascii_uppercase();
+        let (members, agents) =
+            channel_keys(&[key(1), upper.clone(), key(1)], &[key(2), key(1), key(2)]).unwrap();
+        assert_eq!(members, [key(1), key(0xab)]);
+        // A key given as both stays a member.
+        assert_eq!(agents, [key(2)]);
+
+        for bad in ["abc".to_owned(), "z".repeat(64)] {
+            let error = channel_keys(&[bad], &[]).unwrap_err();
+            assert!(matches!(error, CliError::Usage(_)));
+            assert!(error.to_string().contains("--member"));
+        }
+        assert!(channel_keys(&[], &["xyz".to_owned()])
+            .unwrap_err()
+            .to_string()
+            .contains("--agent"));
+
+        let people: Vec<String> = (0..20).map(|n| key(n)).collect();
+        let bots: Vec<String> = (20..=MAX_CHANNEL_KEYS as u8).map(|n| key(n)).collect();
+        let error = channel_keys(&people, &bots).unwrap_err();
+        assert!(error.to_string().contains("at most 32"));
+        let bots: Vec<String> = (20..MAX_CHANNEL_KEYS as u8).map(|n| key(n)).collect();
+        assert!(channel_keys(&people, &bots).is_ok());
+    }
+
+    #[test]
+    fn a_channel_submission_carries_the_contract_fields() {
+        let body: Value = serde_json::from_slice(&submission().body()).unwrap();
+        assert_eq!(body["channel_name"], "launch-plan");
+        assert_eq!(body["purpose"], "Plan the launch");
+        assert_eq!(body["visibility"], "private");
+        assert_eq!(body["channel_type"], "stream");
+        assert_eq!(body["member_pubkeys"], json!([key(1)]));
+        assert_eq!(body["agent_pubkeys"], json!([key(2)]));
+        // The boundary sets these from the turn.
+        for field in TURN_FIELDS {
+            assert!(body.get(field).is_none(), "{field}");
+        }
+        let id = uuid::Uuid::parse_str(body["request_id"].as_str().unwrap()).unwrap();
+        assert_eq!(id.get_version_num(), 8);
+        // The same proposal is the same request.
+        assert_eq!(submission().request_id, body["request_id"]);
+
+        let plain =
+            ChannelSubmission::new(AGENT, "notes", None, "open", "forum", vec![], vec![]).unwrap();
+        let plain: Value = serde_json::from_slice(&plain.body()).unwrap();
+        assert!(plain.get("purpose").is_none());
+        assert!(plain.get("member_pubkeys").is_none());
+        assert!(plain.get("agent_pubkeys").is_none());
+        assert_ne!(plain["request_id"], body["request_id"]);
+
+        let long = "x".repeat(MAX_PURPOSE_CHARS + 1);
+        for bad in ["", "a\nb", long.as_str()] {
+            let error =
+                ChannelSubmission::new(AGENT, "n", Some(bad), "open", "stream", vec![], vec![])
+                    .unwrap_err();
+            assert!(error.to_string().contains("--description"), "{bad:?}");
+        }
+        assert!(
+            ChannelSubmission::new(AGENT, " ## ", None, "open", "stream", vec![], vec![]).is_err()
+        );
+    }
+
+    fn channel_draft(status: &str, resolver: &str) -> Value {
+        json!({
+            "draft_id": DRAFT,
+            "kind": "channel",
+            "action": "create",
+            "status": status,
+            "resolver": resolver,
+            "request_id": "r",
+            "payload": {"channel_name": "launch-plan", "visibility": "private"},
+            "form": {"channel_name": "launch", "visibility": "private"},
+            "expires_at": "2026-12-31T10:00:00Z",
+            "resolved_at": null,
+        })
+    }
+
+    #[test]
+    fn a_saved_proposal_says_the_channel_does_not_exist_yet() {
+        let output = channel_saved_output(
+            &json!({"draft": channel_draft("pending", "requester")}),
+            "launch-plan",
+        );
+        assert_eq!(output["status"], "proposed");
+        assert_eq!(output["draft_id"], DRAFT);
+        assert_eq!(output["kind"], "channel");
+        assert_eq!(output["created"], false);
+        assert_eq!(output["channel_exists"], false);
+        assert_eq!(output["reviewer"], "requester");
+        let message = output["message"].as_str().unwrap();
+        assert!(message.starts_with("Propuesta enviada:"));
+        assert!(message.contains("todavía no existe"));
+        assert!(message.contains("La persona que lo pidió debe aceptar"));
+        assert!(message.contains(&format!("colmenis agents draft-status {DRAFT}")));
+        assert!(message.contains("\"channel_exists\": true"));
+
+        let owner = channel_saved_output(
+            &json!({"draft": channel_draft("pending", "owner")}),
+            "launch-plan",
+        );
+        assert_eq!(owner["reviewer"], "owner");
+        assert!(owner["message"]
+            .as_str()
+            .unwrap()
+            .contains("El dueño de este agente"));
+
+        let replay = channel_saved_output(
+            &json!({"draft": channel_draft("rejected", "requester")}),
+            "launch-plan",
+        );
+        assert_eq!(replay["status"], "rejected");
+        assert_eq!(replay["channel_exists"], false);
+    }
+
+    #[test]
+    fn status_says_the_channel_exists_only_with_its_id() {
+        let id = "326d56bc-c96c-4af0-86a1-5e804cd1b467";
+        let accepted = status_output(&json!({
+            "draft": channel_draft("approved", "requester"),
+            "agent": null,
+            "channel": {"channel_id": id},
+        }));
+        assert_eq!(accepted["kind"], "channel");
+        assert_eq!(accepted["status"], "approved");
+        assert_eq!(accepted["channel_exists"], true);
+        assert_eq!(accepted["channel_id"], id);
+        assert_eq!(accepted["channel_name"], "launch");
+        assert!(accepted["message"].as_str().unwrap().contains("now exists"));
+
+        for status in ["pending", "rejected", "expired", "approved"] {
+            let output = status_output(&json!({
+                "draft": channel_draft(status, "requester"),
+                "agent": null,
+                "channel": null,
+            }));
+            assert_eq!(output["kind"], "channel", "{status}");
+            assert_eq!(output["channel_exists"], false, "{status}");
+            assert!(output.get("channel_id").is_none(), "{status}");
+            assert!(output.get("agent_exists").is_none(), "{status}");
+        }
+        let pending = status_output(&json!({
+            "draft": channel_draft("pending", "requester"),
+            "agent": null,
+            "channel": null,
+        }));
+        assert!(pending["message"]
+            .as_str()
+            .unwrap()
+            .contains("does not exist yet"));
+    }
+
+    #[test]
+    fn channel_refusals_tell_the_agent_what_to_do() {
+        let envelope = |code: &str| {
+            json!({"error": {"code": code, "message": "m"}})
+                .to_string()
+                .into_bytes()
+        };
+        let refused =
+            |status, code: &str| match interpret(Call::SubmitChannel, status, &envelope(code)) {
+                Answer::Refused(error) => error,
+                other => panic!("{status} {code}: {other:?}"),
+            };
+        let text = refused(422, "requester_not_member").to_string();
+        assert!(text.contains("channels proposed for them"));
+        assert!(text.contains("ask a community admin"));
+        assert!(refused(422, "channel_mismatch")
+            .to_string()
+            .contains("channel_mismatch"));
+        let error = refused(429, "too_many_pending_drafts");
+        assert!(matches!(error, CliError::Conflict(_)));
+        assert!(error.to_string().contains("Do not send another draft"));
+    }
+
+    type Seen = Arc<Mutex<Vec<(String, HeaderMap, Value)>>>;
+
+    /// A server answering every POST under `prefix` with 201 and a pending
+    /// channel draft, recording the path, headers and body.
+    async fn server(prefix: &'static str) -> (String, Seen) {
+        let seen: Seen = Arc::default();
+        let log = seen.clone();
+        let app = axum::Router::new().route(
+            &format!("{prefix}{{route}}"),
+            axum::routing::post(
+                move |Path(route): Path<String>, headers: HeaderMap, body: Bytes| {
+                    let log = log.clone();
+                    async move {
+                        let body: Value = serde_json::from_slice(&body).unwrap();
+                        log.lock().unwrap().push((route, headers, body));
+                        let draft = json!({
+                            "draft_id": DRAFT, "kind": "channel", "status": "pending",
+                            "resolver": "requester",
+                        });
+                        (StatusCode::CREATED, axum::Json(json!({"draft": draft}))).into_response()
+                    }
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (address.to_string(), seen)
+    }
+
+    fn client() -> ColmenisClient {
+        ColmenisClient::new(
+            "http://127.0.0.1:9".into(),
+            crate::credentials::Credentials::from_keys(nostr::Keys::generate()),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn without_a_boundary_the_agent_signs_the_proposal_itself() {
+        let (address, seen) = server("/api/goose/v3/beekeeper/").await;
+        let runtime = parse_runtime_url(&format!("http://{address}/api/goose")).unwrap();
+        let output = propose_channel(
+            &client(),
+            &submission(),
+            Some(runtime),
+            None,
+            &[Duration::ZERO; 2],
+        )
+        .await
+        .unwrap();
+        assert_eq!(output["status"], "proposed");
+        assert_eq!(output["draft_id"], DRAFT);
+        let (route, headers, body) = seen.lock().unwrap().remove(0);
+        assert_eq!(route, SUBMIT_CHANNEL_ROUTE);
+        assert!(headers["authorization"]
+            .to_str()
+            .unwrap()
+            .starts_with("Nostr "));
+        assert_eq!(body["channel_name"], "launch-plan");
+    }
+
+    #[tokio::test]
+    async fn behind_a_boundary_the_proposal_goes_to_its_channel_route_with_the_turn() {
+        let (address, seen) = server("/drafts/").await;
+        let runtime = parse_runtime_url("https://builderlab.example/api/goose").unwrap();
+        let output = propose_channel(
+            &client(),
+            &submission(),
+            Some(runtime),
+            Some((address, "turn-token".into())),
+            &[Duration::ZERO; 2],
+        )
+        .await
+        .unwrap();
+        assert_eq!(output["status"], "proposed");
+        let (route, headers, body) = seen.lock().unwrap().remove(0);
+        assert_eq!(format!("/drafts/{route}"), BOUNDARY_SUBMIT_CHANNEL_PATH);
+        assert_eq!(headers[TURN_HEADER], "turn-token");
+        // The boundary signs; this process sends no proof.
+        assert!(headers.get("authorization").is_none());
+        assert_eq!(body["agent_pubkeys"], json!([key(2)]));
+    }
+
+    #[tokio::test]
+    async fn without_a_runtime_nothing_is_proposed() {
+        let error = propose_channel(&client(), &submission(), None, None, &[])
+            .await
+            .unwrap_err();
+        assert!(matches!(error, CliError::Usage(_)));
+        assert!(error.to_string().contains("do not say the channel exists"));
     }
 }

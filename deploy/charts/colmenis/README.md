@@ -581,7 +581,9 @@ identity, the init container can also write a new key for each run to
 `acceptance.privateKeyFile`. A new key per run needs an agent assertion
 (`nip-fi-agent+jwt` whose `nostr_owner_pubkey` is a relay member): a
 members-only relay refuses a new person key, and an open relay joins it to
-every auto-join channel.
+every auto-join channel. An agent key's channel creation check passes only in
+a community whose `agent_channel_creation` is `direct` (Colmenis,
+`docs/operator-agent-channel-creation.md`).
 
 ```yaml
 image:
