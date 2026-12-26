@@ -1,6 +1,8 @@
 /// NIP-42 authentication handler.
 pub mod admin_action_worker;
 pub mod admin_outbox_worker;
+#[cfg(test)]
+mod agent_channel_creation_postgres_tests;
 /// NIP-AR Sync subscriptions.
 pub mod artifact_sync;
 #[cfg(test)]
@@ -14,8 +16,6 @@ pub mod close;
 pub mod coalesced_refresh;
 /// Command executor — transactional processing for command kinds.
 pub mod command_executor;
-#[cfg(test)]
-mod agent_channel_creation_postgres_tests;
 #[cfg(test)]
 mod community_guest_postgres_tests;
 /// Relay-operator community provisioning HTTP support.

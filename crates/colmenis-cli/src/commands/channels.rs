@@ -5938,8 +5938,8 @@ mod create_with_members_tests {
     #[tokio::test]
     async fn the_relays_agent_refusal_reaches_the_cli_as_a_proposal_cue() {
         let (url, _) = relay(400, r#"{"error":"restricted: agent_channel_creation: agents propose channels as drafts; the person who asked creates the channel"}"#).await;
-        let client = client(&url);
-        let event = client
+        let refused = client(&url);
+        let event = refused
             .sign_event(
                 colmenis_sdk::build_create_channel(
                     uuid::Uuid::new_v4(),
@@ -5954,7 +5954,7 @@ mod create_with_members_tests {
             )
             .await
             .unwrap();
-        let error = client.submit_event(event).await.unwrap_err();
+        let error = refused.submit_event(event).await.unwrap_err();
         assert!(
             crate::agent_drafts::is_agent_channel_creation_refusal(&error),
             "{error}"
