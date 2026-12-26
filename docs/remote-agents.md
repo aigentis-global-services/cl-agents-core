@@ -1969,8 +1969,22 @@ the agent runtime (`POST <base>/v3/beekeeper/submit-agent-draft`, and
 NIP-98 proof; the observer frame to the owner's open app is only a notice. The
 base is `COLMENIS_RUNTIME_URL`, else the identity adapter's base, where the
 Beekeeper routes are served. Besides proofs for its relay, the harness signs
-NIP-98 proofs for exactly those two URLs with `POST`, and for no other route of
+NIP-98 proofs for `get-agent-draft` with `POST`, and for no other route of
 that host. Without a base, a draft goes only to the open app, as before.
+
+Submissions do not get a proof (guided agent creation, D95): behind the
+boundary the CLI posts the `submit-agent-draft` body to the harness
+(`POST /drafts/submit` on `COLMENIS_BOUNDARY_SERVICE`, header `colmenis-turn`
+with `COLMENIS_BOUNDARY_TURN`). The harness drops `requested_by_pubkey`,
+`source_event_id` and `channel_id` from the body and sets them from the turn
+of that agent process: the channel it is answering, and the author and id of
+the event that started the turn, as the inbound author gate resolved them
+(relay-signed and forwarded events count as their real author). With a
+requester it also derives `request_id` from it, so a retry replays and two
+people asking alike get one draft each. It then signs the request with the
+agent's key and forwards it; the runtime's answer comes back unchanged. A turn
+without an author (scheduled task, heartbeat) names nobody, and the runtime
+sends the draft to the agent's owner. DMs carry no `channel_id`.
 
 **Knowledge bases.** `COLMENIS_BOUNDARY_KNOWLEDGE` is a JSON list such as
 `[{"name":"hr-policies","id":"ABCDEFGHIJ"}]`: the names the agent uses and the

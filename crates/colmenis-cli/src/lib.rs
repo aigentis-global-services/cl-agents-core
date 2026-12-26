@@ -566,8 +566,9 @@ impl RespondToArg {
 
 /// Shared help for owner-reviewed agent drafts.
 const DRAFT_AFTER_HELP: &str = "This sends a DRAFT, not an agent. Output \
-`\"status\": \"pending_owner_approval\"` means nothing was created or changed: the owner \
-must review and approve the draft in Colmenis. With `\"saved\": true` the agent runtime keeps \
+`\"status\": \"pending_owner_approval\"` means nothing was created or changed: the person \
+who asked (`\"reviewer\": \"requester\"`) or the owner must review and accept the draft in \
+Colmenis. With `\"saved\": true` the agent runtime keeps \
 the draft for 7 days and the owner can approve it any time, also while offline; check it with \
 `colmenis agents draft-status <draft_id>` and say the agent exists only when that reports \
 `\"agent_exists\": true`. With `\"saved\": false` the draft reaches the owner only while \
@@ -596,6 +597,12 @@ pub enum AgentsCmd {
         /// Proposed instructions; use '-' to read from stdin
         #[arg(long)]
         system_prompt: String,
+        /// What the agent is for, one line (up to 200 characters)
+        #[arg(long)]
+        purpose: Option<String>,
+        /// Another channel UUID the new agent should join (repeatable, up to 9)
+        #[arg(long = "join-channel")]
+        join_channel: Vec<String>,
     },
     /// Draft changes to an owner's agent for approval in Colmenis
     #[command(after_help = DRAFT_AFTER_HELP)]

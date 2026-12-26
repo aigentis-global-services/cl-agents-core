@@ -17,7 +17,7 @@ pub(crate) fn log_filter(default: &str) -> tracing_subscriber::EnvFilter {
 mod enabled {
     use crate::config::Config;
     pub(crate) use agent_boundary::service::Guard;
-    use agent_boundary::service::{self, Bases, Bridges, Identity, Model, Turn, Turns};
+    use agent_boundary::service::{self, Bases, Bridges, Identity, Model, Turn, TurnOrigin, Turns};
     use anyhow::Context;
     use colmenis_cli::desktop_provider::{discover, Provider, PROVIDER_ENV};
     use std::path::PathBuf;
@@ -43,8 +43,20 @@ mod enabled {
 
     /// Agent process `slot` answers `channel` (`None`: a DM, a heartbeat, or a
     /// channel the harness could not resolve) until the result is dropped.
-    pub(crate) fn turn(slot: usize, channel: Option<uuid::Uuid>) -> Option<Turn> {
-        TURNS.get().map(|turns| turns.begin(slot, channel))
+    /// `origin` is the author and id of the event that started the turn, which
+    /// names the person an agent draft is for (D95).
+    pub(crate) fn turn(
+        slot: usize,
+        channel: Option<uuid::Uuid>,
+        origin: Option<crate::turn_origin::Origin>,
+    ) -> Option<Turn> {
+        let origin = origin.map(|origin| TurnOrigin {
+            author: origin.author,
+            event_id: origin.event_id,
+        });
+        TURNS
+            .get()
+            .map(|turns| turns.begin_from(slot, channel, origin))
     }
 
     /// Offer the agent's identity and model to its container, and tell its
@@ -171,7 +183,11 @@ mod disabled {
     pub(crate) fn slot_env(env: &[(String, String)], _: usize) -> Vec<(String, String)> {
         env.to_vec()
     }
-    pub(crate) fn turn(_: usize, _: Option<uuid::Uuid>) -> Option<()> {
+    pub(crate) fn turn(
+        _: usize,
+        _: Option<uuid::Uuid>,
+        _: Option<crate::turn_origin::Origin>,
+    ) -> Option<()> {
         None
     }
     pub(crate) fn git_credential() -> i32 {

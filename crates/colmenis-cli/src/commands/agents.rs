@@ -3,7 +3,7 @@ use colmenis_sdk::builders::{build_archive_identity_request, build_unarchive_ide
 use nostr::PublicKey;
 use serde_json::json;
 
-use crate::agent_drafts::{self, Answer, Call, Submission, UpdateChanges};
+use crate::agent_drafts::{self, Answer, Call, CreateExtras, Route, Submission, UpdateChanges};
 use crate::agent_management::{
     build_create, build_update, pending_approval_output, BuiltDraftRequest, CreateAgentDraft,
     UpdateAgentDraft, AGENT_DRAFT_NOTE,
@@ -19,6 +19,8 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
             channel,
             display_name,
             system_prompt,
+            purpose,
+            join_channel,
         } => {
             let owner = require_owner(client)?;
             let system_prompt = read_or_stdin(&system_prompt)?;
@@ -29,6 +31,10 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
                     &channel,
                     &display_name,
                     &system_prompt,
+                    CreateExtras {
+                        purpose: purpose.as_deref(),
+                        join: &join_channel,
+                    },
                 )?),
                 None => None,
             };
@@ -263,7 +269,14 @@ async fn deliver(
         target: submission.target_agent_name.as_deref(),
     };
     let body = submission.body();
-    match agent_drafts::call(client, &url, &body, kind, &agent_drafts::RETRY_DELAYS).await {
+    // Behind a credential boundary the boundary signs the submission and names
+    // the person who asked, from the turn (D95); this process cannot.
+    let boundary = agent_drafts::boundary_from_env();
+    let route = match &boundary {
+        Some((service, token)) => Route::Boundary { service, token },
+        None => Route::Direct(&url),
+    };
+    match agent_drafts::submit(client, route, &body, kind, &agent_drafts::RETRY_DELAYS).await {
         Answer::Ok(answer) => {
             // Best effort: the saved draft does not depend on it.
             let notified = client

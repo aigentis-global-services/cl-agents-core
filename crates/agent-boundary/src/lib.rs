@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bridge;
+mod drafts;
 mod knowledge;
 pub mod launch;
 mod mcp;

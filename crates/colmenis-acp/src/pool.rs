@@ -2572,9 +2572,16 @@ pub async fn run_prompt_task(
         .is_some_and(|info| info.channel_type == "dm");
     // Colmenis: until this turn ends, the commands of this agent process search
     // this channel's files as the knowledge base `channel`, and no other's.
+    // Colmenis: and an agent draft sent in this turn is for the author of
+    // its latest event, as the author gate resolved it (D95).
+    let turn_origin = batch
+        .as_ref()
+        .and_then(|batch| batch.events.last())
+        .and_then(|latest| crate::turn_origin::of(&latest.event.id.to_hex()));
     let _knowledge_turn = crate::boundary::turn(
         agent.index,
         source.knowledge_channel(resolved_channel_info.as_ref()),
+        turn_origin,
     );
     let initial_message_pending = ctx.initial_message.is_some()
         && matches!(&source, PromptSource::Channel(scope) if !agent.state.sessions.contains_key(scope));

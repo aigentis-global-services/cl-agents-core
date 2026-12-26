@@ -97,10 +97,23 @@ impl Bases {
 #[derive(Default)]
 pub struct Turns(Mutex<HashMap<usize, Slot>>);
 
+/// Colmenis addition (not part of upstream): who started a turn, for the
+/// requester of an agent draft (`crate::drafts`, guided agent creation D95).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnOrigin {
+    /// The author of the event that started the turn (64-hex), as the harness
+    /// resolved it: relay-signed and forwarded events count as their real author.
+    pub author: String,
+    /// That event's id (64-hex).
+    pub event_id: String,
+}
+
 #[derive(Default)]
 struct Slot {
     token: String,
     channel: Option<Uuid>,
+    /// Who started the turn, when the harness knows.
+    origin: Option<TurnOrigin>,
     /// Which turn set `channel`, so the end of an earlier turn keeps the next.
     turn: u64,
 }
@@ -124,10 +137,21 @@ impl Turns {
     /// Process `slot` starts a turn for `channel`, until the returned value is
     /// dropped or the next turn of that process begins.
     pub fn begin(self: &Arc<Self>, slot: usize, channel: Option<Uuid>) -> Turn {
+        self.begin_from(slot, channel, None)
+    }
+
+    /// [`Self::begin`] for a turn started by `origin`'s event.
+    pub fn begin_from(
+        self: &Arc<Self>,
+        slot: usize,
+        channel: Option<Uuid>,
+        origin: Option<TurnOrigin>,
+    ) -> Turn {
         let mut slots = self.slots();
         let entry = slots.entry(slot).or_default();
         entry.turn += 1;
         entry.channel = channel;
+        entry.origin = origin;
         Turn {
             turns: self.clone(),
             slot,
@@ -146,6 +170,19 @@ impl Turns {
     }
 }
 
+impl Turns {
+    /// The channel and origin of the turn of the process that holds `token`;
+    /// `None` for an unknown token.
+    pub(crate) fn turn_of(&self, token: &str) -> Option<(Option<Uuid>, Option<TurnOrigin>)> {
+        if token.is_empty() {
+            return None;
+        }
+        let slots = self.slots();
+        let slot = slots.values().find(|slot| slot.token == token)?;
+        Some((slot.channel, slot.origin.clone()))
+    }
+}
+
 /// A turn in progress; see [`Turns::begin`].
 pub struct Turn {
     turns: Arc<Turns>,
@@ -159,6 +196,7 @@ impl Drop for Turn {
         if let Some(slot) = slots.get_mut(&self.slot) {
             if slot.turn == self.turn {
                 slot.channel = None;
+                slot.origin = None;
             }
         }
     }

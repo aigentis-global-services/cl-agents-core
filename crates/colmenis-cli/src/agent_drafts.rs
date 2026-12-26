@@ -10,7 +10,15 @@
 //! The agent signs these requests with its own key (NIP-98, kind 27235): no
 //! session, no NIP-OA tag, no NIP-FI assertion. Behind a credential boundary
 //! (`crates/agent-boundary`) only the routes of [`agent_route_urls`] on the
-//! runtime it was given are signed.
+//! runtime it was given are signed for the agent's processes.
+//!
+//! Guided agent creation (cl-agents-workspace
+//! `docs/architecture/guided-agent-creation-adr.md`, D95): behind a boundary,
+//! `submit-agent-draft` is never signed for the agent's processes. The CLI posts
+//! the body to the boundary ([`BOUNDARY_SUBMIT_PATH`]) with the turn token, and
+//! the boundary sets who asked, from which event and channel
+//! ([`forwarded_body`]), signs and forwards it. The model cannot name the person
+//! a draft is for.
 
 use std::time::Duration;
 
@@ -33,6 +41,21 @@ pub const GET_ROUTE: &str = "get-agent-draft";
 const ROUTE_PREFIX: &str = "/v3/beekeeper/";
 /// The runtime's agent name rule: 1-64 ASCII letters, digits, spaces, `.`, `-`, `_`.
 pub const MAX_NAME_LEN: usize = 64;
+/// Where the boundary's service is, `127.0.0.1:<port>` (agent-boundary
+/// `SERVICE_ADDRESS_ENV`).
+pub const BOUNDARY_SERVICE_ENV: &str = "COLMENIS_BOUNDARY_SERVICE";
+/// The token of the agent process's turn (agent-boundary `TURN_ENV`).
+pub const BOUNDARY_TURN_ENV: &str = "COLMENIS_BOUNDARY_TURN";
+/// The header that carries [`BOUNDARY_TURN_ENV`] to the boundary.
+pub const TURN_HEADER: &str = "colmenis-turn";
+/// The boundary's route that submits a draft for the agent.
+pub const BOUNDARY_SUBMIT_PATH: &str = "/drafts/submit";
+/// Longest `--purpose`, in characters.
+pub const MAX_PURPOSE_CHARS: usize = 200;
+/// Most channels a draft proposes for the agent to join.
+pub const MAX_JOIN_CHANNELS: usize = 10;
+/// Fields only the boundary sets: any value the CLI sends is dropped.
+const TURN_FIELDS: [&str; 3] = ["requested_by_pubkey", "source_event_id", "channel_id"];
 /// Waits before the second and third attempt of a call the runtime could not answer.
 pub(crate) const RETRY_DELAYS: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
 /// Longest error text of the runtime repeated in a message.
@@ -77,12 +100,99 @@ pub fn route_url(base: &Url, route: &str) -> String {
     )
 }
 
-/// The only runtime URLs an agent signs NIP-98 proofs for.
+/// The only runtime URLs an agent's processes get NIP-98 proofs for. Not
+/// [`SUBMIT_ROUTE`]: behind a boundary the boundary signs submissions itself,
+/// with the requester of the turn (D95).
 pub fn agent_route_urls(base: &Url) -> Vec<Url> {
-    [SUBMIT_ROUTE, GET_ROUTE]
+    [GET_ROUTE]
         .into_iter()
         .filter_map(|route| Url::parse(&route_url(base, route)).ok())
         .collect()
+}
+
+/// The boundary's service and the turn token of this process, when the agent
+/// runs behind a boundary: then submissions go through [`BOUNDARY_SUBMIT_PATH`].
+pub fn boundary_from_env() -> Option<(String, String)> {
+    let var = |name| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    Some((var(BOUNDARY_SERVICE_ENV)?, var(BOUNDARY_TURN_ENV)?))
+}
+
+/// What the harness knows of the turn a submission comes from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TurnFacts {
+    /// The channel of the turn; `None` in DMs and scheduled turns.
+    pub channel: Option<uuid::Uuid>,
+    /// The author of the event that started the turn (64-hex), as the harness
+    /// resolved it; `None` for a turn without one.
+    pub requester: Option<String>,
+    /// That event's id (64-hex).
+    pub source_event: Option<String>,
+}
+
+fn hex64(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// A version 8 UUID from the SHA-256 of `content`.
+fn uuid_from(content: &str) -> String {
+    let digest = Sha256::digest(content.as_bytes());
+    let mut bytes = [0u8; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    // RFC 9562 version 8 (custom), RFC variant.
+    bytes[6] = (bytes[6] & 0x0f) | 0x80;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    uuid::Uuid::from_bytes(bytes).to_string()
+}
+
+/// The `submit-agent-draft` body the boundary forwards for a CLI `body`: the
+/// fields only the harness may set are dropped and set again from `turn`, and
+/// with a requester the `request_id` is derived from it too, so a retry in the
+/// same turn replays the draft and two people asking alike get one draft each.
+pub fn forwarded_body(body: &[u8], turn: &TurnFacts) -> Result<Vec<u8>, String> {
+    let mut fields = match serde_json::from_slice::<Value>(body) {
+        Ok(Value::Object(fields)) => fields,
+        _ => return Err("the draft is not a JSON object".to_owned()),
+    };
+    for name in TURN_FIELDS {
+        fields.remove(name);
+    }
+    if let Some(channel) = turn.channel {
+        fields.insert("channel_id".into(), json!(channel.to_string()));
+    }
+    let requester = turn.requester.as_deref().filter(|key| hex64(key));
+    if let Some(requester) = requester {
+        let event = turn.source_event.as_deref().filter(|id| hex64(id));
+        let request_id = fields
+            .get("request_id")
+            .and_then(Value::as_str)
+            .ok_or("the draft has no request_id")?;
+        let derived = uuid_from(&format!(
+            "colmenis-agent-draft-turn\n{request_id}\n{requester}\n{}",
+            event.unwrap_or_default()
+        ));
+        fields.insert("request_id".into(), json!(derived));
+        fields.insert("requested_by_pubkey".into(), json!(requester));
+        if let Some(event) = event {
+            fields.insert("source_event_id".into(), json!(event));
+        }
+    }
+    serde_json::to_vec(&Value::Object(fields)).map_err(|e| e.to_string())
+}
+
+/// A NIP-98 `Authorization` value (`Nostr <base64 event>`) for `POST url` with
+/// `body`, signed now with `keys`: what the boundary sends the runtime.
+pub fn post_proof(keys: &nostr::Keys, url: &str, body: &[u8]) -> Result<String, String> {
+    use base64::Engine;
+    use nostr::JsonUtil;
+    let event = crate::federated_identity::nip98_event("POST", url, Some(body))
+        .map_err(|e| e.to_string())?
+        .sign_with_keys(keys)
+        .map_err(|e| e.to_string())?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(event.as_json().as_bytes());
+    Ok(format!("Nostr {encoded}"))
 }
 
 /// Whether the runtime takes `name` as an agent name (after trimming).
@@ -120,6 +230,40 @@ fn channel(value: &str) -> Result<String, CliError> {
     Ok(value.to_owned())
 }
 
+fn purpose(value: &str) -> Result<String, CliError> {
+    let value = value.trim();
+    let count = value.chars().count();
+    if count == 0 || count > MAX_PURPOSE_CHARS || value.chars().any(char::is_control) {
+        return Err(CliError::Usage(format!(
+            "--purpose must be one line of 1 to {MAX_PURPOSE_CHARS} characters. Nothing was \
+             sent."
+        )));
+    }
+    Ok(value.to_owned())
+}
+
+/// The channels to join: the source channel first, each once, at most
+/// [`MAX_JOIN_CHANNELS`].
+fn join_channels(source: &str, join: &[String]) -> Result<Option<Vec<String>>, CliError> {
+    if join.is_empty() {
+        return Ok(None);
+    }
+    let mut channels = vec![channel(source)?];
+    for id in join {
+        let id = channel(id)?;
+        if !channels.contains(&id) {
+            channels.push(id);
+        }
+    }
+    if channels.len() > MAX_JOIN_CHANNELS {
+        return Err(CliError::Usage(format!(
+            "a draft proposes at most {MAX_JOIN_CHANNELS} channels, the current one included. \
+             Nothing was sent."
+        )));
+    }
+    Ok(Some(channels))
+}
+
 /// A `submit-agent-draft` body.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub(crate) struct Submission {
@@ -130,6 +274,8 @@ pub(crate) struct Submission {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub agent_instructions: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model_id: Option<String>,
@@ -137,6 +283,17 @@ pub(crate) struct Submission {
     pub reasoning_effort: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub channel_id: Option<String>,
+    /// The channels the proposed agent should join (create drafts).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel_ids: Option<Vec<String>>,
+}
+
+/// What `draft-create` may add besides name and instructions.
+#[derive(Debug, Default)]
+pub(crate) struct CreateExtras<'a> {
+    pub purpose: Option<&'a str>,
+    /// `--join-channel`: channels besides the current one.
+    pub join: &'a [String],
 }
 
 /// The changes `draft-update` can put in a saved draft.
@@ -154,16 +311,19 @@ impl Submission {
         channel_id: &str,
         name: &str,
         instructions: &str,
+        extras: CreateExtras<'_>,
     ) -> Result<Self, CliError> {
         Ok(Self {
             request_id: String::new(),
             action: "create",
             target_agent_name: None,
             agent_name: Some(agent_name(name, "display name")?),
+            purpose: extras.purpose.map(purpose).transpose()?,
             agent_instructions: Some(nonblank(instructions, "system prompt")?),
             model_id: None,
             reasoning_effort: None,
             channel_id: Some(channel(channel_id)?),
+            channel_ids: join_channels(channel_id, extras.join)?,
         }
         .identified(agent_hex))
     }
@@ -196,6 +356,7 @@ impl Submission {
                 .name
                 .map(|name| agent_name(name, "display name"))
                 .transpose()?,
+            purpose: None,
             agent_instructions: changes
                 .instructions
                 .map(|text| nonblank(text, "system prompt"))
@@ -203,6 +364,7 @@ impl Submission {
             model_id,
             reasoning_effort,
             channel_id: Some(channel(channel_id)?),
+            channel_ids: None,
         };
         if submission.agent_name.is_none()
             && submission.agent_instructions.is_none()
@@ -219,13 +381,7 @@ impl Submission {
     fn identified(mut self, agent_hex: &str) -> Self {
         self.request_id = String::new();
         let content = serde_json::to_string(&self).unwrap_or_default();
-        let digest = Sha256::digest(format!("colmenis-agent-draft\n{agent_hex}\n{content}"));
-        let mut bytes = [0u8; 16];
-        bytes.copy_from_slice(&digest[..16]);
-        // RFC 9562 version 8 (custom), RFC variant.
-        bytes[6] = (bytes[6] & 0x0f) | 0x80;
-        bytes[8] = (bytes[8] & 0x3f) | 0x80;
-        self.request_id = uuid::Uuid::from_bytes(bytes).to_string();
+        self.request_id = uuid_from(&format!("colmenis-agent-draft\n{agent_hex}\n{content}"));
         self
     }
 
@@ -251,6 +407,60 @@ pub(crate) enum Answer {
 pub(crate) enum Call<'a> {
     Submit { target: Option<&'a str> },
     Get { draft_id: &'a str },
+}
+
+/// Where a submission goes.
+#[derive(Debug, Clone)]
+pub(crate) enum Route<'a> {
+    /// Straight to the runtime `url`, with this agent's own NIP-98 proof.
+    Direct(&'a str),
+    /// To the boundary's service at `service` with the turn `token`; the
+    /// boundary signs and forwards it to the runtime.
+    Boundary { service: &'a str, token: &'a str },
+}
+
+/// [`call`] for `route`.
+pub(crate) async fn submit(
+    client: &ColmenisClient,
+    route: Route<'_>,
+    body: &[u8],
+    kind: Call<'_>,
+    delays: &[Duration],
+) -> Answer {
+    let (service, token) = match route {
+        Route::Direct(url) => return call(client, url, body, kind, delays).await,
+        Route::Boundary { service, token } => (service, token),
+    };
+    let url = format!("http://{service}{BOUNDARY_SUBMIT_PATH}");
+    let http = reqwest::Client::new();
+    let mut delays = delays.iter();
+    loop {
+        let sent = http
+            .post(&url)
+            .header(TURN_HEADER, token)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(reqwest::header::ACCEPT, "application/json")
+            .timeout(Duration::from_secs(45))
+            .body(body.to_vec())
+            .send()
+            .await;
+        let answer = match sent {
+            Ok(response) => {
+                let status = response.status().as_u16();
+                match response.bytes().await {
+                    Ok(bytes) => interpret(kind, status, &bytes),
+                    Err(error) => Answer::Unreachable(error.to_string()),
+                }
+            }
+            Err(error) => Answer::Unreachable(format!(
+                "the agent's credential boundary did not answer ({error})"
+            )),
+        };
+        match (&answer, delays.next()) {
+            (Answer::Unreachable(_), Some(delay)) => tokio::time::sleep(*delay).await,
+            _ => return answer,
+        }
+    }
 }
 
 /// POST `body` to `url`, signed by this agent, retrying what the runtime could
@@ -361,16 +571,25 @@ pub(crate) fn interpret(call: Call<'_>, status: u16, bytes: &[u8]) -> Answer {
              (idempotency_key_reused). {nothing} Do not send it again; tell the user."
         )),
         (429, Some("too_many_pending_drafts")) => CliError::Conflict(format!(
-            "5 drafts of this agent are already waiting for the owner's approval, the most \
-             allowed (too_many_pending_drafts). This draft was not saved. {nothing} Do not send \
-             another draft: tell the user to approve or reject the pending drafts in Colmenis \
-             first."
+            "too many drafts are already waiting for review: 5 drafts of this agent, or 10 for \
+             the person who asked (too_many_pending_drafts). This draft was not saved. {nothing} Do \
+             not send another draft: tell the user to accept or reject the pending drafts in \
+             Colmenis first."
         )),
         (409, code) => CliError::Conflict(format!(
             "the agent runtime refused the request ({}): {message}. {nothing}",
             code.unwrap_or("conflict")
         )),
-        (400, _) => CliError::Usage(format!(
+        (422, Some("requester_not_member")) => CliError::Auth(format!(
+            "only admins and members of this community can have agents created for them, and \
+             the person who asked is not one (requester_not_member). {nothing} Do not retry: \
+             tell the person to ask a community admin."
+        )),
+        (422, Some("channel_mismatch")) => CliError::Usage(format!(
+            "the agent runtime could not confirm that you and the person who asked are members \
+             of this channel (channel_mismatch). {nothing} Do not retry; tell the person."
+        )),
+        (400 | 422, _) => CliError::Usage(format!(
             "the agent runtime refused the draft as invalid: {message}. {nothing} Fix the \
              request and run the command again."
         )),
@@ -385,14 +604,24 @@ fn text<'a>(value: &'a Value, field: &str) -> Option<&'a str> {
     value.get(field).and_then(Value::as_str)
 }
 
+/// Who reviews a draft: the person who asked (`resolver` "requester"), else
+/// the owner.
+fn reviewer(draft: &Value) -> &'static str {
+    if text(draft, "resolver") == Some("requester") {
+        "the person who asked for it"
+    } else {
+        "the owner"
+    }
+}
+
 /// The note for a draft the runtime keeps and nobody resolved yet.
-pub(crate) fn saved_note(draft_id: &str) -> String {
+pub(crate) fn saved_note(draft_id: &str, reviewer: &str) -> String {
     format!(
-        "DRAFT ONLY: nothing was created or changed yet. The draft is saved: the owner can \
-         review and approve it in Colmenis any time within 7 days, also if they are offline \
-         now. Tell the user exactly that, and do not send this draft again. Check it with \
-         `colmenis agents draft-status {draft_id}`; only when that reports \"agent_exists\": \
-         true may you say the agent was created or changed."
+        "DRAFT ONLY: nothing was created or changed yet. The draft is saved: {reviewer} can \
+         review it as a form in Colmenis, edit it, and accept or reject it any time within 7 \
+         days, also if they are offline now. Tell the user exactly that, and do not send this \
+         draft again. Check it with `colmenis agents draft-status {draft_id}`; only when that \
+         reports \"agent_exists\": true may you say the agent was created or changed."
     )
 }
 
@@ -403,7 +632,7 @@ pub(crate) fn saved_output(answer: &Value, owner_notified: bool, not_saved: &[&s
     let draft_id = text(draft, "draft_id").unwrap_or_default();
     let status = text(draft, "status").unwrap_or("unknown");
     let mut message = if status == "pending" {
-        saved_note(draft_id)
+        saved_note(draft_id, reviewer(draft))
     } else {
         format!(
             "This same draft was sent before and is already {status}; nothing new was saved. \
@@ -429,6 +658,7 @@ pub(crate) fn saved_output(answer: &Value, owner_notified: bool, not_saved: &[&s
         "saved": true,
         "draft_id": draft_id,
         "action": draft.get("action").cloned().unwrap_or(Value::Null),
+        "reviewer": if reviewer(draft) == "the owner" { "owner" } else { "requester" },
         "request_id": draft.get("request_id").cloned().unwrap_or(Value::Null),
         "expires_at": draft.get("expires_at").cloned().unwrap_or(Value::Null),
         "owner_notified": owner_notified,
@@ -438,6 +668,14 @@ pub(crate) fn saved_output(answer: &Value, owner_notified: bool, not_saved: &[&s
         output["not_saved"] = json!(not_saved);
     }
     output
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// The output of `draft-status` for a `get-agent-draft` answer.
@@ -457,30 +695,37 @@ pub(crate) fn status_output(answer: &Value) -> Value {
         .or_else(|| draft.get("payload").and_then(|p| text(p, "agent_name")))
         .unwrap_or("the agent");
     let expires_at = text(draft, "expires_at").unwrap_or("the end of its 7 days");
+    let who = reviewer(draft);
     let message = match (status, action, exists) {
         ("approved", "create", true) => format!(
-            "The owner approved this draft: the agent \"{name}\" now exists. You may tell the \
-             user it was created."
+            "{} accepted this draft: the agent \"{name}\" now exists. You may tell the user it \
+             was created.",
+            capitalized(who)
         ),
         ("approved", _, true) => format!(
-            "The owner approved this draft: the agent \"{name}\" was changed. You may tell the \
-             user the change was made."
+            "{} approved this draft: the agent \"{name}\" was changed. You may tell the user \
+             the change was made.",
+            capitalized(who)
         ),
-        ("approved", _, false) => "The owner approved this draft, but its agent does not exist \
-             now (it was deleted). Tell the user; do not say the agent exists."
-            .to_owned(),
+        ("approved", _, false) => format!(
+            "{} approved this draft, but its agent does not exist now (it was deleted). Tell \
+             the user; do not say the agent exists.",
+            capitalized(who)
+        ),
         ("pending", ..) => format!(
-            "Still waiting for the owner's approval (the draft expires at {expires_at}). Nothing \
+            "Still waiting for review by {who} (the draft expires at {expires_at}). Nothing \
              was created or changed yet: do not say it was. Do not send the draft again; check \
              later with `colmenis agents draft-status {draft_id}`."
         ),
-        ("rejected", ..) => "The owner rejected this draft. Nothing was created or changed. \
-             Tell the user; send a new draft only if they ask for one."
-            .to_owned(),
-        ("expired", ..) => "The draft expired after 7 days without the owner's approval. \
-             Nothing was created or changed. Tell the user; send a new draft only if they ask \
-             for one."
-            .to_owned(),
+        ("rejected", ..) => format!(
+            "{} rejected this draft. Nothing was created or changed. Tell the user; send a new \
+             draft only if they ask for one.",
+            capitalized(who)
+        ),
+        ("expired", ..) => format!(
+            "The draft expired after 7 days without being accepted by {who}. Nothing was \
+             created or changed. Tell the user; send a new draft only if they ask for one."
+        ),
         _ => format!(
             "The draft's status is {status:?}. Do not say the agent exists; tell the user the \
              draft's state is unclear."
@@ -516,7 +761,14 @@ mod tests {
     const DRAFT: &str = "0193f0b4-0000-7000-8000-000000000001";
 
     fn create() -> Submission {
-        Submission::create(AGENT, CHANNEL, " Research helper ", "Find sources.").unwrap()
+        Submission::create(
+            AGENT,
+            CHANNEL,
+            " Research helper ",
+            "Find sources.",
+            CreateExtras::default(),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -531,13 +783,11 @@ mod tests {
             route_url(&bare, GET_ROUTE),
             "https://runtime.example/v3/beekeeper/get-agent-draft"
         );
+        // Submissions are signed by the boundary, never for the agent's processes.
         let urls: Vec<String> = agent_route_urls(&base).iter().map(Url::to_string).collect();
         assert_eq!(
             urls,
-            [
-                "https://builderlab.example/api/goose/v3/beekeeper/submit-agent-draft",
-                "https://builderlab.example/api/goose/v3/beekeeper/get-agent-draft",
-            ]
+            ["https://builderlab.example/api/goose/v3/beekeeper/get-agent-draft"]
         );
         for bad in [
             "builderlab.example",
@@ -566,7 +816,14 @@ mod tests {
         ] {
             assert!(!is_agent_name(bad), "{bad}");
         }
-        let error = Submission::create(AGENT, CHANNEL, "Investigación", "Help").unwrap_err();
+        let error = Submission::create(
+            AGENT,
+            CHANNEL,
+            "Investigación",
+            "Help",
+            CreateExtras::default(),
+        )
+        .unwrap_err();
         assert!(matches!(error, CliError::Usage(_)));
         assert!(error.to_string().contains("1 to 64 characters"));
         assert!(error.to_string().contains("Nothing was sent"));
@@ -586,12 +843,27 @@ mod tests {
         assert_eq!(id.get_version_num(), 8);
         // The same draft is the same request; other content or another agent is not.
         assert_eq!(create().request_id, submission.request_id);
-        let other = Submission::create(AGENT, CHANNEL, "Research helper", "Other.").unwrap();
+        let other = Submission::create(
+            AGENT,
+            CHANNEL,
+            "Research helper",
+            "Other.",
+            CreateExtras::default(),
+        )
+        .unwrap();
         assert_ne!(other.request_id, submission.request_id);
-        let other_agent =
-            Submission::create("bb", CHANNEL, "Research helper", "Find sources.").unwrap();
+        let other_agent = Submission::create(
+            "bb",
+            CHANNEL,
+            "Research helper",
+            "Find sources.",
+            CreateExtras::default(),
+        )
+        .unwrap();
         assert_ne!(other_agent.request_id, submission.request_id);
-        assert!(Submission::create(AGENT, "general", "Scout", "Help").is_err());
+        assert!(
+            Submission::create(AGENT, "general", "Scout", "Help", CreateExtras::default()).is_err()
+        );
     }
 
     #[test]
@@ -896,5 +1168,207 @@ mod tests {
         .await;
         assert!(matches!(answer, Answer::Unreachable(_)));
         assert_eq!(seen.lock().unwrap().len(), 3);
+    }
+}
+
+#[cfg(test)]
+mod requester_tests {
+    use super::*;
+
+    const AGENT: &str = "aa";
+    const CHANNEL: &str = "7c07e659-3610-42f4-9a5e-1e9973c09da9";
+    const OTHER: &str = "0c1b7f2e-5d4a-4f3b-9c2d-1e0f9a8b7c6d";
+    const TURN_CHANNEL: &str = "11111111-2222-4333-8444-555555555555";
+
+    fn person(n: u8) -> String {
+        format!("{n:02x}").repeat(32)
+    }
+
+    fn submission() -> Submission {
+        Submission::create(
+            AGENT,
+            CHANNEL,
+            "Research helper",
+            "Find sources.",
+            CreateExtras {
+                purpose: Some(" Find sources for sales "),
+                join: &[OTHER.to_owned(), CHANNEL.to_owned()],
+            },
+        )
+        .unwrap()
+    }
+
+    fn forwarded(body: &[u8], turn: &TurnFacts) -> Value {
+        serde_json::from_slice(&forwarded_body(body, turn).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_create_carries_purpose_and_the_channels_to_join() {
+        let body: Value = serde_json::from_slice(&submission().body()).unwrap();
+        assert_eq!(body["purpose"], "Find sources for sales");
+        assert_eq!(body["channel_ids"], json!([CHANNEL, OTHER]));
+        let plain =
+            Submission::create(AGENT, CHANNEL, "Scout", "Help", CreateExtras::default()).unwrap();
+        let plain: Value = serde_json::from_slice(&plain.body()).unwrap();
+        assert!(plain.get("purpose").is_none());
+        assert!(plain.get("channel_ids").is_none());
+
+        let long = "x".repeat(MAX_PURPOSE_CHARS + 1);
+        for bad in ["", "a\nb", long.as_str()] {
+            let extras = CreateExtras {
+                purpose: Some(bad),
+                join: &[],
+            };
+            assert!(Submission::create(AGENT, CHANNEL, "Scout", "Help", extras).is_err());
+        }
+        let many: Vec<String> = (0..MAX_JOIN_CHANNELS)
+            .map(|n| format!("7c07e659-3610-42f4-9a5e-1e9973c09d{n:02}"))
+            .collect();
+        let extras = CreateExtras {
+            purpose: None,
+            join: &many,
+        };
+        assert!(Submission::create(AGENT, CHANNEL, "Scout", "Help", extras).is_err());
+        let extras = CreateExtras {
+            purpose: None,
+            join: &["general".to_owned()],
+        };
+        assert!(Submission::create(AGENT, CHANNEL, "Scout", "Help", extras).is_err());
+    }
+
+    #[test]
+    fn the_boundary_sets_the_requester_and_the_channel_from_the_turn() {
+        // What the model might try: naming someone else and another channel.
+        let mut body: Value = serde_json::from_slice(&submission().body()).unwrap();
+        body["requested_by_pubkey"] = json!(person(9));
+        body["source_event_id"] = json!(person(8));
+        let body = serde_json::to_vec(&body).unwrap();
+        let original: Value = serde_json::from_slice(&body).unwrap();
+
+        let turn = TurnFacts {
+            channel: Some(uuid::Uuid::parse_str(TURN_CHANNEL).unwrap()),
+            requester: Some(person(1)),
+            source_event: Some(person(2)),
+        };
+        let sent = forwarded(&body, &turn);
+        assert_eq!(sent["requested_by_pubkey"], json!(person(1)));
+        assert_eq!(sent["source_event_id"], json!(person(2)));
+        assert_eq!(sent["channel_id"], TURN_CHANNEL);
+        assert_eq!(sent["agent_name"], "Research helper");
+        assert_eq!(sent["channel_ids"], original["channel_ids"]);
+        assert_ne!(sent["request_id"], original["request_id"]);
+        // The same turn sends the same request: a retry replays the draft.
+        assert_eq!(forwarded(&body, &turn)["request_id"], sent["request_id"]);
+        // Another person asking alike gets their own draft.
+        let other = TurnFacts {
+            requester: Some(person(3)),
+            ..turn.clone()
+        };
+        assert_ne!(forwarded(&body, &other)["request_id"], sent["request_id"]);
+    }
+
+    #[test]
+    fn a_turn_without_an_author_has_no_requester() {
+        let mut body: Value = serde_json::from_slice(&submission().body()).unwrap();
+        body["requested_by_pubkey"] = json!(person(9));
+        let body = serde_json::to_vec(&body).unwrap();
+        let original: Value = serde_json::from_slice(&body).unwrap();
+        let sent = forwarded(&body, &TurnFacts::default());
+        assert!(sent.get("requested_by_pubkey").is_none());
+        assert!(sent.get("source_event_id").is_none());
+        // No channel in the turn: none is claimed.
+        assert!(sent.get("channel_id").is_none());
+        assert_eq!(sent["request_id"], original["request_id"]);
+        // A malformed author is no author.
+        let odd = TurnFacts {
+            requester: Some("Z".repeat(64)),
+            ..TurnFacts::default()
+        };
+        assert!(forwarded(&body, &odd).get("requested_by_pubkey").is_none());
+        assert!(forwarded_body(b"[1]", &TurnFacts::default()).is_err());
+    }
+
+    #[test]
+    fn the_boundary_proof_covers_the_exact_url_and_body() {
+        use base64::Engine;
+        use nostr::JsonUtil;
+        let keys = nostr::Keys::generate();
+        let url = "https://builderlab.example/api/goose/v3/beekeeper/submit-agent-draft";
+        let proof = post_proof(&keys, url, b"{}").unwrap();
+        let encoded = proof.strip_prefix("Nostr ").unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
+        let event = nostr::Event::from_json(std::str::from_utf8(&bytes).unwrap()).unwrap();
+        event.verify().unwrap();
+        assert_eq!(event.pubkey, keys.public_key());
+        assert_eq!(event.kind.as_u16(), 27235);
+        let tags: Vec<Vec<String>> = event.tags.iter().map(|t| t.as_slice().to_vec()).collect();
+        assert!(tags.contains(&vec!["u".into(), url.into()]));
+        assert!(tags.contains(&vec!["method".into(), "POST".into()]));
+        let payload = hex::encode(Sha256::digest(b"{}"));
+        assert!(tags.contains(&vec!["payload".into(), payload]));
+    }
+
+    fn envelope(code: &str) -> Vec<u8> {
+        json!({"error": {"code": code, "message": "m"}})
+            .to_string()
+            .into_bytes()
+    }
+
+    #[test]
+    fn requester_refusals_tell_the_agent_what_to_do() {
+        let submit = Call::Submit { target: None };
+        let Answer::Refused(error) = interpret(submit, 422, &envelope("requester_not_member"))
+        else {
+            panic!("not refused")
+        };
+        let text = error.to_string();
+        assert!(text.contains("only admins and members of this community"));
+        assert!(text.contains("ask a community admin"));
+        assert!(text.contains("Nothing was created"));
+        let Answer::Refused(error) = interpret(submit, 422, &envelope("channel_mismatch")) else {
+            panic!("not refused")
+        };
+        assert!(error.to_string().contains("channel_mismatch"));
+    }
+
+    #[test]
+    fn the_reviewer_is_the_person_who_asked_when_there_is_one() {
+        let draft = |resolver: &str, status: &str| {
+            json!({"draft": {
+                "draft_id": "d", "action": "create", "status": status, "resolver": resolver,
+                "payload": {"agent_name": "Helper"}, "expires_at": "2026-12-31T10:00:00Z",
+            }})
+        };
+        let saved = saved_output(&draft("requester", "pending"), false, &[]);
+        assert_eq!(saved["reviewer"], "requester");
+        let message = saved["message"].as_str().unwrap();
+        assert!(message.contains("the person who asked for it can review it as a form"));
+        let saved = saved_output(&draft("owner", "pending"), false, &[]);
+        assert_eq!(saved["reviewer"], "owner");
+        assert!(saved["message"]
+            .as_str()
+            .unwrap()
+            .contains("the owner can review"));
+
+        let pending = status_output(&draft("requester", "pending"));
+        assert!(pending["message"]
+            .as_str()
+            .unwrap()
+            .contains("review by the person who asked for it"));
+        let rejected = status_output(&draft("requester", "rejected"));
+        assert!(rejected["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("The person who asked for it rejected"));
+    }
+
+    #[test]
+    fn the_boundary_is_found_from_the_environment_names() {
+        assert_eq!(BOUNDARY_SERVICE_ENV, "COLMENIS_BOUNDARY_SERVICE");
+        assert_eq!(BOUNDARY_TURN_ENV, "COLMENIS_BOUNDARY_TURN");
+        assert_eq!(TURN_HEADER, "colmenis-turn");
+        assert_eq!(BOUNDARY_SUBMIT_PATH, "/drafts/submit");
     }
 }
