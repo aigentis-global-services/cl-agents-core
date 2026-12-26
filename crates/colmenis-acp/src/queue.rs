@@ -1937,7 +1937,7 @@ fn append_project_home(s: &mut String, channel_info: Option<&PromptChannelInfo>,
         _ => s.push_str("\nDefault repository: none yet"),
     }
     s.push_str(&format!(
-        "\nThis channel is that project's home. Tasks, repositories, and files created here belong to this project. Do not run `colmenis projects create`. Create a repository with `colmenis repos create --id <id> --name \"…\" --channel {channel_id}`. Create tasks with `colmenis issues create --channel {channel_id} --subject \"…\" --content \"…\"`."
+        "\nThis channel is that project's home. Tasks, repositories, and files created here belong to this project. Do not run `colmenis projects create`. Create a repository with `colmenis repos create --id <id> --name '…' --channel {channel_id}`. Create tasks with `colmenis issues create --channel {channel_id} --subject '…' --content - <<'EOF'`, then the task text and a closing `EOF` line."
     ));
 }
 
@@ -7343,6 +7343,9 @@ mod tests {
                 || s.contains("Do not run `colmenis projects create`")
         );
         assert!(s.contains("colmenis issues create --channel 11111111-1111-4111-8111-111111111111"));
+        // Task text goes through a quoted heredoc, never shell double quotes.
+        assert!(s.contains("--content - <<'EOF'"));
+        assert!(!s.contains("--content \"") && !s.contains("--subject \""));
         assert_eq!(
             s.lines()
                 .filter(|line| line.starts_with("Project:"))

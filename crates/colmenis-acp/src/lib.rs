@@ -6112,6 +6112,28 @@ mod agent_draft_prompt_tests {
         assert!(prompt.contains("colmenis messages send ... --content -"));
     }
 
+    /// Inside double quotes the shell runs backticks and `$(…)` as commands,
+    /// so `--content "see `/docs/a.md`"` posted "see ". Every example passes
+    /// text through a single-quoted heredoc on stdin instead.
+    #[test]
+    fn shared_base_prompt_never_puts_message_text_inside_double_quotes() {
+        let prompt = include_str!("base_prompt.md");
+        assert!(prompt.contains("--content - <<'EOF'"));
+        assert!(prompt.contains("command substitution"));
+        for flag in ["--content \"", "--subject \"", "--system-prompt <"] {
+            assert!(!prompt.contains(flag), "example still uses {flag}");
+        }
+    }
+
+    /// Channel files change: a passage found for an earlier question may be
+    /// stale or deleted by the next one.
+    #[test]
+    fn shared_base_prompt_searches_channel_files_again_for_each_question() {
+        let prompt = include_str!("base_prompt.md");
+        assert!(prompt.contains("Search again for each new question"));
+        assert!(prompt.contains("files may have changed or been deleted"));
+    }
+
     #[test]
     fn shared_base_prompt_teaches_repo_context_and_learning_loop() {
         let prompt = include_str!("base_prompt.md");

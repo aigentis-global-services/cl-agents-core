@@ -212,6 +212,7 @@ pub async fn dispatch(cmd: crate::SocialCmd, client: &ColmenisClient) -> Result<
     use crate::SocialCmd;
     match cmd {
         SocialCmd::PublishNote { content, reply_to } => {
+            let content = crate::validate::read_or_stdin(&content)?;
             cmd_publish_note(client, &content, reply_to.as_deref()).await
         }
         SocialCmd::SetContactList { contacts } => cmd_set_contact_list(client, &contacts).await,
