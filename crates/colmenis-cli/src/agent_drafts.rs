@@ -310,6 +310,9 @@ pub(crate) struct CreateExtras<'a> {
     pub purpose: Option<&'a str>,
     /// `--join-channel`: channels besides the current one.
     pub join: &'a [String],
+    /// `--model`, the recommended model (D96); only with `reasoning_effort`.
+    pub model: Option<&'a str>,
+    pub reasoning_effort: Option<&'a str>,
 }
 
 /// The changes `draft-update` can put in a saved draft.
@@ -329,6 +332,7 @@ impl Submission {
         instructions: &str,
         extras: CreateExtras<'_>,
     ) -> Result<Self, CliError> {
+        let (model_id, reasoning_effort) = model_pair(extras.model, extras.reasoning_effort)?;
         Ok(Self {
             request_id: String::new(),
             action: "create",
@@ -336,8 +340,8 @@ impl Submission {
             agent_name: Some(agent_name(name, "display name")?),
             purpose: extras.purpose.map(purpose).transpose()?,
             agent_instructions: Some(nonblank(instructions, "system prompt")?),
-            model_id: None,
-            reasoning_effort: None,
+            model_id,
+            reasoning_effort,
             channel_id: Some(channel(channel_id)?),
             channel_ids: join_channels(channel_id, extras.join)?,
         }
@@ -351,19 +355,7 @@ impl Submission {
         target: &str,
         changes: UpdateChanges<'_>,
     ) -> Result<Option<Self>, CliError> {
-        let (model_id, reasoning_effort) =
-            match (changes.model, changes.reasoning_effort) {
-                (Some(model), Some(effort)) => (
-                    Some(nonblank(model, "model")?),
-                    Some(nonblank(effort, "reasoning effort")?),
-                ),
-                (None, None) => (None, None),
-                _ => return Err(CliError::Usage(
-                    "--model and --reasoning-effort go together: give both or neither. Nothing \
-                     was sent."
-                        .into(),
-                )),
-            };
+        let (model_id, reasoning_effort) = model_pair(changes.model, changes.reasoning_effort)?;
         let submission = Self {
             request_id: String::new(),
             action: "update",
@@ -403,6 +395,23 @@ impl Submission {
 
     pub(crate) fn body(&self) -> Vec<u8> {
         serde_json::to_vec(self).unwrap_or_default()
+    }
+}
+
+/// `--model` with `--reasoning-effort`: both or neither (the runtime's rule).
+type ModelPair = (Option<String>, Option<String>);
+
+fn model_pair(model: Option<&str>, effort: Option<&str>) -> Result<ModelPair, CliError> {
+    match (model, effort) {
+        (Some(model), Some(effort)) => Ok((
+            Some(nonblank(model, "model")?),
+            Some(nonblank(effort, "reasoning effort")?),
+        )),
+        (None, None) => Ok((None, None)),
+        _ => Err(CliError::Usage(
+            "--model and --reasoning-effort go together: give both or neither. Nothing was sent."
+                .into(),
+        )),
     }
 }
 
@@ -1199,6 +1208,33 @@ mod tests {
         );
     }
 
+    /// COL-452: the recommended model reaches the draft's form (D96).
+    #[test]
+    fn a_create_carries_the_recommended_model_with_its_effort() {
+        let extras = CreateExtras {
+            model: Some(" claude-haiku "),
+            reasoning_effort: Some("low"),
+            ..Default::default()
+        };
+        let submission = Submission::create(AGENT, CHANNEL, "Scout", "Help", extras).unwrap();
+        let body: Value = serde_json::from_slice(&submission.body()).unwrap();
+        assert_eq!(body["model_id"], "claude-haiku");
+        assert_eq!(body["reasoning_effort"], "low");
+        let plain =
+            Submission::create(AGENT, CHANNEL, "Scout", "Help", CreateExtras::default()).unwrap();
+        assert_ne!(plain.request_id, submission.request_id);
+
+        for (model, effort) in [(Some("claude-haiku"), None), (None, Some("low"))] {
+            let extras = CreateExtras {
+                model,
+                reasoning_effort: effort,
+                ..Default::default()
+            };
+            let error = Submission::create(AGENT, CHANNEL, "Scout", "Help", extras).unwrap_err();
+            assert!(error.to_string().contains("go together"), "{error}");
+        }
+    }
+
     #[test]
     fn an_update_names_its_target_and_keeps_model_and_effort_together() {
         let changes = UpdateChanges {
@@ -1527,6 +1563,7 @@ mod requester_tests {
             CreateExtras {
                 purpose: Some(" Find sources for sales "),
                 join: &[OTHER.to_owned(), CHANNEL.to_owned()],
+                ..Default::default()
             },
         )
         .unwrap()
@@ -1551,7 +1588,7 @@ mod requester_tests {
         for bad in ["", "a\nb", long.as_str()] {
             let extras = CreateExtras {
                 purpose: Some(bad),
-                join: &[],
+                ..Default::default()
             };
             assert!(Submission::create(AGENT, CHANNEL, "Scout", "Help", extras).is_err());
         }
@@ -1559,13 +1596,13 @@ mod requester_tests {
             .map(|n| format!("7c07e659-3610-42f4-9a5e-1e9973c09d{n:02}"))
             .collect();
         let extras = CreateExtras {
-            purpose: None,
             join: &many,
+            ..Default::default()
         };
         assert!(Submission::create(AGENT, CHANNEL, "Scout", "Help", extras).is_err());
         let extras = CreateExtras {
-            purpose: None,
             join: &["general".to_owned()],
+            ..Default::default()
         };
         assert!(Submission::create(AGENT, CHANNEL, "Scout", "Help", extras).is_err());
     }

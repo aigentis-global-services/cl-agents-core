@@ -6119,6 +6119,11 @@ mod agent_draft_prompt_tests {
         assert!(prompt.contains("any time within 7 days"));
         assert!(prompt.contains("run `colmenis agents draft-status <draft_id>`"));
         assert!(prompt.contains("only when that reports `\"agent_exists\": true`"));
+        // COL-452: an unsaved draft has no id to report.
+        assert!(prompt.contains("Only a `draft_id` with `\"saved\": true` is a draft"));
+        assert!(prompt.contains("the proposal could not be saved"));
+        assert!(prompt.contains("never give them a `request_id` or any other id"));
+        assert!(prompt.contains("--model <model-id> --reasoning-effort <effort>"));
     }
 
     #[test]
@@ -6845,7 +6850,10 @@ fn build_command_mcp_server(config: &Config) -> Vec<McpServer> {
                 }
             }
             for (name, value) in &config.persona_env_vars {
+                // Colmenis (COL-452): the runtime URL too, or `colmenis agents
+                // draft-create` and channel proposals cannot save their drafts.
                 if git::is_managed_env(name)
+                    || name == colmenis_cli::agent_drafts::RUNTIME_URL_ENV
                     || agent_identity::forwards(name, &config.persona_env_vars)
                 {
                     env.retain(|entry| entry.name != *name);
@@ -10360,6 +10368,37 @@ mod build_mcp_servers_tests {
                 "operator={operator:?}, persona={persona:?}"
             );
         }
+    }
+
+    /// COL-452: `colmenis agents draft-create` and `channels create` run in
+    /// the MCP server's shell, whose environment is cleared. Without the
+    /// runtime URL the draft was only offered to an open app (`"saved": false`).
+    #[test]
+    fn session_new_mcp_server_forwards_what_agent_drafts_need() {
+        let mut config = test_config();
+        config.persona_env_vars.extend([
+            (
+                "COLMENIS_RUNTIME_URL".into(),
+                "https://builderlab.example.org/api/goose".into(),
+            ),
+            ("COLMENIS_BOUNDARY_SERVICE".into(), "127.0.0.1:4000".into()),
+            ("UNRELATED_PERSONA_VAR".into(), "x".into()),
+        ]);
+        let servers = build_mcp_servers(&config);
+        let value_of = |name: &str| {
+            servers[0]
+                .env
+                .iter()
+                .filter(|entry| entry.name == name)
+                .map(|entry| entry.value.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            value_of("COLMENIS_RUNTIME_URL"),
+            ["https://builderlab.example.org/api/goose"]
+        );
+        assert_eq!(value_of("COLMENIS_BOUNDARY_SERVICE"), ["127.0.0.1:4000"]);
+        assert!(value_of("UNRELATED_PERSONA_VAR").is_empty());
     }
 
     #[test]

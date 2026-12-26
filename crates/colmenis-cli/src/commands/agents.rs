@@ -21,6 +21,8 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
             system_prompt,
             purpose,
             join_channel,
+            model,
+            reasoning_effort,
         } => {
             let owner = require_owner(client)?;
             let system_prompt = read_or_stdin(&system_prompt)?;
@@ -34,6 +36,8 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
                     CreateExtras {
                         purpose: purpose.as_deref(),
                         join: &join_channel,
+                        model: model.as_deref(),
+                        reasoning_effort: reasoning_effort.as_deref(),
                     },
                 )?),
                 None => None,

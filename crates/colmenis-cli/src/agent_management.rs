@@ -16,9 +16,11 @@ const AGENT_REQUEST_KIND: &str = "agent_management_request";
 pub(crate) const PENDING_OWNER_APPROVAL: &str = "pending_owner_approval";
 /// Note for the agent reading `agents draft-create` / `draft-update` output
 /// when the draft went only to the owner's open app (no agent runtime).
-pub(crate) const AGENT_DRAFT_NOTE: &str = "DRAFT ONLY: nothing was created or changed yet. \
-The draft waits for the owner to review and approve it in Colmenis, and it reaches the owner \
-only while they have Colmenis open. Tell the user exactly that, and do not send this draft again.";
+pub(crate) const AGENT_DRAFT_NOTE: &str = "NOT SAVED: nothing was created or changed, and the \
+agent runtime did not keep this draft, so it has no draft id (the `request_id` is not one). It was \
+only offered to the owner's Colmenis app, which shows it only if it is open right now. Tell the user \
+plainly that the proposal could not be saved, never give them an id for it, and do not send this \
+draft again.";
 /// Note for the agent reading `projects add-channel` output.
 pub(crate) const PROJECT_CHANNEL_DRAFT_NOTE: &str = "DRAFT ONLY: the channel was not created yet. \
 The request waits for the owner to review and approve it in Colmenis, and it reaches the owner \
@@ -379,9 +381,11 @@ mod tests {
         assert_eq!(output["event_id"], "abc");
         assert!(output.get("accepted").is_none());
         let message = output["message"].as_str().unwrap();
-        assert!(message.starts_with("DRAFT ONLY: nothing was created"));
-        assert!(message.contains("approve it in Colmenis"));
-        assert!(message.contains("Tell the user exactly that"));
+        // COL-452: an unsaved draft must not be reported as saved, nor by an id.
+        assert!(message.starts_with("NOT SAVED: nothing was created or changed"));
+        assert!(message.contains("the proposal could not be saved"));
+        assert!(message.contains("has no draft id"));
+        assert!(message.contains("`request_id` is not one"));
         assert!(message.contains("do not send this draft again"));
     }
 
