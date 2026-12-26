@@ -1315,8 +1315,8 @@ pub async fn no_store_policy_response(
 mod postgres_tests {
     mod agent_channel_creation_postgres_tests;
     mod channel_files_postgres_tests;
-    mod channels_ensure_postgres_tests;
     mod channel_roster_postgres_tests;
+    mod channels_ensure_postgres_tests;
     mod creation_policy_postgres_tests;
     mod initial_policy_postgres_tests;
     mod invite_postgres_tests;
