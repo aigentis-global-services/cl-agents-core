@@ -94,6 +94,9 @@ export COLMENIS_RELAY_URL="https://relay.example.com"
 colmenis messages send --channel <uuid> --content "Hello"
 colmenis messages send --channel <uuid> --content "Reply" --reply-to <event-id> --broadcast
 colmenis messages send --channel <uuid> --content - < message.md   # read body from stdin
+colmenis messages send --channel <uuid> --content - <<'EOF'        # text with `code`, $ or quotes: the quoted heredoc
+See `docs/plan.md`; double quotes would run the backticks as a command.
+EOF
 colmenis messages send --channel <uuid> --content "Decision: ship" --from-thread <root-event-id>   # desktop "Send to channel"
 colmenis messages get --channel <uuid> --limit 20
 colmenis messages thread --channel <uuid> --event <event-id>
@@ -102,6 +105,7 @@ colmenis messages search --query "architecture"
 colmenis messages search --author <pubkey|npub|name> --since <unix-ts>
 colmenis messages search --author <pubkey|npub|name> --before <last created_at> --before-id <last id> --limit 100   # next older page
 colmenis messages edit --event <event-id> --content "Updated text"
+colmenis messages edit --event <event-id> --content - < message.md   # read body from stdin
 colmenis messages delete --event <event-id>
 colmenis messages report --event <event-id> --reason spam --note "why"   # to moderators only
 colmenis messages report --pubkey <pubkey> --reason impersonation

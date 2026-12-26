@@ -711,7 +711,7 @@ colmenis agents archived"
 pub enum MessagesCmd {
     /// Send a message to a channel
     #[command(
-        after_help = "Examples:\n  colmenis messages send --channel <UUID> --content \"hello\"\n  colmenis messages send --channel <UUID> --content \"@alice check this\"\n  echo \"hello from stdin\" | colmenis messages send --channel <UUID> --content -\n  colmenis messages send --channel <UUID> --content \"decision: ship it\" --from-thread <ROOT_EVENT_ID>"
+        after_help = "Pass any text with backticks, $, quotes or newlines on stdin with `--content -`, fed by a quoted heredoc so the shell leaves it alone. Inside double quotes the shell runs `...` and $(...) as commands and the text is lost.\n\nExamples:\n  colmenis messages send --channel <UUID> --content - <<'EOF'\n  See `docs/plan.md` for the $5 option.\n  EOF\n  colmenis messages send --channel <UUID> --content 'hello'\n  colmenis messages send --channel <UUID> --content '@alice check this'\n  colmenis messages send --channel <UUID> --content 'decision: ship it' --from-thread <ROOT_EVENT_ID>"
     )]
     Send {
         /// Channel UUID (from 'colmenis channels list')
@@ -779,11 +779,14 @@ pub enum MessagesCmd {
         reply_to: Option<String>,
     },
     /// Edit a previously sent message, retaining its current attachments
+    #[command(
+        after_help = "Examples:\n  colmenis messages edit --event <EVENT_ID> --content - <<'EOF'\n  Corrected: see `docs/plan.md`.\n  EOF"
+    )]
     Edit {
         /// Event ID of the message to edit (64-char hex)
         #[arg(long)]
         event: String,
-        /// New message content
+        /// New message content. Use '-' to read from stdin.
         #[arg(long)]
         content: String,
         /// Remove all attachments on kinds 9/40002/40008/45001/45003 (later edits keep them removed)
@@ -1685,7 +1688,7 @@ pub enum SocialCmd {
     /// Publish a text note (NIP-01 kind:1)
     #[command(name = "publish")]
     PublishNote {
-        /// Text content of the note.
+        /// Text content of the note. Use `-` to read from stdin.
         #[arg(long)]
         content: String,
         /// 64-char hex event ID to reply to.

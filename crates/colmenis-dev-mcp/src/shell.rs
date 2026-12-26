@@ -129,6 +129,50 @@ pub struct ShellParams {
     pub timeout_ms: Option<u64>,
 }
 
+/// Flags whose value is message text a person reads.
+const MESSAGE_TEXT_FLAGS: [&str; 2] = ["--content", "--system-prompt"];
+
+const SUBSTITUTED_MESSAGE_TEXT: &str = "Refused before running: a double-quoted --content or \
+--system-prompt value contains backticks. Inside double quotes the shell runs them as a command, \
+so that text would be missing from the message. Pass the text on stdin with a quoted heredoc \
+instead:\n\ncolmenis messages send --channel <UUID> --content - <<'EOF'\nText with `code` \
+and $values, kept as written.\nEOF";
+
+/// Whether a `colmenis` command passes message text in double quotes that
+/// contain an unescaped backtick: the shell would run it as command
+/// substitution and post the text without it. `$(…)` is left alone, since
+/// `--content "$(cat FILE)"` is a deliberate way to send a file.
+fn substituted_message_text(command: &str) -> bool {
+    // A heredoc body is data: it may quote such a command without running it.
+    let command = command.split("<<").next().unwrap_or(command);
+    if !command.contains("colmenis") {
+        return false;
+    }
+    MESSAGE_TEXT_FLAGS.iter().any(|flag| {
+        command.match_indices(flag).any(|(at, _)| {
+            let after = &command[at + flag.len()..];
+            let value = after
+                .strip_prefix('=')
+                .unwrap_or_else(|| after.trim_start_matches([' ', '\t']));
+            let Some(quoted) = value.strip_prefix('"') else {
+                return false;
+            };
+            let mut chars = quoted.chars();
+            while let Some(c) = chars.next() {
+                match c {
+                    '\\' => {
+                        chars.next();
+                    }
+                    '"' => return false,
+                    '`' => return true,
+                    _ => {}
+                }
+            }
+            false
+        })
+    })
+}
+
 fn effective_timeout_ms(requested: Option<u64>) -> u64 {
     requested.unwrap_or(DEFAULT_TIMEOUT_MS).min(MAX_TIMEOUT_MS)
 }
@@ -143,6 +187,11 @@ pub async fn run(
             format!("command exceeds {MAX_COMMAND_BYTES} byte limit"),
             None,
         ));
+    }
+    if substituted_message_text(&p.command) {
+        return Ok(CallToolResult::error(vec![ContentBlock::text(
+            SUBSTITUTED_MESSAGE_TEXT,
+        )]));
     }
     let timeout_ms = effective_timeout_ms(p.timeout_ms);
     let workdir: PathBuf = p
@@ -1007,6 +1056,58 @@ mod tests {
         assert_eq!(effective_timeout_ms(Some(1_200_000)), 1_200_000);
         assert_eq!(effective_timeout_ms(Some(1_200_001)), 1_200_000);
         assert_eq!(effective_timeout_ms(Some(u64::MAX)), 1_200_000);
+    }
+
+    #[test]
+    fn backticks_in_double_quoted_message_text_are_detected() {
+        for command in [
+            "colmenis messages send --channel c --content \"see `/docs/a.md`\"",
+            "colmenis messages send --channel c --content=\"see `x`\"",
+            "colmenis messages edit --event e --content  \"a \\\" `b`\"",
+            "colmenis agents draft-create --channel c --display-name n --system-prompt \"use `rg`\"",
+            "cd x && colmenis --format compact messages send --content \"`a`\" --channel c",
+        ] {
+            assert!(substituted_message_text(command), "{command}");
+        }
+    }
+
+    #[test]
+    fn message_text_without_substitution_is_allowed() {
+        for command in [
+            "colmenis messages send --channel c --content \"plain text\"",
+            "colmenis messages send --channel c --content 'see `/docs/a.md`'",
+            "colmenis messages send --channel c --content \"escaped \\`a\\`\"",
+            "colmenis messages send --channel c --content - <<'EOF'\nsee `/docs/a.md`\nEOF",
+            "colmenis messages send --channel c --content \"$(cat RESEARCH/NOTE.md)\"",
+            "colmenis messages send --channel c --content \"a\" && echo \"`date`\"",
+            "colmenis messages send --channel c --content-file \"`x`\"",
+            "echo \"--content `date`\"",
+            "colmenis messages send --content - <<'EOF'\nnever --content \"`x`\"\nEOF",
+        ] {
+            assert!(!substituted_message_text(command), "{command}");
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn backticks_in_double_quoted_message_text_are_refused_before_running() {
+        let dir = tempdir().expect("tempdir");
+        let state = make_state(dir.path());
+        let r = run(
+            &state,
+            ShellParams {
+                command: "touch ran; colmenis messages send --content \"`touch ran2`\"".into(),
+                workdir: None,
+                timeout_ms: None,
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .expect("ok");
+        assert_eq!(r.is_error, Some(true));
+        let text = r.content[0].as_text().expect("text").text.clone();
+        assert!(text.contains("<<'EOF'"), "{text}");
+        assert!(!dir.path().join("ran").exists());
+        assert!(!dir.path().join("ran2").exists());
     }
 
     #[tokio::test(flavor = "current_thread")]

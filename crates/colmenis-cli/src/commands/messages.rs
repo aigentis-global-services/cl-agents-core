@@ -1029,7 +1029,10 @@ pub async fn dispatch(
             event,
             content,
             clear_attachments,
-        } => edit::edit_message(client, &event, &content, clear_attachments).await,
+        } => {
+            let content = read_or_stdin(&content)?;
+            edit::edit_message(client, &event, &content, clear_attachments).await
+        }
         MessagesCmd::Delete {
             event,
             action_id,
