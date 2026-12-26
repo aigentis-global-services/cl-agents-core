@@ -1778,11 +1778,11 @@ mod channel_draft_tests {
             .to_string()
             .contains("--agent"));
 
-        let people: Vec<String> = (0..20).map(|n| key(n)).collect();
-        let bots: Vec<String> = (20..=MAX_CHANNEL_KEYS as u8).map(|n| key(n)).collect();
+        let people: Vec<String> = (0..20).map(key).collect();
+        let bots: Vec<String> = (20..=MAX_CHANNEL_KEYS as u8).map(key).collect();
         let error = channel_keys(&people, &bots).unwrap_err();
         assert!(error.to_string().contains("at most 32"));
-        let bots: Vec<String> = (20..MAX_CHANNEL_KEYS as u8).map(|n| key(n)).collect();
+        let bots: Vec<String> = (20..MAX_CHANNEL_KEYS as u8).map(key).collect();
         assert!(channel_keys(&people, &bots).is_ok());
     }
 
