@@ -48,6 +48,14 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   asked from the turn and signs it); `colmenis agents draft-status` reports
   `channel_exists` and `channel_id` for channel drafts; the base prompt tells
   agents not to claim a channel exists before that.
+- Agent (ACP): platform-managed agents (COL-451): optional settings
+  `COLMENIS_ACP_ALLOWLIST_IN_DMS`, `COLMENIS_ACP_HOME_CHANNELS`,
+  `COLMENIS_ACP_REFUSAL_MESSAGE` and `COLMENIS_ACP_FIXED_REPLY` let the agent
+  runtime run an agent that serves its allowlist in DMs, handles only its home
+  channels, refuses everyone else once per conversation without a model turn,
+  and answers with a fixed text while no model may run
+  (`crates/colmenis-acp/src/platform_agent.rs`). The base prompt points
+  community owners and administrators to Nizz for agent design.
 - Agent (ACP): the planned replacement of the relay connection before its
   assertion expires is logged as such, not as a reconnect.
 - Agent runtime pieces (`sprig`, agent boundary, ACP):
