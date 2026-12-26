@@ -17,6 +17,7 @@ mod failure_notice;
 mod filter;
 mod isolated_execution;
 mod observer;
+mod platform_agent;
 mod pool;
 mod pool_lifecycle;
 mod prompt_framing;
@@ -590,6 +591,13 @@ mod inbound_author_gate {
         if is_dm {
             return match respond_to {
                 RespondTo::Nobody => false,
+                // Colmenis (COL-451): a platform agent serves its allowlist in DMs too.
+                RespondTo::Allowlist
+                    if crate::platform_agent::settings().allowlist_in_dms
+                        && allowlist.contains(author) =>
+                {
+                    true
+                }
                 _ => is_owner_or_sibling(author, owner_cache, rest_client).await,
             };
         }
@@ -780,6 +788,21 @@ mod inbound_author_gate {
                     rest_client,
                 )
                 .await;
+            // Colmenis (COL-451): a platform agent handles only its home
+            // channels and DMs, whoever writes elsewhere.
+            let platform = crate::platform_agent::settings();
+            if !platform.handles(colmenis_event.channel_id, decision.is_dm) {
+                tracing::info!(
+                    channel_id = %colmenis_event.channel_id,
+                    "inbound author gate — not a home channel, dropping event"
+                );
+                return None;
+            }
+            let addressed = crate::platform_agent::addressed_to(
+                &colmenis_event.event,
+                &self.agent_pubkey_hex,
+                decision.is_dm,
+            );
             if !decision.allowed {
                 // INFO, not debug: under owner-only fleets a dropped event is
                 // the whole story of "the agent never answered", and the
@@ -792,6 +815,43 @@ mod inbound_author_gate {
                     is_dm = decision.is_dm,
                     "inbound author gate — dropping event"
                 );
+                // Colmenis (COL-451): a person the gate refuses gets the
+                // configured refusal once per conversation, never a turn.
+                if let Some(refusal) = platform.refusal.as_deref() {
+                    let from_relay =
+                        self.relay_self.as_deref() == Some(decision.effective_author.as_str());
+                    if addressed
+                        && !from_relay
+                        && decision.effective_author != self.agent_pubkey_hex
+                        && crate::platform_agent::first_refusal(
+                            &decision.effective_author,
+                            colmenis_event.channel_id,
+                            &colmenis_event.event,
+                        )
+                    {
+                        crate::platform_agent::reply(
+                            rest_client,
+                            colmenis_event.channel_id,
+                            &colmenis_event.event,
+                            decision.is_dm,
+                            refusal,
+                        );
+                    }
+                }
+                return None;
+            }
+            // Colmenis (COL-451): while no model may run, the agent answers
+            // with the configured text instead of starting a turn.
+            if let Some(fixed_reply) = platform.fixed_reply.as_deref() {
+                if addressed && decision.effective_author != self.agent_pubkey_hex {
+                    crate::platform_agent::reply(
+                        rest_client,
+                        colmenis_event.channel_id,
+                        &colmenis_event.event,
+                        decision.is_dm,
+                        fixed_reply,
+                    );
+                }
                 return None;
             }
             Some(AuthorizedListenerEvent {
@@ -6048,6 +6108,9 @@ mod agent_draft_prompt_tests {
         ));
         assert!(prompt.contains("The person who asked reviews the draft as a form in Colmenis"));
         assert!(prompt.contains("never name or invent a requester"));
+        // COL-451: owners and admins are pointed to Nizz; members keep drafts.
+        assert!(prompt.contains("Nizz in `bienvenida` can design it with them"));
+        assert!(prompt.contains("Members cannot talk to Nizz: open the draft for them"));
         assert!(prompt.contains("--purpose"));
         assert!(prompt.contains("--join-channel <uuid>"));
         assert!(prompt.contains("Do not ask about runtime, provider, model, credentials"));

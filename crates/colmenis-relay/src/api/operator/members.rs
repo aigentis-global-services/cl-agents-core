@@ -332,7 +332,7 @@ struct ChannelUpsertRequest {
 /// on every pod, then, for an add, the `member_joined` kind:40099, the
 /// member-added kind:44100; and in both cases kind:39000/39002. Only the
 /// cache invalidation matters for access; the rest is best effort.
-async fn apply_channel_put_effects(
+pub(super) async fn apply_channel_put_effects(
     state: &Arc<AppState>,
     tenant: &TenantContext,
     channel_id: Uuid,
