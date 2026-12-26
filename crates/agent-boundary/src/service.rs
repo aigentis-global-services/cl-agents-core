@@ -453,6 +453,7 @@ mod tests {
         let submit = format!("{RUNTIME}/v3/beekeeper/submit-agent-draft");
         assert_eq!(proof(&submit), Err("denied"));
         assert!(proof(&format!("{RUNTIME}/v3/beekeeper/get-agent-draft")).is_ok());
+        assert!(proof(&format!("{RUNTIME}/v3/beekeeper/get-agent-model-catalog")).is_ok());
         assert_eq!(
             proof(&format!("{RUNTIME}/v3/beekeeper/approve-agent-draft")),
             Err("denied")

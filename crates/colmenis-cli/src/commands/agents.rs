@@ -8,6 +8,7 @@ use crate::agent_management::{
     build_create, build_update, pending_approval_output, BuiltDraftRequest, CreateAgentDraft,
     UpdateAgentDraft, AGENT_DRAFT_NOTE,
 };
+use crate::agent_models;
 use crate::client::ColmenisClient;
 use crate::error::CliError;
 use crate::validate::{read_or_stdin, validate_hex64};
@@ -114,6 +115,32 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
             let output = deliver(client, runtime_url.zip(submission), built, &not_saved).await?;
             println!("{output}");
             Ok(())
+        }
+
+        AgentsCmd::Models { purpose, locale } => {
+            let Some(runtime) = runtime_url()? else {
+                return Err(CliError::Usage(format!(
+                    "the model catalog is read from the agent runtime, and neither {} nor {} is \
+                     set. Do not recommend a model: send drafts without --model and \
+                     --reasoning-effort.",
+                    agent_drafts::RUNTIME_URL_ENV,
+                    crate::federated_identity::FEDERATED_IDENTITY_ADAPTER_ENV,
+                )));
+            };
+            let url = agent_drafts::route_url(&runtime, agent_drafts::MODEL_CATALOG_ROUTE);
+            let body = agent_models::request_body(purpose.as_deref(), locale.as_deref());
+            let delays = &agent_drafts::RETRY_DELAYS;
+            match agent_drafts::call(client, &url, &body, Call::Catalog, delays).await {
+                Answer::Ok(answer) => {
+                    println!("{}", agent_models::catalog_output(&answer));
+                    Ok(())
+                }
+                Answer::Refused(error) => Err(error),
+                Answer::Unreachable(why) => Err(CliError::Unavailable(format!(
+                    "{why}. Without the catalog, do not recommend a model: send drafts without \
+                     --model and --reasoning-effort, or try again later."
+                ))),
+            }
         }
 
         AgentsCmd::DraftStatus { draft_id } => {

@@ -52,6 +52,9 @@ pub const AGENT_CHANNEL_CREATION_REFUSAL: &str = "restricted: agent_channel_crea
 pub const MAX_CHANNEL_KEYS: usize = 32;
 /// Called by the agent: reads one of its drafts.
 pub const GET_ROUTE: &str = "get-agent-draft";
+/// Called by the agent: reads the models its community offers, the only ones a
+/// draft may name (`colmenis agents models`).
+pub const MODEL_CATALOG_ROUTE: &str = "get-agent-model-catalog";
 const ROUTE_PREFIX: &str = "/v3/beekeeper/";
 /// The runtime's agent name rule: 1-64 ASCII letters, digits, spaces, `.`, `-`, `_`.
 pub const MAX_NAME_LEN: usize = 64;
@@ -116,11 +119,12 @@ pub fn route_url(base: &Url, route: &str) -> String {
     )
 }
 
-/// The only runtime URLs an agent's processes get NIP-98 proofs for. Not
-/// [`SUBMIT_ROUTE`] nor [`SUBMIT_CHANNEL_ROUTE`]: behind a boundary the
-/// boundary signs submissions itself, with the requester of the turn (D95, D98).
+/// The only runtime URLs an agent's processes get NIP-98 proofs for: reads of
+/// its own drafts and of its community's models. Not [`SUBMIT_ROUTE`] nor
+/// [`SUBMIT_CHANNEL_ROUTE`]: behind a boundary the boundary signs submissions
+/// itself, with the requester of the turn (D95, D98).
 pub fn agent_route_urls(base: &Url) -> Vec<Url> {
-    [GET_ROUTE]
+    [GET_ROUTE, MODEL_CATALOG_ROUTE]
         .into_iter()
         .filter_map(|route| Url::parse(&route_url(base, route)).ok())
         .collect()
@@ -438,6 +442,8 @@ pub(crate) enum Call<'a> {
     Get {
         draft_id: &'a str,
     },
+    /// `get-agent-model-catalog`.
+    Catalog,
 }
 
 /// Where a submission goes.
@@ -549,6 +555,9 @@ pub(crate) fn interpret(call: Call<'_>, status: u16, bytes: &[u8]) -> Answer {
     if (200..300).contains(&status) {
         return match body {
             Some(body @ Value::Object(_)) => Answer::Ok(body),
+            _ if matches!(call, Call::Catalog) => {
+                Answer::Unreachable("the agent runtime's catalog could not be read".into())
+            }
             _ => Answer::Refused(CliError::DeliveryUnknown(
                 "the agent runtime's answer could not be read, so it is not known whether the \
                  draft was saved. Running the same command again is safe: the runtime \
@@ -609,6 +618,10 @@ pub(crate) fn interpret(call: Call<'_>, status: u16, bytes: &[u8]) -> Answer {
                 "this agent has no draft {draft_id} (not_found). Use the draft_id printed by \
                  `colmenis agents draft-create`, `draft-update` or `colmenis channels create`."
             )),
+            Call::Catalog => CliError::NotFound(format!(
+                "the agent runtime found no model catalog for this agent (not_found): \
+                 {message}. Do not recommend a model; tell the user."
+            )),
         },
         (409, Some("idempotency_key_reused")) => CliError::Conflict(format!(
             "the runtime already holds a different draft under this request id \
@@ -636,6 +649,14 @@ pub(crate) fn interpret(call: Call<'_>, status: u16, bytes: &[u8]) -> Answer {
              the person who asked is not one (requester_not_member). {nothing} Do not retry: \
              tell the person to ask a community admin."
         )),
+        (422, Some(code @ ("model_not_offered" | "effort_unsupported"))) => {
+            CliError::Usage(format!(
+                "this community does not offer that model with that reasoning effort ({code}). \
+                 {nothing} Run `colmenis agents models` and send the draft again with a model \
+                 `id` and one of its `supported_reasoning_efforts` copied from that list, or \
+                 without --model and --reasoning-effort."
+            ))
+        }
         (422, Some("channel_mismatch")) => CliError::Usage(format!(
             "the agent runtime could not confirm that you and the person who asked are members \
              of this channel (channel_mismatch). {nothing} Do not retry; tell the person."
@@ -1129,7 +1150,10 @@ mod tests {
         let urls: Vec<String> = agent_route_urls(&base).iter().map(Url::to_string).collect();
         assert_eq!(
             urls,
-            ["https://builderlab.example/api/goose/v3/beekeeper/get-agent-draft"]
+            [
+                "https://builderlab.example/api/goose/v3/beekeeper/get-agent-draft",
+                "https://builderlab.example/api/goose/v3/beekeeper/get-agent-model-catalog",
+            ]
         );
         for bad in [
             "builderlab.example",
@@ -1323,6 +1347,30 @@ mod tests {
 
         let error = refused(submit, 400, "invalid_request");
         assert!(matches!(error, CliError::Usage(_)));
+
+        // A model the community does not offer points to its catalog.
+        for code in ["model_not_offered", "effort_unsupported"] {
+            let error = refused(submit, 422, code);
+            assert!(matches!(error, CliError::Usage(_)), "{code}");
+            let text = error.to_string();
+            assert!(text.contains(code), "{code}");
+            assert!(text.contains("colmenis agents models"), "{code}");
+            assert!(
+                text.contains("without --model and --reasoning-effort"),
+                "{code}"
+            );
+        }
+
+        let error = refused(Call::Catalog, 403, "authorization_denied");
+        assert!(matches!(error, CliError::Auth(_)));
+        assert!(matches!(
+            interpret(Call::Catalog, 200, b"not json"),
+            Answer::Unreachable(_)
+        ));
+        assert!(matches!(
+            interpret(Call::Catalog, 503, &envelope("temporarily_unavailable")),
+            Answer::Unreachable(_)
+        ));
 
         for (status, body) in [
             (503, envelope("temporarily_unavailable")),

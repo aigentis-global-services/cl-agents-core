@@ -1970,8 +1970,9 @@ the agent runtime (`POST <base>/v3/beekeeper/submit-agent-draft`, and
 NIP-98 proof; the observer frame to the owner's open app is only a notice. The
 base is `COLMENIS_RUNTIME_URL`, else the identity adapter's base, where the
 Beekeeper routes are served. Besides proofs for its relay, the harness signs
-NIP-98 proofs for `get-agent-draft` with `POST`, and for no other route of
-that host. Without a base, a draft goes only to the open app, as before.
+NIP-98 proofs for `get-agent-draft` and `get-agent-model-catalog` (`colmenis
+agents models`, the models a draft may name) with `POST`, and for no other route
+of that host. Without a base, a draft goes only to the open app, as before.
 
 Submissions do not get a proof (guided agent creation, D95): behind the
 boundary the CLI posts the `submit-agent-draft` body to the harness

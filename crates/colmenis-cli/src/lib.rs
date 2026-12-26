@@ -1,6 +1,7 @@
 pub mod agent_drafts;
 pub mod agent_grant;
 pub mod agent_management;
+pub mod agent_models;
 mod cached_assertion;
 mod client;
 mod commands;
@@ -578,6 +579,14 @@ Agent names: 1 to 64 characters, only letters A-Z, digits, spaces, '.', '-' and 
 The agent runtime is COLMENIS_RUNTIME_URL, else COLMENIS_FEDERATED_IDENTITY_ADAPTER (its API base, \
 e.g. https://builderlab.example/api/goose). Without either, the draft goes only to an open app.";
 
+/// Help for `agents models`.
+const MODELS_AFTER_HELP: &str = "Lists the models this agent's community offers, read from the \
+agent runtime, with each model's `supported_reasoning_efforts` and the catalog's recommendation \
+for --purpose. Run it before recommending a model: `draft-create` and `draft-update` take \
+--model and --reasoning-effort only as an `id` and one of its efforts from this list, and the \
+runtime refuses any other (model_not_offered, effort_unsupported). Follow the output's \
+`message`.";
+
 /// Help for `agents draft-status`.
 const DRAFT_STATUS_AFTER_HELP: &str = "Reads a draft saved by `draft-create` or `draft-update` \
 from the agent runtime. `\"status\"` is pending, approved, rejected or expired. Say an agent \
@@ -604,7 +613,7 @@ pub enum AgentsCmd {
         /// Another channel UUID the new agent should join (repeatable, up to 9)
         #[arg(long = "join-channel")]
         join_channel: Vec<String>,
-        /// Recommended model id from the community's catalog; needs --reasoning-effort
+        /// Recommended model `id` from `colmenis agents models`; needs --reasoning-effort
         #[arg(long)]
         model: Option<String>,
         /// Reasoning effort of --model; give both or neither
@@ -636,6 +645,16 @@ pub enum AgentsCmd {
         reasoning_effort: Option<String>,
         #[arg(long, value_enum)]
         respond_to: Option<RespondToArg>,
+    },
+    /// List the models this agent's community offers, for draft recommendations
+    #[command(after_help = MODELS_AFTER_HELP)]
+    Models {
+        /// What the agent is for: the catalog recommends a model for it
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(agent_models::PURPOSES))]
+        purpose: Option<String>,
+        /// Language of the descriptions and the recommendation's explanation
+        #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(agent_models::LOCALES))]
+        locale: Option<String>,
     },
     /// Whether a saved agent draft was approved, and whether its agent exists now
     #[command(after_help = DRAFT_STATUS_AFTER_HELP)]
@@ -3202,6 +3221,7 @@ mod tests {
                 "draft-create",
                 "draft-status",
                 "draft-update",
+                "models",
                 "unarchive"
             ]
         );
@@ -3449,6 +3469,31 @@ mod tests {
         }
         let help = long_help("agents", "draft-status");
         assert!(help.contains("\"agent_exists\": true"));
+        // A recommended model comes from the community's catalog.
+        let help = long_help("agents", "models");
+        assert!(help.contains("supported_reasoning_efforts"));
+        assert!(help.contains("model_not_offered"));
+        assert!(long_help("agents", "draft-create").contains("colmenis agents models"));
+    }
+
+    /// `agents models` takes a known purpose and locale only.
+    #[test]
+    fn agent_models_parse() {
+        assert!(Cli::try_parse_from(["colmenis", "agents", "models"]).is_ok());
+        assert!(Cli::try_parse_from([
+            "colmenis",
+            "agents",
+            "models",
+            "--purpose",
+            "analysis",
+            "--locale",
+            "es",
+        ])
+        .is_ok());
+        assert!(
+            Cli::try_parse_from(["colmenis", "agents", "models", "--purpose", "poetry"]).is_err()
+        );
+        assert!(Cli::try_parse_from(["colmenis", "agents", "models", "--locale", "fr"]).is_err());
     }
 
     /// `draft-status` takes the draft id; `draft-update` takes a reasoning effort.
