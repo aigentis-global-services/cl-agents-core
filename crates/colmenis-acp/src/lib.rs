@@ -6044,6 +6044,9 @@ mod agent_draft_prompt_tests {
         assert!(prompt.contains("Do not ask about runtime, provider, model, credentials"));
         assert!(prompt.contains("`\"status\": \"pending_owner_approval\"`: nothing was created"));
         assert!(prompt.contains("send one draft per agent"));
+        assert!(prompt.contains("any time within 7 days"));
+        assert!(prompt.contains("run `colmenis agents draft-status <draft_id>`"));
+        assert!(prompt.contains("only when that reports `\"agent_exists\": true`"));
     }
 
     #[test]

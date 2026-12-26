@@ -59,9 +59,20 @@ mod enabled {
         required("COLMENIS_ACP_LAUNCH_PREFIX")?;
         let address = required(agent_boundary::SERVICE_ADDRESS_ENV)?;
         let relay = config.relay_url.clone();
+        // Colmenis: where the agent saves drafts for its owner. The worker has
+        // no identity adapter setting, so it learns the runtime from here.
+        let runtime_url = match colmenis_cli::agent_drafts::runtime_url_from_env() {
+            Some(Ok(url)) => Some(url),
+            Some(Err(error)) => {
+                tracing::warn!("agent drafts stay unsaved: {error}");
+                None
+            }
+            None => None,
+        };
         let identity = Identity {
             keys: config.keys.clone(),
             relay_url: relay.clone(),
+            runtime_url: runtime_url.clone(),
             auth_tag: std::env::var("COLMENIS_AUTH_TAG").ok(),
             assertion: Box::new(move || match crate::agent_identity::for_relay(&relay) {
                 None => Ok(String::new()),
@@ -85,6 +96,12 @@ mod enabled {
             // colmenis-agent starts its MCP server without the worker's variables.
             (agent_boundary::SERVICE_ADDRESS_ENV.into(), address),
         ]);
+        if let Some(url) = runtime_url {
+            config.persona_env_vars.push((
+                colmenis_cli::agent_drafts::RUNTIME_URL_ENV.into(),
+                url.to_string(),
+            ));
+        }
         Ok(Some(guard))
     }
 

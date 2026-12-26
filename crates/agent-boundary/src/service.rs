@@ -57,6 +57,9 @@ pub struct Identity {
     pub keys: Keys,
     /// The one relay it acts on.
     pub relay_url: String,
+    /// Colmenis: the agent runtime's API base, whose draft routes the agent
+    /// calls with its own NIP-98 proofs; `None` signs proofs for the relay only.
+    pub runtime_url: Option<url::Url>,
     /// The owner's attestation (NIP-OA), as JSON.
     pub auth_tag: Option<String>,
     /// See [`Assertion`].
@@ -67,6 +70,8 @@ struct Provider {
     identity: Identity,
     /// The relay in bound form.
     relay: String,
+    /// The runtime URLs NIP-98 proofs may name besides the relay.
+    drafts: Vec<url::Url>,
     token: String,
     calls: Calls,
 }
@@ -141,6 +146,11 @@ pub fn start(
     );
     let provider = Arc::new(Provider {
         relay: provider_relay_url(&identity.relay_url).map_err(std::io::Error::other)?,
+        drafts: identity
+            .runtime_url
+            .as_ref()
+            .map(colmenis_cli::agent_drafts::agent_route_urls)
+            .unwrap_or_default(),
         identity,
         token: token.clone(),
         calls: Calls::default(),
@@ -304,7 +314,8 @@ impl Provider {
             event.content,
         );
         let kind = event.kind.as_u16();
-        if let Some(why) = policy::refusal(&event, &self.relay, Timestamp::now().as_secs()) {
+        let now = Timestamp::now().as_secs();
+        if let Some(why) = policy::refusal(&event, &self.relay, &self.drafts, now) {
             tracing::warn!(kind, "audit: refused to sign an event: {why}");
             return Err(("denied", format!("kind {kind}: {why}")));
         }
@@ -335,17 +346,21 @@ mod tests {
     use super::*;
 
     const RELAY: &str = "wss://acme.relay.example";
+    const RUNTIME: &str = "https://builderlab.example/api/goose";
 
     fn provider(assertion: Result<String, &'static str>) -> Provider {
+        let runtime = colmenis_cli::agent_drafts::parse_runtime_url(RUNTIME).unwrap();
         let identity = Identity {
             keys: Keys::generate(),
             relay_url: RELAY.into(),
+            runtime_url: Some(runtime.clone()),
             auth_tag: None,
             assertion: Box::new(move || assertion.clone()),
         };
         Provider {
             identity,
             relay: provider_relay_url(RELAY).unwrap(),
+            drafts: colmenis_cli::agent_drafts::agent_route_urls(&runtime),
             token: "t".into(),
             calls: Calls::default(),
         }
@@ -407,6 +422,31 @@ mod tests {
         assert_eq!(
             call(&provider, "get_private_key", &[]),
             Err("unknown_method")
+        );
+    }
+
+    #[test]
+    fn draft_proofs_are_signed_for_the_runtime_and_nothing_else_there() {
+        let provider = provider(Ok(String::new()));
+        let proof = |url: &str| {
+            let event = json!({
+                "kind": 27235,
+                "created_at": Timestamp::now().as_secs(),
+                "tags": [["u", url], ["method", "POST"]],
+                "content": "",
+            });
+            call(&provider, "sign_event", &[&event.to_string()])
+        };
+        let submit = format!("{RUNTIME}/v3/beekeeper/submit-agent-draft");
+        assert!(proof(&submit).is_ok());
+        assert!(proof(&format!("{RUNTIME}/v3/beekeeper/get-agent-draft")).is_ok());
+        assert_eq!(
+            proof(&format!("{RUNTIME}/v3/beekeeper/approve-agent-draft")),
+            Err("denied")
+        );
+        assert_eq!(
+            proof(&format!("{RUNTIME}/v1/nip-fi/agent-assertion")),
+            Err("denied")
         );
     }
 

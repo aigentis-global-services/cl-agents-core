@@ -1,3 +1,4 @@
+pub mod agent_drafts;
 pub mod agent_grant;
 pub mod agent_management;
 mod cached_assertion;
@@ -566,12 +567,24 @@ impl RespondToArg {
 /// Shared help for owner-reviewed agent drafts.
 const DRAFT_AFTER_HELP: &str = "This sends a DRAFT, not an agent. Output \
 `\"status\": \"pending_owner_approval\"` means nothing was created or changed: the owner \
-must review and approve the draft in Colmenis, and it reaches them only while Colmenis is open. \
-Report it as waiting for the owner's approval, and send one draft per agent.";
+must review and approve the draft in Colmenis. With `\"saved\": true` the agent runtime keeps \
+the draft for 7 days and the owner can approve it any time, also while offline; check it with \
+`colmenis agents draft-status <draft_id>` and say the agent exists only when that reports \
+`\"agent_exists\": true`. With `\"saved\": false` the draft reaches the owner only while \
+Colmenis is open. Report it as waiting for the owner's approval, and send one draft per agent.\n\n\
+Agent names: 1 to 64 characters, only letters A-Z, digits, spaces, '.', '-' and '_'.\n\n\
+The agent runtime is COLMENIS_RUNTIME_URL, else COLMENIS_FEDERATED_IDENTITY_ADAPTER (its API base, \
+e.g. https://builderlab.example/api/goose). Without either, the draft goes only to an open app.";
+
+/// Help for `agents draft-status`.
+const DRAFT_STATUS_AFTER_HELP: &str = "Reads a draft saved by `draft-create` or `draft-update` \
+from the agent runtime. `\"status\"` is pending, approved, rejected or expired. Say an agent \
+was created only when the output has `\"created\": true` (changed: `\"updated\": true`); \
+both need `\"agent_exists\": true`. Follow the output's `message`.";
 
 #[derive(Subcommand)]
 pub enum AgentsCmd {
-    /// Open a prefilled create-agent form in the owner's Colmenis Desktop
+    /// Draft a new agent for the owner to approve in Colmenis
     #[command(after_help = DRAFT_AFTER_HELP)]
     DraftCreate {
         /// Current channel UUID; the new agent is added here after save
@@ -584,7 +597,7 @@ pub enum AgentsCmd {
         #[arg(long)]
         system_prompt: String,
     },
-    /// Open a prefilled edit-agent form in the owner's Colmenis Desktop
+    /// Draft changes to an owner's agent for approval in Colmenis
     #[command(after_help = DRAFT_AFTER_HELP)]
     DraftUpdate {
         /// Current channel UUID
@@ -604,8 +617,17 @@ pub enum AgentsCmd {
         provider: Option<String>,
         #[arg(long)]
         model: Option<String>,
+        /// Reasoning effort of --model; a saved draft needs both or neither
+        #[arg(long)]
+        reasoning_effort: Option<String>,
         #[arg(long, value_enum)]
         respond_to: Option<RespondToArg>,
+    },
+    /// Whether a saved agent draft was approved, and whether its agent exists now
+    #[command(after_help = DRAFT_STATUS_AFTER_HELP)]
+    DraftStatus {
+        /// The `draft_id` printed by `draft-create` or `draft-update`
+        draft_id: String,
     },
     /// Submit a NIP-IA archive request for an identity (kind 9035)
     #[command(
@@ -3391,7 +3413,36 @@ mod tests {
             let help = long_help("agents", sub);
             assert!(help.contains("pending_owner_approval"), "{sub}");
             assert!(help.contains("nothing was created or changed"), "{sub}");
+            assert!(
+                help.contains("colmenis agents draft-status <draft_id>"),
+                "{sub}"
+            );
+            assert!(help.contains("1 to 64 characters"), "{sub}");
+            assert!(help.contains("COLMENIS_RUNTIME_URL"), "{sub}");
         }
+        let help = long_help("agents", "draft-status");
+        assert!(help.contains("\"agent_exists\": true"));
+    }
+
+    /// `draft-status` takes the draft id; `draft-update` takes a reasoning effort.
+    #[test]
+    fn agent_draft_status_and_effort_parse() {
+        assert!(Cli::try_parse_from(["colmenis", "agents", "draft-status", "d-1"]).is_ok());
+        assert!(Cli::try_parse_from(["colmenis", "agents", "draft-status"]).is_err());
+        assert!(Cli::try_parse_from([
+            "colmenis",
+            "agents",
+            "draft-update",
+            "--channel",
+            "c",
+            "--agent-name",
+            "Scout",
+            "--model",
+            "m",
+            "--reasoning-effort",
+            "medium",
+        ])
+        .is_ok());
     }
 
     /// Every arg whose env var name contains KEY/SECRET/TOKEN/PASSWORD/CRED/AUTH

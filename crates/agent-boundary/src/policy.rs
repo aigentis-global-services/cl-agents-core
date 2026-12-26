@@ -1,6 +1,12 @@
 //! What the service signs. The rules for login proofs are those of
 //! `docs/local-credential-provider.md`; nobody is there to approve sensitive
 //! kinds, so they are signed and logged like the rest.
+//!
+//! Colmenis: one exception to "the relay only". A NIP-98 proof may also name
+//! one of the agent runtime's draft routes the agent calls itself
+//! ([`colmenis_cli::agent_drafts::agent_route_urls`]): exactly those URLs, with
+//! `POST`, so no other route of that host (the identity server's grant
+//! exchange, for one) can be signed.
 
 use colmenis_cli::desktop_provider::provider_relay_url;
 use nostr::UnsignedEvent;
@@ -35,8 +41,19 @@ fn http_origin(relay: &str) -> Option<url::Origin> {
     Some(url.origin())
 }
 
-/// Whether kind 22242, 27235 and 24242 proofs are for `relay` and nowhere else.
-fn bound(event: &UnsignedEvent, relay: &str) -> Option<bool> {
+/// Whether `url` is exactly one of `drafts`: same scheme, host and port, same
+/// path, no query, fragment or user.
+fn draft_route(url: &Url, drafts: &[Url]) -> bool {
+    url.query().is_none()
+        && url.fragment().is_none()
+        && drafts
+            .iter()
+            .any(|route| route.origin() == url.origin() && route.path() == url.path())
+}
+
+/// Whether kind 22242, 27235 and 24242 proofs are for `relay`, or a NIP-98
+/// proof for one of the runtime's `drafts` routes, and nowhere else.
+fn bound(event: &UnsignedEvent, relay: &str, drafts: &[Url]) -> Option<bool> {
     let text = |name| only(event, name);
     Some(match event.kind.as_u16() {
         22242 => {
@@ -53,7 +70,8 @@ fn bound(event: &UnsignedEvent, relay: &str) -> Option<bool> {
                     .is_some_and(|url| {
                         url.username().is_empty()
                             && url.password().is_none()
-                            && Some(url.origin()) == http_origin(relay)
+                            && (Some(url.origin()) == http_origin(relay)
+                                || (text("method") == Some("POST") && draft_route(&url, drafts)))
                     })
         }
         24242 => {
@@ -69,14 +87,21 @@ fn bound(event: &UnsignedEvent, relay: &str) -> Option<bool> {
 }
 
 /// Why `event` is not signed, if it is not. `relay` is in bound form
-/// ([`provider_relay_url`]).
-pub(crate) fn refusal(event: &UnsignedEvent, relay: &str, now: u64) -> Option<&'static str> {
+/// ([`provider_relay_url`]); `drafts` are the runtime routes the agent may call.
+pub(crate) fn refusal(
+    event: &UnsignedEvent,
+    relay: &str,
+    drafts: &[Url],
+    now: u64,
+) -> Option<&'static str> {
     let at = event.created_at.as_secs();
     if event.kind.as_u16() == IDENTITY_BINDING {
         return Some("an agent does not bind its key to an account");
     }
-    match bound(event, relay) {
-        Some(false) => Some("login proofs are signed only for this agent's relay"),
+    match bound(event, relay, drafts) {
+        Some(false) => {
+            Some("login proofs are signed only for this agent's relay and its runtime's drafts")
+        }
         Some(true) if at.abs_diff(now) > FRESH_SECS => Some("the login proof is not dated now"),
         None if at > now + AHEAD_SECS => Some("the event is dated too far ahead"),
         _ => None,
@@ -90,16 +115,98 @@ mod tests {
 
     const NOW: u64 = 1_800_000_000;
     const RELAY: &str = "wss://acme.relay.example/";
+    const RUNTIME: &str = "https://builderlab.example/api/goose";
+    const SUBMIT: &str = "https://builderlab.example/api/goose/v3/beekeeper/submit-agent-draft";
+    const GET: &str = "https://builderlab.example/api/goose/v3/beekeeper/get-agent-draft";
 
-    fn refused(kind: u16, at: u64, tags: &[&[&str]]) -> bool {
-        let event = EventBuilder::new(Kind::from(kind), "")
+    fn event(kind: u16, at: u64, tags: &[&[&str]]) -> UnsignedEvent {
+        EventBuilder::new(Kind::from(kind), "")
             .tags(
                 tags.iter()
                     .map(|tag| Tag::parse(tag.iter().copied()).unwrap()),
             )
             .custom_created_at(Timestamp::from(at))
-            .build(Keys::generate().public_key());
-        refusal(&event, RELAY, NOW).is_some()
+            .build(Keys::generate().public_key())
+    }
+
+    fn drafts() -> Vec<Url> {
+        let base = colmenis_cli::agent_drafts::parse_runtime_url(RUNTIME).unwrap();
+        colmenis_cli::agent_drafts::agent_route_urls(&base)
+    }
+
+    fn refused(kind: u16, at: u64, tags: &[&[&str]]) -> bool {
+        refusal(&event(kind, at, tags), RELAY, &drafts(), NOW).is_some()
+    }
+
+    #[test]
+    fn draft_proofs_are_for_the_runtimes_draft_routes_only() {
+        assert_eq!(drafts().len(), 2);
+        for url in [SUBMIT, GET] {
+            let tags: &[&[&str]] = &[&["u", url], &["method", "POST"], &["payload", "ab"]];
+            assert!(!refused(27235, NOW, tags), "{url}");
+            assert!(refused(27235, NOW - 61, tags), "stale {url}");
+            // Without a runtime, only the relay.
+            let alone = refusal(&event(27235, NOW, tags), RELAY, &[], NOW);
+            assert!(alone.is_some(), "{url}");
+        }
+        let (slash, query, fragment) = (
+            format!("{SUBMIT}/"),
+            format!("{SUBMIT}?x=1"),
+            format!("{SUBMIT}#x"),
+        );
+        let bad: [&[&[&str]]; 11] = [
+            &[&["u", SUBMIT], &["method", "GET"]],
+            &[&["u", SUBMIT]],
+            &[&["u", slash.as_str()], &["method", "POST"]],
+            &[&["u", query.as_str()], &["method", "POST"]],
+            &[&["u", fragment.as_str()], &["method", "POST"]],
+            &[
+                &[
+                    "u",
+                    "http://builderlab.example/api/goose/v3/beekeeper/submit-agent-draft",
+                ],
+                &["method", "POST"],
+            ],
+            &[
+                &[
+                    "u",
+                    "https://builderlab.example:8443/api/goose/v3/beekeeper/submit-agent-draft",
+                ],
+                &["method", "POST"],
+            ],
+            &[
+                &[
+                    "u",
+                    "https://a@builderlab.example/api/goose/v3/beekeeper/submit-agent-draft",
+                ],
+                &["method", "POST"],
+            ],
+            &[
+                &[
+                    "u",
+                    "https://evil.example/api/goose/v3/beekeeper/submit-agent-draft",
+                ],
+                &["method", "POST"],
+            ],
+            // Owner routes and the identity server's grant exchange on the same host.
+            &[
+                &[
+                    "u",
+                    "https://builderlab.example/api/goose/v3/beekeeper/approve-agent-draft",
+                ],
+                &["method", "POST"],
+            ],
+            &[
+                &[
+                    "u",
+                    "https://builderlab.example/api/goose/v1/nip-fi/agent-assertion",
+                ],
+                &["method", "POST"],
+            ],
+        ];
+        for tags in bad {
+            assert!(refused(27235, NOW, tags), "{tags:?}");
+        }
     }
 
     #[test]

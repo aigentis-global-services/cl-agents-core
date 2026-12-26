@@ -3,9 +3,10 @@ use colmenis_sdk::builders::{build_archive_identity_request, build_unarchive_ide
 use nostr::PublicKey;
 use serde_json::json;
 
+use crate::agent_drafts::{self, Answer, Call, Submission, UpdateChanges};
 use crate::agent_management::{
-    build_create, build_update, pending_approval_output, CreateAgentDraft, UpdateAgentDraft,
-    AGENT_DRAFT_NOTE,
+    build_create, build_update, pending_approval_output, BuiltDraftRequest, CreateAgentDraft,
+    UpdateAgentDraft, AGENT_DRAFT_NOTE,
 };
 use crate::client::ColmenisClient;
 use crate::error::CliError;
@@ -20,23 +21,29 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
             system_prompt,
         } => {
             let owner = require_owner(client)?;
+            let system_prompt = read_or_stdin(&system_prompt)?;
+            let runtime = runtime_url()?;
+            let submission = match runtime {
+                Some(_) => Some(Submission::create(
+                    &client.public_key().to_hex(),
+                    &channel,
+                    &display_name,
+                    &system_prompt,
+                )?),
+                None => None,
+            };
             let built = build_create(
                 client.credentials(),
                 &owner,
                 CreateAgentDraft {
                     channel_id: channel,
                     display_name,
-                    system_prompt: read_or_stdin(&system_prompt)?,
+                    system_prompt,
                 },
+                request_id(submission.as_ref()),
             )
             .await?;
-            let response = client.publish_ephemeral_event(built.event).await?;
-            let output = pending_approval_output(
-                &response,
-                &built.request_id,
-                built.action,
-                AGENT_DRAFT_NOTE,
-            )?;
+            let output = deliver(client, runtime.zip(submission), built, &[]).await?;
             println!("{output}");
             Ok(())
         }
@@ -49,9 +56,35 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
             runtime,
             provider,
             model,
+            reasoning_effort,
             respond_to,
         } => {
             let owner = require_owner(client)?;
+            let system_prompt = system_prompt.map(|v| read_or_stdin(&v)).transpose()?;
+            let runtime_url = runtime_url()?;
+            let submission = match runtime_url {
+                Some(_) => Submission::update(
+                    &client.public_key().to_hex(),
+                    &channel,
+                    &agent_name,
+                    UpdateChanges {
+                        name: display_name.as_deref(),
+                        instructions: system_prompt.as_deref(),
+                        model: model.as_deref(),
+                        reasoning_effort: reasoning_effort.as_deref(),
+                    },
+                )?,
+                None => None,
+            };
+            // What the frame can carry and a saved draft cannot.
+            let not_saved: Vec<&str> = [
+                ("runtime", runtime.is_some()),
+                ("provider", provider.is_some()),
+                ("respond-to", respond_to.is_some()),
+            ]
+            .into_iter()
+            .filter_map(|(name, given)| given.then_some(name))
+            .collect();
             let built = build_update(
                 client.credentials(),
                 &owner,
@@ -59,23 +92,50 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
                     channel_id: channel,
                     agent_name,
                     display_name,
-                    system_prompt: system_prompt.map(|v| read_or_stdin(&v)).transpose()?,
+                    system_prompt,
                     runtime,
                     provider,
                     model,
                     respond_to: respond_to.map(RespondToArg::to_wire),
                 },
+                request_id(submission.as_ref()),
             )
             .await?;
-            let response = client.publish_ephemeral_event(built.event).await?;
-            let output = pending_approval_output(
-                &response,
-                &built.request_id,
-                built.action,
-                AGENT_DRAFT_NOTE,
-            )?;
+            let output = deliver(client, runtime_url.zip(submission), built, &not_saved).await?;
             println!("{output}");
             Ok(())
+        }
+
+        AgentsCmd::DraftStatus { draft_id } => {
+            let draft_id = draft_id.trim();
+            uuid::Uuid::parse_str(draft_id).map_err(|_| {
+                CliError::Usage(format!(
+                    "invalid draft id: {draft_id}. Use the draft_id printed by `colmenis agents \
+                     draft-create` or `draft-update`."
+                ))
+            })?;
+            let Some(runtime) = runtime_url()? else {
+                return Err(CliError::Usage(format!(
+                    "draft-status needs the agent runtime, and neither {} nor {} is set. Do not \
+                     say the agent exists; tell the user to check the draft in Colmenis.",
+                    agent_drafts::RUNTIME_URL_ENV,
+                    crate::federated_identity::FEDERATED_IDENTITY_ADAPTER_ENV,
+                )));
+            };
+            let url = agent_drafts::route_url(&runtime, agent_drafts::GET_ROUTE);
+            let body = json!({ "draft_id": draft_id }).to_string().into_bytes();
+            let kind = Call::Get { draft_id };
+            match agent_drafts::call(client, &url, &body, kind, &agent_drafts::RETRY_DELAYS).await {
+                Answer::Ok(answer) => {
+                    println!("{}", agent_drafts::status_output(&answer));
+                    Ok(())
+                }
+                Answer::Refused(error) => Err(error),
+                Answer::Unreachable(why) => Err(CliError::Unavailable(format!(
+                    "{why}. The draft's state is unknown: do not say the agent exists; try \
+                     again later."
+                ))),
+            }
         }
 
         AgentsCmd::Archive {
@@ -157,6 +217,73 @@ pub async fn dispatch(command: AgentsCmd, client: &ColmenisClient) -> Result<(),
         }
 
         AgentsCmd::Archived => cmd_archived(client).await,
+    }
+}
+
+/// The agent runtime this process is configured with, if any.
+fn runtime_url() -> Result<Option<url::Url>, CliError> {
+    agent_drafts::runtime_url_from_env()
+        .transpose()
+        .map_err(CliError::Usage)
+}
+
+/// The frame's `requestId`: the saved draft's, else a new one.
+fn request_id(submission: Option<&Submission>) -> String {
+    submission.map_or_else(
+        || uuid::Uuid::new_v4().to_string(),
+        |submission| submission.request_id.clone(),
+    )
+}
+
+/// Save the draft in the agent runtime when there is one, then offer the frame
+/// to the owner's open app; without a runtime, or when it cannot be reached,
+/// only the frame goes, and the output says the draft is not saved.
+async fn deliver(
+    client: &ColmenisClient,
+    runtime: Option<(url::Url, Submission)>,
+    built: BuiltDraftRequest,
+    not_saved: &[&str],
+) -> Result<serde_json::Value, CliError> {
+    let only_frame = |response: String,
+                      warning: Option<String>|
+     -> Result<serde_json::Value, CliError> {
+        let mut output =
+            pending_approval_output(&response, &built.request_id, built.action, AGENT_DRAFT_NOTE)?;
+        if let Some(warning) = warning {
+            output["warning"] = json!(warning);
+        }
+        Ok(output)
+    };
+    let Some((runtime, submission)) = runtime else {
+        let response = client.publish_ephemeral_event(built.event.clone()).await?;
+        return only_frame(response, None);
+    };
+    let url = agent_drafts::route_url(&runtime, agent_drafts::SUBMIT_ROUTE);
+    let kind = Call::Submit {
+        target: submission.target_agent_name.as_deref(),
+    };
+    let body = submission.body();
+    match agent_drafts::call(client, &url, &body, kind, &agent_drafts::RETRY_DELAYS).await {
+        Answer::Ok(answer) => {
+            // Best effort: the saved draft does not depend on it.
+            let notified = client
+                .publish_ephemeral_event(built.event.clone())
+                .await
+                .is_ok();
+            Ok(agent_drafts::saved_output(&answer, notified, not_saved))
+        }
+        Answer::Refused(error) => Err(error),
+        Answer::Unreachable(why) => {
+            let response = client.publish_ephemeral_event(built.event.clone()).await?;
+            only_frame(
+                response,
+                Some(format!(
+                    "The agent runtime did not confirm it saved this draft ({why}), so it \
+                     went only to the owner's open Colmenis app and is not kept. Tell the user \
+                     that too."
+                )),
+            )
+        }
     }
 }
 
