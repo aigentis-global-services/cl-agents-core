@@ -136,7 +136,7 @@ impl Turns {
     }
 
     /// The channel of the turn of the process that holds `token`.
-    fn channel(&self, token: &str) -> Option<Uuid> {
+    pub(crate) fn channel(&self, token: &str) -> Option<Uuid> {
         if token.is_empty() {
             return None;
         }
@@ -302,12 +302,14 @@ async fn search(
         Store::Channel(channel) => Some(channel.to_string()),
         Store::Bedrock(_) => None,
     };
+    // Spend goes to the channel of the turn, whichever base it searches.
+    let turn_channel = knowledge.turn_channel(&headers);
     let query = query.trim();
     if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
         let why = format!("the question must have 1 to {MAX_QUERY_CHARS} characters");
         return (StatusCode::BAD_REQUEST, why).into_response();
     }
-    match ask(&knowledge.gateway, &store, query).await {
+    match ask(&knowledge.gateway, &store, query, turn_channel).await {
         Ok(passages) => {
             let count = passages.len();
             tracing::info!(%name, ?channel, passages = count, "audit: searched a knowledge base for the agent");
@@ -354,7 +356,12 @@ fn channel_source(filename: &Value, attributes: &Value) -> String {
 }
 
 /// The error text is ours: the gateway's may hold the key or AWS details.
-async fn ask(gateway: &Gateway, store: &Store, query: &str) -> Result<Vec<Passage>, String> {
+async fn ask(
+    gateway: &Gateway,
+    store: &Store,
+    query: &str,
+    turn_channel: Option<Uuid>,
+) -> Result<Vec<Passage>, String> {
     #[derive(Deserialize)]
     struct Answer {
         data: Vec<Found>,
@@ -373,7 +380,7 @@ async fn ask(gateway: &Gateway, store: &Store, query: &str) -> Result<Vec<Passag
         text: String,
     }
     let request = gateway
-        .post(&store.path())
+        .tagged(&store.path(), turn_channel)
         .timeout(TIMEOUT)
         .json(&store.request(query));
     let silent = |_| "the model gateway did not answer".to_owned();
@@ -423,6 +430,8 @@ mod tests {
 
     type Seen = Arc<Mutex<Vec<(String, HeaderMap, Value)>>>;
 
+    const COMMUNITY: Uuid = Uuid::from_u128(0x5);
+
     async fn serve(app: Router) -> String {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -449,6 +458,7 @@ mod tests {
         let model = Model {
             url: serve(gateway).await,
             key: "sk-key".into(),
+            community: Some(COMMUNITY),
         };
         let bases = Bases::parse(r#"[{"name":"hr","id":"ABCDEFGHIJ"}]"#).unwrap();
         let gateway = Arc::new(Gateway::new(model).unwrap());
@@ -513,10 +523,21 @@ mod tests {
                 .0,
             200
         );
-        let paths: Vec<(String, Value)> = seen
-            .lock()
-            .unwrap()
-            .drain(..)
+        let calls: Vec<(String, HeaderMap, Value)> = seen.lock().unwrap().drain(..).collect();
+        // Colmenis: the spend goes to the community and the channel of the turn.
+        let tags: Vec<&str> = calls
+            .iter()
+            .map(|(_, headers, _)| headers["x-litellm-tags"].to_str().unwrap())
+            .collect();
+        assert_eq!(
+            tags,
+            [
+                format!("colmenis-community:{COMMUNITY},colmenis-channel:{a}"),
+                format!("colmenis-community:{COMMUNITY},colmenis-channel:{b}"),
+            ]
+        );
+        let paths: Vec<(String, Value)> = calls
+            .into_iter()
             .map(|(path, _, body)| (path, body))
             .collect();
         assert_eq!(
@@ -649,6 +670,11 @@ mod tests {
         let (path, headers, sent) = seen.lock().unwrap().remove(0);
         assert_eq!(path, "/v1/vector_stores/ABCDEFGHIJ/search");
         assert_eq!(headers["authorization"], "Bearer sk-key");
+        // Outside a channel's turn only the community is tagged.
+        assert_eq!(
+            headers["x-litellm-tags"],
+            format!("colmenis-community:{COMMUNITY}").as_str()
+        );
         assert_eq!(
             sent,
             json!({"query": "días?", "max_num_results": 5, "custom_llm_provider": "bedrock"})

@@ -29,7 +29,7 @@ use crate::policy;
 /// Path of the credential provider on the worker's service address.
 pub(crate) const PROVIDER_PATH: &str = "/credentials";
 /// Prefix of the model routes on the worker's service address.
-const MODEL_PATH: &str = "/model";
+pub(crate) const MODEL_PATH: &str = "/model";
 const VERSION: &str = "1";
 const MAX_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 /// Calls of one method per window.
@@ -160,7 +160,10 @@ pub fn start(
         .route(PROVIDER_PATH, post(answer))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
         .with_state(provider)
-        .nest(MODEL_PATH, crate::model::router(gateway.clone()))
+        .nest(
+            MODEL_PATH,
+            crate::model::router(gateway.clone(), turns.clone()),
+        )
         .merge(crate::knowledge::router(gateway.clone(), bases, turns))
         .merge(crate::mcp::router(gateway, bridges));
     let task = tokio::spawn(async move {
