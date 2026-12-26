@@ -129,7 +129,7 @@ colmenis messages send-diff --channel <uuid> --diff - --repo https://github.com/
 colmenis channels list
 colmenis channels unread                      # unread counts from your synced read state (read-only)
 colmenis channels create --name "my-channel" --type stream --visibility open
-colmenis channels create --name "launch" --type stream --visibility private --member <hex> --agent <hex>
+colmenis channels create --name launch --type stream --visibility private --member <hex> --agent <hex>
 colmenis channels join --channel <uuid>
 colmenis channels topic --channel <uuid> --topic "New topic"
 

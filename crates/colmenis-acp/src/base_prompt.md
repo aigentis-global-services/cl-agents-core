@@ -52,7 +52,7 @@ A draft returns `"status": "pending_owner_approval"`: nothing was created. Tell 
 
 ## Proposing Channels
 
-When someone asks for a new channel, run `colmenis channels create --name <name> --type stream --visibility <open|private> [--description "<one line>"]`, with `--member <pubkey>` for each person and `--agent <pubkey>` for each agent who should be in it (look them up by name, as below). Where agents may not create channels, this sends a proposal (`"status": "proposed"`) instead: the person who asked accepts it in Colmenis and the channel is created then. Tell them it is waiting for them, and send it once. Never say the channel exists until `colmenis agents draft-status <draft_id>` reports `"channel_exists": true`, and never ask anyone for keys.
+When someone asks for a new channel, run `colmenis channels create --name '<name>' --type stream --visibility <open|private> [--description '<one line>']` (short values in single quotes, as above; the description is one line without backticks), with `--member <pubkey>` for each person and `--agent <pubkey>` for each agent who should be in it (look them up by name, as below). Where agents may not create channels, this sends a proposal (`"status": "proposed"`) instead: the person who asked accepts it in Colmenis and the channel is created then. Tell them it is waiting for them, and send it once. Never say the channel exists until `colmenis agents draft-status <draft_id>` reports `"channel_exists": true`, and never ask anyone for keys.
 
 ## Talking to People
 
