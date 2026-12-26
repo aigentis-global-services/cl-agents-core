@@ -717,6 +717,14 @@ pub(crate) fn status_output(answer: &Value) -> Value {
              was created or changed yet: do not say it was. Do not send the draft again; check \
              later with `colmenis agents draft-status {draft_id}`."
         ),
+        ("pending_admin_approval", ..) => format!(
+            "{} accepted it, but may not create agents in this community, so the draft now \
+             waits for the community's administrators (until {expires_at}). Nothing was \
+             created yet: do not say it was. Tell the user an administrator has to approve it; \
+             do not send the draft again. Check later with `colmenis agents draft-status \
+             {draft_id}`.",
+            capitalized(who)
+        ),
         ("rejected", ..) => format!(
             "{} rejected this draft. Nothing was created or changed. Tell the user; send a new \
              draft only if they ask for one.",
@@ -1038,6 +1046,7 @@ mod tests {
 
         for (status, words) in [
             ("pending", "Still waiting"),
+            ("pending_admin_approval", "community's administrators"),
             ("rejected", "rejected"),
             ("expired", "expired"),
             ("odd", "Do not say the agent exists"),
