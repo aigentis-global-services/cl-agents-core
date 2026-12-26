@@ -76,6 +76,11 @@ the owner approves or rejects it in Colmenis; `colmenis agents draft-status
 `COLMENIS_FEDERATED_IDENTITY_ADAPTER`. The request carries only the agent's NIP-98
 proof. Without either setting, or when the runtime cannot be reached, the draft
 goes only to the owner's open Colmenis app and the output says `"saved": false`.
+`draft-create` also takes `--purpose` (one line) and repeated `--join-channel
+<uuid>`. Behind an agent boundary (`COLMENIS_BOUNDARY_SERVICE` and
+`COLMENIS_BOUNDARY_TURN` set) the submission goes to the boundary, which names
+the person who asked from the turn and signs it; that person then reviews the
+draft as a form (`"reviewer": "requester"`), else the owner does.
 
 ## Usage
 

@@ -6,7 +6,9 @@
 //! one of the agent runtime's draft routes the agent calls itself
 //! ([`colmenis_cli::agent_drafts::agent_route_urls`]): exactly those URLs, with
 //! `POST`, so no other route of that host (the identity server's grant
-//! exchange, for one) can be signed.
+//! exchange, for one) can be signed. `submit-agent-draft` is not one of them:
+//! the harness signs submissions itself (`crate::drafts`), so the agent cannot
+//! name who asked for a draft.
 
 use colmenis_cli::desktop_provider::provider_relay_url;
 use nostr::UnsignedEvent;
@@ -140,15 +142,16 @@ mod tests {
 
     #[test]
     fn draft_proofs_are_for_the_runtimes_draft_routes_only() {
-        assert_eq!(drafts().len(), 2);
-        for url in [SUBMIT, GET] {
-            let tags: &[&[&str]] = &[&["u", url], &["method", "POST"], &["payload", "ab"]];
-            assert!(!refused(27235, NOW, tags), "{url}");
-            assert!(refused(27235, NOW - 61, tags), "stale {url}");
-            // Without a runtime, only the relay.
-            let alone = refusal(&event(27235, NOW, tags), RELAY, &[], NOW);
-            assert!(alone.is_some(), "{url}");
-        }
+        assert_eq!(drafts().len(), 1);
+        // Only the harness's forwarder signs submissions.
+        let submit: &[&[&str]] = &[&["u", SUBMIT], &["method", "POST"], &["payload", "ab"]];
+        assert!(refused(27235, NOW, submit));
+        let tags: &[&[&str]] = &[&["u", GET], &["method", "POST"], &["payload", "ab"]];
+        assert!(!refused(27235, NOW, tags));
+        assert!(refused(27235, NOW - 61, tags), "stale");
+        // Without a runtime, only the relay.
+        let alone = refusal(&event(27235, NOW, tags), RELAY, &[], NOW);
+        assert!(alone.is_some());
         let (slash, query, fragment) = (
             format!("{SUBMIT}/"),
             format!("{SUBMIT}?x=1"),

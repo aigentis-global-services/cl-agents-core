@@ -20,7 +20,7 @@ use nostr::{JsonUtil, Keys, Kind, PublicKey, Tag, Timestamp, UnsignedEvent};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-pub use crate::knowledge::{Bases, Turn, Turns, CHANNEL_BASE};
+pub use crate::knowledge::{Bases, Turn, TurnOrigin, Turns, CHANNEL_BASE};
 pub use crate::mcp::Bridges;
 use crate::model::Gateway;
 pub use crate::model::Model;
@@ -156,6 +156,13 @@ pub fn start(
         calls: Calls::default(),
     });
     let gateway = Arc::new(Gateway::new(model)?);
+    // Colmenis: agent drafts are submitted through the harness, which names
+    // the person who asked (D95).
+    let drafts = crate::drafts::router(
+        provider.identity.keys.clone(),
+        provider.identity.runtime_url.as_ref(),
+        turns.clone(),
+    )?;
     let app = Router::new()
         .route(PROVIDER_PATH, post(answer))
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BYTES))
@@ -165,7 +172,8 @@ pub fn start(
             crate::model::router(gateway.clone(), turns.clone()),
         )
         .merge(crate::knowledge::router(gateway.clone(), bases, turns))
-        .merge(crate::mcp::router(gateway, bridges));
+        .merge(crate::mcp::router(gateway, bridges))
+        .merge(drafts);
     let task = tokio::spawn(async move {
         if let Err(error) = axum::serve(listener, app).await {
             tracing::error!("the credential service ended: {error}");
@@ -440,8 +448,10 @@ mod tests {
             });
             call(&provider, "sign_event", &[&event.to_string()])
         };
+        // Submissions go through the harness's forwarder, which names the
+        // requester: the agent's processes get no proof for them (D95).
         let submit = format!("{RUNTIME}/v3/beekeeper/submit-agent-draft");
-        assert!(proof(&submit).is_ok());
+        assert_eq!(proof(&submit), Err("denied"));
         assert!(proof(&format!("{RUNTIME}/v3/beekeeper/get-agent-draft")).is_ok());
         assert_eq!(
             proof(&format!("{RUNTIME}/v3/beekeeper/approve-agent-draft")),

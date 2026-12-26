@@ -29,6 +29,7 @@ mod runtime;
 use runtime::{AgentRuntime, PoolStartup, SessionMode};
 mod scope;
 mod setup_mode;
+mod turn_origin;
 mod usage;
 
 pub use usage::TurnUsage;
@@ -965,6 +966,8 @@ impl NormalListenerIngress {
             edit,
         } = self;
         let reaction_target_id = queue::reaction_target_id(&colmenis_event.event);
+        // Colmenis: who this event is from, for the turn it starts (D95).
+        crate::turn_origin::record(&colmenis_event.event.id.to_hex(), &effective_author);
         let received_at = std::time::Instant::now();
         let steer_event = queue::BatchEvent {
             event: colmenis_event.event.clone(),
@@ -6040,7 +6043,13 @@ mod agent_draft_prompt_tests {
         assert!(prompt.contains("colmenis agents draft-create"));
         assert!(prompt.contains("ask for at most two things"));
         assert!(prompt.contains("what it should do day-to-day"));
-        assert!(prompt.contains("owner saves it"));
+        assert!(prompt.contains(
+            "person (or, when the output says `\"reviewer\": \"owner\"`, the owner) saves it"
+        ));
+        assert!(prompt.contains("The person who asked reviews the draft as a form in Colmenis"));
+        assert!(prompt.contains("never name or invent a requester"));
+        assert!(prompt.contains("--purpose"));
+        assert!(prompt.contains("--join-channel <uuid>"));
         assert!(prompt.contains("Do not ask about runtime, provider, model, credentials"));
         assert!(prompt.contains("`\"status\": \"pending_owner_approval\"`: nothing was created"));
         assert!(prompt.contains("send one draft per agent"));
