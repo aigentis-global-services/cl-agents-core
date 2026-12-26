@@ -1945,6 +1945,7 @@ alternatives and what a command can still do are in cl-agents-runtime,
 | `COLMENIS_BOUNDARY_SERVICE`, `COLMENIS_BOUNDARY_LAUNCH` | two free `127.0.0.1:<port>` | the same |
 | `COLMENIS_ACP_LAUNCH_PREFIX` | `["/usr/local/bin/agent-launch"]` (required) | |
 | `COLMENIS_BOUNDARY_MODEL_URL`, `COLMENIS_BOUNDARY_MODEL_KEY` | the gateway without `/v1`, and its key | |
+| `COLMENIS_BOUNDARY_COMMUNITY` | optional: the BuilderLab community id, a UUID, for spend tags | |
 | `COLMENIS_BOUNDARY_KNOWLEDGE` | the agent's knowledge bases, if it has any | |
 | `COLMENIS_BOUNDARY_MCP` | the gateway's MCP servers the agent may use, if any | |
 | `COLMENIS_BOUNDARY_TURN` | set by the harness per agent process | passed to the agent and its MCP servers |
@@ -2018,6 +2019,21 @@ store `ch_<channel uuid>`; nothing the command sends can name another channel.
   process is answering at that moment.
 - `agent-knowledge list` prints the bases of the current turn, and says whether
   `channel` is one of them. A list with a base named `channel` does not start.
+
+**Spend tags.** Every model call and knowledge search the harness makes for the
+agent carries LiteLLM request tags in the `x-litellm-tags` header:
+`colmenis-community:<COLMENIS_BOUNDARY_COMMUNITY>` when that is set, and
+`colmenis-channel:<channel uuid>` during a turn that has a channel. LiteLLM
+records them in its spend logs (`request_tags`), the same tags the channel
+knowledge service puts on its embeddings. Tags the worker sends are not passed.
+
+- For model calls to name their turn, the worker points every variable of its
+  container whose value starts with `http://<COLMENIS_BOUNDARY_SERVICE>/model` (the
+  model settings above) at `/model/turn/<COLMENIS_BOUNDARY_TURN>` for each agent it
+  starts; the harness serves the model routes under that prefix too and tags the
+  channel of that process's turn. Without the prefix, or with a token that names
+  no turn, a call is tagged with the community only. Any model client works this
+  way; none needs to know about tags.
 
 **MCP servers of the gateway.** `COLMENIS_BOUNDARY_MCP` is a JSON list such as
 `[{"name":"odoo","server":"odoo_<connection id>"}]`: the name the agent uses

@@ -343,6 +343,7 @@ pub(crate) mod tests {
         let model = Model {
             url: serve(gateway).await,
             key: "sk-key".into(),
+            community: None,
         };
         let bridges = Bridges::parse(r#"[{"name":"odoo","server":"odoo_c-1"}]"#).unwrap();
         let gateway = Arc::new(Gateway::new(model).unwrap());

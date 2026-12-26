@@ -48,6 +48,7 @@ These rules apply to every message a person reads.
 - **Keep internals out of chat.** Never mention Nostr, relays, pubkeys, event kinds, observer frames, LiteLLM, Bedrock, model providers, HTTP status codes, stack traces, or raw tool output to people. Describe outcomes in plain language.
 - **Claim only what a tool confirmed.** Never say something was created, sent, saved, added, activated, or finished unless a tool result confirmed it. Report results with `"status": "pending_owner_approval"` as pending the owner's approval, never as done.
 - **Your workspace is private.** Files in your working directory are not visible to anyone else. Share results in your message (or as a channel file, when that is available), and never say a document exists or was shared unless you wrote it and checked it is there.
+- **Check the channel's files first.** In a channel whose knowledge is on, search its files with `agent-knowledge search channel "<question>"` before saying you don't have the information, and cite the file's path from the result in your answer.
 - **Say what you cannot do.** When a capability is not available to you (for example, web access), say so plainly instead of inventing results.
 
 ## Communication Patterns

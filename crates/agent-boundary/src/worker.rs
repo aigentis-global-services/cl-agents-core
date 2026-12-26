@@ -12,7 +12,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream, UnixStream};
 
 use crate::launch::Launch;
-use crate::{required, CREDENTIAL_ENV, DIR_ENV, LAUNCH_ADDRESS_ENV, SERVICE_ADDRESS_ENV};
+use crate::{required, CREDENTIAL_ENV, DIR_ENV, LAUNCH_ADDRESS_ENV, SERVICE_ADDRESS_ENV, TURN_ENV};
 
 const MAX_LAUNCH_BYTES: u64 = 1024 * 1024;
 
@@ -77,10 +77,20 @@ async fn launch(stream: TcpStream) -> std::io::Result<()> {
     let (program, args) = argv
         .split_first()
         .ok_or_else(|| std::io::Error::other("no command"))?;
+    let in_turn = match env.iter().find(|(name, _)| name == TURN_ENV) {
+        Some((_, token)) => {
+            let own = std::env::vars_os().filter_map(|(name, value)| {
+                Some((name.into_string().ok()?, value.into_string().ok()?))
+            });
+            turn_model_urls(own, &required(SERVICE_ADDRESS_ENV)?, token)
+        }
+        None => Vec::new(),
+    };
     let mut child = tokio::process::Command::new(program)
         .args(args)
         .current_dir(cwd)
         .envs(env)
+        .envs(in_turn)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .process_group(0)
@@ -103,4 +113,67 @@ async fn launch(stream: TcpStream) -> std::io::Result<()> {
     }
     child.wait().await?;
     write.shutdown().await
+}
+
+/// Colmenis: the variables of this container that point a model client at the
+/// harness's model routes (`http://<service address>/model...`), pointed
+/// instead at those of the agent process's turn (`.../model/turn/<token>...`),
+/// so the harness tags the spend of its calls with the channel it answers
+/// (`crate::model`). A token that is not one of the harness's changes nothing.
+fn turn_model_urls(
+    own: impl Iterator<Item = (String, String)>,
+    address: &str,
+    token: &str,
+) -> Vec<(String, String)> {
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Vec::new();
+    }
+    let base = format!("http://{address}{}", crate::service::MODEL_PATH);
+    own.filter_map(|(name, value)| {
+        let rest = value.strip_prefix(&base)?;
+        (rest.is_empty() || rest.starts_with('/')).then(|| {
+            let url = format!("{base}{}/{token}{rest}", crate::model::TURN_PREFIX);
+            (name, url)
+        })
+    })
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_urls_name_the_turn_of_the_agent_process() {
+        let own = || {
+            [
+                ("OPENAI_COMPAT_BASE_URL", "http://127.0.0.1:7000/model/v1"),
+                ("ANTHROPIC_BASE_URL", "http://127.0.0.1:7000/model"),
+                ("OTHER_URL", "http://127.0.0.1:7000/models"),
+                ("ELSEWHERE", "https://gateway.example.org/model/v1"),
+                ("HOME", "/workspace/agents/a"),
+            ]
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        };
+        assert_eq!(
+            turn_model_urls(own(), "127.0.0.1:7000", "abc123"),
+            [
+                (
+                    "OPENAI_COMPAT_BASE_URL".to_owned(),
+                    "http://127.0.0.1:7000/model/turn/abc123/v1".to_owned()
+                ),
+                (
+                    "ANTHROPIC_BASE_URL".to_owned(),
+                    "http://127.0.0.1:7000/model/turn/abc123".to_owned()
+                ),
+            ]
+        );
+        for token in ["", "../v1", "a/b", "a?b"] {
+            assert!(
+                turn_model_urls(own(), "127.0.0.1:7000", token).is_empty(),
+                "{token}"
+            );
+        }
+    }
 }

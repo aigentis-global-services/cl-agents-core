@@ -3,7 +3,9 @@
 `COLMENIS_MEDIA_READ_MODE` is a startup setting: `off` (default), `shadow`, or
 `enforce`. Unknown values fail startup. Channel revocation is effective only
 in `enforce`. Blossom authentication, tenant binding, and community admission
-remain mandatory in every mode.
+remain mandatory in every mode. Colmenis: uploads record their uploader in
+every mode, `off` included (channel files depend on that record); a failure to
+record it fails the upload only in `enforce`.
 
 ## Read policy
 

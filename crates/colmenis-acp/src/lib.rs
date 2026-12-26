@@ -6067,6 +6067,16 @@ mod agent_draft_prompt_tests {
         assert!(prompt.contains("say so plainly instead of inventing results"));
     }
 
+    /// Colmenis: in a channel with knowledge on, the channel's files come
+    /// before "I don't have that information", with the file cited.
+    #[test]
+    fn shared_base_prompt_searches_channel_files_before_saying_it_does_not_know() {
+        let prompt = include_str!("base_prompt.md");
+        assert!(prompt.contains("agent-knowledge search channel \"<question>\""));
+        assert!(prompt.contains("before saying you don't have the information"));
+        assert!(prompt.contains("cite the file's path"));
+    }
+
     #[test]
     fn shared_base_prompt_names_current_context_framing() {
         let prompt = include_str!("base_prompt.md");

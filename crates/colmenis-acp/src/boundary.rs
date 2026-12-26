@@ -84,6 +84,7 @@ mod enabled {
         let model = Model {
             url: required(agent_boundary::MODEL_URL_ENV)?,
             key: required(agent_boundary::MODEL_KEY_ENV)?,
+            community: Model::community_from_env()?,
         };
         let bases = Bases::from_env()?;
         let bridges = Bridges::from_env()?;

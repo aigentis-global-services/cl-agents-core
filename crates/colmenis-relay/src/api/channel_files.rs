@@ -1,7 +1,8 @@
 //! Colmenis addition (not part of upstream block/buzz): channel files HTTP API.
 //!
 //! Each channel has a file tree whose entries point at blobs uploaded with
-//! `PUT /media/upload`. All routes are NIP-98 signed on the community host
+//! `PUT /upload` (the legacy `PUT /media/upload` takes only images and video).
+//! All routes are NIP-98 signed on the community host
 //! and admitted like the other relay HTTP routes (NIP-FI, replay, relay
 //! membership and ban); the channel role decides the rest (see
 //! [`colmenis_core::channel_file::file_access`]):

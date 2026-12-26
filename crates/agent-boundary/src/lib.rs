@@ -44,6 +44,9 @@ pub const LAUNCH_ADDRESS_ENV: &str = "COLMENIS_BOUNDARY_LAUNCH";
 pub const MODEL_URL_ENV: &str = "COLMENIS_BOUNDARY_MODEL_URL";
 /// The model gateway's key. Harness only.
 pub const MODEL_KEY_ENV: &str = "COLMENIS_BOUNDARY_MODEL_KEY";
+/// Colmenis: the BuilderLab community id the agent belongs to, tagged on its
+/// model calls and searches, see [`service::Model`]. Harness only; optional.
+pub const COMMUNITY_ENV: &str = "COLMENIS_BOUNDARY_COMMUNITY";
 /// The knowledge bases the agent may search, see [`service::Bases`]. Harness only.
 pub const KNOWLEDGE_ENV: &str = "COLMENIS_BOUNDARY_KNOWLEDGE";
 /// The gateway's MCP servers the agent may use, see [`service::Bridges`]. Harness only.
