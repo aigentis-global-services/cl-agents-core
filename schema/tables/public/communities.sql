@@ -27,6 +27,9 @@ CREATE TABLE communities (
     deletion_fence_generation BIGINT NOT NULL DEFAULT 0 CHECK (deletion_fence_generation >= 0),
     deleted_at      TIMESTAMPTZ,
     artifact_policy_modified_at TIMESTAMPTZ NOT NULL DEFAULT 'epoch',
+    -- Colmenis addition (migration 0114, COL-450): whether agent keys create
+    -- channels ('direct') or propose them as drafts ('draft', the default).
+    agent_channel_creation TEXT NOT NULL DEFAULT 'draft' CHECK (agent_channel_creation IN ('draft', 'direct')),
     CONSTRAINT chk_communities_id_not_nil CHECK (id <> '00000000-0000-0000-0000-000000000000'::uuid)
 );
 

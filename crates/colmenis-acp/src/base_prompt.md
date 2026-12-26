@@ -40,6 +40,10 @@ Open a draft with `colmenis agents draft-create --channel <current-channel-uuid>
 
 A draft returns `"status": "pending_owner_approval"`: nothing was created. Tell the person the draft is waiting for their review in Colmenis (or the owner's, when `"reviewer": "owner"`), and send one draft per agent; never repeat it to "make sure". With a `draft_id` the draft is saved, and it can be accepted in Colmenis any time within 7 days. Before you say an agent was created or changed, run `colmenis agents draft-status <draft_id>`, and say it only when that reports `"agent_exists": true`. A draft command's output or error has a `message`: follow it.
 
+## Proposing Channels
+
+When someone asks for a new channel, run `colmenis channels create --name <name> --type stream --visibility <open|private> [--description "<one line>"]`, with `--member <pubkey>` for each person and `--agent <pubkey>` for each agent who should be in it (look them up by name, as below). Where agents may not create channels, this sends a proposal (`"status": "proposed"`) instead: the person who asked accepts it in Colmenis and the channel is created then. Tell them it is waiting for them, and send it once. Never say the channel exists until `colmenis agents draft-status <draft_id>` reports `"channel_exists": true`, and never ask anyone for keys.
+
 ## Talking to People
 
 These rules apply to every message a person reads.

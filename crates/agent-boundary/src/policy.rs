@@ -6,9 +6,10 @@
 //! one of the agent runtime's draft routes the agent calls itself
 //! ([`colmenis_cli::agent_drafts::agent_route_urls`]): exactly those URLs, with
 //! `POST`, so no other route of that host (the identity server's grant
-//! exchange, for one) can be signed. `submit-agent-draft` is not one of them:
-//! the harness signs submissions itself (`crate::drafts`), so the agent cannot
-//! name who asked for a draft.
+//! exchange, for one) can be signed. `submit-agent-draft` and
+//! `submit-channel-draft` (COL-450) are not among them: the harness signs
+//! submissions itself (`crate::drafts`), so the agent cannot name who asked for
+//! a draft.
 
 use colmenis_cli::desktop_provider::provider_relay_url;
 use nostr::UnsignedEvent;
@@ -120,6 +121,8 @@ mod tests {
     const RUNTIME: &str = "https://builderlab.example/api/goose";
     const SUBMIT: &str = "https://builderlab.example/api/goose/v3/beekeeper/submit-agent-draft";
     const GET: &str = "https://builderlab.example/api/goose/v3/beekeeper/get-agent-draft";
+    const SUBMIT_CHANNEL: &str =
+        "https://builderlab.example/api/goose/v3/beekeeper/submit-channel-draft";
 
     fn event(kind: u16, at: u64, tags: &[&[&str]]) -> UnsignedEvent {
         EventBuilder::new(Kind::from(kind), "")
@@ -146,6 +149,13 @@ mod tests {
         // Only the harness's forwarder signs submissions.
         let submit: &[&[&str]] = &[&["u", SUBMIT], &["method", "POST"], &["payload", "ab"]];
         assert!(refused(27235, NOW, submit));
+        // Channel drafts too (COL-450, D98): the agent cannot name who asked.
+        let channel: &[&[&str]] = &[
+            &["u", SUBMIT_CHANNEL],
+            &["method", "POST"],
+            &["payload", "ab"],
+        ];
+        assert!(refused(27235, NOW, channel));
         let tags: &[&[&str]] = &[&["u", GET], &["method", "POST"], &["payload", "ab"]];
         assert!(!refused(27235, NOW, tags));
         assert!(refused(27235, NOW - 61, tags), "stale");

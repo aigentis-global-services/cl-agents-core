@@ -968,7 +968,7 @@ pub enum ChannelsCmd {
     },
     /// Create a new channel
     #[command(
-        after_help = "Examples:\n  colmenis channels create --name general --type stream --visibility open\n  colmenis channels create --name design --type forum --visibility open --description \"Design discussions\"\n  colmenis channels create --name standup --type stream --visibility open --ttl 3600  # ephemeral, archived after 1h idle\n  colmenis channels create --name project-x --template \"Colmenis Team\"  # type/visibility/canvas/roster from the template; explicit flags override\n  colmenis channels create --name notes --type stream --visibility private --unlisted  # never listed, even after it is made open"
+        after_help = "Examples:\n  colmenis channels create --name general --type stream --visibility open\n  colmenis channels create --name design --type forum --visibility open --description \"Design discussions\"\n  colmenis channels create --name standup --type stream --visibility open --ttl 3600  # ephemeral, archived after 1h idle\n  colmenis channels create --name project-x --template \"Colmenis Team\"  # type/visibility/canvas/roster from the template; explicit flags override\n  colmenis channels create --name notes --type stream --visibility private --unlisted  # never listed, even after it is made open\n  colmenis channels create --name launch --type stream --visibility private --member <hex> --agent <hex>  # start with these people and agents\n\nRun by an agent where the community makes agents propose channels, the command sends the\nchannel as a proposal (status \"proposed\") that the person who asked accepts in Colmenis;\nthe channel exists only once `colmenis agents draft-status <draft_id>` reports\n\"channel_exists\": true."
     )]
     Create {
         /// Channel name
@@ -1004,6 +1004,14 @@ pub enum ChannelsCmd {
         /// app's prod app-data dir). Mainly for the dev store or testing.
         #[arg(long, value_name = "PATH")]
         templates_file: Option<String>,
+        /// A person to add to the new channel: their 64-character hex public
+        /// key (repeatable; at most 32 with --agent).
+        #[arg(long = "member", value_name = "PUBKEY", conflicts_with = "template")]
+        members: Vec<String>,
+        /// An agent to add to the new channel: its 64-character hex public key
+        /// (repeatable; at most 32 with --member).
+        #[arg(long = "agent", value_name = "PUBKEY", conflicts_with = "template")]
+        agents: Vec<String>,
     },
     /// Update channel name, description, visibility, join role, unlisted, auto-join, or ephemeral TTL
     #[command(
