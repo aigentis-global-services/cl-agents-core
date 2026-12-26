@@ -3369,7 +3369,7 @@ mod tests {
     #[test]
     fn subcommand_counts_are_stable() {
         let expected: Vec<(&str, usize)> = vec![
-            ("agents", 6),
+            ("agents", 7),
             ("canvas", 4),
             ("channels", 17),
             ("dms", 4),
