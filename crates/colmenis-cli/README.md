@@ -84,6 +84,17 @@ neither). Behind an agent boundary (`COLMENIS_BOUNDARY_SERVICE` and
 the person who asked from the turn and signs it; that person then reviews the
 draft as a form (`"reviewer": "requester"`), else the owner does.
 
+`colmenis agents models [--purpose chat|code|analysis|fast] [--locale es|en]`
+lists the models the agent's own community offers (the runtime's
+`get-agent-model-catalog`, signed like `get-agent-draft`): each model's `id`,
+`display_name`, `supported_reasoning_efforts`, `purposes`, `cost_tier`,
+`description` and `available`, the catalog's `recommendation` for `--purpose`
+(`{model_id, reasoning_effort, explanation}`), the community's
+`recommended_selection`, and a `message`. A draft's `--model` and
+`--reasoning-effort` must be an `id` and one of its efforts from that list: the
+runtime refuses any other at once (`model_not_offered`, `effort_unsupported`),
+and checks the model again when the draft is accepted.
+
 ### Channel drafts
 
 `colmenis channels create` takes repeated `--member <hex pubkey>` and `--agent

@@ -3,7 +3,8 @@
 //! kinds, so they are signed and logged like the rest.
 //!
 //! Colmenis: one exception to "the relay only". A NIP-98 proof may also name
-//! one of the agent runtime's draft routes the agent calls itself
+//! one of the agent runtime's routes the agent calls itself (reading its
+//! drafts and its community's model catalog)
 //! ([`colmenis_cli::agent_drafts::agent_route_urls`]): exactly those URLs, with
 //! `POST`, so no other route of that host (the identity server's grant
 //! exchange, for one) can be signed. `submit-agent-draft` and
@@ -121,6 +122,8 @@ mod tests {
     const RUNTIME: &str = "https://builderlab.example/api/goose";
     const SUBMIT: &str = "https://builderlab.example/api/goose/v3/beekeeper/submit-agent-draft";
     const GET: &str = "https://builderlab.example/api/goose/v3/beekeeper/get-agent-draft";
+    const MODELS: &str =
+        "https://builderlab.example/api/goose/v3/beekeeper/get-agent-model-catalog";
     const SUBMIT_CHANNEL: &str =
         "https://builderlab.example/api/goose/v3/beekeeper/submit-channel-draft";
 
@@ -145,7 +148,7 @@ mod tests {
 
     #[test]
     fn draft_proofs_are_for_the_runtimes_draft_routes_only() {
-        assert_eq!(drafts().len(), 1);
+        assert_eq!(drafts().len(), 2);
         // Only the harness's forwarder signs submissions.
         let submit: &[&[&str]] = &[&["u", SUBMIT], &["method", "POST"], &["payload", "ab"]];
         assert!(refused(27235, NOW, submit));
@@ -156,6 +159,9 @@ mod tests {
             &["payload", "ab"],
         ];
         assert!(refused(27235, NOW, channel));
+        // The agent reads its community's models itself.
+        let models: &[&[&str]] = &[&["u", MODELS], &["method", "POST"], &["payload", "ab"]];
+        assert!(!refused(27235, NOW, models));
         let tags: &[&[&str]] = &[&["u", GET], &["method", "POST"], &["payload", "ab"]];
         assert!(!refused(27235, NOW, tags));
         assert!(refused(27235, NOW - 61, tags), "stale");

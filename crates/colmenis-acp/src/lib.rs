@@ -6124,6 +6124,10 @@ mod agent_draft_prompt_tests {
         assert!(prompt.contains("the proposal could not be saved"));
         assert!(prompt.contains("never give them a `request_id` or any other id"));
         assert!(prompt.contains("--model <model-id> --reasoning-effort <effort>"));
+        // The model comes from the community's catalog, never a guess.
+        assert!(prompt.contains("run `colmenis agents models --purpose <chat|code|analysis|fast>`"));
+        assert!(prompt.contains("copied from that output"));
+        assert!(prompt.contains("Never guess or shorten a model id"));
     }
 
     #[test]
