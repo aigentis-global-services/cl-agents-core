@@ -134,12 +134,9 @@ async fn cluster_global_floor_retirement_writer_and_probe_run_on_retired_schema(
 
     // The probe's `pg_stat_activity` scan is cluster-wide and fails closed
     // (`MaskedActivity`) on any client backend that is still starting up:
-    // its state is NULL, or non-idle with no transaction. The reader pool is
-    // lazy and dials its floor connection in the background, and so does the
-    // probe's own pool, so sample only once the reader is idle and before the
-    // background probe exists.
-    let reader = db.read_pool.as_ref().expect("reader configured");
-    within_probe_deadline("reader pool floor connection", || reader.num_idle() >= 1).await;
+    // its state is NULL, or non-idle with no transaction. The background
+    // probe dials its own lazy pool on its first tick, so take the direct
+    // sample before that probe exists.
     let sampled = crate::replica_fence::probe_once(&db.pool, db.fence())
         .await
         .expect("retired schema still supports the ordered heartbeat")
@@ -156,7 +153,11 @@ async fn cluster_global_floor_retirement_writer_and_probe_run_on_retired_schema(
     .await;
 
     db.pool.close().await;
-    reader.close().await;
+    db.read_pool
+        .as_ref()
+        .expect("reader configured")
+        .close()
+        .await;
 }
 
 /// Wait until `ready` holds, polling every 10 ms, and fail the test after
