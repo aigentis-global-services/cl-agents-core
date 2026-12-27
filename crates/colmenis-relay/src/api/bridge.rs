@@ -2212,11 +2212,8 @@ async fn query_member_events(
         if let Some(channel) = extract_colmenis_channel(raw) {
             query.custom_tag = Some((colmenis_core::wire::CHANNEL_TAG.into(), channel.into()));
         }
-        // Shared-gated visibility pushdown: must mirror WS REQ so that a page of
-        // newer private events does not starve older shared ones off the page.
-        if crate::handlers::req::filter_can_match_shared_gated_kinds(filter) {
-            query.shared_gated_reader = Some(pubkey_bytes.clone());
-        }
+        // SQL visibility pushdown (author-only and shared-gated kinds) before ORDER/LIMIT.
+        query.reader = Some(pubkey_bytes.clone());
 
         match extract_before_id(raw) {
             BeforeId::Malformed => {
@@ -2553,8 +2550,6 @@ async fn count_member_events(
             &accessible_channels,
             &named_only,
         );
-        let needs_author_only_filtering =
-            crate::handlers::req::filter_can_match_author_only_kinds(filter);
         // Same result-gated guard as the WS COUNT handler: force the per-event
         // fallback for filters that can match 44200 or 30622 unless #p=[self]
         // is safely pushed down (existence leak otherwise).
@@ -2603,19 +2598,9 @@ async fn count_member_events(
             if let Some(channel) = extract_colmenis_channel(raw) {
                 query.custom_tag = Some((colmenis_core::wire::CHANNEL_TAG.into(), channel.into()));
             }
-            // Shared-gated visibility pushdown: same as REQ and /query paths, so
-            // the fallback's query_events call doesn't over-fetch private rows.
-            if needs_shared_gate_filtering {
-                query.shared_gated_reader = Some(pubkey_bytes.clone());
-            }
-            let author_is_self = filter.authors.as_ref().is_some_and(|authors| {
-                !authors.is_empty()
-                    && authors
-                        .iter()
-                        .all(|a| a.to_hex().eq_ignore_ascii_case(&authed_pubkey_hex))
-            });
+            // SQL visibility pushdown (author-only and shared-gated kinds) before ORDER/LIMIT.
+            query.reader = Some(pubkey_bytes.clone());
             if crate::handlers::req::filter_fully_pushable(filter)
-                && (!needs_author_only_filtering || author_is_self)
                 && !needs_result_gated_filtering
                 && !needs_shared_gate_filtering
             {
@@ -2686,20 +2671,10 @@ async fn count_member_events(
             if let Some(channel) = extract_colmenis_channel(raw) {
                 query.custom_tag = Some((colmenis_core::wire::CHANNEL_TAG.into(), channel.into()));
             }
-            // Shared-gated visibility pushdown: pre-filter before ORDER/LIMIT on
-            // the fallback query_events path.
-            if needs_shared_gate_filtering {
-                query.shared_gated_reader = Some(pubkey_bytes.clone());
-            }
+            // SQL visibility pushdown (author-only and shared-gated kinds) before ORDER/LIMIT.
+            query.reader = Some(pubkey_bytes.clone());
 
-            let author_is_self = filter.authors.as_ref().is_some_and(|authors| {
-                !authors.is_empty()
-                    && authors
-                        .iter()
-                        .all(|a| a.to_hex().eq_ignore_ascii_case(&authed_pubkey_hex))
-            });
             if crate::handlers::req::filter_fully_pushable(filter)
-                && (!needs_author_only_filtering || author_is_self)
                 && !needs_result_gated_filtering
                 && !needs_shared_gate_filtering
             {
