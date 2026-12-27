@@ -74,6 +74,10 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant via colmenis-mesh-smoke → mesh-llm → keyring 4 → secret-service 5 → zbus 5; unmaintained, not vulnerable" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names via colmenis-mesh-smoke → mesh-llm → keyring 4 → secret-service 5 → zbus 5; unmaintained, not vulnerable" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive via colmenis-mesh-smoke → mesh-llm → keyring 4 → secret-service 5 → zbus 5; unmaintained, not vulnerable" },
+    # zbus 5.19 stops reading at an unknown header field (fixed in zbus 6.9).
+    # Same dev-only path as above; secret-service 5 pins zbus 5, so no lockfile
+    # bump reaches it. Nothing that ships (relay, push gateway, CLI) links zbus.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19 via dev-only colmenis-mesh-smoke → mesh-llm → keyring 4 → secret-service 5 → zbus 5; not in shipped binaries; fixed in zbus 6.9" },
     # kube's `openssl-tls` connector trusts the default CA store on top of the
     # configured cluster CA. kube is built with `rustls-tls` only (workspace
     # Cargo.toml), so the affected connector isn't compiled in. Remove on the
