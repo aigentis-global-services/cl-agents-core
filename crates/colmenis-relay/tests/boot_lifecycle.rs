@@ -21,6 +21,44 @@ const MAX_CAPTURE_BYTES: u64 = 1024 * 1024;
 /// Bound on every wait for the relay to export a metric family.
 const METRICS_SCRAPE_DEADLINE: Duration = Duration::from_secs(8);
 
+/// First port [`reserve_closed_port`] draws from.
+const RESERVED_PORT_BASE: u32 = 20_000;
+/// Width of that range. It ends below 32768, where Linux's default ephemeral
+/// range (`ip_local_port_range`, 32768-60999) starts; macOS's starts at 49152.
+const RESERVED_PORT_SPAN: u32 = 12_000;
+
+/// A free loopback port for the relay to bind, chosen outside the kernel's
+/// ephemeral range.
+///
+/// A port taken with `bind(0)` and released is an ephemeral port: before the
+/// relay binds it, any outgoing connection on the runner (the relay's own
+/// Postgres and Redis pools, or a parallel test's) can take it as a source
+/// port, and the relay's bind then fails with "Address already in use".
+/// Ports below the ephemeral range are never handed out that way. Each test
+/// process walks the range from its own random offset, so the ports of one
+/// test are distinct, and the bind check skips ports already in use.
+fn reserve_closed_port() -> u16 {
+    use std::hash::BuildHasher as _;
+    use std::sync::{
+        atomic::{AtomicU32, Ordering},
+        OnceLock,
+    };
+    static START: OnceLock<u32> = OnceLock::new();
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let start = *START.get_or_init(|| {
+        let random = std::collections::hash_map::RandomState::new().hash_one(std::process::id());
+        (random % u64::from(RESERVED_PORT_SPAN)) as u32
+    });
+    for _ in 0..RESERVED_PORT_SPAN {
+        let offset = (start + NEXT.fetch_add(1, Ordering::Relaxed)) % RESERVED_PORT_SPAN;
+        let port = u16::try_from(RESERVED_PORT_BASE + offset).expect("port range fits u16");
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("no free loopback port below the ephemeral range");
+}
+
 struct RelayProcess {
     child: Option<Child>,
     stdout: Option<JoinHandle<CapturedStream>>,
@@ -498,9 +536,7 @@ fn otlp_build_failure_is_degraded_without_leaking_endpoint_credentials() {
         "postgres://colmenis@127.0.0.1:{}/colmenis",
         fake_database.local_addr().expect("database address").port()
     );
-    let reserved = TcpListener::bind(("127.0.0.1", 0)).expect("reserve metrics port");
-    let port = reserved.local_addr().expect("metrics address").port();
-    drop(reserved);
+    let port = reserve_closed_port();
     let port_value = port.to_string();
     let mut process = RelayProcess::spawn(&[
         ("OTEL_EXPORTER_OTLP_ENDPOINT", &endpoint),
@@ -532,9 +568,7 @@ fn successful_main_emits_complete_lifecycle_and_reports_current_startup_step() {
         "postgres://colmenis@127.0.0.1:{}/colmenis",
         fake_database.local_addr().expect("database address").port()
     );
-    let reserved = TcpListener::bind(("127.0.0.1", 0)).expect("reserve metrics port");
-    let port = reserved.local_addr().expect("metrics address").port();
-    drop(reserved);
+    let port = reserve_closed_port();
     let port_value = port.to_string();
     let mut process = RelayProcess::spawn(&[
         ("RUST_LOG", "off"),
@@ -691,13 +725,6 @@ mod postgres_tests {
                 worker.join().expect("fake Redis peer must not panic");
             }
         }
-    }
-
-    fn reserve_closed_port() -> u16 {
-        let reserved = TcpListener::bind(("127.0.0.1", 0)).expect("reserve port");
-        let port = reserved.local_addr().expect("reserved address").port();
-        drop(reserved);
-        port
     }
 
     /// Runs the relay until it exits on its own, or kills it once `timeout`

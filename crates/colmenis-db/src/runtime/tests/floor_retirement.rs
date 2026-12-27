@@ -131,10 +131,26 @@ async fn cluster_global_floor_retirement_writer_and_probe_run_on_retired_schema(
             .expect("inspect writer session setting");
     assert_eq!(armed, None, "writer must no longer arm the retired guard");
     assert_eq!(floor_objects(&db.pool).await, (0, 0));
-    assert!(db.spawn_fence_probe());
-    crate::replica_fence::probe_once(&db.pool, db.fence())
+
+    // The probe's `pg_stat_activity` scan is cluster-wide and fails closed
+    // (`MaskedActivity`) on any client backend that is still starting up:
+    // its state is NULL, or non-idle with no transaction. The background
+    // probe dials its own lazy pool on its first tick, so take the direct
+    // sample before that probe exists.
+    let sampled = crate::replica_fence::probe_once(&db.pool, db.fence())
         .await
-        .expect("retired schema still supports the ordered heartbeat");
+        .expect("retired schema still supports the ordered heartbeat")
+        .token;
+
+    // The production probe beats on its own pool and retries a failed beat
+    // on its next tick; wait for a newer token than the direct sample.
+    assert!(db.spawn_fence_probe());
+    within_probe_deadline("background fence probe beat", || {
+        db.fence()
+            .newest()
+            .is_some_and(|entry| entry.token > sampled)
+    })
+    .await;
 
     db.pool.close().await;
     db.read_pool
@@ -142,4 +158,16 @@ async fn cluster_global_floor_retirement_writer_and_probe_run_on_retired_schema(
         .expect("reader configured")
         .close()
         .await;
+}
+
+/// Wait until `ready` holds, polling every 10 ms, and fail the test after
+/// ten seconds.
+async fn within_probe_deadline(what: &str, ready: impl Fn() -> bool) {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while !ready() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{what} did not happen within 10s"));
 }
