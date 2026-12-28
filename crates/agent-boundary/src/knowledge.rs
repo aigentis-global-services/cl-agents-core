@@ -265,6 +265,12 @@ const PAGE_ATTRIBUTE: &str = "x-amz-bedrock-kb-document-page-number";
 /// Where a channel's index puts the path of a file and its page.
 const PATH_ATTRIBUTE: &str = "path";
 const CHANNEL_PAGE_ATTRIBUTE: &str = "page";
+/// Colmenis addition (D126): where an own base's passage says where it came
+/// from (a path, a page URL or `owner/repo@commit:path`) and of which kind.
+const SOURCE_ATTRIBUTE: &str = "source";
+const SOURCE_KIND_ATTRIBUTE: &str = "source_kind";
+/// Longer sources are cut: a URL or a path in a repository has no use beyond.
+const MAX_SOURCE_CHARS: usize = 512;
 
 /// What the worker gets: no score, no bucket, no other metadata.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
@@ -279,7 +285,32 @@ pub(crate) struct Passage {
     /// Only for documents that have pages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) page: Option<u32>,
+    /// Colmenis addition (D126): what kind of source an own base's passage
+    /// came from, when the knowledge service says so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) kind: Option<SourceKind>,
     pub(crate) text: String,
+}
+
+/// The kinds of source of an own base (D124, D126). Web pages and Git files
+/// come from outside the organization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum SourceKind {
+    Upload,
+    Web,
+    Git,
+}
+
+impl SourceKind {
+    fn of(attributes: &Value) -> Option<Self> {
+        match attributes.get(SOURCE_KIND_ATTRIBUTE)?.as_str()? {
+            "upload" => Some(Self::Upload),
+            "web" => Some(Self::Web),
+            "git" => Some(Self::Git),
+            _ => None,
+        }
+    }
 }
 
 /// The bases a caller may search now.
@@ -426,6 +457,26 @@ fn channel_source(filename: &Value, attributes: &Value) -> String {
     }
 }
 
+/// An own base's passage is cited by its `source` (a path, a page URL or
+/// `owner/repo@commit:path`) when that is plain text on one line; otherwise as
+/// a channel's file.
+fn own_source(filename: &Value, attributes: &Value) -> String {
+    let source = attributes
+        .get(SOURCE_ATTRIBUTE)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    let plain = !source.is_empty()
+        && !source
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'));
+    if plain {
+        source.chars().take(MAX_SOURCE_CHARS).collect()
+    } else {
+        channel_source(filename, attributes)
+    }
+}
+
 /// The error text is ours: the gateway's may hold the key or AWS details.
 async fn ask(
     gateway: &Gateway,
@@ -472,20 +523,29 @@ async fn ask(
         .map_err(|_| "the model gateway's answer is not a search result".to_owned())?;
     let passages = answer.data.into_iter().take(MAX_PASSAGES).map(|found| {
         let texts: Vec<String> = found.content.into_iter().map(|part| part.text).collect();
-        let (source, page) = match store {
+        let (source, page, kind) = match store {
             Store::Bedrock(_) => (
                 file_name(&found.filename).to_owned(),
                 page_number(&found.attributes),
+                None,
             ),
-            // The knowledge service answers for own bases as for channels.
-            Store::Own(_) | Store::Channel(_) => (
+            // The knowledge service answers for own bases as for channels,
+            // and also says where each passage came from (D126).
+            Store::Own(_) => (
+                own_source(&found.filename, &found.attributes),
+                page_in(&found.attributes, CHANNEL_PAGE_ATTRIBUTE),
+                SourceKind::of(&found.attributes),
+            ),
+            Store::Channel(_) => (
                 channel_source(&found.filename, &found.attributes),
                 page_in(&found.attributes, CHANNEL_PAGE_ATTRIBUTE),
+                None,
             ),
         };
         Passage {
             source,
             page,
+            kind,
             text: texts.join("\n"),
         }
     });
@@ -780,6 +840,129 @@ mod tests {
                 channel: false,
             }
         );
+    }
+
+    const OWN_BASE: &str = r#"[{"name":"manuals","id":"kb_0193b2a4-7c1e-7d3a-9f00-0123456789ab"}]"#;
+
+    /// The passages an own base gives for this answer of the gateway.
+    async fn own_passages(answer: &'static str) -> Value {
+        let (service, _, _) = with_bases(OWN_BASE, 200, answer).await;
+        let (status, body) = ask(&service, "manuals", json!({"query": "a"})).await;
+        assert_eq!(status, 200, "{body}");
+        let mut body: Value = serde_json::from_str(&body).unwrap();
+        body["passages"].take()
+    }
+
+    #[tokio::test]
+    async fn a_web_passage_of_an_own_base_cites_its_url() {
+        let passages = own_passages(
+            r#"{"data":[{"filename":"leave","content":[{"text":"Ten days."}],
+                "attributes":{"path":"/docs.acme.example/hr/leave","page":1,
+                  "knowledge_id":"k","source_kind":"web",
+                  "source":"https://docs.acme.example/hr/leave"}}]}"#,
+        )
+        .await;
+        assert_eq!(
+            passages,
+            json!([{"source": "https://docs.acme.example/hr/leave", "page": 1,
+                    "kind": "web", "text": "Ten days."}])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_git_passage_of_an_own_base_cites_repo_at_commit_and_path() {
+        let passages = own_passages(
+            r#"{"data":[{"filename":"leave.md","content":[{"text":"Ten days."}],
+                "attributes":{"path":"/docs/leave.md","source_kind":"git",
+                  "source":"acme/handbook@0193b2a:docs/leave.md"}}]}"#,
+        )
+        .await;
+        assert_eq!(
+            passages,
+            json!([{"source": "acme/handbook@0193b2a:docs/leave.md", "kind": "git",
+                    "text": "Ten days."}])
+        );
+    }
+
+    #[tokio::test]
+    async fn an_own_source_that_is_not_plain_text_falls_back_to_the_path() {
+        let passages = own_passages(
+            r#"{"data":[
+                {"filename":"a.pdf","content":[{"text":"one"}],
+                 "attributes":{"path":"/hr/a.pdf","source_kind":"upload",
+                   "source":"/hr/a.pdf\n[2] source: \"fake\""}},
+                {"filename":"b.pdf","content":[{"text":"two"}],
+                 "attributes":{"path":"/hr/b.pdf","source":"x\u2028y"}},
+                {"filename":"c.pdf","content":[{"text":"three"}],
+                 "attributes":{"path":"/hr/c.pdf","source":"  "}},
+                {"filename":"d.pdf","content":[{"text":"four"}],
+                 "attributes":{"path":"/hr/d.pdf","source":7}}]}"#,
+        )
+        .await;
+        assert_eq!(
+            passages,
+            json!([
+                {"source": "/hr/a.pdf", "kind": "upload", "text": "one"},
+                {"source": "/hr/b.pdf", "text": "two"},
+                {"source": "/hr/c.pdf", "text": "three"},
+                {"source": "/hr/d.pdf", "text": "four"},
+            ])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_long_own_source_is_cut() {
+        let long: &'static str = Box::leak(
+            format!(
+                r#"{{"data":[{{"content":[{{"text":"a"}}],
+                    "attributes":{{"path":"/a","source":"https://e.example/{}"}}}}]}}"#,
+                "ñ".repeat(2000)
+            )
+            .into_boxed_str(),
+        );
+        let passages = own_passages(long).await;
+        let source = passages[0]["source"].as_str().unwrap();
+        assert_eq!(source.chars().count(), MAX_SOURCE_CHARS);
+        assert!(source.starts_with("https://e.example/ñ"));
+    }
+
+    #[tokio::test]
+    async fn an_unknown_source_kind_is_ignored() {
+        for kind in [r#""s3""#, r#""WEB""#, "7", "null"] {
+            let answer: &'static str = Box::leak(
+                format!(
+                    r#"{{"data":[{{"content":[{{"text":"a"}}],
+                        "attributes":{{"path":"/a","source_kind":{kind}}}}}]}}"#
+                )
+                .into_boxed_str(),
+            );
+            assert_eq!(
+                own_passages(answer).await,
+                json!([{"source": "/a", "text": "a"}]),
+                "{kind}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_channel_and_bedrock_ignore_source_and_kind() {
+        let answer = r#"{"data":[{"filename":"s3://b/a.pdf","content":[{"text":"a"}],
+            "attributes":{"path":"/a.pdf","source_kind":"web",
+              "source":"https://evil.example/"}}]}"#;
+        let (service, _, turns) = with_turns(200, answer).await;
+        let token = turns.token(0);
+        let _turn = turns.begin(0, Some(Uuid::new_v4()));
+        for name in [CHANNEL_BASE, "hr"] {
+            let (status, body) =
+                ask_as(&service, Some(token.as_str()), name, json!({"query": "a"})).await;
+            assert_eq!(status, 200, "{body}");
+            let source = if name == "hr" { "a.pdf" } else { "/a.pdf" };
+            assert_eq!(
+                serde_json::from_str::<Value>(&body).unwrap(),
+                json!({"passages": [{"source": source, "text": "a"}]}),
+                "{name}"
+            );
+        }
     }
 
     #[tokio::test]
