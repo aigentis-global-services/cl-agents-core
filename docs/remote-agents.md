@@ -1990,7 +1990,9 @@ sends the draft to the agent's owner. DMs carry no `channel_id`.
 
 **Knowledge bases.** `COLMENIS_BOUNDARY_KNOWLEDGE` is a JSON list such as
 `[{"name":"hr-policies","id":"ABCDEFGHIJ"}]`: the names the agent uses and the
-IDs of Amazon Bedrock knowledge bases. Unset means none; the harness does not
+IDs of its bases, either an Amazon Bedrock knowledge base (ten uppercase letters
+or digits) or a Colmenis base of the community, `kb_<uuid>` (lowercase,
+hyphenated; Colmenis addition). Unset means none; the harness does not
 start with a list it cannot read. The model runs
 
 ```bash
