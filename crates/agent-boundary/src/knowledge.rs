@@ -39,9 +39,38 @@ const MAX_ANSWER_BYTES: usize = 2 * 1024 * 1024;
 /// A base that was idle can take long to wake up.
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The knowledge bases an agent may search: Bedrock IDs by name.
+/// The knowledge bases an agent may search, by name.
 #[derive(Debug, Default, PartialEq)]
-pub struct Bases(BTreeMap<String, String>);
+pub struct Bases(BTreeMap<String, Base>);
+
+/// Where a base of the list lives.
+#[derive(Debug, Clone, PartialEq)]
+enum Base {
+    /// A Bedrock knowledge base: ten uppercase letters or digits.
+    Bedrock(String),
+    /// Colmenis addition (community knowledge ADR D118): an own base of the
+    /// community, `kb_<uuid>` in the gateway, lowercase and hyphenated.
+    Own(Uuid),
+}
+
+impl Base {
+    /// Only these two forms: the id becomes part of a URL.
+    fn parse(id: &str) -> Option<Self> {
+        if let Some(uuid) = id.strip_prefix(OWN_BASE_PREFIX) {
+            let parsed = Uuid::try_parse(uuid).ok()?;
+            // One spelling per base: the runtime writes it this way.
+            return (parsed.hyphenated().to_string() == uuid).then_some(Self::Own(parsed));
+        }
+        let bedrock = id.len() == 10
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+        bedrock.then(|| Self::Bedrock(id.to_owned()))
+    }
+}
+
+/// The prefix of an own base's id in the gateway (D118).
+const OWN_BASE_PREFIX: &str = "kb_";
 
 impl Bases {
     /// Read [`KNOWLEDGE_ENV`]; unset means none, and anything unclear is an error.
@@ -56,28 +85,23 @@ impl Bases {
 
     fn parse(list: &str) -> Result<Self, String> {
         #[derive(Deserialize)]
-        struct Base {
+        struct Entry {
             name: String,
             id: String,
         }
-        let list: Vec<Base> = serde_json::from_str(list).map_err(|e| e.to_string())?;
+        let list: Vec<Entry> = serde_json::from_str(list).map_err(|e| e.to_string())?;
         let mut bases = BTreeMap::new();
-        for Base { name, id } in list {
+        for Entry { name, id } in list {
             if !crate::is_name(&name) {
                 return Err(format!("{name:?} is not a name"));
             }
             if name == CHANNEL_BASE {
                 return Err(format!("{CHANNEL_BASE} is the channel of the turn"));
             }
-            // It becomes part of a URL.
-            if id.len() != 10
-                || !id
-                    .bytes()
-                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-            {
+            let Some(base) = Base::parse(&id) else {
                 return Err(format!("{name} has no valid id"));
-            }
-            if bases.insert(name.clone(), id).is_some() {
+            };
+            if bases.insert(name.clone(), base).is_some() {
                 return Err(format!("{name} is there twice"));
             }
         }
@@ -206,6 +230,8 @@ impl Drop for Turn {
 enum Store {
     /// A Bedrock knowledge base by its ID.
     Bedrock(String),
+    /// An own base of the community, `kb_<uuid>` in the gateway (D118).
+    Own(Uuid),
     /// The index of a channel, `ch_<uuid>` in the gateway.
     Channel(Uuid),
 }
@@ -214,6 +240,7 @@ impl Store {
     fn path(&self) -> String {
         match self {
             Self::Bedrock(id) => format!("/v1/vector_stores/{id}/search"),
+            Self::Own(base) => format!("/v1/vector_stores/{OWN_BASE_PREFIX}{base}/search"),
             Self::Channel(channel) => format!("/v1/vector_stores/ch_{channel}/search"),
         }
     }
@@ -225,8 +252,10 @@ impl Store {
                 "max_num_results": MAX_PASSAGES,
                 "custom_llm_provider": "bedrock",
             }),
-            // The gateway knows where a channel's index is.
-            Self::Channel(_) => json!({"query": query, "max_num_results": MAX_PASSAGES}),
+            // The gateway knows where a channel's index and an own base are.
+            Self::Own(_) | Self::Channel(_) => {
+                json!({"query": query, "max_num_results": MAX_PASSAGES})
+            }
         }
     }
 }
@@ -329,16 +358,20 @@ async fn search(
         };
         (CHANNEL_BASE, Store::Channel(channel))
     } else {
-        let Some((name, id)) = knowledge.bases.0.get_key_value(&name) else {
+        let Some((name, base)) = knowledge.bases.0.get_key_value(&name) else {
             tracing::warn!("audit: refused to search a knowledge base the agent does not have");
             let why = "this agent has no knowledge base with that name";
             return (StatusCode::NOT_FOUND, why).into_response();
         };
-        (name.as_str(), Store::Bedrock(id.clone()))
+        let store = match base {
+            Base::Bedrock(id) => Store::Bedrock(id.clone()),
+            Base::Own(base) => Store::Own(*base),
+        };
+        (name.as_str(), store)
     };
     let channel = match &store {
         Store::Channel(channel) => Some(channel.to_string()),
-        Store::Bedrock(_) => None,
+        Store::Bedrock(_) | Store::Own(_) => None,
     };
     // Spend goes to the channel of the turn, whichever base it searches.
     let turn_channel = knowledge.turn_channel(&headers);
@@ -444,7 +477,8 @@ async fn ask(
                 file_name(&found.filename).to_owned(),
                 page_number(&found.attributes),
             ),
-            Store::Channel(_) => (
+            // The knowledge service answers for own bases as for channels.
+            Store::Own(_) | Store::Channel(_) => (
                 channel_source(&found.filename, &found.attributes),
                 page_in(&found.attributes, CHANNEL_PAGE_ATTRIBUTE),
             ),
@@ -485,6 +519,15 @@ mod tests {
 
     /// The same, with the turns the harness would mark.
     async fn with_turns(status: u16, answer: &'static str) -> (String, Seen, Arc<Turns>) {
+        with_bases(r#"[{"name":"hr","id":"ABCDEFGHIJ"}]"#, status, answer).await
+    }
+
+    /// The same, with these bases.
+    async fn with_bases(
+        list: &str,
+        status: u16,
+        answer: &'static str,
+    ) -> (String, Seen, Arc<Turns>) {
         let seen = Seen::default();
         let log = seen.clone();
         let gateway = Router::new().fallback(
@@ -498,7 +541,7 @@ mod tests {
             key: "sk-key".into(),
             community: Some(COMMUNITY),
         };
-        let bases = Bases::parse(r#"[{"name":"hr","id":"ABCDEFGHIJ"}]"#).unwrap();
+        let bases = Bases::parse(list).unwrap();
         let gateway = Arc::new(Gateway::new(model).unwrap());
         let turns = Arc::new(Turns::default());
         let service = serve(router(gateway, bases, turns.clone())).await;
@@ -673,6 +716,13 @@ mod tests {
             parse(r#"[{"name":"a","id":"ABCDEFGHIJ"},{"name":"b-2","id":"0123456789"}]"#),
             Some(2)
         );
+        assert_eq!(
+            parse(
+                r#"[{"name":"a","id":"ABCDEFGHIJ"},
+                    {"name":"b","id":"kb_0193b2a4-7c1e-7d3a-9f00-0123456789ab"}]"#
+            ),
+            Some(2)
+        );
         for list in [
             "",
             "{}",
@@ -685,9 +735,51 @@ mod tests {
             r#"[{"name":"a","id":"../../keys"}]"#,
             r#"[{"name":"a","id":"ABCDEFGHIJ"},{"name":"a","id":"ABCDEFGHIK"}]"#,
             r#"[{"name":"channel","id":"ABCDEFGHIJ"}]"#,
+            r#"[{"name":"a","id":"kb_"}]"#,
+            r#"[{"name":"a","id":"kb_ABCDEFGHIJ"}]"#,
+            r#"[{"name":"a","id":"kb_0193B2A4-7C1E-7D3A-9F00-0123456789AB"}]"#,
+            r#"[{"name":"a","id":"kb_0193b2a47c1e7d3a9f000123456789ab"}]"#,
+            r#"[{"name":"a","id":"kb_{0193b2a4-7c1e-7d3a-9f00-0123456789ab}"}]"#,
+            r#"[{"name":"a","id":"kb_0193b2a4-7c1e-7d3a-9f00-0123456789ab/../x"}]"#,
+            r#"[{"name":"a","id":"KB_0193b2a4-7c1e-7d3a-9f00-0123456789ab"}]"#,
+            r#"[{"name":"a","id":"ch_0193b2a4-7c1e-7d3a-9f00-0123456789ab"}]"#,
         ] {
             assert_eq!(parse(list), None, "{list}");
         }
+    }
+
+    #[tokio::test]
+    async fn an_own_base_is_searched_as_kb_without_a_provider() {
+        let list = r#"[{"name":"hr","id":"ABCDEFGHIJ"},
+                       {"name":"manuals","id":"kb_0193b2a4-7c1e-7d3a-9f00-0123456789ab"}]"#;
+        let (service, seen, turns) = with_bases(list, 200, CHANNEL_ANSWER).await;
+        let (status, body) = ask(&service, "manuals", json!({"query": " net? "})).await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            serde_json::from_str::<Value>(&body).unwrap(),
+            json!({"passages": [
+                {"source": "/contratos/2026/acme.pdf", "page": 2, "text": "Net 30."},
+                {"source": "notes.md", "text": "Other."},
+            ]})
+        );
+        let (path, _, sent) = seen.lock().unwrap().remove(0);
+        assert_eq!(
+            path,
+            "/v1/vector_stores/kb_0193b2a4-7c1e-7d3a-9f00-0123456789ab/search"
+        );
+        assert_eq!(sent, json!({"query": "net?", "max_num_results": 5}));
+        // Its id is not a name, and the list names it as any other base.
+        let id = "kb_0193b2a4-7c1e-7d3a-9f00-0123456789ab";
+        assert_eq!(ask(&service, id, json!({"query": "a"})).await.0, 404);
+        assert!(seen.lock().unwrap().is_empty(), "a refused call went out");
+        let token = turns.token(1);
+        assert_eq!(
+            listed(&service, Some(token.as_str())).await,
+            Listed {
+                bases: vec!["hr".to_owned(), "manuals".to_owned()],
+                channel: false,
+            }
+        );
     }
 
     #[tokio::test]
