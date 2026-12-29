@@ -404,6 +404,27 @@ jobs:
             nip29_relay_rejects_role_change_by_unprivileged_actor; do
             cargo test --profile ci -p colmenis-test-client --test e2e_relay "$filter" -- --ignored --nocapture
           done
+      # Two communities on the one running relay, told apart only by Host
+      # (COL-336, organization model ADR D43/D47): channel reads, writes,
+      # membership and live fan-out never cross from one to the other, and an
+      # unmapped host fails closed. The other conformance rows need lanes that
+      # have not landed (docs/multi-tenant-conformance.md).
+      - name: Multi-tenant channel isolation end-to-end tests
+        env:
+          RELAY_URL_A: http://a.localhost:3000
+          RELAY_URL_B: http://b.localhost:3000
+          RELAY_URL_UNKNOWN: http://unknown.localhost:3000
+        run: |
+          echo "127.0.0.1 a.localhost b.localhost unknown.localhost" | sudo tee -a /etc/hosts
+          docker exec -e PGPASSWORD=colmenis_dev colmenis-postgres \
+            psql -U colmenis -d colmenis -v ON_ERROR_STOP=1 -qtA -c "
+              INSERT INTO communities (id, host) VALUES
+                ('00000000-0000-4000-8000-0000000c0a01', 'a.localhost:3000'),
+                ('00000000-0000-4000-8000-0000000c0b02', 'b.localhost:3000')
+              ON CONFLICT (lower(host)) DO NOTHING;"
+          cargo nextest run --cargo-profile ci -p colmenis-test-client \
+            -E 'binary(conformance_multitenant) & (test(/^row_zero_host_binding::/) | test(/^channels_membership::/) | test(/^pubsub_presence_typing::/))' \
+            --run-ignored ignored-only
       # Reads require kind:24242 `t=get` auth: the only coverage that a real
       # relay rejects bare reads and honours host- and hash-scoped tokens.
       - name: Media read-auth end-to-end tests

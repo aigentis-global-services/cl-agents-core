@@ -1643,6 +1643,103 @@ mod channels_membership {
         client_a.disconnect().await.expect("disconnect A");
         client_b.disconnect().await.expect("disconnect B");
     }
+
+    /// Create a `visibility=private` stream channel with a caller-chosen UUID in the
+    /// community resolved by `http_base`; the creator becomes its only member.
+    async fn create_private_channel(http_base: &str, keys: &Keys, channel_uuid: uuid::Uuid) {
+        let event = EventBuilder::new(Kind::Custom(9007), "")
+            .tags(vec![
+                Tag::parse(["h", &channel_uuid.to_string()]).unwrap(),
+                Tag::parse(["name", &format!("conformance-private-{channel_uuid}")]).unwrap(),
+                Tag::parse(["channel_type", "stream"]).unwrap(),
+                Tag::parse(["visibility", "private"]).unwrap(),
+            ])
+            .sign_with_keys(keys)
+            .unwrap();
+        let resp = reqwest::Client::new()
+            .post(format!("{http_base}/events"))
+            .header("X-Pubkey", keys.public_key().to_hex())
+            .header("Content-Type", "application/json")
+            .body(serde_json::to_string(&event).unwrap())
+            .send()
+            .await
+            .expect("submit create-private-channel");
+        let status = resp.status();
+        let body: serde_json::Value = resp.json().await.expect("parse create-channel response");
+        assert!(
+            status.is_success() && body["accepted"].as_bool().unwrap_or(false),
+            "private create-channel not accepted against {http_base}: {status} {body}"
+        );
+    }
+
+    /// Obligation (COL-336, organization model ADR D43): a person in two communities has
+    /// independent channels and permissions. Membership is keyed by
+    /// `(community_id, channel_id, pubkey)`, so owning a channel in A grants nothing in B,
+    /// even for B's channel with the same UUID.
+    ///
+    /// Shape: K creates private channel U in A (K is its only member); L creates private
+    /// channel U in B. Controls: K posts in A and L posts in B, both accepted. Property: K's
+    /// post to U on B's host is rejected with the channel-membership reason, and K's read of
+    /// U on B's host returns nothing (an inaccessible channel is an empty read, not an
+    /// error), while K's read on A returns exactly K's own message.
+    ///
+    /// Mutate-bite: resolve channel membership by `(channel_id, pubkey)` without the
+    /// host-derived community → K's B post is accepted and K reads L's B message.
+    #[tokio::test]
+    #[ignore]
+    async fn membership_in_one_community_grants_nothing_in_the_other() {
+        let ws_a = to_ws(&url_a());
+        let ws_b = to_ws(&url_b());
+        let http_a = to_http(&url_a());
+        let http_b = to_http(&url_b());
+
+        let k = Keys::generate();
+        let l = Keys::generate();
+        let shared_uuid = uuid::Uuid::new_v4();
+        let channel = shared_uuid.to_string();
+        create_private_channel(&http_a, &k, shared_uuid).await;
+        create_private_channel(&http_b, &l, shared_uuid).await;
+
+        let content_a = format!("K in A {shared_uuid}");
+        let content_b = format!("L in B {shared_uuid}");
+        let mut client_k_a = ColmenisTestClient::connect(&ws_a, &k)
+            .await
+            .expect("connect K to A");
+        post_kind9(&mut client_k_a, &k, &channel, &content_a).await;
+        let mut client_l_b = ColmenisTestClient::connect(&ws_b, &l)
+            .await
+            .expect("connect L to B");
+        post_kind9(&mut client_l_b, &l, &channel, &content_b).await;
+
+        // K, owner of U in A, writes to U through B's host.
+        let (status, body) =
+            super::post_kind9(&http_b, &k, &channel, "K trying to write to B's channel").await;
+        assert!(
+            !status.is_success() || !super::accepted(&body),
+            "K's membership in A's channel let K write to B's channel with the same UUID \
+             (status {status}, body {body})"
+        );
+        assert!(
+            body.contains("restricted: not a channel member"),
+            "K was rejected in B, but not by the channel-membership check: {body:?}"
+        );
+
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        // K reads U through B's host: nothing, and above all not L's message.
+        let hits_b = query_kind9_in_channel(&http_b, &k.public_key().to_hex(), &channel).await;
+        assert!(
+            hits_b.is_empty(),
+            "K read B's private channel through K's membership in A: {hits_b:?}"
+        );
+        // Positive control: K reads U through A's host and sees only its own message.
+        let hits_a = query_kind9_in_channel(&http_a, &k.public_key().to_hex(), &channel).await;
+        assert_eq!(hits_a.len(), 1, "K's read in A: {hits_a:?}");
+        assert_eq!(hits_a[0]["content"].as_str(), Some(content_a.as_str()));
+
+        client_k_a.disconnect().await.expect("disconnect K");
+        client_l_b.disconnect().await.expect("disconnect L");
+    }
 }
 
 // ---------------------------------------------------------------------------
