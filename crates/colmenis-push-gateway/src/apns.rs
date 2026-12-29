@@ -251,6 +251,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn apns_alert_text_is_localized_on_the_device() {
+        // The visible text comes from the app's Localizable.strings in the
+        // device language (localization ADR D103/D107): a `loc-key`, never a
+        // fixed English `body`. The key is the English text, so a build
+        // without the strings file still shows readable text.
+        let payload: serde_json::Value = serde_json::from_slice(APNS_RECONNECT_PAYLOAD).unwrap();
+        let alert = payload["aps"]["alert"].as_object().unwrap();
+        assert_eq!(alert.get("loc-key").unwrap(), "New activity in Colmenis");
+        assert!(!alert.contains_key("body"));
+    }
+
     #[tokio::test]
     async fn certificate_transport_sends_no_bearer_and_exact_body_for_every_attempt() {
         let requests = Arc::new(Mutex::new(Vec::new()));

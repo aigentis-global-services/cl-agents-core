@@ -83,6 +83,9 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   `"status": "pending_owner_approval"`; `channels add-member` help shows the
   name lookup; the shared base prompt adds rules for user-facing messages.
 - CI publishes the relay and push gateway images to Amazon ECR (#1, #3).
+- Push gateway: the fixed APNs alert is localized on the device with a `loc-key`
+  ("New activity in Colmenis", Spanish in the app's `es.lproj`) instead of the
+  English body "Reconnect to your relay now" (localization ADR, COL-498).
 - Rust CI (`.github/workflows/ci.yml`, Linux only) replaces the upstream CI removed with the
   legacy clients: lanes are selected per change by `scripts/ci_changes.py`, and `CI required`
   is the single required check.
