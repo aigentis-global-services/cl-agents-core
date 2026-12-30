@@ -302,7 +302,10 @@ pub struct OwnedAgent {
     /// the first session; method-not-found is cached as `Some(false)` so legacy
     /// user-message framing is used for this process thereafter.
     pub goose_system_prompt_supported: Option<bool>,
-    /// Protocol version reported by the agent in its initialize response.
+    /// Protocol level from the agent's initialize response
+    /// ([`crate::acp::colmenis_protocol_level`]): 1 for plain ACP v1, 2 when the
+    /// agent accepts `systemPrompt` on `session/new`. The wire protocol is
+    /// always ACP v1.
     pub protocol_version: u32,
 }
 

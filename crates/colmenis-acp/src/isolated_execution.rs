@@ -57,7 +57,7 @@ pub(crate) async fn execute(
         startup_effort: startup.effort_level.clone(),
         agent_name: crate::normalized_agent_name(&init),
         goose_system_prompt_supported: None,
-        protocol_version: init["protocolVersion"].as_u64().unwrap_or(1) as u32,
+        protocol_version: crate::acp::colmenis_protocol_level(&init),
     };
     let mut session = None;
     let outcome = tokio::select! {

@@ -379,6 +379,10 @@ async fn initialize(app: &Arc<App>, id: Value, params: Value, wire_tx: &WireSend
                     "loadSession": false,
                     "promptCapabilities": { "image": false, "audio": false, "embeddedContext": false },
                     "mcpCapabilities": { "http": false, "sse": false },
+                    // Colmenis extension: `session/new` accepts `systemPrompt`
+                    // under every negotiated version. colmenis-acp requests ACP
+                    // v1 and reads this flag instead of protocolVersion 2.
+                    "_meta": { "colmenis": { "sessionSystemPrompt": true } },
                 },
                 "agentInfo": { "name": "colmenis-agent", "version": env!("CARGO_PKG_VERSION") },
             }),
