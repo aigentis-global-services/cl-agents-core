@@ -24,8 +24,11 @@ pub const MAX_ANDROID_CHAIN_CERTIFICATES: usize = 8;
 pub const MAX_ANDROID_ATTESTATION_BYTES: usize = MAX_APP_ATTESTATION_BYTES;
 /// Maximum decoded ECDSA P-256 DER signature accepted from an Android key.
 pub const MAX_ANDROID_SIGNATURE_BYTES: usize = 80;
+/// The visible alert is localized on the device: `loc-key` names an entry of
+/// the app's `Localizable.strings` (Spanish or English, D103), and is itself
+/// the English text for a build without that entry.
 pub const APNS_RECONNECT_PAYLOAD: &[u8] =
-    br#"{"aps":{"alert":{"body":"Reconnect to your relay now"},"sound":"default","mutable-content":1}}"#;
+    br#"{"aps":{"alert":{"loc-key":"New activity in Colmenis"},"sound":"default","mutable-content":1}}"#;
 pub const WIRE_VERSION: u8 = 1;
 
 /// Relay request. It deliberately has no application-payload field:
