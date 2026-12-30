@@ -36,7 +36,7 @@ async fn pi_composed_prompt_uses_meta_without_capability_negotiation() {
     for version in [1, 2] {
         let dir = fixture_dir();
         let init = serde_json::json!({"jsonrpc":"2.0", "id":0, "result": {
-            "protocolVersion":version, "agentInfo":{"name":"buzz-pi-acp", "version":"fixture"}, "agentCapabilities":{}
+            "protocolVersion":1, "agentInfo":{"name":"buzz-pi-acp", "version":"fixture"}, "agentCapabilities":{}
         }});
         let path = script_at(
             &dir,

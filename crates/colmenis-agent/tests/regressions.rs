@@ -3626,3 +3626,28 @@ async fn failed_summarize_burns_handoff_attempt_budget() {
 
     h.shutdown().await;
 }
+
+/// colmenis-acp requests ACP v1 (the shapes it implements). colmenis-agent
+/// answers v1 and advertises the session system-prompt extension through
+/// `agentCapabilities._meta.colmenis.sessionSystemPrompt`, so the harness keeps
+/// sending `systemPrompt` on `session/new` without requesting protocol 2.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn initialize_v1_advertises_session_system_prompt_extension() {
+    let llm = spawn_capturing_llm(vec![]).await;
+    let mut h = Harness::spawn(&llm.url).await;
+    h.send(
+        "initialize",
+        json!({ "protocolVersion": 1, "clientCapabilities": {} }),
+    )
+    .await;
+    let r = h.recv().await;
+    assert_eq!(
+        r["result"]["protocolVersion"], 1,
+        "v1 request negotiates v1: {r}"
+    );
+    assert_eq!(
+        r["result"]["agentCapabilities"]["_meta"]["colmenis"]["sessionSystemPrompt"], true,
+        "the session system-prompt extension must be advertised: {r}"
+    );
+    h.shutdown().await;
+}

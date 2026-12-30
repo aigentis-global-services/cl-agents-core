@@ -32,8 +32,12 @@ for line in sys.stdin:
     if method == "initialize":
         if mode in ("startup-hang", "descendant-startup"):
             time.sleep(120)
-        result = {"protocolVersion": int(os.environ.get("TASK_AGENT_PROTOCOL", "2")),
-                  "agentInfo": {"name": "task-test"}, "agentCapabilities": {}}
+        # TASK_AGENT_PROTOCOL is the harness protocol level: 2 advertises the
+        # Colmenis session system-prompt extension; the wire version is ACP v1.
+        level = int(os.environ.get("TASK_AGENT_PROTOCOL", "2"))
+        capabilities = {"_meta": {"colmenis": {"sessionSystemPrompt": True}}} if level >= 2 else {}
+        result = {"protocolVersion": 1,
+                  "agentInfo": {"name": "task-test"}, "agentCapabilities": capabilities}
     elif method == "session/new":
         if mode == "session-hang":
             time.sleep(120)

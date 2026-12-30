@@ -6395,8 +6395,7 @@ async fn initialize_agent_pool(
                 match initialize_result {
                     Ok(Ok(init_result)) => {
                         tracing::info!(agent = i, "agent initialized: {init_result}");
-                        let protocol_version =
-                            init_result["protocolVersion"].as_u64().unwrap_or(1) as u32;
+                        let protocol_version = acp::colmenis_protocol_level(&init_result);
                         tracing::info!(
                             agent = i,
                             name = init_result
@@ -6489,7 +6488,7 @@ async fn spawn_and_init(
     match acp.initialize().await {
         Ok(init_result) => {
             tracing::info!("agent initialized: {init_result}");
-            let protocol_version = init_result["protocolVersion"].as_u64().unwrap_or(1) as u32;
+            let protocol_version = acp::colmenis_protocol_level(&init_result);
             acp.observe(
                 "agent_initialized",
                 serde_json::json!({

@@ -130,9 +130,65 @@ fn agent_error_from_json(error: &serde_json::Value) -> AcpError {
     AcpError::AgentError { code, message }
 }
 
+/// ACP protocol version whose message shapes colmenis-acp implements.
+///
+/// The client requests the latest version it implements; the agent answers
+/// with the same version or, when it does not support it, the latest one it
+/// does (ACP "Initialization"). Earlier builds requested `2` while sending v1
+/// shapes, a Colmenis-only signal for the session system-prompt extension.
+/// That broke once adapters implemented the real ACP v2: claude-agent-acp
+/// 0.117.1 validates a v2 request against the v2 schema (required `info`) and
+/// rejects it with -32602. The extension is now advertised through `_meta`
+/// (see [`colmenis_protocol_level`]).
+pub const ACP_PROTOCOL_VERSION: u64 = 1;
+
+/// Internal protocol level of an agent that accepts the system prompt as the
+/// `systemPrompt` field of `session/new` (the Colmenis session system-prompt
+/// extension). Level 1 is plain ACP v1. The pool keeps the level in
+/// `OwnedAgent::protocol_version`, whose `>= 2` checks predate the `_meta`
+/// capability.
+pub const SESSION_SYSTEM_PROMPT_LEVEL: u32 = 2;
+
+/// JSON pointer of the capability an agent sets to `true` in its `initialize`
+/// result to accept `systemPrompt` on `session/new` (colmenis-agent).
+const SESSION_SYSTEM_PROMPT_CAPABILITY: &str =
+    "/agentCapabilities/_meta/colmenis/sessionSystemPrompt";
+
+/// Protocol level of an initialized agent: [`SESSION_SYSTEM_PROMPT_LEVEL`]
+/// when it advertises the session system-prompt extension, otherwise 1.
+pub fn colmenis_protocol_level(init_result: &serde_json::Value) -> u32 {
+    let extension = init_result
+        .pointer(SESSION_SYSTEM_PROMPT_CAPABILITY)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    if extension {
+        SESSION_SYSTEM_PROMPT_LEVEL
+    } else {
+        1
+    }
+}
+
+/// Reject an `initialize` result that selected a protocol version other than
+/// [`ACP_PROTOCOL_VERSION`]. A missing version is read as v1, the only
+/// version older adapters spoke.
+fn check_negotiated_version(init_result: &serde_json::Value) -> Result<(), AcpError> {
+    let version = init_result
+        .get("protocolVersion")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(ACP_PROTOCOL_VERSION);
+    if version == ACP_PROTOCOL_VERSION {
+        Ok(())
+    } else {
+        Err(AcpError::Protocol(format!(
+            "agent selected ACP protocol version {version}; colmenis-acp implements version \
+             {ACP_PROTOCOL_VERSION}"
+        )))
+    }
+}
+
 fn build_initialize_params() -> serde_json::Value {
     serde_json::json!({
-        "protocolVersion": 2,
+        "protocolVersion": ACP_PROTOCOL_VERSION,
         "clientCapabilities": build_client_capabilities(),
         "clientInfo": {
             "name": "colmenis-acp",
@@ -684,10 +740,9 @@ impl AcpClient {
     /// arm can choose [`ACP_STEER_METHOD`] for adapters that implement it.
     /// Parsed here rather than at each call site so no caller can forget it.
     pub async fn initialize(&mut self) -> Result<serde_json::Value, AcpError> {
-        // Requesting version 2 is an intentional temporary pin — we are squatting
-        // on ACP v2 ahead of the upstream ACP RFD. Revisit when that RFD merges.
         let params = build_initialize_params();
         let result = self.send_request("initialize", params).await?;
+        check_negotiated_version(&result)?;
         self.steering_supported = result
             .pointer("/_meta/steering/supported")
             .and_then(|v| v.as_bool())
@@ -2669,34 +2724,102 @@ mod tests {
 
     #[test]
     fn initialize_request_format() {
-        let msg = serde_json::json!({
-            "jsonrpc": "2.0",
-            "id": 0u64,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": 2,
-                "clientCapabilities": build_client_capabilities(),
-                "clientInfo": {
-                    "name": "colmenis-acp",
-                    "version": "0.1.0"
-                }
-            }
-        });
-        assert_eq!(msg["params"]["protocolVersion"].as_u64(), Some(2));
+        let params = build_initialize_params();
         assert_eq!(
-            msg["params"]["clientInfo"]["name"].as_str(),
-            Some("colmenis-acp")
+            params["protocolVersion"].as_u64(),
+            Some(1),
+            "colmenis-acp implements the ACP v1 message shapes, so it must request v1: an \
+             adapter that implements ACP v2 validates a v2 request against the v2 schema \
+             (required `info`) and rejects the v1 shape with -32602"
         );
-        assert!(msg["params"]["clientCapabilities"].is_object());
         assert_eq!(
-            msg["params"]["clientCapabilities"]["auth"]["terminal"].as_bool(),
+            params["protocolVersion"].as_u64(),
+            Some(ACP_PROTOCOL_VERSION)
+        );
+        assert!(
+            params.get("info").is_none(),
+            "the v2-only `info` member must not be mixed into a v1 request"
+        );
+        assert_eq!(params["clientInfo"]["name"].as_str(), Some("colmenis-acp"));
+        assert!(params["clientCapabilities"].is_object());
+        assert_eq!(
+            params["clientCapabilities"]["auth"]["terminal"].as_bool(),
             Some(true),
             "terminal auth capability must be advertised so adapters can expose terminal login methods"
         );
         assert_eq!(
-            msg["params"]["clientCapabilities"]["_meta"]["goose"]["customNotifications"].as_bool(),
+            params["clientCapabilities"]["_meta"]["goose"]["customNotifications"].as_bool(),
             Some(true),
             "goose customNotifications capability must be advertised"
+        );
+    }
+
+    #[test]
+    fn negotiated_version_accepts_v1() {
+        assert!(check_negotiated_version(&serde_json::json!({"protocolVersion": 1})).is_ok());
+    }
+
+    #[test]
+    fn negotiated_version_treats_missing_version_as_v1() {
+        assert!(check_negotiated_version(&serde_json::json!({"agentCapabilities": {}})).is_ok());
+    }
+
+    #[test]
+    fn negotiated_version_rejects_a_version_the_client_does_not_implement() {
+        // ACP: an agent that does not support the requested version answers with
+        // the latest one it supports; a client that does not support that one
+        // closes the connection instead of speaking the wrong message shapes.
+        let err = check_negotiated_version(&serde_json::json!({"protocolVersion": 2}))
+            .expect_err("protocolVersion 2 must be rejected");
+        assert!(
+            matches!(&err, AcpError::Protocol(msg) if msg.contains("protocol version 2")),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn protocol_level_is_1_for_a_plain_v1_agent() {
+        // claude-agent-acp 0.117.1 answering a v1 initialize (sprig-claude image).
+        let init = serde_json::json!({
+            "protocolVersion": 1,
+            "agentCapabilities": {"_meta": {"claudeCode": {"promptQueueing": true}}},
+            "agentInfo": {"name": "@agentclientprotocol/claude-agent-acp", "version": "0.117.1"}
+        });
+        assert_eq!(colmenis_protocol_level(&init), 1);
+    }
+
+    #[test]
+    fn protocol_level_is_2_when_the_session_system_prompt_extension_is_advertised() {
+        let init = serde_json::json!({
+            "protocolVersion": 1,
+            "agentCapabilities": {"_meta": {"colmenis": {"sessionSystemPrompt": true}}},
+            "agentInfo": {"name": "colmenis-agent"}
+        });
+        assert_eq!(colmenis_protocol_level(&init), SESSION_SYSTEM_PROMPT_LEVEL);
+    }
+
+    #[test]
+    fn protocol_level_ignores_an_explicitly_false_extension() {
+        let init = serde_json::json!({
+            "protocolVersion": 1,
+            "agentCapabilities": {"_meta": {"colmenis": {"sessionSystemPrompt": false}}}
+        });
+        assert_eq!(colmenis_protocol_level(&init), 1);
+    }
+
+    /// The `initialize` handshake rejects an agent that selects ACP v2: the
+    /// subsequent messages would be v2-shaped and colmenis-acp speaks v1.
+    #[tokio::test]
+    async fn initialize_rejects_an_agent_that_selects_v2() {
+        let script = "read -r _init; printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":2,\"info\":{\"name\":\"v2-only\"}}}'; sleep 5";
+        let mut client = spawn_script(script).await;
+        let err = client
+            .initialize()
+            .await
+            .expect_err("a v2 answer must fail initialize");
+        assert!(
+            matches!(err, AcpError::Protocol(_)),
+            "unexpected error: {err}"
         );
     }
 
@@ -4377,7 +4500,7 @@ sleep 1"#,
     #[tokio::test]
     async fn initialize_records_steering_supported_when_advertised() {
         let supported = steering_supported_after_initialize(
-            r#"{"protocolVersion":2,"agentCapabilities":{},"_meta":{"steering":{"supported":true}}}"#,
+            r#"{"protocolVersion":1,"agentCapabilities":{},"_meta":{"steering":{"supported":true}}}"#,
         )
         .await;
         assert!(
@@ -4392,7 +4515,7 @@ sleep 1"#,
     #[tokio::test]
     async fn initialize_leaves_steering_unsupported_when_meta_absent() {
         let supported =
-            steering_supported_after_initialize(r#"{"protocolVersion":2,"agentCapabilities":{}}"#)
+            steering_supported_after_initialize(r#"{"protocolVersion":1,"agentCapabilities":{}}"#)
                 .await;
         assert!(
             !supported,
@@ -4405,7 +4528,7 @@ sleep 1"#,
     #[tokio::test]
     async fn initialize_leaves_steering_unsupported_when_explicitly_false() {
         let supported = steering_supported_after_initialize(
-            r#"{"protocolVersion":2,"_meta":{"steering":{"supported":false}}}"#,
+            r#"{"protocolVersion":1,"_meta":{"steering":{"supported":false}}}"#,
         )
         .await;
         assert!(
