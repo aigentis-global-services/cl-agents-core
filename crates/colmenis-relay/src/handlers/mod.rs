@@ -40,6 +40,8 @@ pub mod identity_archive;
 pub mod imeta;
 /// Transport-neutral event ingestion pipeline.
 pub mod ingest;
+#[cfg(test)]
+mod linked_channel_postgres_tests;
 /// Local media publication authorization.
 pub mod media_access;
 #[cfg(test)]

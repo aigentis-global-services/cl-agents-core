@@ -750,3 +750,134 @@ async fn a_fenced_community_refuses_file_writes() {
     );
     crate::test_support::set_deletion_state(&f.db.pool, *f.community.as_uuid(), "active").await;
 }
+
+/// Colmenis addition (COL-517): the linked-channel mark is stored
+/// idempotently next to the file settings, which keep it and which it keeps,
+/// is read by the kind:39000 snapshot and the member listing, and is refused
+/// for DMs and for archived channels being marked. Mutation: let the file
+/// settings upsert reset the mark, or skip the DM or archive check → RED.
+#[tokio::test]
+#[ignore = "requires Postgres"]
+async fn the_linked_mark_is_stored_idempotently_and_refused_for_dms_and_archived_channels() {
+    let f = fixture().await;
+    let operator = key(9);
+    let set = |mark: LinkedMark| {
+        let db = f.db.clone();
+        let (community, channel, operator) = (f.community, f.channel, operator.clone());
+        async move {
+            db.set_channel_linked(community, channel, &operator, mark)
+                .await
+                .expect("set mark")
+        }
+    };
+    let stored = || async {
+        f.db.channel_linked_mark(f.community, f.channel)
+            .await
+            .expect("read mark")
+    };
+    assert_eq!(stored().await, LinkedMark::default());
+
+    let linked = LinkedMark::new(true, false);
+    assert_eq!(
+        set(linked).await,
+        LinkedWrite::Updated {
+            previous: LinkedMark::default()
+        }
+    );
+    assert_eq!(set(linked).await, LinkedWrite::Unchanged);
+    assert_eq!(stored().await, linked);
+
+    // File settings and the mark share the row without overwriting each other.
+    f.settings(&f.owner, None, Some(true))
+        .await
+        .expect("knowledge on");
+    assert_eq!(stored().await, linked);
+    let with_knowledge = LinkedMark::new(true, true);
+    assert_eq!(
+        set(with_knowledge).await,
+        LinkedWrite::Updated { previous: linked }
+    );
+    let listed =
+        f.db.channel_file_members(f.community, f.channel)
+            .await
+            .expect("members")
+            .expect("channel");
+    assert!(
+        listed.settings.knowledge,
+        "the mark keeps the file settings"
+    );
+    assert_eq!(listed.linked, with_knowledge);
+    assert_eq!(listed.channel_type, "stream");
+    assert!(listed.name.starts_with("files-"), "{}", listed.name);
+
+    let snapshot =
+        f.db.lock_group_state_snapshot(f.community, f.channel, 39000, &key(8))
+            .await
+            .expect("snapshot");
+    assert_eq!(snapshot.linked, with_knowledge);
+    drop(snapshot);
+
+    // community_knowledge means nothing without linked.
+    assert_eq!(
+        set(LinkedMark {
+            linked: false,
+            community_knowledge: true,
+        })
+        .await,
+        LinkedWrite::Updated {
+            previous: with_knowledge
+        }
+    );
+    assert_eq!(stored().await, LinkedMark::default());
+
+    // Archived: not marked, but unmarked.
+    sqlx::query("UPDATE channels SET archived_at = now() WHERE community_id = $1 AND id = $2")
+        .bind(f.community.as_uuid())
+        .bind(f.channel)
+        .execute(&f.db.pool)
+        .await
+        .expect("archive");
+    assert!(matches!(set(linked).await, LinkedWrite::Refused(_)));
+    assert_eq!(set(LinkedMark::default()).await, LinkedWrite::Unchanged);
+    assert_eq!(stored().await, LinkedMark::default());
+
+    // DMs, whatever the request.
+    sqlx::query(
+        "UPDATE channels SET channel_type = 'dm', archived_at = NULL \
+         WHERE community_id = $1 AND id = $2",
+    )
+    .bind(f.community.as_uuid())
+    .bind(f.channel)
+    .execute(&f.db.pool)
+    .await
+    .expect("make a DM");
+    for mark in [linked, LinkedMark::default()] {
+        assert!(
+            matches!(set(mark).await, LinkedWrite::Refused(_)),
+            "{mark:?}"
+        );
+    }
+    let listed =
+        f.db.channel_file_members(f.community, f.channel)
+            .await
+            .expect("members")
+            .expect("a DM is listed");
+    assert_eq!(listed.channel_type, "dm");
+
+    // Unknown channels, and fenced communities.
+    assert_eq!(
+        f.db.set_channel_linked(f.community, Uuid::new_v4(), &operator, linked)
+            .await
+            .expect("unknown channel"),
+        LinkedWrite::NotFound
+    );
+    crate::test_support::set_deletion_state(&f.db.pool, *f.community.as_uuid(), "fenced").await;
+    let refused =
+        f.db.set_channel_linked(f.community, f.channel, &operator, linked)
+            .await;
+    assert!(
+        matches!(refused, Err(DbError::AccessDenied(_))),
+        "{refused:?}"
+    );
+    crate::test_support::set_deletion_state(&f.db.pool, *f.community.as_uuid(), "active").await;
+}
