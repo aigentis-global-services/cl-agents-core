@@ -309,10 +309,13 @@ mod postgres_tests {
         )
         .await;
         error(
+            // A body no earlier request signed: the replay guard sees each
+            // NIP-98 event once, and events signed in the same second with
+            // the same body share an id.
             post_as(
                 &state,
                 &operator,
-                body(&host, channel, true, None),
+                body(&host, channel, true, Some(false)),
                 &["not-a-uuid"],
             )
             .await,
@@ -336,7 +339,7 @@ mod postgres_tests {
         }
 
         // The same signed request twice: the second is a replay.
-        let text = body(&host, channel, true, None).to_string();
+        let text = body(&host, channel, true, Some(true)).to_string();
         let auth = nip98_auth_header(
             &operator,
             &format!("http://{INGRESS_HOST}{LINKED}"),
