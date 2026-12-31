@@ -2036,6 +2036,17 @@ store `ch_<channel uuid>`; nothing the command sends can name another channel.
   process is answering at that moment.
 - `agent-knowledge list` prints the bases of the current turn, and says whether
   `channel` is one of them. A list with a base named `channel` does not start.
+- Linked channels (Colmenis, linked channels ADR D135): in a turn of a channel
+  whose kind:39000 carries `["linked"]` without `community_knowledge`, only
+  `channel` may be searched. Any other name answers 403 "community knowledge
+  bases are not available in a linked channel" without a gateway call, `list`
+  shows no base of the list and says why, and the turn's prompt gets a
+  `<knowledge>` section saying the same. The harness reads the mark with the
+  channel's metadata at the start of each turn and trusts it for at most 60 s;
+  a channel whose mark it could not read in that time counts as linked without
+  community knowledge. DMs, scheduled turns and turns without a channel are
+  unchanged. A command that sends no known turn token may search the bases only
+  while no process of the agent is in such a turn.
 
 **Spend tags.** Every model call and knowledge search the harness makes for the
 agent carries LiteLLM request tags in the `x-litellm-tags` header:

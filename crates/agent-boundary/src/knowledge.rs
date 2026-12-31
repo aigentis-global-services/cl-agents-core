@@ -132,10 +132,29 @@ pub struct TurnOrigin {
     pub event_id: String,
 }
 
+/// Colmenis addition (linked channels ADR D135): which bases of the list a
+/// turn may search besides [`CHANNEL_BASE`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum TurnBases {
+    /// Every base of the list.
+    #[default]
+    All,
+    /// None of them: the channel of the turn is linked with another community
+    /// or organization, and the link does not allow community knowledge.
+    ChannelOnly,
+}
+
+/// What a search of a base of the list answers in a [`TurnBases::ChannelOnly`] turn.
+const LINKED_REFUSAL: &str = "community knowledge bases are not available in a linked channel: \
+                              in this turn you may search only `channel`, the files of this \
+                              channel";
+
 #[derive(Default)]
 struct Slot {
     token: String,
     channel: Option<Uuid>,
+    /// Colmenis addition (D135): the bases of the list this turn may search.
+    bases: TurnBases,
     /// Who started the turn, when the harness knows.
     origin: Option<TurnOrigin>,
     /// Which turn set `channel`, so the end of an earlier turn keeps the next.
@@ -171,11 +190,24 @@ impl Turns {
         channel: Option<Uuid>,
         origin: Option<TurnOrigin>,
     ) -> Turn {
+        self.begin_with(slot, channel, origin, TurnBases::All)
+    }
+
+    /// Colmenis addition (D135): [`Self::begin_from`] for a turn that may
+    /// search only `bases` of the list.
+    pub fn begin_with(
+        self: &Arc<Self>,
+        slot: usize,
+        channel: Option<Uuid>,
+        origin: Option<TurnOrigin>,
+        bases: TurnBases,
+    ) -> Turn {
         let mut slots = self.slots();
         let entry = slots.entry(slot).or_default();
         entry.turn += 1;
         entry.channel = channel;
         entry.origin = origin;
+        entry.bases = bases;
         Turn {
             turns: self.clone(),
             slot,
@@ -195,6 +227,27 @@ impl Turns {
 }
 
 impl Turns {
+    /// Colmenis addition (D135): the bases of the list the process that holds
+    /// `token` may search. A caller that names no process of the harness may
+    /// search them only while no turn is restricted, so leaving the token out
+    /// does not step around a linked channel's turn.
+    pub(crate) fn bases(&self, token: &str) -> TurnBases {
+        let slots = self.slots();
+        let caller = slots
+            .values()
+            .find(|slot| !token.is_empty() && slot.token == token);
+        match caller {
+            Some(slot) => slot.bases,
+            None if slots
+                .values()
+                .any(|slot| slot.bases == TurnBases::ChannelOnly) =>
+            {
+                TurnBases::ChannelOnly
+            }
+            None => TurnBases::All,
+        }
+    }
+
     /// The channel and origin of the turn of the process that holds `token`;
     /// `None` for an unknown token.
     pub(crate) fn turn_of(&self, token: &str) -> Option<(Option<Uuid>, Option<TurnOrigin>)> {
@@ -221,6 +274,7 @@ impl Drop for Turn {
             if slot.turn == self.turn {
                 slot.channel = None;
                 slot.origin = None;
+                slot.bases = TurnBases::All;
             }
         }
     }
@@ -320,6 +374,10 @@ pub(crate) struct Listed {
     pub(crate) bases: Vec<String>,
     /// Whether [`CHANNEL_BASE`] is there in this turn.
     pub(crate) channel: bool,
+    /// Colmenis addition (D135): the turn is in a linked channel without
+    /// community knowledge, so `bases` is empty.
+    #[serde(default)]
+    pub(crate) linked: bool,
 }
 
 struct Knowledge {
@@ -333,6 +391,15 @@ impl Knowledge {
     fn turn_channel(&self, headers: &HeaderMap) -> Option<Uuid> {
         let token = headers.get(TURN_HEADER)?.to_str().ok()?;
         self.turns.channel(token)
+    }
+
+    /// Colmenis addition (D135): the bases of the list the caller may search.
+    fn turn_bases(&self, headers: &HeaderMap) -> TurnBases {
+        let token = headers
+            .get(TURN_HEADER)
+            .and_then(|token| token.to_str().ok())
+            .unwrap_or_default();
+        self.turns.bases(token)
     }
 }
 
@@ -354,9 +421,16 @@ async fn list(State(knowledge): State<Arc<Knowledge>>, headers: HeaderMap) -> Re
         let why = "too many calls; wait ten seconds";
         return (StatusCode::TOO_MANY_REQUESTS, why).into_response();
     }
+    let linked = knowledge.turn_bases(&headers) == TurnBases::ChannelOnly;
+    let bases = if linked {
+        Vec::new()
+    } else {
+        knowledge.bases.0.keys().cloned().collect()
+    };
     Json(Listed {
-        bases: knowledge.bases.0.keys().cloned().collect(),
+        bases,
         channel: knowledge.turn_channel(&headers).is_some(),
+        linked,
     })
     .into_response()
 }
@@ -389,6 +463,12 @@ async fn search(
         };
         (CHANNEL_BASE, Store::Channel(channel))
     } else {
+        // Colmenis addition (D135): before the name is looked up, so a linked
+        // channel's turn learns nothing about the list.
+        if knowledge.turn_bases(&headers) == TurnBases::ChannelOnly {
+            tracing::warn!("audit: refused to search a community base in a linked channel");
+            return (StatusCode::FORBIDDEN, LINKED_REFUSAL).into_response();
+        }
         let Some((name, base)) = knowledge.bases.0.get_key_value(&name) else {
             tracing::warn!("audit: refused to search a knowledge base the agent does not have");
             let why = "this agent has no knowledge base with that name";
@@ -754,6 +834,7 @@ mod tests {
         let without = Listed {
             bases: vec!["hr".to_owned()],
             channel: false,
+            linked: false,
         };
         assert_eq!(listed(&service, None).await, without);
         assert_eq!(listed(&service, Some(token.as_str())).await, without);
@@ -764,8 +845,67 @@ mod tests {
             Listed {
                 bases: vec!["hr".to_owned()],
                 channel: true,
+                linked: false,
             }
         );
+    }
+
+    /// Colmenis addition (linked channels ADR D135): in a turn of a linked
+    /// channel without community knowledge only `channel` may be searched.
+    #[tokio::test]
+    async fn a_linked_channel_turn_searches_only_its_channel() {
+        let (service, seen, turns) = with_turns(200, CHANNEL_ANSWER).await;
+        let (linked, other) = (turns.token(0), turns.token(1));
+        let question = || json!({"query": "payment terms?"});
+        let turn = turns.begin_with(0, Some(Uuid::new_v4()), None, TurnBases::ChannelOnly);
+        let _elsewhere = turns.begin(1, Some(Uuid::new_v4()));
+
+        // Any other name, a base of the list or not, gets the same answer.
+        for name in ["hr", "unknown"] {
+            let (status, why) = ask_as(&service, Some(linked.as_str()), name, question()).await;
+            assert_eq!(status, 403, "{name}");
+            assert!(
+                why.contains("community knowledge bases are not available in a linked channel"),
+                "{why}"
+            );
+        }
+        assert!(seen.lock().unwrap().is_empty(), "a refused search went out");
+        let channel = ask_as(&service, Some(linked.as_str()), CHANNEL_BASE, question()).await;
+        assert_eq!(channel.0, 200, "{}", channel.1);
+        assert_eq!(
+            listed(&service, Some(linked.as_str())).await,
+            Listed {
+                bases: vec![],
+                channel: true,
+                linked: true,
+            }
+        );
+
+        // Another process of the agent, in a channel that is not linked, keeps
+        // every base.
+        assert_eq!(
+            ask_as(&service, Some(other.as_str()), "hr", question())
+                .await
+                .0,
+            200
+        );
+        // A caller that names no process cannot step around the turn in progress.
+        for token in [None, Some(""), Some("guess")] {
+            let status = ask_as(&service, token, "hr", question()).await.0;
+            assert_eq!(status, 403, "{token:?}");
+            assert!(listed(&service, token).await.bases.is_empty(), "{token:?}");
+        }
+
+        // The rule ends with the turn.
+        drop(turn);
+        assert_eq!(
+            ask_as(&service, Some(linked.as_str()), "hr", question())
+                .await
+                .0,
+            200
+        );
+        assert_eq!(ask(&service, "hr", question()).await.0, 200);
+        assert_eq!(seen.lock().unwrap().len(), 4);
     }
 
     #[test]
@@ -838,6 +978,7 @@ mod tests {
             Listed {
                 bases: vec!["hr".to_owned(), "manuals".to_owned()],
                 channel: false,
+                linked: false,
             }
         );
     }

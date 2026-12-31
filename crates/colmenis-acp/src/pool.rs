@@ -437,6 +437,24 @@ impl PromptSource {
         matches!(info.channel_type.as_str(), "stream" | "private").then_some(channel)
     }
 
+    /// Colmenis (linked channels ADR D135): whether the turn may search the
+    /// community's knowledge bases. Heartbeats and DMs always may; any other
+    /// channel prompt only when `mark`, the channel's link mark, allows it, so
+    /// a channel whose metadata could not be read fails closed.
+    pub(crate) fn community_bases(
+        &self,
+        info: Option<&PromptChannelInfo>,
+        mark: CommunityBases,
+    ) -> bool {
+        match self {
+            Self::Heartbeat => true,
+            Self::Channel(_) => {
+                info.is_some_and(|info| info.channel_type == "dm")
+                    || mark == CommunityBases::Allowed
+            }
+        }
+    }
+
     /// The exact session scope this prompt belongs to, or `None` for
     /// heartbeats. Callers that must target the precise thread (e.g. clearing a
     /// typing indicator on completion) use this rather than [`channel_id`], so a
@@ -767,10 +785,87 @@ pub(crate) struct ProjectLookupError(String);
 
 const PROJECT_INFO_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// Colmenis addition (linked channels ADR D135, COL-518): whether turns in a
+/// channel may search the community's knowledge bases, as its kind:39000 says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CommunityBases {
+    /// The channel is not linked, or its link allows community knowledge
+    /// (`["linked", "community_knowledge"]`).
+    Allowed,
+    /// The channel is linked without community knowledge (`["linked"]`), or
+    /// its mark could not be read in the last [`LINK_MARK_TTL`].
+    Off,
+}
+
+/// How long a channel's link mark read from the relay is trusted (D135).
+pub(crate) const LINK_MARK_TTL: Duration = Duration::from_secs(60);
+/// Past this many channels, marks older than [`LINK_MARK_TTL`] are dropped.
+const MAX_LINK_MARKS: usize = 4096;
+
+/// The community knowledge mark of a kind:39000's tags: off when any `linked`
+/// tag lacks `community_knowledge`.
+fn community_bases_from_tags(tags: &[serde_json::Value]) -> CommunityBases {
+    let off = tags.iter().filter_map(|tag| tag.as_array()).any(|tag| {
+        tag.first().and_then(|name| name.as_str()) == Some("linked")
+            && tag.get(1).and_then(|value| value.as_str()) != Some("community_knowledge")
+    });
+    if off {
+        CommunityBases::Off
+    } else {
+        CommunityBases::Allowed
+    }
+}
+
+/// The link marks the harness read last, each with when it was read.
+#[derive(Debug, Default)]
+pub(crate) struct LinkMarks(
+    std::sync::RwLock<std::collections::HashMap<Uuid, (std::time::Instant, CommunityBases)>>,
+);
+
+impl LinkMarks {
+    /// `channel`'s mark as read from the relay at `at`.
+    pub(crate) fn record(&self, channel: Uuid, mark: CommunityBases, at: std::time::Instant) {
+        let mut marks = self.0.write().unwrap_or_else(|e| e.into_inner());
+        if marks.len() >= MAX_LINK_MARKS {
+            marks.retain(|_, (read, _)| at.saturating_duration_since(*read) < LINK_MARK_TTL);
+        }
+        marks.insert(channel, (at, mark));
+    }
+
+    /// `channel`'s mark at `now`: [`CommunityBases::Off`] when it was never
+    /// read or was read [`LINK_MARK_TTL`] or more ago (fail closed).
+    pub(crate) fn get(&self, channel: Uuid, now: std::time::Instant) -> CommunityBases {
+        let marks = self.0.read().unwrap_or_else(|e| e.into_inner());
+        match marks.get(&channel) {
+            Some((read, mark)) if now.saturating_duration_since(*read) < LINK_MARK_TTL => *mark,
+            _ => CommunityBases::Off,
+        }
+    }
+}
+
+/// Colmenis (D135): what a turn that may not search the community's
+/// knowledge bases is told, as its own prompt section; nothing otherwise. The
+/// standing prompt may list those bases: this says they are off now.
+fn linked_channel_section(community_bases: bool) -> Option<String> {
+    (!community_bases).then(|| {
+        crate::prompt_framing::semantic_section(
+            "knowledge",
+            "Your community's knowledge bases are not available in this turn: this channel \
+             is linked with another community or organization, or its settings could not be \
+             checked. Do not search, offer or cite them here. You may search only the files \
+             of this channel, with agent-knowledge search channel \"<question>\", when its \
+             knowledge is on.",
+        )
+    })
+}
+
 #[derive(Debug, Clone)]
 pub struct ChannelInfoResolver {
     cache: std::sync::Arc<std::sync::RwLock<std::collections::HashMap<Uuid, PromptChannelInfo>>>,
     projects: std::sync::Arc<std::sync::RwLock<std::collections::HashMap<Uuid, CachedProjectInfo>>>,
+    /// Colmenis addition (D135): the link mark of each channel, read with its
+    /// metadata.
+    link_marks: std::sync::Arc<LinkMarks>,
     rest_client: RestClient,
 }
 
@@ -796,8 +891,29 @@ impl ChannelInfoResolver {
         Self {
             cache: std::sync::Arc::new(std::sync::RwLock::new(cache)),
             projects: std::sync::Arc::new(std::sync::RwLock::new(std::collections::HashMap::new())),
+            link_marks: std::sync::Arc::default(),
             rest_client,
         }
+    }
+
+    /// Colmenis addition (D135): whether a turn in `channel_id` may search the
+    /// community's knowledge bases, from the mark [`Self::resolve`] last read.
+    pub(crate) fn community_bases(&self, channel_id: Uuid) -> CommunityBases {
+        self.link_marks.get(channel_id, std::time::Instant::now())
+    }
+
+    /// Keep `channel_id`'s fresh metadata and link mark.
+    fn remember(
+        &self,
+        channel_id: Uuid,
+        (info, mark): (PromptChannelInfo, CommunityBases),
+    ) -> PromptChannelInfo {
+        self.link_marks
+            .record(channel_id, mark, std::time::Instant::now());
+        if let Ok(mut cache) = self.cache.write() {
+            cache.insert(channel_id, info.clone());
+        }
+        info
     }
 
     /// The channel's type (`"dm"`, `"stream"`, ...) if its metadata is
@@ -819,11 +935,8 @@ impl ChannelInfoResolver {
         {
             return Some(info);
         }
-        let info = fetch_channel_info(channel_id, &self.rest_client).await?;
-        if let Ok(mut cache) = self.cache.write() {
-            cache.insert(channel_id, info.clone());
-        }
-        Some(info)
+        let fetched = fetch_channel_metadata(channel_id, &self.rest_client).await?;
+        Some(self.remember(channel_id, fetched))
     }
 
     /// Resolve channel context for a prompt turn.
@@ -847,17 +960,14 @@ impl ChannelInfoResolver {
         // window to every prompt. Unknown channels still use the retrying lazy
         // fetch below because callers must fail closed without metadata.
         let refreshed = if cached.is_some() {
-            fetch_channel_info_once(channel_id, &self.rest_client).await
+            fetch_channel_metadata_once(channel_id, &self.rest_client).await
         } else {
-            fetch_channel_info(channel_id, &self.rest_client).await
+            fetch_channel_metadata(channel_id, &self.rest_client).await
         };
         let mut info = match refreshed {
-            Some(fresh) => {
-                if let Ok(mut cache) = self.cache.write() {
-                    cache.insert(channel_id, fresh.clone());
-                }
-                fresh
-            }
+            Some(fresh) => self.remember(channel_id, fresh),
+            // Colmenis (D135): the link mark is not refreshed, so it expires
+            // after `LINK_MARK_TTL` and the channel's turns fail closed.
             None => match cached {
                 Some(cached) => cached,
                 None => return Ok(None),
@@ -1546,7 +1656,7 @@ const PERMISSION_MODE_TIMEOUT: Duration = Duration::from_secs(5);
 /// after expiry, versus the max-turn deadline it could starve behind today.
 pub(crate) const HOLD_BUSY_OWNER_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Placeholder [`fetch_channel_info`] substitutes when a channel's metadata
+/// Placeholder [`fetch_channel_metadata`] substitutes when a channel's metadata
 /// event carries no `name` tag. Not a real channel name — consumers that need
 /// an identifying name must treat it as absent.
 const UNKNOWN_CHANNEL_NAME: &str = "unknown";
@@ -1559,13 +1669,13 @@ const UNKNOWN_CHANNEL_NAME: &str = "unknown";
 /// session title is qualified with the channel name. Resolving once is
 /// load-bearing rather than tidy: [`ChannelInfoResolver`] caches only `Some`,
 /// so two calls against an unresolvable channel pay the whole
-/// [`fetch_channel_info`] retry sequence twice — two `CONTEXT_FETCH_TIMEOUT`
+/// [`fetch_channel_metadata`] retry sequence twice — two `CONTEXT_FETCH_TIMEOUT`
 /// attempts plus `CONTEXT_FETCH_RETRY_DELAY` each, in front of `session/new`,
 /// precisely when the relay is already degraded.
 ///
 /// `title_channel` is `None` whenever the channel can't usefully identify the
 /// session: an unresolved channel, a DM (no meaningful name), or the literal
-/// `"unknown"` that [`fetch_channel_info`] substitutes for a metadata event
+/// `"unknown"` that [`fetch_channel_metadata`] substitutes for a metadata event
 /// with no `name` tag. Composing that sentinel would title every unnamed
 /// channel identically (`Agent · #unknown`) — reintroducing the collision the
 /// suffix exists to remove, while naming a channel something it isn't. The
@@ -2581,10 +2691,19 @@ pub async fn run_prompt_task(
         .as_ref()
         .and_then(|batch| batch.events.last())
         .and_then(|latest| crate::turn_origin::of(&latest.event.id.to_hex()));
+    // Colmenis (linked channels ADR D135): in a linked channel without
+    // community knowledge, only `channel`, not the community's bases.
+    let community_bases = source.community_bases(
+        resolved_channel_info.as_ref(),
+        source.channel_id().map_or(CommunityBases::Off, |channel| {
+            ctx.channel_info.community_bases(channel)
+        }),
+    );
     let _knowledge_turn = crate::boundary::turn(
         agent.index,
         source.knowledge_channel(resolved_channel_info.as_ref()),
         turn_origin,
+        community_bases,
     );
     let initial_message_pending = ctx.initial_message.is_some()
         && matches!(&source, PromptSource::Channel(scope) if !agent.state.sessions.contains_key(scope));
@@ -3172,7 +3291,7 @@ pub async fn run_prompt_task(
             );
         }
 
-        crate::queue::format_prompt(
+        let mut sections = crate::queue::format_prompt(
             b,
             &crate::queue::FormatPromptArgs {
                 agent_core: standing.agent_core,
@@ -3188,7 +3307,9 @@ pub async fn run_prompt_task(
                 agent_canvas: standing.agent_canvas,
                 standing_context_sent,
             },
-        )
+        );
+        sections.extend(linked_channel_section(community_bases));
+        sections
     } else {
         // Should not happen — batch is None only for heartbeats which have prompt_text.
         // Return the agent to the pool to prevent a permanent slot leak.
@@ -3705,19 +3826,24 @@ where
 /// Uses `CONTEXT_FETCH_TIMEOUT` with one retry on failure. Returns `None` on
 /// persistent failure (graceful degradation — prompt will lack channel name and
 /// DM detection).
-pub(crate) async fn fetch_channel_info(
+///
+/// Colmenis: with the channel's link mark (linked channels ADR D135).
+async fn fetch_channel_metadata(
     channel_id: Uuid,
     rest: &RestClient,
-) -> Option<PromptChannelInfo> {
-    fetch_with_retry(|| fetch_channel_info_once(channel_id, rest)).await
+) -> Option<(PromptChannelInfo, CommunityBases)> {
+    fetch_with_retry(|| fetch_channel_metadata_once(channel_id, rest)).await
 }
 
 /// Fetch the current kind-39000 metadata with one bounded request.
 ///
 /// Used by prompt-turn refreshes when cached metadata is already available as
-/// a graceful fallback. First-time resolution uses [`fetch_channel_info`] so
+/// a graceful fallback. First-time resolution uses [`fetch_channel_metadata`] so
 /// unknown channels still receive the established retry behavior.
-async fn fetch_channel_info_once(channel_id: Uuid, rest: &RestClient) -> Option<PromptChannelInfo> {
+async fn fetch_channel_metadata_once(
+    channel_id: Uuid,
+    rest: &RestClient,
+) -> Option<(PromptChannelInfo, CommunityBases)> {
     use nostr::{Alphabet, SingleLetterTag};
 
     let d_tag = SingleLetterTag::lowercase(Alphabet::D);
@@ -3733,33 +3859,7 @@ async fn fetch_channel_info_once(channel_id: Uuid, rest: &RestClient) -> Option<
     )
     .await
     {
-        Ok(Ok(json)) => {
-            let events = json.as_array()?;
-            let ev = events.first()?;
-            let tags = ev.get("tags")?.as_array()?;
-            let mut name = None;
-            let mut description = None;
-            for tag in tags {
-                if let Some(arr) = tag.as_array() {
-                    match arr.first().and_then(|v| v.as_str()) {
-                        Some("name") => name = arr.get(1).and_then(|v| v.as_str()),
-                        Some("about") => description = arr.get(1).and_then(|v| v.as_str()),
-                        _ => {}
-                    }
-                }
-            }
-            let channel_type = crate::relay::channel_type_from_tags(tags);
-            let description = description
-                .map(|s| s.trim())
-                .filter(|s| !s.is_empty())
-                .map(str::to_string);
-            Some(PromptChannelInfo {
-                name: name.unwrap_or(UNKNOWN_CHANNEL_NAME).to_string(),
-                channel_type,
-                description,
-                project: None,
-            })
-        }
+        Ok(Ok(json)) => channel_metadata(&json),
         Ok(Err(e)) => {
             tracing::debug!(channel_id = %channel_id, "channel info fetch failed: {e}");
             None
@@ -3769,6 +3869,37 @@ async fn fetch_channel_info_once(channel_id: Uuid, rest: &RestClient) -> Option<
             None
         }
     }
+}
+
+/// A channel's prompt metadata and link mark (D135) from the kind:39000
+/// events the relay answered; `None` without one.
+fn channel_metadata(json: &serde_json::Value) -> Option<(PromptChannelInfo, CommunityBases)> {
+    let events = json.as_array()?;
+    let ev = events.first()?;
+    let tags = ev.get("tags")?.as_array()?;
+    let mut name = None;
+    let mut description = None;
+    for tag in tags {
+        if let Some(arr) = tag.as_array() {
+            match arr.first().and_then(|v| v.as_str()) {
+                Some("name") => name = arr.get(1).and_then(|v| v.as_str()),
+                Some("about") => description = arr.get(1).and_then(|v| v.as_str()),
+                _ => {}
+            }
+        }
+    }
+    let channel_type = crate::relay::channel_type_from_tags(tags);
+    let description = description
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let info = PromptChannelInfo {
+        name: name.unwrap_or(UNKNOWN_CHANNEL_NAME).to_string(),
+        channel_type,
+        description,
+        project: None,
+    };
+    Some((info, community_bases_from_tags(tags)))
 }
 
 /// Resolve the listed NIP-MP project whose home channel is `channel_id`.
@@ -11499,7 +11630,7 @@ done"#
         server.abort();
     }
 
-    /// The `"unknown"` placeholder `fetch_channel_info` substitutes for a
+    /// The `"unknown"` placeholder `fetch_channel_metadata` substitutes for a
     /// metadata event with no `name` tag is not a channel name: qualifying with
     /// it would title every unnamed channel `Agent · #unknown`.
     #[tokio::test]
@@ -11519,7 +11650,7 @@ done"#
     }
 
     /// An unresolvable channel yields the bare title, fails closed as a DM, and
-    /// costs exactly ONE `fetch_channel_info` sequence — two attempts, because
+    /// costs exactly ONE `fetch_channel_metadata` sequence — two attempts, because
     /// `fetch_with_retry` retries once. `resolve()` caches only `Some`, so a
     /// second resolve for the title would double this in front of `session/new`,
     /// exactly when the relay is already degraded.
@@ -12541,5 +12672,97 @@ mod knowledge_channel_tests {
         }
         let heartbeat = PromptSource::Heartbeat;
         assert_eq!(heartbeat.knowledge_channel(Some(&info("stream"))), None);
+    }
+}
+
+/// Colmenis addition (linked channels ADR D135, COL-518).
+#[cfg(test)]
+mod linked_channel_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn metadata(extra: &[serde_json::Value]) -> serde_json::Value {
+        let mut tags = vec![json!(["d", "x"]), json!(["name", "socios"])];
+        tags.extend(extra.iter().cloned());
+        json!([{"kind": 39000, "tags": tags}])
+    }
+
+    #[test]
+    fn the_link_mark_of_kind_39000_decides_the_community_bases() {
+        let cases = [
+            (vec![], CommunityBases::Allowed),
+            (vec![json!(["linked"])], CommunityBases::Off),
+            (
+                vec![json!(["linked", "community_knowledge"])],
+                CommunityBases::Allowed,
+            ),
+            (
+                vec![json!(["linked", "something_else"])],
+                CommunityBases::Off,
+            ),
+            (
+                vec![json!(["linked", "community_knowledge"]), json!(["linked"])],
+                CommunityBases::Off,
+            ),
+            (vec![json!(["about", "linked"])], CommunityBases::Allowed),
+        ];
+        for (extra, expected) in cases {
+            let (info, bases) = channel_metadata(&metadata(&extra)).expect("metadata");
+            assert_eq!(info.name, "socios");
+            assert_eq!(info.channel_type, "stream");
+            assert_eq!(bases, expected, "{extra:?}");
+        }
+        assert!(channel_metadata(&json!([])).is_none());
+    }
+
+    #[test]
+    fn a_link_mark_is_trusted_for_sixty_seconds_and_an_unknown_one_is_off() {
+        assert_eq!(LINK_MARK_TTL, Duration::from_secs(60));
+        let marks = LinkMarks::default();
+        let (channel, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let at = std::time::Instant::now();
+        marks.record(channel, CommunityBases::Allowed, at);
+        let later = |secs| at + Duration::from_secs(secs);
+        assert_eq!(marks.get(channel, later(59)), CommunityBases::Allowed);
+        assert_eq!(marks.get(channel, later(60)), CommunityBases::Off);
+        assert_eq!(marks.get(other, at), CommunityBases::Off);
+        marks.record(channel, CommunityBases::Off, later(1));
+        assert_eq!(marks.get(channel, later(2)), CommunityBases::Off);
+    }
+
+    #[test]
+    fn only_channel_turns_outside_dms_follow_the_mark() {
+        let channel_id = Uuid::new_v4();
+        let channel = PromptSource::Channel(SessionScope::Conversation { channel_id });
+        let info = |channel_type: &str| PromptChannelInfo {
+            name: "socios".into(),
+            channel_type: channel_type.into(),
+            description: None,
+            project: None,
+        };
+        for channel_type in ["stream", "private"] {
+            let info = info(channel_type);
+            assert!(channel.community_bases(Some(&info), CommunityBases::Allowed));
+            assert!(!channel.community_bases(Some(&info), CommunityBases::Off));
+        }
+        // Metadata that could not be read fails closed.
+        assert!(!channel.community_bases(None, CommunityBases::Off));
+        assert!(channel.community_bases(Some(&info("dm")), CommunityBases::Off));
+        assert!(PromptSource::Heartbeat.community_bases(None, CommunityBases::Off));
+    }
+
+    #[test]
+    fn a_linked_channel_turn_is_told_its_community_bases_are_off() {
+        assert_eq!(linked_channel_section(true), None);
+        let section = linked_channel_section(false).expect("section");
+        assert!(section.starts_with("<knowledge>\n"), "{section}");
+        assert!(
+            section.contains("community's knowledge bases are not available"),
+            "{section}"
+        );
+        assert!(
+            section.contains("agent-knowledge search channel \"<question>\""),
+            "{section}"
+        );
     }
 }
