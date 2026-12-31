@@ -190,7 +190,7 @@ async fn a_link_guest_sees_only_its_linked_channel_and_admits_no_agent() {
         (&member, OperatorRosterRole::Member),
         (&guest, OperatorRosterRole::Guest),
     ] {
-        state
+        let _ = state
             .db
             .upsert_relay_member_as_operator(
                 community_id,
