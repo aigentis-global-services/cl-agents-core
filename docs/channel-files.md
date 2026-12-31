@@ -170,13 +170,18 @@ or the channel's knowledge is off. Errors: `invalid_request`,
 ### `GET /operator/channel-members?channel_id=`
 
 ```json
-{ "channel_id": "…", "community_id": "…", "files_write": "members",
-  "knowledge": true, "archived": false,
+{ "channel_id": "…", "community_id": "…", "name": "clientes-clave",
+  "channel_type": "stream", "linked": true, "community_knowledge": false,
+  "files_write": "members", "knowledge": true, "archived": false,
   "members": [ { "pubkey": "<hex>", "role": "owner" } ] }
 ```
 
 Active members with their channel roles (`owner`, `admin`, `member`, `guest`,
-`bot`; agents are members by pubkey), at most 10,000. Errors:
+`bot`; agents are members by pubkey), at most 10,000. `channel_type` is the
+stored type (`stream`, `forum`, `dm`, `workflow`, `system`), except that a DM
+with more than two members is `group_dm`; DMs are answered too. `linked` and
+`community_knowledge` are the linked-channel mark
+([operator-linked-channels.md](operator-linked-channels.md)). Errors:
 `invalid_request`, `channel_not_found`, `not_operator`.
 
 ## Lifecycle

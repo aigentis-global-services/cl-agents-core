@@ -25,6 +25,7 @@ use colmenis_datastore_tracing::datastore_span;
 use sqlx::Row;
 use uuid::Uuid;
 
+use crate::channel::LinkedMark;
 use crate::error::{DbError, Result};
 use crate::{observability, AdmittedTx, Db};
 
@@ -201,6 +202,13 @@ pub struct ChannelFileMembers {
     pub settings: FileSettings,
     /// Whether the channel is archived.
     pub archived: bool,
+    /// The channel's name.
+    pub name: String,
+    /// The channel's stored type (`stream`, `forum`, `dm`, `workflow`,
+    /// `system`).
+    pub channel_type: String,
+    /// The channel's linked-channel mark (COL-517).
+    pub linked: LinkedMark,
     /// `(pubkey, channel role)` of every active member, at most
     /// [`MAX_CHANNEL_MEMBERS`].
     pub members: Vec<(Vec<u8>, String)>,
@@ -557,6 +565,43 @@ async fn knowledge_on(tx: &mut AdmittedTx, channel: Uuid) -> Result<bool> {
     .fetch_optional(tx.conn())
     .await?
     .unwrap_or(false))
+}
+
+/// The linked-channel mark of `channel` on `conn` (COL-517). A channel
+/// without a settings row is not linked.
+pub(crate) async fn select_linked_mark(
+    conn: &mut sqlx::PgConnection,
+    community: CommunityId,
+    channel: Uuid,
+) -> Result<LinkedMark> {
+    let row: Option<(bool, bool)> = sqlx::query_as(
+        "SELECT linked, linked_community_knowledge FROM channel_file_settings \
+         WHERE community_id = $1 AND channel_id = $2",
+    )
+    .bind(community.as_uuid())
+    .bind(channel)
+    .fetch_optional(conn)
+    .await?;
+    Ok(row
+        .map(|(linked, community_knowledge)| LinkedMark::new(linked, community_knowledge))
+        .unwrap_or_default())
+}
+
+/// Outcome of [`Db::set_channel_linked`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkedWrite {
+    /// The channel was marked as asked; `previous` is the mark it had.
+    Updated {
+        /// The mark before the change.
+        previous: LinkedMark,
+    },
+    /// The channel already had the mark asked for.
+    Unchanged,
+    /// No live channel has that id in the community.
+    NotFound,
+    /// The channel cannot carry the mark: a DM or group DM, or an archived
+    /// channel asked to become linked.
+    Refused(&'static str),
 }
 
 /// Channel lifecycle hook: `channel` was archived (`true`) or restored, on
@@ -1194,8 +1239,90 @@ impl Db {
         )))
     }
 
-    /// The channel's settings and active members with their roles. `None`
-    /// when the channel does not exist or is deleted.
+    /// Set the linked-channel mark of `channel` (COL-517), on the operator's
+    /// authority: `actor` is the key recorded in the settings row's audit
+    /// columns. Idempotent. DMs and group DMs are refused, and so is marking
+    /// an archived channel (unmarking one is allowed). The channel row is
+    /// read `FOR SHARE`, so an archive or delete waits for this write or is
+    /// seen by it. Runs under community admission.
+    #[datastore_span(name = "set_channel_linked", system = "postgresql")]
+    pub async fn set_channel_linked(
+        &self,
+        community: CommunityId,
+        channel: Uuid,
+        actor: &[u8],
+        mark: LinkedMark,
+    ) -> Result<LinkedWrite> {
+        let mark = LinkedMark::new(mark.linked, mark.community_knowledge);
+        let mut tx = self.begin_file_write(community).await?;
+        let row: Option<(String, bool)> = sqlx::query_as(
+            "SELECT channel_type::text, archived_at IS NOT NULL FROM channels \
+             WHERE community_id = $1 AND id = $2 AND deleted_at IS NULL FOR SHARE",
+        )
+        .bind(community.as_uuid())
+        .bind(channel)
+        .fetch_optional(tx.conn())
+        .await?;
+        let refusal = match row {
+            None => Some(LinkedWrite::NotFound),
+            Some((channel_type, _)) if channel_type == "dm" => Some(LinkedWrite::Refused(
+                "direct messages and group direct messages cannot be linked",
+            )),
+            Some((_, true)) if mark.linked => {
+                Some(LinkedWrite::Refused("an archived channel cannot be linked"))
+            }
+            Some(_) => None,
+        };
+        if let Some(refusal) = refusal {
+            tx.rollback().await?;
+            return Ok(refusal);
+        }
+        let previous = select_linked_mark(tx.conn(), community, channel).await?;
+        if previous == mark {
+            tx.rollback().await?;
+            return Ok(LinkedWrite::Unchanged);
+        }
+        sqlx::query(
+            "INSERT INTO channel_file_settings \
+               (community_id, channel_id, linked, linked_community_knowledge, \
+                created_by, updated_by) \
+             VALUES ($1, $2, $3, $4, $5, $5) \
+             ON CONFLICT (community_id, channel_id) DO UPDATE SET \
+               linked = EXCLUDED.linked, \
+               linked_community_knowledge = EXCLUDED.linked_community_knowledge, \
+               updated_at = now(), updated_by = EXCLUDED.updated_by",
+        )
+        .bind(community.as_uuid())
+        .bind(channel)
+        .bind(mark.linked)
+        .bind(mark.community_knowledge)
+        .bind(actor)
+        .execute(tx.conn())
+        .await?;
+        tx.commit().await?;
+        Ok(LinkedWrite::Updated { previous })
+    }
+
+    /// The linked-channel mark of `channel` (COL-517); not linked when the
+    /// channel has no settings row.
+    #[datastore_span(name = "channel_linked_mark", system = "postgresql")]
+    pub async fn channel_linked_mark(
+        &self,
+        community: CommunityId,
+        channel: Uuid,
+    ) -> Result<LinkedMark> {
+        let mut conn = observability::acquire_writer(
+            &self.pool,
+            observability::WriterOperation::Authorization,
+        )
+        .await?;
+        select_linked_mark(&mut conn, community, channel).await
+    }
+
+    /// The channel's settings, name, type, linked mark and active members
+    /// with their roles. `None` when the channel does not exist or is
+    /// deleted. DMs are listed too (with the default file settings), so a
+    /// caller can tell their type.
     #[datastore_span(name = "channel_file_members", system = "postgresql")]
     pub async fn channel_file_members(
         &self,
@@ -1207,11 +1334,24 @@ impl Db {
             observability::WriterOperation::Authorization,
         )
         .await?;
-        let Some(standing) =
-            read_standing(&mut conn, community, channel, &[0_u8; 32], false).await?
-        else {
+        let row = sqlx::query(
+            "SELECT c.name, c.channel_type::text AS channel_type, \
+               c.archived_at IS NOT NULL AS archived, s.files_write, s.knowledge, \
+               s.linked, s.linked_community_knowledge \
+             FROM channels c \
+             LEFT JOIN channel_file_settings s \
+               ON s.community_id = c.community_id AND s.channel_id = c.id \
+             WHERE c.community_id = $1 AND c.id = $2 AND c.deleted_at IS NULL",
+        )
+        .bind(community.as_uuid())
+        .bind(channel)
+        .fetch_optional(&mut *conn)
+        .await?;
+        let Some(row) = row else {
             return Ok(None);
         };
+        let linked: Option<bool> = row.try_get("linked")?;
+        let community_knowledge: Option<bool> = row.try_get("linked_community_knowledge")?;
         let rows = sqlx::query(
             "SELECT pubkey, role::text AS role FROM channel_members \
              WHERE community_id = $1 AND channel_id = $2 AND removed_at IS NULL \
@@ -1229,8 +1369,14 @@ impl Db {
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Some(ChannelFileMembers {
-            settings: standing.settings,
-            archived: standing.archived,
+            settings: settings_from(row.try_get("files_write")?, row.try_get("knowledge")?)?,
+            archived: row.try_get("archived")?,
+            name: row.try_get("name")?,
+            channel_type: row.try_get("channel_type")?,
+            linked: LinkedMark::new(
+                linked.unwrap_or(false),
+                community_knowledge.unwrap_or(false),
+            ),
             members,
         }))
     }

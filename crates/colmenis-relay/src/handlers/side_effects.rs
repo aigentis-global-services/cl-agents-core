@@ -1565,6 +1565,7 @@ async fn emit_addressable_discovery_event(
     build_tags: impl FnOnce(
         &colmenis_db::channel::ChannelRecord,
         &[MemberRecord],
+        colmenis_db::channel::LinkedMark,
     ) -> anyhow::Result<Vec<Tag>>,
 ) -> anyhow::Result<()> {
     #[cfg(test)]
@@ -1580,7 +1581,7 @@ async fn emit_addressable_discovery_event(
         .await?;
     #[cfg(test)]
     crate::nip_fi_test_hooks::after_group_state_read(tenant.community()).await;
-    let tags = build_tags(&snapshot.channel, &snapshot.members)?;
+    let tags = build_tags(&snapshot.channel, &snapshot.members, snapshot.linked)?;
     // One second past the live event, so the replacement never loses a
     // same-second tiebreak (NIP-16: lower event ID wins, which is random).
     let now = std::time::SystemTime::now()
@@ -1688,11 +1689,13 @@ pub async fn emit_group_discovery_events(
         channel_id,
         KIND_NIP29_GROUP_METADATA,
         &relay_pubkey_hex,
-        |channel, members| {
-            Ok(colmenis_db::channel::group_metadata_tags(channel, members)
-                .into_iter()
-                .map(Tag::parse)
-                .collect::<Result<Vec<_>, _>>()?)
+        |channel, members, linked| {
+            Ok(
+                colmenis_db::channel::group_metadata_tags(channel, members, linked)
+                    .into_iter()
+                    .map(Tag::parse)
+                    .collect::<Result<Vec<_>, _>>()?,
+            )
         },
     )
     .await?;
@@ -1703,7 +1706,7 @@ pub async fn emit_group_discovery_events(
         channel_id,
         KIND_NIP29_GROUP_ADMINS,
         &relay_pubkey_hex,
-        |channel, members| {
+        |channel, members, _| {
             Ok(colmenis_db::channel::group_admins_tags(
                 &group_id,
                 &channel.identity(),

@@ -1,6 +1,7 @@
 //! Colmenis addition (not part of upstream aigentis-global-services/cl-agents-core):
 //! `POST /operator/channels/ensure`, a named channel that BuilderLab keeps in
-//! place for a community (COL-451).
+//! place for a community (COL-451), and `POST /operator/channels/linked`, the
+//! linked-channel mark (COL-517).
 //!
 //! Every organization community gets a platform-managed agent (Nizz) that
 //! lives in a welcome channel. Agents cannot create channels (COL-450), and
@@ -15,8 +16,11 @@ use super::members::{
 use super::*;
 use colmenis_audit::AuditAction;
 use colmenis_core::channel::{ChannelType, ChannelVisibility, MemberRole};
+use colmenis_db::channel::LinkedMark;
+use colmenis_db::channel_files::LinkedWrite;
 
 const PATH: &str = "/operator/channels/ensure";
+const LINKED_PATH: &str = "/operator/channels/linked";
 /// Most members one request may name.
 const MAX_MEMBERS: usize = 32;
 /// Longest description accepted.
@@ -33,9 +37,10 @@ async fn authorize(
     state: &Arc<AppState>,
     slot: &AccessSlot,
     headers: &HeaderMap,
+    path: &str,
     body: &[u8],
 ) -> Result<nostr::PublicKey, Error> {
-    authorize_operator_request(state, slot, headers, "POST", PATH, None, Some(body))
+    authorize_operator_request(state, slot, headers, "POST", path, None, Some(body))
         .await
         .map_err(|(status, Json(mut body))| {
             if status == StatusCode::FORBIDDEN {
@@ -138,7 +143,7 @@ pub async fn ensure_channel(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Result<Json<Value>, Error> {
-    let operator = authorize(&state, &slot, &headers, &body).await?;
+    let operator = authorize(&state, &slot, &headers, PATH, &body).await?;
     let actor = colmenis_actor(&headers, true)?.ok_or_else(|| {
         coded_api_error(
             StatusCode::BAD_REQUEST,
@@ -326,6 +331,165 @@ pub async fn ensure_channel(
     })))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkedRequest {
+    community_host: String,
+    channel_id: Uuid,
+    linked: bool,
+    #[serde(default)]
+    community_knowledge: bool,
+}
+
+/// Whether the live kind:39000 of `channel` already carries `mark`'s tag
+/// (and no other linked tag). `false` when there is none or it cannot be
+/// read, so the caller republishes.
+async fn published_mark_matches(
+    state: &Arc<AppState>,
+    tenant: &TenantContext,
+    channel: Uuid,
+    mark: LinkedMark,
+) -> bool {
+    let Ok(events) = state
+        .db
+        .query_events(&colmenis_db::event::EventQuery {
+            kinds: Some(vec![colmenis_core::kind::KIND_NIP29_GROUP_METADATA as i32]),
+            d_tag: Some(channel.to_string()),
+            limit: Some(1),
+            ..colmenis_db::event::EventQuery::for_community(tenant.community())
+        })
+        .await
+    else {
+        return false;
+    };
+    let Some(event) = events.first() else {
+        return false;
+    };
+    let published: Vec<Vec<String>> = event
+        .event
+        .tags
+        .iter()
+        .map(|tag| tag.as_slice().to_vec())
+        .filter(|tag: &Vec<String>| tag.first().map(String::as_str) == Some("linked"))
+        .collect();
+    published == mark.tag().into_iter().collect::<Vec<_>>()
+}
+
+/// `POST /operator/channels/linked`: mark (`linked: true`) or unmark a
+/// channel of the community at `community_host` as linked (linked channels
+/// ADR D136, COL-517). While marked, the channel's kind:39000 carries
+/// `["linked"]`, or `["linked", "community_knowledge"]` when
+/// `community_knowledge` is `true` (ignored with `linked: false`). Only
+/// operators set the mark; a client kind:9002 edit neither sets nor clears
+/// it. Requires `x-colmenis-actor`. Idempotent: returns `{"status":
+/// "updated" | "unchanged", "community_host", "channel_id", "linked",
+/// "community_knowledge"}`; a change is recorded in the community audit
+/// chain with the actor and republishes kind:39000, and a retry republishes
+/// it when the live event does not carry the mark yet. Errors carry a stable
+/// `code`: `not_operator`, `actor_required`, `invalid_actor`,
+/// `invalid_request`, `community_not_found`, `community_not_served`,
+/// `channel_not_found` or `channel_refused` (a DM or group DM, or an
+/// archived channel with `linked: true`); `propagation_pending` (503) when
+/// the mark is stored but kind:39000 could not be republished (retry).
+pub async fn set_channel_linked(
+    State(state): State<Arc<AppState>>,
+    slot: AccessSlot,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<Value>, Error> {
+    let operator = authorize(&state, &slot, &headers, LINKED_PATH, &body).await?;
+    let actor = colmenis_actor(&headers, true)?.ok_or_else(|| {
+        coded_api_error(
+            StatusCode::BAD_REQUEST,
+            "actor_required",
+            "x-colmenis-actor is required",
+        )
+    })?;
+    let request: LinkedRequest = serde_json::from_slice(&body)
+        .map_err(|e| invalid_request(&format!("invalid channel linked JSON: {e}")))?;
+    let mark = LinkedMark::new(request.linked, request.community_knowledge);
+    let tenant = served_community(&state, &slot, &request.community_host).await?;
+    let channel = request.channel_id;
+    let outcome = state
+        .db
+        .set_channel_linked(tenant.community(), channel, &operator.to_bytes(), mark)
+        .await
+        .map_err(|error| match error {
+            // The community's deletion fence landed after the lookup.
+            colmenis_db::DbError::AccessDenied(_) => coded_api_error(
+                StatusCode::NOT_FOUND,
+                "community_not_found",
+                "community not found",
+            ),
+            error => internal_error(&format!("channel linked: {error}")),
+        })?;
+    let changed = match outcome {
+        LinkedWrite::NotFound => {
+            return Err(coded_api_error(
+                StatusCode::NOT_FOUND,
+                "channel_not_found",
+                "channel not found",
+            ))
+        }
+        LinkedWrite::Refused(reason) => {
+            return Err(coded_api_error(
+                StatusCode::CONFLICT,
+                "channel_refused",
+                reason,
+            ))
+        }
+        LinkedWrite::Unchanged => false,
+        LinkedWrite::Updated { previous } => {
+            audit_roster_change(
+                &state,
+                &tenant,
+                AuditAction::ChannelUpdated,
+                &operator,
+                &channel.to_string(),
+                serde_json::json!({
+                    "scope": "channel",
+                    "channel_id": channel.to_string(),
+                    "setting": "linked",
+                    "linked": mark.linked,
+                    "community_knowledge": mark.community_knowledge,
+                    "previous_linked": previous.linked,
+                    "previous_community_knowledge": previous.community_knowledge,
+                    "actor": actor.to_string(),
+                }),
+            )
+            .await;
+            tracing::info!(
+                community = %tenant.community(),
+                %channel,
+                linked = mark.linked,
+                community_knowledge = mark.community_knowledge,
+                "operator changed the linked-channel mark"
+            );
+            true
+        }
+    };
+    if changed || !published_mark_matches(&state, &tenant, channel, mark).await {
+        if let Err(error) =
+            crate::handlers::side_effects::emit_group_discovery_events(&tenant, &state, channel)
+                .await
+        {
+            tracing::warn!(%channel, %error, "channel linked: kind:39000 republish failed");
+            return Err(coded_api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "propagation_pending",
+                "the mark is stored but kind:39000 was not republished; retry",
+            ));
+        }
+    }
+    Ok(Json(serde_json::json!({
+        "status": if changed { "updated" } else { "unchanged" },
+        "community_host": tenant.host(),
+        "channel_id": channel.to_string(),
+        "linked": mark.linked,
+        "community_knowledge": mark.community_knowledge,
+    })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -376,6 +540,25 @@ mod tests {
             .map(|i| serde_json::json!({"pubkey": format!("{i:064x}"), "role": "member"}))
             .collect();
         assert!(wanted_members(&request(Value::Array(too_many)), &owner).is_err());
+    }
+
+    #[test]
+    fn linked_requests_default_community_knowledge_and_refuse_unknown_fields() {
+        let parsed: LinkedRequest = serde_json::from_value(serde_json::json!({
+            "community_host": "h",
+            "channel_id": Uuid::nil(),
+            "linked": true,
+        }))
+        .expect("request");
+        assert!(parsed.linked && !parsed.community_knowledge);
+        for extra in [
+            serde_json::json!({"community_host": "h", "channel_id": Uuid::nil(), "linked": true, "community_id": Uuid::nil()}),
+            serde_json::json!({"community_host": "h", "channel_id": Uuid::nil()}),
+            serde_json::json!({"community_host": "h", "channel_id": "nope", "linked": true}),
+            serde_json::json!({"community_host": "h", "channel_id": Uuid::nil(), "linked": "yes"}),
+        ] {
+            assert!(serde_json::from_value::<LinkedRequest>(extra).is_err());
+        }
     }
 
     #[test]

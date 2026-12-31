@@ -568,6 +568,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/operator/channels/ensure",
             post(api::operator::ensure_channel),
         )
+        // Colmenis addition: the linked-channel mark (COL-517).
+        .route(
+            "/operator/channels/linked",
+            post(api::operator::set_channel_linked),
+        )
         // Colmenis addition: channel files and the knowledge change feed.
         .route(
             "/operator/channel-files/changes",

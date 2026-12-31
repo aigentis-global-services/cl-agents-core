@@ -32,6 +32,41 @@ pub use crate::channel_members::{
     UserRecord,
 };
 
+/// Colmenis addition (linked channels ADR D136, COL-517): the linked-channel
+/// mark BuilderLab sets through `POST /operator/channels/linked`, stored in
+/// `channel_file_settings` (migration 0115) and published on kind:39000 by
+/// [`group_metadata_tags`]. Clients cannot set or clear it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LinkedMark {
+    /// The channel is linked: people of another community or organization
+    /// take part in it as community guests.
+    pub linked: bool,
+    /// The host allows its community knowledge bases in the linked channel.
+    /// Only meaningful while `linked` is set.
+    pub community_knowledge: bool,
+}
+
+impl LinkedMark {
+    /// The mark for `linked`, with `community_knowledge` kept only while
+    /// linked.
+    pub fn new(linked: bool, community_knowledge: bool) -> Self {
+        Self {
+            linked,
+            community_knowledge: linked && community_knowledge,
+        }
+    }
+
+    /// The kind:39000 tag for this mark: `["linked"]`,
+    /// `["linked", "community_knowledge"]`, or none.
+    pub fn tag(self) -> Option<Vec<String>> {
+        match (self.linked, self.community_knowledge) {
+            (false, _) => None,
+            (true, false) => Some(vec!["linked".to_owned()]),
+            (true, true) => Some(vec!["linked".to_owned(), "community_knowledge".to_owned()]),
+        }
+    }
+}
+
 /// A channel row as returned from the database.
 #[derive(Debug, Clone)]
 pub struct ChannelRecord {
@@ -931,7 +966,11 @@ fn group_list_identity_tags(
 /// while the column is set and the channel is open and unarchived: a stale
 /// `true` on a private or archived channel is not published, so what
 /// kind:39000 says is what the relay does.
-pub fn group_metadata_tags(channel: &ChannelRecord, members: &[MemberRecord]) -> Vec<Vec<String>> {
+pub fn group_metadata_tags(
+    channel: &ChannelRecord,
+    members: &[MemberRecord],
+    linked: LinkedMark,
+) -> Vec<Vec<String>> {
     let tag = |parts: &[&str]| parts.iter().map(|p| (*p).to_owned()).collect::<Vec<_>>();
     let mut tags = vec![
         tag(&["d", &channel.id.to_string()]),
@@ -950,6 +989,11 @@ pub fn group_metadata_tags(channel: &ChannelRecord, members: &[MemberRecord]) ->
     }
     if channel.unlisted {
         tags.push(tag(&["unlisted"]));
+    }
+    // Colmenis addition: the linked-channel mark, from the relay's own
+    // settings row, never from a client edit.
+    if let Some(linked) = linked.tag() {
+        tags.push(linked);
     }
     let join_role = ChannelJoinRole::parse_fail_closed(&channel.join_role);
     if !open || join_role == ChannelJoinRole::Guest {
@@ -1031,6 +1075,9 @@ pub struct LockedGroupStateSnapshot {
     pub members: Vec<MemberRecord>,
     /// `created_at` of the coordinate's live event, if it has one.
     pub latest_created_at: Option<u64>,
+    /// The channel's linked-channel mark, read behind the lock for
+    /// kind:39000 (default for kind:39001, whose tags do not carry it).
+    pub linked: LinkedMark,
     kind: i32,
     relay_pubkey: Vec<u8>,
     tx: crate::AdmittedTx,
@@ -1133,10 +1180,16 @@ pub async fn lock_group_state_snapshot(
     .bind(channel_id)
     .fetch_optional(tx.conn())
     .await?;
+    let linked = if kind == 39000 {
+        crate::channel_files::select_linked_mark(tx.conn(), community_id, channel_id).await?
+    } else {
+        LinkedMark::default()
+    };
     Ok(LockedGroupStateSnapshot {
         channel,
         members,
         latest_created_at: latest_created_at.map(|created_at| created_at.timestamp() as u64),
+        linked,
         kind,
         relay_pubkey: relay_pubkey.to_vec(),
         tx,
@@ -2566,7 +2619,7 @@ mod group_metadata_tag_tests {
     }
 
     fn flags(channel: &ChannelRecord) -> Vec<&'static str> {
-        let tags = group_metadata_tags(channel, &[]);
+        let tags = group_metadata_tags(channel, &[], LinkedMark::default());
         ["private", "public", "restricted", "closed"]
             .into_iter()
             .filter(|flag| tags.iter().any(|t| t == &vec![flag.to_string()]))
@@ -2596,12 +2649,12 @@ mod group_metadata_tag_tests {
 
     #[test]
     fn publishes_the_explicit_join_role_value() {
-        let tags = group_metadata_tags(&channel("open", "guest"), &[]);
+        let tags = group_metadata_tags(&channel("open", "guest"), &[], LinkedMark::default());
         assert!(tags.contains(&vec!["join_role".to_string(), "guest".to_string()]));
-        let tags = group_metadata_tags(&channel("open", "member"), &[]);
+        let tags = group_metadata_tags(&channel("open", "member"), &[], LinkedMark::default());
         assert!(tags.contains(&vec!["join_role".to_string(), "member".to_string()]));
         // An unknown stored value is published as the value the relay enforces.
-        let tags = group_metadata_tags(&channel("open", "bogus"), &[]);
+        let tags = group_metadata_tags(&channel("open", "bogus"), &[], LinkedMark::default());
         assert!(tags.contains(&vec!["join_role".to_string(), "guest".to_string()]));
     }
 
@@ -2610,7 +2663,8 @@ mod group_metadata_tag_tests {
     #[test]
     fn publishes_auto_join_only_while_effective() {
         let has_tag = |channel: &ChannelRecord| {
-            group_metadata_tags(channel, &[]).contains(&vec!["auto_join".to_string()])
+            group_metadata_tags(channel, &[], LinkedMark::default())
+                .contains(&vec!["auto_join".to_string()])
         };
         let mut flagged = channel("open", "member");
         assert!(!has_tag(&flagged), "unset");
@@ -2625,12 +2679,37 @@ mod group_metadata_tag_tests {
         assert!(!has_tag(&private), "private");
     }
 
+    /// Colmenis addition (COL-517): the linked mark is published as
+    /// `["linked"]` or `["linked", "community_knowledge"]`, and
+    /// `community_knowledge` alone publishes nothing.
+    #[test]
+    fn publishes_the_linked_mark() {
+        let linked = |mark: LinkedMark| -> Vec<Vec<String>> {
+            group_metadata_tags(&channel("open", "member"), &[], mark)
+                .into_iter()
+                .filter(|tag| tag[0] == "linked")
+                .collect()
+        };
+        assert!(linked(LinkedMark::default()).is_empty());
+        assert_eq!(linked(LinkedMark::new(true, false)), vec![vec!["linked"]]);
+        assert_eq!(
+            linked(LinkedMark::new(true, true)),
+            vec![vec!["linked", "community_knowledge"]]
+        );
+        assert_eq!(LinkedMark::new(false, true), LinkedMark::default());
+        assert!(linked(LinkedMark {
+            linked: false,
+            community_knowledge: true,
+        })
+        .is_empty());
+    }
+
     /// The type `t` tag comes first among `t` tags, then the creator `P`,
     /// as on 39001 and 39002; kind:39000 also carries the creation time.
     #[test]
     fn publishes_the_type_creator_and_creation_time() {
         let channel = channel("open", "member");
-        let tags = group_metadata_tags(&channel, &[]);
+        let tags = group_metadata_tags(&channel, &[], LinkedMark::default());
         let at = |name: &str| tags.iter().position(|t| t[0] == name).expect(name);
         assert_eq!(tags[at("t")], vec!["t", "stream"]);
         assert_eq!(at("P"), at("t") + 1);
@@ -2650,7 +2729,7 @@ mod group_metadata_tag_tests {
     fn publishes_labels_between_the_type_and_the_creator() {
         let mut channel = channel("open", "member");
         channel.labels = vec!["workspace".into(), "agent-attention".into()];
-        let tags = group_metadata_tags(&channel, &[]);
+        let tags = group_metadata_tags(&channel, &[], LinkedMark::default());
         let identity: Vec<&Vec<String>> =
             tags.iter().filter(|t| t[0] == "t" || t[0] == "P").collect();
         let expected = colmenis_core::channel::group_state_identity_tags(
@@ -2674,9 +2753,9 @@ mod group_metadata_tag_tests {
         let hidden = vec!["hidden".to_string()];
         for visibility in ["open", "private"] {
             let mut channel = channel(visibility, "member");
-            assert!(!group_metadata_tags(&channel, &[]).contains(&unlisted));
+            assert!(!group_metadata_tags(&channel, &[], LinkedMark::default()).contains(&unlisted));
             channel.unlisted = true;
-            let tags = group_metadata_tags(&channel, &[]);
+            let tags = group_metadata_tags(&channel, &[], LinkedMark::default());
             assert!(tags.contains(&unlisted), "{visibility}");
             assert!(!tags.contains(&hidden), "{visibility}");
         }
@@ -2688,7 +2767,8 @@ mod group_metadata_tag_tests {
         let hidden = |visibility: &str| {
             let mut channel = channel(visibility, "member");
             channel.channel_type = "system".into();
-            group_metadata_tags(&channel, &[]).contains(&vec!["hidden".to_string()])
+            group_metadata_tags(&channel, &[], LinkedMark::default())
+                .contains(&vec!["hidden".to_string()])
         };
         assert!(hidden("private"));
         assert!(!hidden("open"));
@@ -3652,7 +3732,7 @@ mod postgres_tests {
         let held_at = 1_800_000_000;
         let event = nostr::EventBuilder::new(nostr::Kind::Custom(39000), "")
             .tags(
-                group_metadata_tags(&held.channel, &held.members)
+                group_metadata_tags(&held.channel, &held.members, held.linked)
                     .into_iter()
                     .map(|tag| nostr::Tag::parse(tag).expect("tag")),
             )
@@ -3731,8 +3811,8 @@ mod postgres_tests {
             .expect("stream 39000 snapshot");
         assert!(metadata.members.is_empty(), "{:?}", who(&metadata.members));
         assert_eq!(
-            group_metadata_tags(&metadata.channel, &metadata.members),
-            group_metadata_tags(&metadata.channel, &all)
+            group_metadata_tags(&metadata.channel, &metadata.members, metadata.linked),
+            group_metadata_tags(&metadata.channel, &all, metadata.linked)
         );
         drop(metadata);
 
@@ -3767,8 +3847,15 @@ mod postgres_tests {
             .await
             .expect("dm 39000 snapshot");
         assert_eq!(who(&dm_metadata.members), who(&dm_all));
-        let tags = group_metadata_tags(&dm_metadata.channel, &dm_metadata.members);
-        assert_eq!(tags, group_metadata_tags(&dm_metadata.channel, &dm_all));
+        let tags = group_metadata_tags(
+            &dm_metadata.channel,
+            &dm_metadata.members,
+            dm_metadata.linked,
+        );
+        assert_eq!(
+            tags,
+            group_metadata_tags(&dm_metadata.channel, &dm_all, dm_metadata.linked)
+        );
         assert_eq!(tags.iter().filter(|t| t[0] == "p").count(), 2);
         drop(dm_metadata);
 
@@ -3842,7 +3929,7 @@ mod postgres_tests {
                 .expect("snapshot");
         let event = nostr::EventBuilder::new(nostr::Kind::Custom(39000), "")
             .tags(
-                group_metadata_tags(&snapshot.channel, &snapshot.members)
+                group_metadata_tags(&snapshot.channel, &snapshot.members, snapshot.linked)
                     .into_iter()
                     .map(|tag| nostr::Tag::parse(tag).expect("tag")),
             )

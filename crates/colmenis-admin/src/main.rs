@@ -867,7 +867,10 @@ async fn reconcile_channels(
         if target_channel.is_none() {
             // kind:39000 — channel metadata
             {
-                let tags = colmenis_db::channel::group_metadata_tags(channel, &members)
+                let linked = db
+                    .channel_linked_mark(tenant.community(), channel.id)
+                    .await?;
+                let tags = colmenis_db::channel::group_metadata_tags(channel, &members, linked)
                     .into_iter()
                     .map(Tag::parse)
                     .collect::<Result<Vec<_>, _>>()?;
