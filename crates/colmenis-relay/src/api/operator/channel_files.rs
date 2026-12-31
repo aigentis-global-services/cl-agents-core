@@ -6,7 +6,8 @@
 //! - `POST /operator/channel-files/state`: the service reports a file's
 //!   index state; ignored when the blob is no longer current.
 //! - `GET /operator/channel-members?channel_id=`: a channel's members and
-//!   roles, for the runtime's vector-store key lists.
+//!   roles, for the runtime's vector-store key lists, with its name, type and
+//!   linked-channel mark (COL-517).
 //!
 //! All use the deployment operator's NIP-98 signature, like the other
 //! `/operator/*` routes. See `docs/channel-files.md`.
@@ -227,8 +228,10 @@ pub struct MembersQuery {
 }
 
 /// `GET /operator/channel-members?channel_id=`: the channel's community,
-/// file settings, archive state and active members with their channel roles
-/// (agents are members by pubkey). Errors: `channel_not_found`.
+/// name, type (`stream`, `forum`, `dm`, `group_dm`, ...), linked-channel mark
+/// (`linked`, `community_knowledge`), file settings, archive state and
+/// active members with their channel roles (agents are members by pubkey).
+/// DMs are answered too. Errors: `channel_not_found`.
 pub async fn channel_file_members(
     State(state): State<Arc<AppState>>,
     slot: AccessSlot,
@@ -267,6 +270,10 @@ pub async fn channel_file_members(
     Ok(Json(serde_json::json!({
         "channel_id": channel_id,
         "community_id": tenant.community().as_uuid(),
+        "name": listed.name,
+        "channel_type": channel_type_name(&listed.channel_type, listed.members.len()),
+        "linked": listed.linked.linked,
+        "community_knowledge": listed.linked.community_knowledge,
         "files_write": listed.settings.files_write.as_str(),
         "knowledge": listed.settings.knowledge,
         "archived": listed.archived,
@@ -274,9 +281,29 @@ pub async fn channel_file_members(
     })))
 }
 
+/// The `channel_type` the operator API reports (COL-517): the stored type,
+/// except that a DM with more than two members is a `group_dm` (the relay
+/// stores both as `dm`). Other types pass through; clients treat any value
+/// they do not know as unknown.
+fn channel_type_name(stored: &str, members: usize) -> &str {
+    if stored == "dm" && members > 2 {
+        "group_dm"
+    } else {
+        stored
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dms_with_more_than_two_members_are_group_dms() {
+        assert_eq!(channel_type_name("dm", 2), "dm");
+        assert_eq!(channel_type_name("dm", 3), "group_dm");
+        assert_eq!(channel_type_name("stream", 5), "stream");
+        assert_eq!(channel_type_name("forum", 1), "forum");
+    }
 
     #[test]
     fn reasons_are_cut_on_a_char_boundary() {

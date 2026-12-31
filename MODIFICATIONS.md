@@ -65,6 +65,13 @@ Modified by aiGentis - Gentis Global Services, 2026. Main changes:
   open channel for a community (the platform agent's `bienvenida`), owned by the
   organization steward key, and puts members in it; agent members join with the
   channel role `bot` and the steward key as their recorded owner.
+- Relay: linked channels (COL-517, migration 0115): `POST
+  /operator/channels/linked` marks a channel as linked (operator only,
+  `x-colmenis-actor`, audited); its kind:39000 then carries `["linked"]` or
+  `["linked", "community_knowledge"]`, which client kind:9002 edits cannot set
+  or clear. `GET /operator/channel-members` also returns `name`,
+  `channel_type`, `linked` and `community_knowledge`, and answers for DMs. See
+  `docs/operator-linked-channels.md`.
 - Agent (ACP): the planned replacement of the relay connection before its
   assertion expires is logged as such, not as a reconnect.
 - Agent runtime pieces (`sprig`, agent boundary, ACP):

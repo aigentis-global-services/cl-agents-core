@@ -149,9 +149,11 @@ pub(super) async fn rebuild(
     };
     let members =
         crate::channel_members::select_active_members(tx.conn(), community, channel_id).await?;
+    // Keep the linked-channel mark (COL-517) on the rebuilt kind:39000.
+    let linked = crate::channel_files::select_linked_mark(tx.conn(), community, channel_id).await?;
     for kind in [39000, 39001, 39002] {
         let tags = if kind == 39000 {
-            crate::channel::group_metadata_tags(&channel, &members)
+            crate::channel::group_metadata_tags(&channel, &members, linked)
                 .into_iter()
                 .map(Tag::parse)
                 .collect::<std::result::Result<Vec<_>, _>>()
