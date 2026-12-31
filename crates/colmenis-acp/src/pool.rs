@@ -12543,3 +12543,95 @@ mod knowledge_channel_tests {
         assert_eq!(heartbeat.knowledge_channel(Some(&info("stream"))), None);
     }
 }
+
+/// Colmenis addition (linked channels ADR D135, COL-518).
+#[cfg(test)]
+mod linked_channel_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn metadata(extra: &[serde_json::Value]) -> serde_json::Value {
+        let mut tags = vec![json!(["d", "x"]), json!(["name", "socios"])];
+        tags.extend(extra.iter().cloned());
+        json!([{"kind": 39000, "tags": tags}])
+    }
+
+    #[test]
+    fn the_link_mark_of_kind_39000_decides_the_community_bases() {
+        let cases = [
+            (vec![], CommunityBases::Allowed),
+            (vec![json!(["linked"])], CommunityBases::Off),
+            (
+                vec![json!(["linked", "community_knowledge"])],
+                CommunityBases::Allowed,
+            ),
+            (
+                vec![json!(["linked", "something_else"])],
+                CommunityBases::Off,
+            ),
+            (
+                vec![json!(["linked", "community_knowledge"]), json!(["linked"])],
+                CommunityBases::Off,
+            ),
+            (vec![json!(["about", "linked"])], CommunityBases::Allowed),
+        ];
+        for (extra, expected) in cases {
+            let (info, bases) = channel_metadata(&metadata(&extra)).expect("metadata");
+            assert_eq!(info.name, "socios");
+            assert_eq!(info.channel_type, "stream");
+            assert_eq!(bases, expected, "{extra:?}");
+        }
+        assert!(channel_metadata(&json!([])).is_none());
+    }
+
+    #[test]
+    fn a_link_mark_is_trusted_for_sixty_seconds_and_an_unknown_one_is_off() {
+        assert_eq!(LINK_MARK_TTL, Duration::from_secs(60));
+        let marks = LinkMarks::default();
+        let (channel, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let at = std::time::Instant::now();
+        marks.record(channel, CommunityBases::Allowed, at);
+        let later = |secs| at + Duration::from_secs(secs);
+        assert_eq!(marks.get(channel, later(59)), CommunityBases::Allowed);
+        assert_eq!(marks.get(channel, later(60)), CommunityBases::Off);
+        assert_eq!(marks.get(other, at), CommunityBases::Off);
+        marks.record(channel, CommunityBases::Off, later(1));
+        assert_eq!(marks.get(channel, later(2)), CommunityBases::Off);
+    }
+
+    #[test]
+    fn only_channel_turns_outside_dms_follow_the_mark() {
+        let channel_id = Uuid::new_v4();
+        let channel = PromptSource::Channel(SessionScope::Conversation { channel_id });
+        let info = |channel_type: &str| PromptChannelInfo {
+            name: "socios".into(),
+            channel_type: channel_type.into(),
+            description: None,
+            project: None,
+        };
+        for channel_type in ["stream", "private"] {
+            let info = info(channel_type);
+            assert!(channel.community_bases(Some(&info), CommunityBases::Allowed));
+            assert!(!channel.community_bases(Some(&info), CommunityBases::Off));
+        }
+        // Metadata that could not be read fails closed.
+        assert!(!channel.community_bases(None, CommunityBases::Off));
+        assert!(channel.community_bases(Some(&info("dm")), CommunityBases::Off));
+        assert!(PromptSource::Heartbeat.community_bases(None, CommunityBases::Off));
+    }
+
+    #[test]
+    fn a_linked_channel_turn_is_told_its_community_bases_are_off() {
+        assert_eq!(linked_channel_section(true), None);
+        let section = linked_channel_section(false).expect("section");
+        assert!(section.starts_with("<knowledge>\n"), "{section}");
+        assert!(
+            section.contains("community's knowledge bases are not available"),
+            "{section}"
+        );
+        assert!(
+            section.contains("agent-knowledge search channel \"<question>\""),
+            "{section}"
+        );
+    }
+}

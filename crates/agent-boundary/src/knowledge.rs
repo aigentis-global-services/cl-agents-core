@@ -754,6 +754,7 @@ mod tests {
         let without = Listed {
             bases: vec!["hr".to_owned()],
             channel: false,
+            linked: false,
         };
         assert_eq!(listed(&service, None).await, without);
         assert_eq!(listed(&service, Some(token.as_str())).await, without);
@@ -764,8 +765,67 @@ mod tests {
             Listed {
                 bases: vec!["hr".to_owned()],
                 channel: true,
+                linked: false,
             }
         );
+    }
+
+    /// Colmenis addition (linked channels ADR D135): in a turn of a linked
+    /// channel without community knowledge only `channel` may be searched.
+    #[tokio::test]
+    async fn a_linked_channel_turn_searches_only_its_channel() {
+        let (service, seen, turns) = with_turns(200, CHANNEL_ANSWER).await;
+        let (linked, other) = (turns.token(0), turns.token(1));
+        let question = || json!({"query": "payment terms?"});
+        let turn = turns.begin_with(0, Some(Uuid::new_v4()), None, TurnBases::ChannelOnly);
+        let _elsewhere = turns.begin(1, Some(Uuid::new_v4()));
+
+        // Any other name, a base of the list or not, gets the same answer.
+        for name in ["hr", "unknown"] {
+            let (status, why) = ask_as(&service, Some(linked.as_str()), name, question()).await;
+            assert_eq!(status, 403, "{name}");
+            assert!(
+                why.contains("community knowledge bases are not available in a linked channel"),
+                "{why}"
+            );
+        }
+        assert!(seen.lock().unwrap().is_empty(), "a refused search went out");
+        let channel = ask_as(&service, Some(linked.as_str()), CHANNEL_BASE, question()).await;
+        assert_eq!(channel.0, 200, "{}", channel.1);
+        assert_eq!(
+            listed(&service, Some(linked.as_str())).await,
+            Listed {
+                bases: vec![],
+                channel: true,
+                linked: true,
+            }
+        );
+
+        // Another process of the agent, in a channel that is not linked, keeps
+        // every base.
+        assert_eq!(
+            ask_as(&service, Some(other.as_str()), "hr", question())
+                .await
+                .0,
+            200
+        );
+        // A caller that names no process cannot step around the turn in progress.
+        for token in [None, Some(""), Some("guess")] {
+            let status = ask_as(&service, token, "hr", question()).await.0;
+            assert_eq!(status, 403, "{token:?}");
+            assert!(listed(&service, token).await.bases.is_empty(), "{token:?}");
+        }
+
+        // The rule ends with the turn.
+        drop(turn);
+        assert_eq!(
+            ask_as(&service, Some(linked.as_str()), "hr", question())
+                .await
+                .0,
+            200
+        );
+        assert_eq!(ask(&service, "hr", question()).await.0, 200);
+        assert_eq!(seen.lock().unwrap().len(), 4);
     }
 
     #[test]
@@ -838,6 +898,7 @@ mod tests {
             Listed {
                 bases: vec!["hr".to_owned(), "manuals".to_owned()],
                 channel: false,
+                linked: false,
             }
         );
     }

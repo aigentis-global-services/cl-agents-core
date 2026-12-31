@@ -401,6 +401,7 @@ mod tests {
         let listed = |bases: &[&str], channel| Listed {
             bases: bases.iter().map(|name| (*name).to_owned()).collect(),
             channel,
+            linked: false,
         };
         let with = render_list(&listed(&["hr", "it"], true));
         assert!(with.contains("- \"hr\"\n- \"it\"\n"), "{with}");
@@ -430,6 +431,31 @@ mod tests {
             only_channel.contains("agent-knowledge search <name>"),
             "{only_channel}"
         );
+    }
+
+    /// Colmenis addition (linked channels ADR D135).
+    #[test]
+    fn the_list_says_why_a_linked_channel_has_no_community_bases() {
+        let linked = render_list(&Listed {
+            bases: vec![],
+            channel: true,
+            linked: true,
+        });
+        assert!(linked.contains("- \"channel\""), "{linked}");
+        assert!(
+            linked.contains("community knowledge bases are not available in a linked channel"),
+            "{linked}"
+        );
+        assert!(
+            linked.ends_with("agent-knowledge search <name> \"<question>\"\n"),
+            "{linked}"
+        );
+        let plain = render_list(&Listed {
+            bases: vec!["hr".to_owned()],
+            channel: true,
+            linked: false,
+        });
+        assert!(!plain.contains("linked channel"), "{plain}");
     }
 
     #[tokio::test]
