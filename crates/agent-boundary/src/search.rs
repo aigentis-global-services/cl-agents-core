@@ -195,6 +195,12 @@ fn render_list(listed: &Listed) -> String {
              a message in a channel, not in direct messages or scheduled tasks.\n"
         ));
     }
+    if listed.linked {
+        out.push_str(
+            "Your community knowledge bases are not available in a linked channel: this \
+             channel is shared with another community or organization.\n",
+        );
+    }
     if listed.bases.is_empty() && !listed.channel {
         out.push_str("You may search none now.\n");
     } else {

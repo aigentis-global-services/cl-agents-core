@@ -20,7 +20,7 @@ use nostr::{JsonUtil, Keys, Kind, PublicKey, Tag, Timestamp, UnsignedEvent};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-pub use crate::knowledge::{Bases, Turn, TurnOrigin, Turns, CHANNEL_BASE};
+pub use crate::knowledge::{Bases, Turn, TurnBases, TurnOrigin, Turns, CHANNEL_BASE};
 pub use crate::mcp::Bridges;
 use crate::model::Gateway;
 pub use crate::model::Model;
